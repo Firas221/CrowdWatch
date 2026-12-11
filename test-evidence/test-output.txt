@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 818 ms, longest sensor wait during the save 28 ms
+    alerts kept 1000, save took 810 ms, longest sensor wait during the save 20 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@5a4a8a33 -> [Ljava.lang.String;@4a3363c9 -> [Ljava.lang.String;@63cf6497 -> [Ljava.lang.String;@3c12f87d -> [Ljava.lang.String;@3207e6de]
+    [[Ljava.lang.String;@35825d43 -> [Ljava.lang.String;@5f84e764 -> [Ljava.lang.String;@5eaab295 -> [Ljava.lang.String;@1e95fc31 -> [Ljava.lang.String;@395ac2e5]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -890,5 +890,17 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
   Actual:   first copy kept, wrong standby key refused, other data key refused, good copy unchanged
   Result:   PASS
 
+PART Q - BACKUP AND RESTORE
+
+TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
+  Expected: users and key check in the backup, listed 2026-12-11, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-11, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Result:   PASS
+
+TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
+  Expected: other data key refused, unknown date refused, lists 2026-12-11, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-11, nothing moved
+  Result:   PASS
+
 =====================================
-TOTAL: 145 passed, 0 failed
+TOTAL: 147 passed, 0 failed

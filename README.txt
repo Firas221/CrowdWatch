@@ -22,7 +22,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            It copies the venue every 30 s and takes over after 3 checks 5 s apart get no answer; it never takes over
            without a copy. Afterwards make the old main server the standby of the new one (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 145 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 147 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')
@@ -53,7 +53,10 @@ Licence:   MIT (see LICENSE); Apache Derby and OpenJFX keep their own licences.
 Data:      incident details and contacts are encrypted in the database with crowdwatch-data/data.key (or CROWDWATCH_DATA_KEY):
            keep a copy of the key apart from the backups. Archived personal data is erased after 30 days (retention: line).
            -Dcrowdwatch.backupCopy=PATH (or CROWDWATCH_BACKUP_COPY) copies the daily backups to a second disk or share;
+           each daily backup holds the database and the users file.
            -Dcrowdwatch.autosave=SECONDS changes the 60-second autosave.
+Restore:   stop the server, then program/restore.bat airport (or ./restore.sh airport) lists the backup days;
+           add a day (restore.sh airport 2026-12-01) to restore it; the data from before is kept in crowdwatch-data/restore.
 Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/airport-fire.drill -> training server, nothing saved
 Service:   fill in program/service.conf; install-service-windows.bat (as administrator), sudo ./install-service-linux.sh or
            sudo ./install-service-mac.sh -> starts with the computer; logs in crowdwatch-data/logs (30 days)
