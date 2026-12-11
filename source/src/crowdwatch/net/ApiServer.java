@@ -89,6 +89,9 @@ public class ApiServer {
     private static final String[] PUBLIC = { "GET /", "GET /console", "GET /console.css", "GET /console.js", "GET /i18n.js", "GET /classic", "GET /scout", "GET /health",
         "POST /api/login", "GET /api/me", "POST /api/logout", "POST /classic/login", "POST /classic/logout", "GET /help", "POST /api/public/report", "POST /api/password/reset", "GET /metrics" };
     // changes still allowed while this server is paused or stepped down
+    // all a user may do before setting up the two-step sign-in their role requires
+    private static final String[] SET_UP = { "POST /api/twostep/start", "POST /api/twostep/confirm", "POST /api/password" };
+    private static final String SET_UP_FIRST = "set up two-step sign-in first: your role needs a code from an authenticator app";
     private static final String[] WHILE_PAUSED = { "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout" };
     // the venue drawing: needs a key (it shows the building), sent as an image
     // what a scout device may do with the scout key
@@ -330,7 +333,7 @@ public class ApiServer {
             }
             if (endpoint.equals("POST /api/logout")) { if (acc != null) acc.logout(bearer(ex)); send(ex, 200, type, "{\"ok\":true,\"message\":\"signed out\"}"); return; }
             if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) { classicSign(ex, acc, endpoint, q); return; }
-            if (endpoint.equals("GET /classic") && who == null && acc != null && acc.hasUsers()) { send(ex, 200, "text/html; charset=utf-8", Dashboard.loginPage(q.search("msg"))); return; }
+            if (endpoint.equals("GET /classic") && (who == null || who.setUpOnly) && acc != null && acc.hasUsers()) { send(ex, 200, "text/html; charset=utf-8", Dashboard.loginPage(who == null ? q.search("msg") : SET_UP_FIRST + " (in the web console)")); return; }
             if (ApiExtras.handles(endpoint)) {
                 ApiExtras.Reply rp = extras.handle(endpoint, q, who, header(ex, "Host"), ex instanceof com.sun.net.httpserver.HttpsExchange, ex.getRemoteAddress().getAddress().getHostAddress());
                 if (method.equals("POST") && !endpoint.equals("POST /api/public/report") && !endpoint.equals("POST /api/password/reset"))
@@ -1031,7 +1034,8 @@ public class ApiServer {
             ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Max-Age=0" + flags);
         } else if (acc != null) {
             Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-            if (in.token != null) ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + in.token + "; Max-Age=" + Accounts.SESSION_HOURS * 3600 + flags);
+            if (in.setUpOnly) { acc.logout(in.token); back = "/classic?msg=" + java.net.URLEncoder.encode("Your role needs two-step sign-in: set it up in the web console first", StandardCharsets.UTF_8); }
+            else if (in.token != null) ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + in.token + "; Max-Age=" + Accounts.SESSION_HOURS * 3600 + flags);
             else back = "/classic?msg=" + java.net.URLEncoder.encode(in.needCode ? "Enter the code from your authenticator app" : "Wrong user name or password, or the account is locked", StandardCharsets.UTF_8);
         }
         ex.getResponseHeaders().add("Location", back);
@@ -1078,6 +1082,7 @@ public class ApiServer {
             }
             return null;
         }
+        if (who.setUpOnly && !in(endpoint, SET_UP)) return SET_UP_FIRST;
         if (who != SYSTEM) q.insert("officer", who.name);
         Accounts.Role need;
         if (in(endpoint, ADMIN_ONLY)) need = Accounts.Role.ADMIN;
@@ -1112,7 +1117,7 @@ public class ApiServer {
         if (token == null) { send(ex, 401, type, err("wrong user name or password, or the account is locked or switched off")); return; }
         Accounts.Who w = acc.session(token, m.now());
         send(ex, 200, type, "{\"ok\":true,\"token\":" + str(token) + ",\"name\":" + str(w.name) + ",\"role\":" + str(w.role.name())
-            + ",\"hours\":" + Accounts.SESSION_HOURS + "}");
+            + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
     }
 
     /** GET /api/me: who the caller is, and whether the server asks for a login. */
@@ -1121,7 +1126,8 @@ public class ApiServer {
         if (who == null) return "{\"signedIn\":false,\"logins\":" + logins + ",\"keyRequired\":" + (apiKey != null) + "}";
         String role = who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
         return "{\"signedIn\":true,\"logins\":" + logins + ",\"name\":" + str(who.name) + ",\"role\":" + str(role) + ",\"unit\":" + str(who.unit)
-            + ",\"system\":" + (who == SYSTEM) + ",\"twoStep\":" + (acc != null && acc.user(who.name) != null && acc.user(who.name).twoStep()) + "}";
+            + ",\"system\":" + (who == SYSTEM) + ",\"twoStep\":" + (acc != null && acc.user(who.name) != null && acc.user(who.name).twoStep())
+            + ",\"twoStepRequired\":" + (acc != null && acc.twoStepRequired(who.name)) + ",\"twoStepSetUp\":" + who.setUpOnly + "}";
     }
 
     /**
@@ -1175,6 +1181,7 @@ public class ApiServer {
             case "POST /api/twostep/off" -> {
                 Accounts.User u = acc.user(who.name);
                 if (u == null || !u.twoStep()) done = "two-step sign-in is not on";
+                else if (acc.twoStepRequired(who.name)) done = "your role " + u.role + " must keep two-step sign-in; an administrator can reset it if the phone is lost";
                 else if (!Totp.verify(u.totp, q.search("code"), m.now())) done = "enter the current code from your app to switch it off";
                 else { String r = acc.stopTwoStep(who.name); done = r == null ? "OK: two-step sign-in switched off for " + who.name : r; }
             }

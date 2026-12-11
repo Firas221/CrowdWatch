@@ -4,8 +4,9 @@ Desktop:   program/run.bat (or ./run.sh) -> choose Airport, Stadium, Umrah, or o
            venue map, lost persons, evacuation proposals, public messages and the count check; dark control-room theme,
            Light button for light; JavaFX 21 for Windows, Linux x64 and macOS is in program/lib/javafx)
 Users:     program/add-user.bat <name> <OPERATOR|OFFICER|ADMIN> (or ./add-user.sh) -> personal logins with roles, also asked
-           by the desktop console; two-step sign-in with an authenticator app is set up in Venue settings of the web console;
-           the first user should be an ADMIN. Passwords are stored as PBKDF2 hashes in crowdwatch-data/accounts.txt.
+           by the desktop console; officers and administrators must set up two-step sign-in with an authenticator app
+           at their first sign-in (-Dcrowdwatch.twoStepRoles=ADMIN,OFFICER is the default; "none" switches it off);
+           add-user.sh NAME reset-two-step clears a lost app. The first user should be an ADMIN. Passwords are stored as PBKDF2 hashes in crowdwatch-data/accounts.txt.
            Every change is written to the audit log (database table AUDIT and crowdwatch-data/audit/<venue>/).
 Server:    program/run-server.bat        -> control room browsers open http://<this-pc>:8080/ (web console: sign in with
            your user name and password, or with an officer name and the control key)
@@ -25,7 +26,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            CROWDWATCH_PEER on the main server to the standby's address so it rejoins as standby after a takeover;
            program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 154 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 157 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')

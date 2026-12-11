@@ -61,6 +61,8 @@ public class Accounts {
     public static final int AUDIT_KEPT = 500;
     /** Shortest password accepted. */
     public static final int MIN_PASSWORD = 8;
+    /** System property: the roles that must use two-step sign-in, e.g. "ADMIN,OFFICER" (the default) or "none". */
+    public static final String TWO_STEP_ROLES = "crowdwatch.twoStepRoles";
 
     /** One person's account. */
     public static final class User {
@@ -85,7 +87,10 @@ public class Accounts {
         public final Role role;
         /** For a device code: the only unit it may act for; null otherwise. */
         public final String unit;
-        Who(String name, Role role, String unit) { this.name = name; this.role = role; this.unit = unit; }
+        /** True if the user must set up two-step sign-in before doing anything else. */
+        public final boolean setUpOnly;
+        Who(String name, Role role, String unit) { this(name, role, unit, false); }
+        Who(String name, Role role, String unit, boolean setUpOnly) { this.name = name; this.role = role; this.unit = unit; this.setUpOnly = setUpOnly; }
         /** @return true if this caller has at least the role */
         public boolean atLeast(Role r) { return role != null && role.ordinal() >= r.ordinal(); }
     }
@@ -115,6 +120,7 @@ public class Accounts {
     private final SecureRandom random = new SecureRandom();
     // null = memory only
     private final Path file;
+    private final boolean[] twoStepNeeded = new boolean[Role.values().length];
 
     /**
      * @param file the accounts file, or null to keep accounts in memory only (tests)
@@ -122,6 +128,11 @@ public class Accounts {
      */
     public Accounts(Path file) throws IOException {
         this.file = file;
+        String roles = System.getProperty(TWO_STEP_ROLES, "ADMIN,OFFICER");
+        for (String r : roles.split(",")) {
+            r = r.trim().toUpperCase(java.util.Locale.ROOT);
+            for (Role role : Role.values()) if (role.name().equals(r)) twoStepNeeded[role.ordinal()] = true;
+        }
         if (file != null && Files.exists(file)) load();
     }
 
@@ -269,7 +280,10 @@ public class Accounts {
         public final String token;
         /** True if the password was right but the authenticator code is missing or wrong. */
         public final boolean needCode;
-        Login(String token, boolean needCode) { this.token = token; this.needCode = needCode; }
+        /** True if the session may only set up two-step sign-in, which the user's role requires. */
+        public final boolean setUpOnly;
+        Login(String token, boolean needCode) { this(token, needCode, false); }
+        Login(String token, boolean needCode, boolean setUpOnly) { this.token = token; this.needCode = needCode; this.setUpOnly = setUpOnly; }
     }
 
     /**
@@ -282,7 +296,8 @@ public class Accounts {
 
     /**
      * Checks a password and, for users with two-step sign-in, the 6-digit code of their
-     * authenticator app, and opens a session. A wrong code counts as a wrong password.
+     * authenticator app, and opens a session. A wrong code counts as a wrong password. A user whose
+     * role requires two-step sign-in and who has not set it up gets a session that can only set it up.
      */
     public synchronized Login login(String name, String password, String code, LocalDateTime now) {
         Login c = check(name, password, code, now, "login");
@@ -290,24 +305,32 @@ public class Accounts {
         User u = user(name);
         String token = token();
         sessions.insert(tokenKey(token), new Session(u.name, now.plusHours(SESSION_HOURS)));
-        record(now, u.name, u.role.name(), "login", u.totp != null ? "signed in (two-step)" : "signed in", true);
+        boolean setUp = mustSetUpTwoStep(u);
+        record(now, u.name, u.role.name(), "login", u.totp != null ? "signed in (two-step)" : setUp ? "signed in to set up two-step sign-in only" : "signed in", true);
         saveQuietly();   // the session survives a restart of the server
-        return new Login(token, false);
+        return new Login(token, false, setUp);
     }
 
     /**
      * Checks a user's password (and code) without opening a session: for a desktop window and for
      * an officer approving something at an operator's desk. Wrong answers count towards the lock.
      *
-     * @return the user, or null if refused (the reason is in the audit log)
+     * @return the user, or null if refused (the reason is in the audit log); a user who must first
+     *         set up two-step sign-in comes back with {@link Who#setUpOnly}
      */
     public synchronized Who verify(String name, String password, String code, LocalDateTime now, String action) {
         Login c = check(name, password, code, now, action);
         if (c.token == null) return null;
         User u = user(name);
-        record(now, u.name, u.role.name(), action, "password checked", true);
-        return new Who(u.name, u.role, null);
+        boolean setUp = mustSetUpTwoStep(u);
+        record(now, u.name, u.role.name(), action, setUp ? "password checked, two-step sign-in must be set up first" : "password checked", !setUp);
+        return new Who(u.name, u.role, null, setUp);
     }
+
+    /** @return true if the role of this user requires two-step sign-in */
+    public synchronized boolean twoStepRequired(String name) { User u = user(name); return u != null && twoStepNeeded[u.role.ordinal()]; }
+
+    private boolean mustSetUpTwoStep(User u) { return twoStepNeeded[u.role.ordinal()] && u.totp == null; }
 
     /** @return {@link Login} with a non-null token placeholder if the password and code are right */
     private Login check(String name, String password, String code, LocalDateTime now, String action) {
@@ -402,7 +425,7 @@ public class Accounts {
         if (now.isAfter(s.expires)) { sessions.delete(k); return null; }
         User u = user(s.user);
         if (u == null || !u.active) { sessions.delete(k); return null; }
-        return new Who(u.name, u.role, null);
+        return new Who(u.name, u.role, null, mustSetUpTwoStep(u));
     }
 
     /**

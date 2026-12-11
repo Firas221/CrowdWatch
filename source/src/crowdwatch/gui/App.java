@@ -389,17 +389,19 @@ public class App {
      * Command line user management:
      * {@code --user <name> <OPERATOR|OFFICER|ADMIN>} adds the user or changes the role and
      * password (asked twice on the console, or taken from CROWDWATCH_PASSWORD for scripts);
-     * {@code --user <name> off} / {@code on} switches a user off or on; {@code --user list} lists them.
+     * {@code --user <name> off} / {@code on} switches a user off or on; {@code --user <name> reset-two-step}
+     * clears a lost authenticator app (the user sets up a new one at the next sign-in); {@code --user list} lists them.
      */
     private static void user(String[] args) throws Exception {
         crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
         if (args.length == 2 && args[1].equals("list")) {
-            for (crowdwatch.net.Accounts.User u : a.users()) System.out.println(u.name + "  " + u.role + (u.active ? "" : "  (off)"));
+            for (crowdwatch.net.Accounts.User u : a.users()) System.out.println(u.name + "  " + u.role + (u.active ? "" : "  (off)") + (u.twoStep() ? "  two-step" : a.twoStepRequired(u.name) ? "  two-step not set up" : ""));
             return;
         }
-        if (args.length < 3) { System.out.println("Usage: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN|off|on>   or   --user list"); return; }
+        if (args.length < 3) { System.out.println("Usage: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN|off|on|reset-two-step>   or   --user list"); return; }
         String done;
         if (args[2].equalsIgnoreCase("off") || args[2].equalsIgnoreCase("on")) done = a.setActive(args[1], args[2].equalsIgnoreCase("on"));
+        else if (args[2].equalsIgnoreCase("reset-two-step")) done = a.stopTwoStep(args[1]);
         else {
             crowdwatch.net.Accounts.Role role = crowdwatch.net.Accounts.Role.valueOf(args[2].toUpperCase());
             if (args.length > 3 && args[3].equalsIgnoreCase("directory")) {
