@@ -135,8 +135,12 @@ public class Accounts {
     private final AVLTree<String, String> devices = new AVLTree<>();
     private final CircularBuffer<Entry> audit = new CircularBuffer<>(AUDIT_KEPT);
     private final LinkedList<Sink> sinks = new LinkedList<>();
-    // entries are numbered and written to the sinks one at a time, in order
+    // entries are numbered under this object's lock and queued; the sinks then take them in order,
+    // one writer at a time, without this object's lock, so a caller holding it never waits on a
+    // writer that waits for it
     private final Object chainLock = new Object();
+    private final Object queueLock = new Object();
+    private final LinkedList<Object[]> queued = new LinkedList<>();
     private byte[] chainKey;
     private long chainSeq = -1;
     private String chainHash = AuditChain.START;
@@ -534,19 +538,25 @@ public class Accounts {
     public void record(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
         at = at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         user = clip(user, 40); role = clip(role, 12); action = clip(action, 40); summary = clip(summary, 400);
+        synchronized (this) {
+            long seq = chainSeq + 1;
+            Entry e = new Entry(seq, at, user, role, action, summary, ok, chainHash, AuditChain.hash(chainKey, chainHash, seq, at, user, role, action, summary, ok));
+            chainSeq = seq;
+            chainHash = e.hash;
+            audit.add(e);
+            Sink[] to = sinks.toArray(new Sink[0]);
+            synchronized (queueLock) { queued.addLast(new Object[] { e, to }); }
+        }
         synchronized (chainLock) {
-            Entry e;
-            Sink[] to;
-            synchronized (this) {
-                long seq = chainSeq + 1;
-                e = new Entry(seq, at, user, role, action, summary, ok, chainHash, AuditChain.hash(chainKey, chainHash, seq, at, user, role, action, summary, ok));
-                chainSeq = seq;
-                chainHash = e.hash;
-                audit.add(e);
-                to = sinks.toArray(new Sink[0]);
-            }
-            for (Sink s : to) {
-                try { s.write(e); } catch (RuntimeException ignored) { }
+            for (;;) {
+                Object[] next;
+                synchronized (queueLock) {
+                    if (queued.isEmpty()) break;
+                    next = queued.removeFirst();
+                }
+                for (Sink s : (Sink[]) next[1]) {
+                    try { s.write((Entry) next[0]); } catch (RuntimeException ignored) { }
+                }
             }
         }
     }
