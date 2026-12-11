@@ -52,19 +52,7 @@ textarea{min-height:90px}
 <div id='out' role='status'></div>
 <p class='note'>In an emergency call the venue's staff or the emergency number. Your details are only used to help you and are deleted after 30 days.</p>
 </main>
-<script>
-let kind='lost';
-const T=s=>window.cwT?cwT(s):s;
-document.querySelectorAll('[data-kind]').forEach(b=>b.onclick=()=>{kind=b.dataset.kind;document.querySelectorAll('[data-kind]').forEach(x=>x.classList.toggle('on',x===b));});
-document.getElementById('send').onclick=async()=>{
- const o=document.getElementById('out');
- const body=new URLSearchParams({kind,area:document.getElementById('area').value,details:document.getElementById('details').value,
-  contact:document.getElementById('contact').value,language:document.documentElement.lang==='ar'?'Arabic':'English'});
- try{const r=await fetch('/api/public/report',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
-  const j=await r.json();o.className=j.ok?'ok':'bad';o.textContent=T(j.message);if(j.ok)document.getElementById('details').value='';}
- catch(e){o.className='bad';o.textContent=T('No connection: please ask a member of staff.');}
-};
-</script></body></html>
+<script src='/help.js'></script></body></html>
 """.formatted(ApiServer.html(venue), ApiServer.html(venue), opts);
     }
 }

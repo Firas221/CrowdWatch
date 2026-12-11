@@ -65,8 +65,14 @@
   var RANK = { OPERATOR: 1, OFFICER: 2, ADMIN: 3 };
   // true if this browser's user has at least the role (the control key counts as ADMIN)
   function can(role) { return !S.token || (RANK[S.role] || 0) >= RANK[role]; }
+  // a request marked as background refresh does not keep the session open; the first request after
+  // the user touches the page (or any change they send) counts as activity
+  var touched = true;
+  ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (t) { document.addEventListener(t, function () { touched = true; }, { capture: true, passive: true }); });
   function api(path, form) {
     var opt = { headers: auth() };
+    if (!form && !touched) opt.headers['X-Background'] = '1';
+    touched = false;
     if (form) {
       opt.method = 'POST';
       opt.headers['Content-Type'] = 'application/x-www-form-urlencoded';
@@ -75,7 +81,7 @@
       opt.body = p.toString();
     }
     return fetch(path, opt).then(function (r) {
-      if (r.status === 401) { var e = new Error(S.token ? 'Your session has ended - please sign in again.' : 'The control key is missing or wrong.'); e.auth = true; throw e; }
+      if (r.status === 401) { var e = new Error(S.token ? 'Your session has ended (it ends after a while without activity) - please sign in again.' : 'The control key is missing or wrong.'); e.auth = true; throw e; }
       if (r.status === 429) throw new Error('The server says: too many requests.');
       return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { return { ok: false, message: t }; } });
     });
@@ -799,11 +805,20 @@
       var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove();
     }).catch(fail);
   }
+  // opens a printable page; its Print button is wired from here, since the page itself may run no script
   function openPage(url) {
     var w = window.open('', '_blank');
     return fetch(url, { headers: auth() }).then(function (r) { return r.text(); }).then(function (t) {
       var u = URL.createObjectURL(new Blob([t], { type: 'text/html' }));
-      if (w) w.location = u; else window.location = u;
+      if (!w) { window.location = u; return; }
+      w.location = u;
+      var tries = 0, wire = setInterval(function () {
+        try {
+          var d = w.document, b = w.location.href === u && d.readyState === 'complete' && d.querySelector('[data-print]');
+          if (b) { b.addEventListener('click', function () { w.print(); }); clearInterval(wire); }
+        } catch (e) { }
+        if (++tries > 100) clearInterval(wire);
+      }, 100);
     }).catch(fail);
   }
 

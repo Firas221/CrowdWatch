@@ -21,7 +21,9 @@ import crowdwatch.ds.LinkedList;
  * stored: only a random salt and a PBKDF2-SHA256 hash ({@link #ITERATIONS} rounds). After
  * {@link #MAX_FAILURES} wrong passwords in a row a name is locked for {@link #LOCK_MINUTES} minutes.
  * A successful login gives a random session token, valid for {@link #SESSION_HOURS} hours, that
- * the console sends as {@code Authorization: Bearer <token>}.
+ * the console sends as {@code Authorization: Bearer <token>}. A session also ends after
+ * {@link #IDLE_MINUTES} minutes without activity (property {@value #IDLE_PROPERTY}, 0 = never):
+ * requests marked as the console's own background refresh do not count as activity.
  * <p>
  * <b>Roles</b> (each includes the ones before it):
  * <ul>
@@ -63,6 +65,10 @@ public class Accounts {
     public static final int MIN_PASSWORD = 8;
     /** System property: the roles that must use two-step sign-in, e.g. "ADMIN,OFFICER" (the default) or "none". */
     public static final String TWO_STEP_ROLES = "crowdwatch.twoStepRoles";
+    /** Minutes without activity after which a session ends, unless {@value #IDLE_PROPERTY} says otherwise. */
+    public static final int IDLE_MINUTES = 30;
+    /** Property with the minutes without activity after which a session ends (0 = never). */
+    public static final String IDLE_PROPERTY = "crowdwatch.sessionIdleMinutes";
 
     /** One person's account. */
     public static final class User {
@@ -109,7 +115,13 @@ public class Accounts {
     /** Where audit entries are kept for good (database, file). */
     public interface Sink { void write(Entry e); }
 
-    private static final class Session { final String user; final LocalDateTime expires; Session(String u, LocalDateTime e) { user = u; expires = e; } }
+    private static final class Session {
+        final String user;
+        final LocalDateTime expires;
+        // last activity, or null for a session read from the file (its idle time starts at its next use)
+        LocalDateTime lastSeen;
+        Session(String u, LocalDateTime e, LocalDateTime seen) { user = u; expires = e; lastSeen = seen; }
+    }
 
     private final AVLTree<String, User> users = new AVLTree<>();
     private final AVLTree<String, Session> sessions = new AVLTree<>();
@@ -121,6 +133,8 @@ public class Accounts {
     // null = memory only
     private final Path file;
     private final boolean[] twoStepNeeded = new boolean[Role.values().length];
+    // minutes without activity after which a session ends (0 = never)
+    private final int idleMinutes = Math.max(0, Integer.getInteger(IDLE_PROPERTY, IDLE_MINUTES));
 
     /**
      * @param file the accounts file, or null to keep accounts in memory only (tests)
@@ -304,7 +318,7 @@ public class Accounts {
         if (c.token == null) return c;
         User u = user(name);
         String token = token();
-        sessions.insert(tokenKey(token), new Session(u.name, now.plusHours(SESSION_HOURS)));
+        sessions.insert(tokenKey(token), new Session(u.name, now.plusHours(SESSION_HOURS), now));
         boolean setUp = mustSetUpTwoStep(u);
         record(now, u.name, u.role.name(), "login", u.totp != null ? "signed in (two-step)" : setUp ? "signed in to set up two-step sign-in only" : "signed in", true);
         saveQuietly();   // the session survives a restart of the server
@@ -417,7 +431,15 @@ public class Accounts {
      * @return the signed-in user of a token, or null if the token is unknown or expired, or the
      *         user has been switched off
      */
-    public synchronized Who session(String token, LocalDateTime now) {
+    public Who session(String token, LocalDateTime now) { return session(token, now, true); }
+
+    /**
+     * @param active false for a request the console sends by itself (a background refresh): it does
+     *               not keep the session open
+     * @return the signed-in user of a token, or null if the token is unknown, expired, unused for
+     *         longer than the idle limit, or the user has been switched off
+     */
+    public synchronized Who session(String token, LocalDateTime now, boolean active) {
         if (token == null) return null;
         String k = tokenKey(token);
         Session s = sessions.search(k);
@@ -425,8 +447,18 @@ public class Accounts {
         if (now.isAfter(s.expires)) { sessions.delete(k); return null; }
         User u = user(s.user);
         if (u == null || !u.active) { sessions.delete(k); return null; }
+        if (idleMinutes > 0 && s.lastSeen != null && java.time.Duration.between(s.lastSeen, now).toMinutes() >= idleMinutes) {
+            sessions.delete(k);
+            record(now, u.name, u.role.name(), "logout", "signed out after " + idleMinutes + " minutes without activity", true);
+            saveQuietly();
+            return null;
+        }
+        if (active || s.lastSeen == null) s.lastSeen = now;
         return new Who(u.name, u.role, null, mustSetUpTwoStep(u));
     }
+
+    /** @return the minutes without activity after which a session ends (0 = never) */
+    public int idleMinutes() { return idleMinutes; }
 
     /**
      * Issues a new device code for a unit; the unit's previous code stops working.
@@ -531,7 +563,7 @@ public class Accounts {
             } else if (f.length == 3 && f[0].equals("device")) {
                 devices.insert(f[1].matches("[0-9a-f]{64}") ? f[1] : tokenKey(f[1].toUpperCase(java.util.Locale.ROOT)), f[2]);
             } else if (f.length == 4 && f[0].equals("session")) {
-                try { sessions.insert(f[1], new Session(f[2], LocalDateTime.parse(f[3]))); } catch (java.time.format.DateTimeParseException ignored) { }
+                try { sessions.insert(f[1], new Session(f[2], LocalDateTime.parse(f[3]), null)); } catch (java.time.format.DateTimeParseException ignored) { }
             }
         }
     }

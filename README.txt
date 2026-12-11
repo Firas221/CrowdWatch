@@ -8,6 +8,8 @@ Users:     program/add-user.bat <name> <OPERATOR|OFFICER|ADMIN> (or ./add-user.s
            at their first sign-in (-Dcrowdwatch.twoStepRoles=ADMIN,OFFICER is the default; "none" switches it off);
            add-user.sh NAME reset-two-step clears a lost app. The first user should be an ADMIN. Passwords are stored as PBKDF2 hashes in crowdwatch-data/accounts.txt.
            Every change is written to the audit log (database table AUDIT and crowdwatch-data/audit/<venue>/).
+           A sign-in ends after 30 minutes without activity (-Dcrowdwatch.sessionIdleMinutes=N, 0 = never); the consoles'
+           own refresh does not count, so raise it for a wall display that nobody touches.
 Server:    program/run-server.bat        -> control room browsers open http://<this-pc>:8080/ (web console: sign in with
            your user name and password, or with an officer name and the control key)
            The plain dashboard (no JavaScript) is at http://<this-pc>:8080/classic
@@ -27,7 +29,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            automatic checks or outgoing messages. Set CROWDWATCH_PEER on the main server to the standby's address so it
            rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 161 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 164 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')

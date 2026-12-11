@@ -1326,7 +1326,8 @@ public class TestRunner {
         String lockedRight = acc.login("omar", "Omar-pass-1", lt.plusMinutes(1));
         String afterLock = acc.login("omar", "Omar-pass-1", lt.plusMinutes(crowdwatch.net.Accounts.LOCK_MINUTES + 1));
         String tok = acc.login("sara", "Sara-pass-1", lt);
-        crowdwatch.net.Accounts.Who sw1 = acc.session(tok, lt.plusHours(1));
+        crowdwatch.net.Accounts.Who sw1 = acc.session(tok, lt.plusMinutes(20));
+        for (int k = 45; k <= crowdwatch.net.Accounts.SESSION_HOURS * 60; k += 25) acc.session(tok, lt.plusMinutes(k));   // in use, so it does not end for being idle
         crowdwatch.net.Accounts.Who sw2 = acc.session(tok, lt.plusHours(crowdwatch.net.Accounts.SESSION_HOURS + 1));
         check("Logins: 5 wrong passwords lock the name for 5 minutes (even the right password is refused), a session lasts 12 hours",
             "5 refused, locked: refused, after 5 min: OK, session sara OFFICER, expired after 12 h",
@@ -1679,7 +1680,7 @@ public class TestRunner {
         check("Reports: one frame a minute; the busiest area with its peak and hour, minutes to acknowledge and to arrive; CSV for Excel and a printable page",
             "frames 5, GATE-A peak 1400 (88%) at 09:03, ack median 2.0, on scene median 5.0, CSV has 5 sections, printable page",
             "frames " + repO.frames + ", GATE-A peak " + (gate == null ? "?" : gate[2] + " (" + gate[3] + "%) at " + gate[4].toString().substring(11, 16)) + ", ack median " + repO.ackMedian
-                + ", on scene median " + repO.sceneMedian + ", CSV has " + (csvO.split("\n\n").length - 1) + " sections, " + (crowdwatch.core.Reports.html(repO).contains("print()") ? "printable page" : "no page"));
+                + ", on scene median " + repO.sceneMedian + ", CSV has " + (csvO.split("\n\n").length - 1) + " sections, " + (crowdwatch.core.Reports.html(repO).contains("data-print") ? "printable page" : "no page"));
 
         // 3. the server: replay, report, messages with photos, scout phone extras, weather, metrics, venue file, help page, QR
         java.nio.file.Path dataDir = java.nio.file.Path.of("build", "test-data-o");
@@ -2367,6 +2368,75 @@ public class TestRunner {
         check("A standby refuses to start without a witness, so a network split cannot leave two servers in charge",
             "no witness: refused, with witness: starts",
             "no witness: " + (wNone != null && wNone.startsWith("a standby needs a witness") ? "refused" : "starts: " + wNone) + ", with witness: " + (wSet == null ? "starts" : "refused: " + wSet));
+
+        System.out.println("PART V - CONSOLE HARDENING: CONTENT SECURITY POLICY AND IDLE SIGN-OUT\n");
+        CrowdMonitor cs = venue("airport");
+        crowdwatch.net.ApiServer csApi = new crowdwatch.net.ApiServer(cs, "ctl-c", "scout-c", 0);
+        String csUrl = "http://127.0.0.1:" + csApi.start(0);
+        java.net.http.HttpClient csC = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+        String[] csPages = { "/", "/console", "/classic", "/scout", "/help", "/api/qr", "/api/report?format=html", "/api/areas" };
+        int csStrict = 0;
+        StringBuilder csInline = new StringBuilder();
+        java.util.regex.Pattern csScript = java.util.regex.Pattern.compile("<script(?![^>]*\\bsrc=)[^>]*>", java.util.regex.Pattern.CASE_INSENSITIVE);
+        java.util.regex.Pattern csHandler = java.util.regex.Pattern.compile("<[^>]*\\son[a-z]+\\s*=", java.util.regex.Pattern.CASE_INSENSITIVE);
+        for (String csPath : csPages) {
+            java.net.http.HttpResponse<String> csR = csC.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(csUrl + csPath)).header("X-Api-Key", "ctl-c").build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            String csp = csR.headers().firstValue("Content-Security-Policy").orElse("");
+            String scriptSrc = csp.replaceAll(".*script-src ([^;]*).*", "$1");
+            if (scriptSrc.equals("'self'") && csp.contains("frame-ancestors 'none'") && csp.contains("object-src 'none'")) csStrict++;
+            if (csScript.matcher(csR.body()).find() || csHandler.matcher(csR.body()).find()) csInline.append(csPath).append(' ');
+        }
+        String[] csScripts = { "/console.js", "/classic.js", "/scout.js", "/help.js", "/i18n.js" };
+        int csServed = 0;
+        java.util.regex.Pattern csMade = java.util.regex.Pattern.compile("['\"<][^'\"]*\\son[a-z]+=['\"\\\\]");
+        for (String csPath : csScripts) {
+            java.net.http.HttpResponse<String> csR = csC.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(csUrl + csPath)).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+            if (csR.statusCode() == 200 && csR.headers().firstValue("Content-Type").orElse("").startsWith("application/javascript")) csServed++;
+            if (csMade.matcher(csR.body()).find()) csInline.append(csPath).append(' ');
+        }
+        csApi.stop();
+        check("Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one",
+            "strict on 8 of 8, scripts served 5 of 5, inline: none",
+            "strict on " + csStrict + " of " + csPages.length + ", scripts served " + csServed + " of " + csScripts.length + ", inline: " + (csInline.length() == 0 ? "none" : csInline.toString().trim()));
+
+        LocalDateTime itT = LocalDateTime.of(2026, 12, 1, 9, 0);
+        crowdwatch.net.Accounts itAcc = new crowdwatch.net.Accounts(null);
+        itAcc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        String itA = itAcc.login("omar", "Omar-pass-1", null, itT).token, itB = itAcc.login("omar", "Omar-pass-1", null, itT).token;
+        boolean itA20 = itAcc.session(itA, itT.plusMinutes(20), true) != null, itA45 = itAcc.session(itA, itT.plusMinutes(45), false) != null;
+        boolean itA51 = itAcc.session(itA, itT.plusMinutes(51), false) != null, itAgain = itAcc.session(itA, itT.plusMinutes(52), true) != null;
+        boolean itBOpen = true;
+        for (int k = 25; k <= 300; k += 25) itBOpen &= itAcc.session(itB, itT.plusMinutes(k), true) != null;
+        String itAudit = "";
+        for (crowdwatch.net.Accounts.Entry x : itAcc.recentAudit(50)) if (x.summary.contains("without activity")) itAudit = "audit: " + x.summary;
+        System.setProperty(crowdwatch.net.Accounts.IDLE_PROPERTY, "0");
+        crowdwatch.net.Accounts itOff = new crowdwatch.net.Accounts(null);
+        System.clearProperty(crowdwatch.net.Accounts.IDLE_PROPERTY);
+        itOff.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        String itC = itOff.login("omar", "Omar-pass-1", null, itT).token;
+        check("A session ends after 30 minutes without activity; the console's own background refresh does not keep it open; a session in use stays open until its 12 hours; crowdwatch.sessionIdleMinutes=0 switches this off",
+            "20 min: open, 45 min background: open, 51 min background: ended, then: ended, in use 5 h: open, audit: signed out after 30 minutes without activity, off: open after 3 h",
+            "20 min: " + (itA20 ? "open" : "ended") + ", 45 min background: " + (itA45 ? "open" : "ended") + ", 51 min background: " + (itA51 ? "open" : "ended") + ", then: " + (itAgain ? "open" : "ended")
+                + ", in use 5 h: " + (itBOpen ? "open" : "ended") + ", " + itAudit + ", off: " + (itOff.session(itC, itT.plusHours(3), true) != null ? "open" : "ended") + " after 3 h");
+
+        CrowdMonitor is = venue("airport");
+        crowdwatch.net.Accounts isAcc = new crowdwatch.net.Accounts(null);
+        isAcc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        crowdwatch.net.ApiServer isApi = new crowdwatch.net.ApiServer(is, null, null, 0);
+        isApi.setAccounts(isAcc);
+        String isUrl = "http://127.0.0.1:" + isApi.start(0);
+        String isLogin = call(csC, isUrl + "/api/login", "user=omar&password=Omar-pass-1");
+        String isTok = token(isLogin);
+        later(20);
+        String isActive = call(csC, isUrl + "/api/areas", null, "Authorization", "Bearer " + isTok);
+        later(25);
+        String isBg = call(csC, isUrl + "/api/areas", null, "Authorization", "Bearer " + isTok, "X-Background", "1");
+        later(10);
+        String isBg2 = call(csC, isUrl + "/api/areas", null, "Authorization", "Bearer " + isTok, "X-Background", "1");
+        isApi.stop();
+        check("On the server: the sign-in reply says after how many idle minutes the session ends; a request marked as background refresh does not count as activity",
+            "idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401",
+            "idle " + (isLogin.contains("\"idleMinutes\":30") ? "30" : isLogin) + ", used at 20 min: " + code(isActive) + ", background at 45 min: " + code(isBg) + ", background at 55 min: " + code(isBg2));
 
         if (Database.driverAvailable()) Database.shutdown();
 
