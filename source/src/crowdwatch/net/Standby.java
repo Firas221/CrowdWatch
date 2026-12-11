@@ -85,6 +85,14 @@ public final class Standby {
         return w == null || w.isBlank() ? null : trimSlash(w.trim());
     }
 
+    /** @return why a standby cannot start with the current settings, or null if it can */
+    public static String setupProblem() {
+        if (key() == null) return "set the same " + KEY_VARIABLE + " here and on the main server.";
+        if (witness() == null) return "a standby needs a witness: set " + WITNESS_VARIABLE + " to the witness's address here and on the main server."
+            + " Without one, a network split between the two servers would leave both in charge.";
+        return null;
+    }
+
     static String trimSlash(String url) { return url.endsWith("/") ? url.substring(0, url.length() - 1) : url; }
 
     /** @return the term this computer last served the venue with, or 1 if it never took over */

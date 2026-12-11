@@ -60,6 +60,7 @@ public class SimulatedFeed implements CrowdFeed {
      * Counts stay between 0 and 110% of capacity. Holds the monitor's lock for the whole step.
      */
     public void tick(CrowdMonitor monitor) {
+        if (monitor.standingBy() != null) return;
         synchronized (monitor) {
             Area[] all = monitor.areaTree().inOrder().toArray(new Area[0]);
             if (all.length == 0) return;

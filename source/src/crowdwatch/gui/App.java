@@ -158,8 +158,9 @@ public class App {
     private static void standby(String[] args, boolean https) throws Exception {
         if (args.length < 4) { System.out.println("Usage: java -jar CrowdWatch.jar --standby <airport|stadium|umrah|file.venue> <port> <main-server-url> [control-key] [scout-key] [--https]"); return; }
         VenueProfile p = pick(args[1]);
+        String problem = crowdwatch.net.Standby.setupProblem();
+        if (problem != null) { System.out.println("ERROR: " + problem); System.exit(1); }
         String key = crowdwatch.net.Standby.key();
-        if (key == null) { System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " here and on the main server."); System.exit(1); }
         Database own = openDatabase(p.code);
         if (own == null) { System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar)."); System.exit(1); }
         if (!own.hasDataKey()) { System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set " + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key."); System.exit(1); }
@@ -172,7 +173,7 @@ public class App {
                 .witness(witness).serving(Integer.parseInt(args[2]), https);
             System.out.println("STANDBY for " + p.name + ": copying from " + args[3] + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change (and every " + crowdwatch.net.Standby.COPY_SECONDS
                 + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart)"
-                + (witness == null ? "." : " if the witness at " + witness + " agrees."));
+                + " if the witness at " + witness + " agrees.");
             boolean took = s.watch();
             System.setOut(out);
             System.setErr(err);
@@ -218,6 +219,8 @@ public class App {
         LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
         Database db = drill ? null : openDatabase(p.code);
         if (drill) System.out.println("DRILL: a training server with the sample data of " + p.name + " - nothing is saved and the real venue is not touched.");
+        // with a standby set up, nothing leaves this server until it knows it is in charge
+        if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
         m.addListener(new MonitorListener() { public void onAlert(crowdwatch.model.Alert a) { System.out.println(a); } });
         // radio relay: messages for units without an online device are printed for a radio operator
         m.addChannel(new ConsoleRelay(System.out, Clock.SYSTEM));
@@ -233,9 +236,6 @@ public class App {
             System.out.println("Server not started.");
             System.exit(1);
         }
-        Watchdog watchdog = new Watchdog(m);
-        watchdog.start();
-        crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds = crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
         crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(m, args.length > 3 ? args[3] : null, args.length > 4 ? args[4] : null, crowdwatch.net.ApiServer.RATE_LIMIT);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         api.setAccounts(accounts);
@@ -250,20 +250,25 @@ public class App {
             String witness = crowdwatch.net.Standby.witness();
             failover = new crowdwatch.net.Failover(api, crowdwatch.net.Standby.key(), p.code, witness, crowdwatch.net.Standby.holder(data, p.code), peer,
                 crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println);
-            if (witness == null) api.pause("checking who is in charge");
+            if (witness == null) {
+                System.out.println("WARNING: no witness is set (" + crowdwatch.net.Standby.WITNESS_VARIABLE + "), so a standby will not start for this venue.");
+                api.pause("checking who is in charge");
+            }
             if (failover.step().equals("stepped down")) {
                 System.out.println("Another server is in charge of " + p.name + "; this one starts as its standby.");
-                watchdog.stop();
-                crowdwatch.feed.Feeds.stopAll(feeds);
                 db.close();
                 System.setOut(out);
                 System.setErr(err);
                 return failover.peer();
             }
             if (witness == null) api.resume();
+            if (!api.paused()) m.takeCharge();
             System.out.println("Term " + term + ": a standby server can copy this venue with " + crowdwatch.net.Standby.KEY_VARIABLE + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change"
                 + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
         }
+        Watchdog watchdog = new Watchdog(m);
+        watchdog.start();
+        crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds = crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
         if (p.notifyUrl != null) {
             new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
             System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to " + java.net.URI.create(p.notifyUrl).getHost());

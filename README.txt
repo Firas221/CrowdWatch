@@ -17,16 +17,17 @@ Server:    program/run-server.bat        -> control room browsers open http://<t
            Requests without the control key: 50/s per address (-Dcrowdwatch.rateLimit=N).
 HTTPS:     add --https (or set CROWDWATCH_HTTPS=1 for run-server): uses crowdwatch-data/tls/server.p12 (-Dcrowdwatch.keystore=...,
            password in CROWDWATCH_KEYSTORE_PASSWORD) or makes a self-signed certificate (browsers warn once until trusted)
-Standby:   a second computer that takes over when the main server stops answering. Set the same CROWDWATCH_STANDBY_KEY on
-           both, copy the main server's crowdwatch-data/data.key to the second one, then run there
-           program/run-standby.bat http://<main>:8080 [venue] [port] [control-key] [scout-key] (or ./run-standby.sh).
-           It copies the venue within 2 s of each change and takes over after 3 checks 5 s apart get no answer; it never
-           takes over without a copy. Optional witness on a third computer (program/run-witness.bat, then
-           CROWDWATCH_WITNESS=http://<witness>:8090 on both servers) so the two never both take changes; set
-           CROWDWATCH_PEER on the main server to the standby's address so it rejoins as standby after a takeover;
-           program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
+Standby:   a second computer that takes over when the main server stops answering. Start the witness on a third computer
+           (program/run-witness.bat or ./run-witness.sh), set the same CROWDWATCH_STANDBY_KEY and
+           CROWDWATCH_WITNESS=http://<witness>:8090 on both servers, copy the main server's crowdwatch-data/data.key to
+           the second one, then run there program/run-standby.bat http://<main>:8080 [venue] [port] [control-key]
+           [scout-key] (or ./run-standby.sh). It copies the venue within 2 s of each change and takes over after 3 checks
+           5 s apart get no answer, only when the witness agrees; it never takes over without a copy, and refuses to start
+           without a witness, so the two never both take changes. A server that is not in charge runs no feeds,
+           automatic checks or outgoing messages. Set CROWDWATCH_PEER on the main server to the standby's address so it
+           rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 157 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 161 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')

@@ -1,6 +1,6 @@
 @echo off
 rem usage: run-standby.bat <main-server-url> [venue] [port] [control-key] [scout-key]
-rem Set the same CROWDWATCH_STANDBY_KEY here and on the main server, and copy its crowdwatch-data\data.key here first.
+rem Set the same CROWDWATCH_STANDBY_KEY and CROWDWATCH_WITNESS here and on the main server, and copy its crowdwatch-data\data.key here first.
 rem HTTPS: set CROWDWATCH_HTTPS=1 before running (see the guide, section on the standby server)
 cd /d "%~dp0"
 if "%~1"=="" (echo usage: run-standby.bat ^<main-server-url^> [venue] [port] [control-key] [scout-key] & exit /b 1)

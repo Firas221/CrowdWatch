@@ -74,6 +74,7 @@ public final class Notifier implements MonitorListener {
      * @return the number sent now
      */
     public int check(LocalDateTime now) {
+        if (m.standingBy() != null) return 0;
         LinkedList<Alert> due = new LinkedList<>();
         LocalDateTime seen = m.officerCheckInTime();
         synchronized (this) {

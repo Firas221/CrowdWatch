@@ -51,6 +51,7 @@ public class CsvFeed implements CrowdFeed {
      */
     public int apply(CrowdMonitor monitor, String csv) {
         int ok = 0;
+        if (monitor.standingBy() != null) { log.addLast("Not in charge (" + monitor.standingBy() + "): file not applied"); return 0; }
         String[] lines = csv.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();

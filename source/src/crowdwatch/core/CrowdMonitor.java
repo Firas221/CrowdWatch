@@ -104,6 +104,8 @@ public class CrowdMonitor {
     private final AVLTree<String, Integer> exitFlow = new AVLTree<>();
     // delivery channels for unit messages (radio gateway, console relay)
     private final LinkedList<UnitChannel> channels = new LinkedList<>();
+    // why this monitor is standing by (another server may be in charge), or null while it is in charge
+    private volatile String standingBy;
     // resolved incidents taken out of memory, waiting to be written to the archive table by the next save
     private LinkedList<Incident> pendingArchive = new LinkedList<>();
     // incidents archived since the venue was created
@@ -986,7 +988,7 @@ public class CrowdMonitor {
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text) {
         UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
         u.inbox.add(msg);
-        if (channels.isEmpty()) return;
+        if (channels.isEmpty() || standingBy != null) return;
         UnitChannel[] cs = channels.toArray(new UnitChannel[0]);
         events.post(() -> {
             for (UnitChannel c : cs) {
@@ -1009,21 +1011,47 @@ public class CrowdMonitor {
      */
     public synchronized void addChannel(UnitChannel c) {
         channels.addLast(c);
+        if (standingBy == null) resendOpenTasks(new UnitChannel[] { c });
+    }
+
+    // sends every open task that has not been acknowledged yet to the given channels
+    private void resendOpenTasks(UnitChannel[] cs) {
         for (Incident i : incidents.inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null) continue;
             Unit u = findUnit(i.unitId);
             if (u == null) continue;
             UnitMessage msg = new UnitMessage(now(), i.category == sos ? MessageKind.SOS : MessageKind.TASK, i.id, taskText(i, u));
             events.post(() -> {
-                try { c.deliver(u, msg); }
-                catch (Exception e) { deliveryFailed(c, u, msg, e); }
+                for (UnitChannel c : cs) {
+                    try { c.deliver(u, msg); }
+                    catch (Exception e) { deliveryFailed(c, u, msg, e); }
+                }
             });
         }
     }
 
+    /**
+     * Stands by while another server may be in charge: the automatic checks ({@link #tick}) stop,
+     * feeds drop their readings, and no message goes to the radio gateway, the signs or the
+     * notify address. Messages still reach the units' inboxes.
+     *
+     * @param why shown to feeds whose readings are dropped
+     */
+    public void standBy(String why) { standingBy = why == null ? "standing by" : why; }
+
+    /** Takes charge again after {@link #standBy}: every open task not yet acknowledged is sent to the channels again. */
+    public synchronized void takeCharge() {
+        if (standingBy == null) return;
+        standingBy = null;
+        if (!channels.isEmpty()) resendOpenTasks(channels.toArray(new UnitChannel[0]));
+    }
+
+    /** @return why this monitor is standing by, or null while it is in charge */
+    public String standingBy() { return standingBy; }
+
     /** Hands a public message (signs, PA) to every delivery channel, on the event thread. */
     void announceToChannels(String text) {
-        if (channels.isEmpty()) return;
+        if (channels.isEmpty() || standingBy != null) return;
         UnitChannel[] cs = channels.toArray(new UnitChannel[0]);
         events.post(() -> {
             for (UnitChannel c : cs) {
@@ -1485,7 +1513,7 @@ public class CrowdMonitor {
      * @return short text listing what was done (empty if nothing), for logs and tests
      */
     public synchronized String tick() {
-        if (venue == null) return "";
+        if (venue == null || standingBy != null) return "";
         LocalDateTime t = now();
         records.sample(t);
         StringBuilder done = new StringBuilder();
