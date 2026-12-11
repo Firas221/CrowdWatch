@@ -52,6 +52,9 @@ public class ApiServer {
     // the venue's database (reports, replay, data-protection search) and the data folder (photos, sites, venue edits)
     private volatile crowdwatch.db.Database database;
     private volatile java.nio.file.Path dataFolder;
+    private volatile byte[] standbyKey;
+    private volatile java.nio.file.Path standbyAccounts;
+    private volatile java.time.LocalDateTime standbySince, standbyCopied;
     // true when this server runs a drill (training, nothing saved)
     private volatile boolean drill;
     private final ApiExtras extras;
@@ -140,6 +143,16 @@ public class ApiServer {
 
     java.nio.file.Path dataFolder() { return dataFolder; }
 
+    /**
+     * Lets a standby server fetch copies of the venue with this key (see {@link Standby}); the copy
+     * includes the accounts file. Needs the database and the data folder.
+     */
+    public void setStandby(String key, java.nio.file.Path accountsFile) {
+        standbyKey = key == null || key.isBlank() ? null : key.getBytes(StandardCharsets.UTF_8);
+        standbyAccounts = accountsFile;
+        standbySince = m.now();
+    }
+
     /** Marks this server as a drill: every console shows that it is training, not the real venue. */
     public void setDrill(boolean on) { drill = on; }
 
@@ -225,6 +238,7 @@ public class ApiServer {
             boolean open = apiKey == null && (acc == null || !acc.hasUsers());
             boolean control = open || (apiKey != null && apiKey.equals(given));
             if (!control && limiter.tooMany(ex.getRemoteAddress().getAddress().getHostAddress())) { send(ex, 429, type, err("too many requests, slow down")); return; }
+            if (endpoint.equals("GET /api/standby/copy")) { standbyCopy(ex); return; }
             Accounts.Who who = control ? SYSTEM : identify(acc, ex, given);
             extras.requests.incrementAndGet();
             if (endpoint.equals("GET /metrics")) {
@@ -739,9 +753,42 @@ public class ApiServer {
             if (m.evacuationZone() != null) problems.addLast("evacuation in progress");
             java.time.LocalDateTime saved = m.lastSaved();
             if (saved != null && java.time.Duration.between(saved, m.now()).toMinutes() >= 5) { fail = true; problems.addLast("not saved for " + java.time.Duration.between(saved, m.now()).toMinutes() + " min"); }
+            java.time.LocalDateTime copied = standbyCopied != null ? standbyCopied : standbySince;
+            if (standbyKey != null && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS) problems.addLast("standby has no recent copy");
         }
         return "{\"status\":" + str(fail ? "fail" : problems.isEmpty() ? "ok" : "degraded") + ",\"problems\":" + list(problems)
-            + ",\"time\":" + str(m.now().withNano(0).toString()) + ",\"lastSaved\":" + str(m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString()) + "}";
+            + ",\"time\":" + str(m.now().withNano(0).toString()) + ",\"lastSaved\":" + str(m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString())
+            + (standbyKey == null ? "" : ",\"standbyCopied\":" + str(standbyCopied == null ? null : standbyCopied.withNano(0).toString())) + "}";
+    }
+
+    /**
+     * GET /api/standby/copy: saves the venue and sends a copy of its database and accounts as a zip,
+     * only to a caller with the standby key. 404 if no standby key is set, 401 for a wrong key, 503
+     * if the copy could not be made.
+     */
+    private void standbyCopy(HttpExchange ex) throws IOException {
+        byte[] k = standbyKey;
+        crowdwatch.db.Database db = database;
+        if (k == null || db == null || dataFolder == null) { send(ex, 404, "application/json", err("no standby is set up on this server")); return; }
+        String given = header(ex, Standby.HEADER);
+        if (given == null || !java.security.MessageDigest.isEqual(k, given.getBytes(StandardCharsets.UTF_8))) { send(ex, 401, "application/json", err("missing or wrong standby key")); return; }
+        java.nio.file.Path tmp = null;
+        try {
+            try { tmp = Standby.prepare(db, m, dataFolder); }
+            catch (Exception e) { send(ex, 503, "application/json", err("copy failed: " + crowdwatch.db.Database.explain(e))); return; }
+            ex.getResponseHeaders().set("Content-Type", "application/zip");
+            ex.sendResponseHeaders(200, 0);
+            OutputStream o = ex.getResponseBody();
+            try { Standby.write(tmp, db, standbyAccounts, o); }
+            catch (RuntimeException e) { throw new IOException(e); }
+            Standby.delete(tmp);
+            tmp = null;
+            standbyCopied = m.now();
+            o.close();
+        } finally {
+            Standby.delete(tmp);
+            ex.close();
+        }
     }
 
     /** @return JSON for the control room: automation, officer, incidents awaiting review, evacuation and its plan */

@@ -14,10 +14,11 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Users | `program/add-user.bat <name> <ROLE>` or `./add-user.sh` (roles OPERATOR, OFFICER, ADMIN; the first should be ADMIN) |
 | Server and web console | `program/run-server.bat` or `program/run-server.sh`, then open `http://<this-pc>:8080/` and sign in |
 | HTTPS | add `--https`, or set `CROWDWATCH_HTTPS=1` before `run-server` |
+| Standby server | set the same `CROWDWATCH_STANDBY_KEY` on both computers, copy the main server's `crowdwatch-data/data.key` to the second one, then `program/run-standby.bat http://<main>:8080` or `./run-standby.sh http://<main>:8080` there |
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
-| Tests (141 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (145 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 17+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
@@ -38,6 +39,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 - Automation: automatic dispatch, officer supervision, task acknowledgement, SOS, evacuation proposals and plans, reinforcement of crowded areas, sensor checks, lost persons, shifts and handover reports, public messages that need officer approval, and a count check against the gates.
 - Venue layouts: a drawing, area positions or outlines, exit flows, corridor capacities, lifts and fire zones. All sample venues include one; the Umrah layout is a schematic of the real mosques with estimated figures, not official data.
 - Apache Derby persistence with archive tables and daily backups.
+- A standby server on a second computer keeps a copy of the venue every 30 seconds and takes over when the main server stops answering.
 
 ## Folders
 
