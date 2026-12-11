@@ -1474,13 +1474,14 @@ public class TestRunner {
                 + ", no code: " + (noCode.needCode && noCode.token == null ? "asked" : "?") + ", wrong code: " + (wrongCode.token == null ? "refused" : "accepted")
                 + ", right code: " + (rightCode.token != null ? "signed in" : "refused"));
 
-        String sTok = acc3.login("sara", "Sara-pass-1", nt);
+        LocalDateTime sNow = LocalDateTime.now();
+        String sTok = acc3.login("sara", "Sara-pass-1", sNow);
         String fileN = java.nio.file.Files.readString(acc3File);
         crowdwatch.net.Accounts afterRestart = new crowdwatch.net.Accounts(acc3File);
-        crowdwatch.net.Accounts.Who still = afterRestart.session(sTok, nt.plusHours(1));
+        crowdwatch.net.Accounts.Who still = afterRestart.session(sTok, sNow.plusHours(1));
         afterRestart.logout(sTok);
         crowdwatch.net.Accounts afterLogout = new crowdwatch.net.Accounts(acc3File);
-        crowdwatch.net.Accounts.Who gone = afterLogout.session(sTok, nt.plusHours(1));
+        crowdwatch.net.Accounts.Who gone = afterLogout.session(sTok, sNow.plusHours(1));
         String perms;
         try { perms = java.nio.file.attribute.PosixFilePermissions.toString(java.nio.file.Files.getPosixFilePermissions(acc3File)); } catch (UnsupportedOperationException e) { perms = "rw-------"; }
         check("Saved sessions: a sign-in survives a restart of the server, signing out ends it for good; the file holds only a hash of the token and only its owner can read it",
