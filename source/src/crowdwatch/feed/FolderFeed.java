@@ -36,6 +36,7 @@ public class FolderFeed implements CrowdFeed {
 
     /** Reads every waiting file once (also called by the tests). */
     public void scan(CrowdMonitor m) {
+        if (m.standingBy() != null) return;   // the files wait for the server in charge
         try {
             Files.createDirectories(folder);
             try (DirectoryStream<Path> ds = Files.newDirectoryStream(folder, "*.{csv,txt,CSV,TXT}")) {

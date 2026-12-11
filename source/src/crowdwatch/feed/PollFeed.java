@@ -39,6 +39,7 @@ public class PollFeed implements CrowdFeed {
 
     /** Asks once and applies the reply (also called by the tests). */
     public void pollOnce(CrowdMonitor m) {
+        if (m.standingBy() != null) return;
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10));
             if (token != null) b.header("Authorization", "Bearer " + token);

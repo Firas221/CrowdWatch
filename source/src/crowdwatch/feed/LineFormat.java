@@ -29,6 +29,8 @@ public final class LineFormat {
     public static String apply(CrowdMonitor m, String raw, Source fallback) {
         String line = raw == null ? "" : raw.trim();
         if (line.isEmpty() || line.startsWith("#") || line.toLowerCase().startsWith("area")) return null;
+        String by = m.standingBy();
+        if (by != null) return "not in charge (" + by + "): reading dropped";
         String[] f = line.split("\\s*[,;\\t]\\s*|\\s+");
         try {
             Result r;

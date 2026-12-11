@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 710 ms, longest sensor wait during the save 37 ms
+    alerts kept 1000, save took 702 ms, longest sensor wait during the save 24 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@37b04a2a -> [Ljava.lang.String;@3b910a4b -> [Ljava.lang.String;@2ae92511 -> [Ljava.lang.String;@582ce329 -> [Ljava.lang.String;@6df8131c]
+    [[Ljava.lang.String;@5e888fba -> [Ljava.lang.String;@3d2af8d7 -> [Ljava.lang.String;@22071f0 -> [Ljava.lang.String;@2fedf25b -> [Ljava.lang.String;@35825d43]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -958,5 +958,27 @@ TC-157  A lost phone: an administrator resets the officer's two-step sign-in and
   Actual:   reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only
   Result:   PASS
 
+PART U - A SERVER THAT IS NOT IN CHARGE STAYS QUIET
+
+TC-158  While changes are paused the venue stands by: no automatic checks, sensor readings dropped, nothing to the radio or the signs; back in charge, the open task goes out and the checks run again; stepping down stands by for good
+  Expected: paused: changes paused, checks none, reading dropped, occupancy kept, radio []; in charge: [A03 TASK], checks run, reading applied; stepped down: stepped down
+  Actual:   paused: changes paused, checks none, reading dropped, occupancy kept, radio []; in charge: [A03 TASK], checks run, reading applied; stepped down: stepped down
+  Result:   PASS
+
+TC-159  A folder feed leaves its files for the server in charge while paused, and a CSV import is refused; once in charge the file is read
+  Expected: paused: file waits, CSV 0 lines; in charge: file done, GATE-B 640
+  Actual:   paused: file waits, CSV 0 lines; in charge: file done, GATE-B 640
+  Result:   PASS
+
+TC-160  Alerts to the duty officer's phone wait while the server is not in charge, then go out once it is
+  Expected: paused: 0 sent, in charge: 1 sent, gateway got 1
+  Actual:   paused: 0 sent, in charge: 1 sent, gateway got 1
+  Result:   PASS
+
+TC-161  A standby refuses to start without a witness, so a network split cannot leave two servers in charge
+  Expected: no witness: refused, with witness: starts
+  Actual:   no witness: refused, with witness: starts
+  Result:   PASS
+
 =====================================
-TOTAL: 157 passed, 0 failed
+TOTAL: 161 passed, 0 failed

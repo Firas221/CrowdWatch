@@ -201,18 +201,22 @@ public class ApiServer {
     public String standbyPeer() { return standbyPeer; }
 
     /** Refuses changes until {@link #resume}; signing in and reading go on. */
-    public void pause(String why) { pausedBy = why; }
+    public void pause(String why) { pausedBy = why; sync(); }
 
     /** Takes changes again after {@link #pause}. */
-    public void resume() { pausedBy = null; }
+    public void resume() { pausedBy = null; sync(); }
 
     /** Refuses changes for good: another server is in charge. */
     public void stepDown(String why, String to) {
         pausedBy = why;
         if (to != null) standbyPeer = to;
         steppedDown = true;
+        sync();
         changed();
     }
+
+    // the venue's own checks, feeds and outgoing messages run only while this server takes changes
+    private void sync() { if (paused()) m.standBy(role()); else m.takeCharge(); }
 
     // "main", "changes paused", "handing over" or "stepped down"
     private String role() { return steppedDown ? "stepped down" : handingOver ? "handing over" : pausedBy != null ? "changes paused" : "main"; }
@@ -864,8 +868,9 @@ public class ApiServer {
                 if (steppedDown) { send(ex, 409, "application/json", err("this server already stepped down")); return; }
                 if (standbyPeer == null) { send(ex, 409, "application/json", err("no standby is connected to take over")); return; }
                 handingOver = true;
+                sync();
                 try { database.save(m); }
-                catch (Exception e) { handingOver = false; send(ex, 503, "application/json", err("save failed, not handing over: " + crowdwatch.db.Database.explain(e))); return; }
+                catch (Exception e) { handingOver = false; sync(); send(ex, 503, "application/json", err("save failed, not handing over: " + crowdwatch.db.Database.explain(e))); return; }
                 changed();
                 send(ex, 200, "application/json", "{\"ok\":true,\"message\":" + str("changes paused; the standby at " + standbyPeer + " takes over with term " + (term + 1)) + "}");
             }

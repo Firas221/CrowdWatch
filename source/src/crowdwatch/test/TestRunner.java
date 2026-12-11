@@ -2283,6 +2283,91 @@ public class TestRunner {
                 + ", none: admin " + (tsNone.login("admin", "Admin-pass-1", null, tsT).setUpOnly ? "set-up only" : "full")
                 + ", all roles: operator " + (tsAll.login("omar", "Omar-pass-1", null, tsT).setUpOnly ? "set-up only" : "full"));
 
+        System.out.println("PART U - A SERVER THAT IS NOT IN CHARGE STAYS QUIET\n");
+        CrowdMonitor sq = venue("airport");
+        LinkedList<String> sqGot = new LinkedList<>();
+        sq.addChannel(new UnitChannel() {
+            public String name() { return "test radio"; }
+            public void deliver(Unit u, UnitMessage msg) { sqGot.addLast(u.id + " " + msg.kind); }
+            public void announce(String text) { sqGot.addLast("signs"); }
+        });
+        crowdwatch.net.ApiServer sqApi = new crowdwatch.net.ApiServer(sq, "ctl-q", null, 0);
+        sqApi.pause("cut off from the witness");
+        String sqWhy = sq.standingBy();
+        sq.officerCheckIn("Officer Sara");
+        sq.reportIncident("MEDICAL", "GATE-A", "Fainted", "", null);
+        sq.announce("Gate A is closed", "Officer Sara");
+        later(90);
+        String sqTick = sq.tick();
+        int sqOccBefore = sq.findArea("GATE-A").occupancy;
+        String sqLine = crowdwatch.feed.LineFormat.apply(sq, "GATE-A," + (sqOccBefore + 37), Source.SENSOR);
+        int sqOcc = sq.findArea("GATE-A").occupancy;
+        sq.awaitListeners(2000);
+        String sqQuiet = sqGot.toString();
+        sqApi.resume();
+        sq.awaitListeners(2000);
+        String sqBack = sqGot.toString();
+        String sqTick2 = sq.tick();
+        String sqLine2 = crowdwatch.feed.LineFormat.apply(sq, "GATE-A,900", Source.SENSOR);
+        sqApi.stepDown("the server at http://10.0.0.2:8080 is in charge with term 2", null);
+        check("While changes are paused the venue stands by: no automatic checks, sensor readings dropped, nothing to the radio or the signs; back in charge, the open task goes out and the checks run again; stepping down stands by for good",
+            "paused: changes paused, checks none, reading dropped, occupancy kept, radio []; in charge: [A03 TASK], checks run, reading applied; stepped down: stepped down",
+            "paused: " + sqWhy + ", checks " + (sqTick.isEmpty() ? "none" : sqTick) + ", reading " + (sqLine != null && sqLine.contains("not in charge") ? "dropped" : "applied")
+                + ", occupancy " + (sqOcc == sqOccBefore ? "kept" : "changed") + ", radio " + sqQuiet + "; in charge: " + sqBack + ", checks " + (sqTick2.isEmpty() ? "none" : "run")
+                + ", reading " + (sqLine2 == null ? "applied" : sqLine2) + "; stepped down: " + sq.standingBy());
+
+        java.nio.file.Path sqFolder = java.nio.file.Path.of("build", "test-feed-standby");
+        deleteTree(sqFolder.toFile());
+        java.nio.file.Files.createDirectories(sqFolder);
+        java.nio.file.Files.writeString(sqFolder.resolve("counts.csv"), "GATE-B,640\n");
+        CrowdMonitor fq = venue("airport");
+        crowdwatch.net.ApiServer fdApi = new crowdwatch.net.ApiServer(fq, "ctl-f", null, 0);
+        crowdwatch.feed.FolderFeed fdFeed = new crowdwatch.feed.FolderFeed(sqFolder, 5);
+        fdApi.pause("handing over");
+        fdFeed.scan(fq);
+        boolean fdWaits = java.nio.file.Files.exists(sqFolder.resolve("counts.csv"));
+        CsvFeed fdCsv = new CsvFeed(sqFolder.resolve("none.csv"));
+        int fdCsvApplied = fdCsv.apply(fq, "GATE-B,700\n");
+        fdApi.resume();
+        fdFeed.scan(fq);
+        check("A folder feed leaves its files for the server in charge while paused, and a CSV import is refused; once in charge the file is read",
+            "paused: file waits, CSV 0 lines; in charge: file done, GATE-B 640",
+            "paused: file " + (fdWaits ? "waits" : "taken") + ", CSV " + fdCsvApplied + " lines; in charge: file " + (java.nio.file.Files.exists(sqFolder.resolve("done").resolve("counts.csv")) ? "done" : "not done")
+                + ", GATE-B " + fq.findArea("GATE-B").occupancy);
+
+        com.sun.net.httpserver.HttpServer sqGw = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+        crowdwatch.ds.LinkedList<String> sqSent = new crowdwatch.ds.LinkedList<>();
+        sqGw.createContext("/notify", ex -> { sqSent.addLast(new String(ex.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)); ex.sendResponseHeaders(204, -1); ex.close(); });
+        sqGw.start();
+        CrowdMonitor sn = venue("airport");
+        sn.officerCheckIn("Officer Sara");
+        crowdwatch.core.Notifier snNf = new crowdwatch.core.Notifier(sn, "http://127.0.0.1:" + sqGw.getAddress().getPort() + "/notify", 3);
+        sn.addListener(snNf);
+        crowdwatch.net.ApiServer snApi = new crowdwatch.net.ApiServer(sn, "ctl-n", null, 0);
+        sn.sos("GATE-B", null, "person collapsed");
+        sn.awaitListeners(2000);
+        snApi.pause("cut off from the witness");
+        later(5);
+        int snPaused = snNf.check(time);
+        snApi.resume();
+        int snBack = snNf.check(time);
+        sqGw.stop(0);
+        check("Alerts to the duty officer's phone wait while the server is not in charge, then go out once it is",
+            "paused: 0 sent, in charge: 1 sent, gateway got 1",
+            "paused: " + snPaused + " sent, in charge: " + snBack + " sent, gateway got " + sqSent.size());
+
+        String wKeyBefore = System.getProperty(crowdwatch.net.Standby.KEY_PROPERTY), wBefore = System.getProperty(crowdwatch.net.Standby.WITNESS_PROPERTY);
+        System.setProperty(crowdwatch.net.Standby.KEY_PROPERTY, "sb-key");
+        System.clearProperty(crowdwatch.net.Standby.WITNESS_PROPERTY);
+        String wNone = crowdwatch.net.Standby.setupProblem();
+        System.setProperty(crowdwatch.net.Standby.WITNESS_PROPERTY, "http://127.0.0.1:8090");
+        String wSet = crowdwatch.net.Standby.setupProblem();
+        if (wKeyBefore == null) System.clearProperty(crowdwatch.net.Standby.KEY_PROPERTY); else System.setProperty(crowdwatch.net.Standby.KEY_PROPERTY, wKeyBefore);
+        if (wBefore == null) System.clearProperty(crowdwatch.net.Standby.WITNESS_PROPERTY); else System.setProperty(crowdwatch.net.Standby.WITNESS_PROPERTY, wBefore);
+        check("A standby refuses to start without a witness, so a network split cannot leave two servers in charge",
+            "no witness: refused, with witness: starts",
+            "no witness: " + (wNone != null && wNone.startsWith("a standby needs a witness") ? "refused" : "starts: " + wNone) + ", with witness: " + (wSet == null ? "starts" : "refused: " + wSet));
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
