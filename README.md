@@ -11,7 +11,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | What | How |
 |---|---|
 | Desktop console (JavaFX) | `program/run.bat` or `program/run.sh`, then choose Airport, Stadium, Umrah or a `.venue` file |
-| Users | `program/add-user.bat <name> <ROLE>` or `./add-user.sh` (roles OPERATOR, OFFICER, ADMIN; the first should be ADMIN) |
+| Users | `program/add-user.bat <name> <ROLE>` or `./add-user.sh` (roles OPERATOR, OFFICER, ADMIN; the first should be ADMIN; `<name> reset-two-step` clears a lost authenticator app) |
 | Server and web console | `program/run-server.bat` or `program/run-server.sh`, then open `http://<this-pc>:8080/` and sign in |
 | HTTPS | add `--https`, or set `CROWDWATCH_HTTPS=1` before `run-server` |
 | Standby server | set the same `CROWDWATCH_STANDBY_KEY` on both computers, copy the main server's `crowdwatch-data/data.key` to the second one, then `program/run-standby.bat http://<main>:8080` or `./run-standby.sh http://<main>:8080` there |
@@ -20,7 +20,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
-| Tests (154 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (157 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 17+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
@@ -28,7 +28,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 
 - Hand-written data structures: AVL trees, queues, linked lists, circular buffers, a min-heap, a graph with Dijkstra, merge sort.
 - Two consoles (JavaFX desktop and web), a scout phone page and a JSON API.
-- Security: personal logins with three roles in the web console, the plain dashboard and the desktop console; optional two-step sign-in with an authenticator app; PBKDF2 password hashes, lock after wrong passwords, sign-ins kept over a restart; a device code per scout phone that works only for its unit; officer approval for restricted areas; an audit log of every change (database and daily file); built-in HTTPS; control and scout keys for other systems, sent in a header (never in the address) and compared in constant time; pages that other sites cannot frame.
+- Security: personal logins with three roles in the web console, the plain dashboard and the desktop console; two-step sign-in with an authenticator app, required for officers and administrators; PBKDF2 password hashes, lock after wrong passwords, sign-ins kept over a restart; a device code per scout phone that works only for its unit; officer approval for restricted areas; an audit log of every change (database and daily file); built-in HTTPS; control and scout keys for other systems, sent in a header (never in the address) and compared in constant time; pages that other sites cannot frame.
 - Personal data: incident details and contacts encrypted in the database (AES-256-GCM), erased from archived incidents after 30 days; daily backups (database and users) optionally copied to a second folder, and a restore command.
 - Sensors: `feed:` lines connect counting systems by folder, web address (text or JSON) or TCP socket, besides the JSON API.
 - Crowd density: with an area's floor area the level also follows people per square metre (dangerous from 4 per m²).

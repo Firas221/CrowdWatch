@@ -1690,6 +1690,10 @@ public class FxApp extends Application {
             Platform.runLater(user.getText().isEmpty() ? user::requestFocus : pw::requestFocus);
             if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
             crowdwatch.net.Accounts.Who w = accounts.verify(user.getText().trim(), pw.getText(), code.isVisible() ? code.getText().trim() : null, m.now(), action);
+            if (w != null && w.setUpOnly) {
+                String confirmed = setUpTwoStep(w.name);
+                return confirmed == null ? null : accounts.verify(w.name, pw.getText(), confirmed, m.now(), action);
+            }
             if (w != null) return w;
             crowdwatch.net.Accounts.User u = accounts.user(user.getText().trim());
             if (u != null && u.twoStep() && !code.isVisible()) {
@@ -1697,6 +1701,42 @@ public class FxApp extends Application {
                 msg.setText("Enter the code from your authenticator app.");
             } else msg.setText("Wrong user name, password or code, or the account is locked.");
             pw.clear();
+        }
+    }
+
+    /**
+     * Sets up the two-step sign-in that the user's role requires: shows the key for the
+     * authenticator app and asks for the code it shows.
+     *
+     * @return the code that switched it on, or null if cancelled
+     */
+    private String setUpTwoStep(String name) {
+        String secret = accounts.startTwoStep(name);
+        TextField key = new TextField(secret);
+        key.setEditable(false);
+        TextField link = new TextField(crowdwatch.net.Accounts.twoStepLink(name, secret));
+        link.setEditable(false);
+        TextField code = new TextField();
+        Label msg = new Label("Your role needs two-step sign-in. Add CrowdWatch to an authenticator app with this key, then enter the code it shows.");
+        msg.setWrapText(true);
+        msg.setMaxWidth(420);
+        while (true) {
+            GridPane g = new GridPane();
+            g.setHgap(8); g.setVgap(8);
+            g.addRow(0, new Label("Key"), key);
+            g.addRow(1, new Label("Link"), link);
+            g.addRow(2, new Label("Code from the app"), code);
+            Dialog<ButtonType> d = new Dialog<>();
+            d.setTitle("Set up two-step sign-in for " + name);
+            d.getDialogPane().setContent(new VBox(10, msg, g));
+            d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+            Platform.runLater(code::requestFocus);
+            if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
+            String c = code.getText().trim();
+            String r = accounts.confirmTwoStep(name, c, m.now());
+            if (r == null) return c;
+            msg.setText(r);
+            code.clear();
         }
     }
 

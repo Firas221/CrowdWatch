@@ -704,13 +704,15 @@
       + (S.token ? '<div class="sub">Signed in as ' + esc(S.officer) + ' <span class="role-tag">' + esc(S.role) + '</span></div>' : '')
       + '<div class="sub">Every change made here or on the network is recorded with the name of the person who made it.</div>';
     if (S.token) {
-      h += '<h2>Two-step sign-in</h2>' + (S.me && S.me.twoStep
+      h += '<h2>Two-step sign-in</h2>' + (S.me && S.me.twoStep && S.me.twoStepRequired
+        ? '<div class="sub">On, and required for your role: signing in also needs the code from your authenticator app. If the phone is lost, an administrator can reset it.</div>'
+        : S.me && S.me.twoStep
         ? '<div class="sub">On: signing in also needs the code from your authenticator app.</div><form class="form" data-form="twostepoff"><div class="inline"><label>Current code<input id="tsOff" inputmode="numeric" maxlength="6"></label><button class="btn">Switch off</button></div></form>'
         : S.twoStep
           ? '<div class="sub">Add CrowdWatch to an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis ...) with this key, or open the link on the phone, then enter the code the app shows.</div>'
             + '<div><span class="code-big">' + esc(S.twoStep.secret.replace(/(.{4})/g, '$1 ').trim()) + '</span></div><div class="sub"><a href="' + esc(S.twoStep.link) + '">Open in the authenticator app</a></div>'
             + '<form class="form" data-form="twostepok"><div class="inline"><label>Code from the app<input id="tsCode" inputmode="numeric" maxlength="6" data-keep></label><button class="btn-primary">Switch on</button></div></form>'
-          : '<div class="sub">Off. With it on, signing in needs a 6-digit code from an app on your phone as well as the password, so a stolen password is not enough. Recommended for administrators.</div>'
+          : '<div class="sub">Off. With it on, signing in needs a 6-digit code from an app on your phone as well as the password, so a stolen password is not enough. Required for officers and administrators.</div>'
             + '<div class="actions"><button class="btn" data-act="twostep">Set up two-step sign-in</button></div>');
     }
     if (can('OFFICER')) {
@@ -725,7 +727,7 @@
     }
     if (can('ADMIN') && S.logins !== null) {
       h += '<h2>Users</h2>' + (S.users ? '<div class="tbl-wrap"><table><thead><tr><th>User name</th><th>Role</th><th>Can sign in</th><th>Two-step</th></tr></thead><tbody>' + S.users.map(function (u) {
-          return '<tr><td class="mono">' + esc(u.name) + (u.directory ? ' <span class="pill k-NORMAL">directory</span>' : '') + '</td><td>' + esc(u.role) + (u.role === 'ADMIN' && !u.twoStep ? ' <span class="pill k-MODERATE">no two-step</span>' : '') + '</td><td>' + (u.active ? 'OK' : '-') + '</td><td>' + (u.twoStep ? 'on' : '-') + '</td></tr>';
+          return '<tr><td class="mono">' + esc(u.name) + (u.directory ? ' <span class="pill k-NORMAL">directory</span>' : '') + '</td><td>' + esc(u.role) + (u.role !== 'OPERATOR' && !u.twoStep ? ' <span class="pill k-MODERATE">two-step not set up</span>' : '') + '</td><td>' + (u.active ? 'OK' : '-') + '</td><td>' + (u.twoStep ? 'on' : '-') + '</td></tr>';
         }).join('') + '</tbody></table></div>' : '')
         + '<form class="form" data-form="user"><div class="inline"><label>User name<input id="uName" data-keep required autocapitalize="none"></label>'
         + '<label>Role<select id="uRole" data-keep>' + ['OPERATOR', 'OFFICER', 'ADMIN'].map(function (r) { return '<option value="' + r + '">' + r + '</option>'; }).join('') + '</select></label></div>'
@@ -957,6 +959,7 @@
       case 'area': areaDialog(arg); break;
       case 'adj': var c = $('fCount'); c.value = Math.max(0, (parseInt(c.value, 10) || 0) + parseInt(arg, 10)); break;
       case 'close': closeModal(); break;
+      case 'tscancel': api('/api/logout', {}).catch(function () { }); closeModal(); logout(); break;
       case 'inc': select(parseInt(arg, 10)); break;
       case 'unsel': S.sel = null; S.detail = null; render(); break;
       case 'incf': S.incFilter = arg; render(); break;
@@ -1062,6 +1065,8 @@
         if (S.venue.areas.indexOf(nid) >= 0 || S.ed.added.some(function (a) { return a.id === nid; })) { toast('There is already an area ' + nid + '.', 'bad'); break; }
         S.ed.added.push({ id: nid, name: v('edName'), sector: v('edSector'), type: v('edType') || 'HALL', capacity: v('edCap'), size: v('edSize') });
         S.ed.pos[nid] = [S.layout.w / 2 - 80, S.layout.h / 2 - 50, 160, 100]; S.ed.sel = nid; render(); break;
+      case 'tssetup':
+        api('/api/twostep/confirm', { code: v('tsSetCode') }).then(function (r) { toast(r.message, r.ok ? 'good' : 'bad'); if (r.ok) { closeModal(); welcome(); } }).catch(fail); break;
       case 'pwreset':
         fetch('/api/password/reset', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: v('rsUser'), code: v('rsCode'), password: $('rsPass').value }).toString() })
           .then(function (r) { return r.json(); }).then(function (r) { toast(r.message, r.ok ? 'good' : 'bad'); if (r.ok) closeModal(); }).catch(fail); break;
@@ -1100,6 +1105,22 @@
   }
 
   // ---------- sign in ----------
+  // officers check in on signing in; operators do not supervise
+  function welcome() {
+    (can('OFFICER') ? api('/api/checkin', {}) : Promise.resolve({ ok: true, message: 'Signed in as ' + S.officer + ' (' + S.role + ')' })).then(function (c) { start(); toast(c.message, c.ok ? 'good' : 'bad'); });
+  }
+  // the role needs two-step sign-in, and nothing else works until it is set up
+  function twoStepSetUp() {
+    api('/api/twostep/start', {}).then(function (r) {
+      if (!r.ok) { logout(r.message); return; }
+      $('app').hidden = false; $('login').hidden = true;
+      modal('blue', 'Set up two-step sign-in', 'Your role needs a code from an authenticator app as well as the password',
+        '<div class="sub">Add CrowdWatch to an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis ...) with this key, or open the link on the phone, then enter the code the app shows.</div>'
+        + '<div><span class="code-big">' + esc(r.secret.replace(/(.{4})/g, '$1 ').trim()) + '</span></div><div class="sub"><a href="' + esc(r.link) + '">Open in the authenticator app</a></div>'
+        + '<form class="form" data-form="tssetup"><label>Code from the app<input id="tsSetCode" inputmode="numeric" maxlength="6" required></label>'
+        + '<div class="dialog-foot"><button type="button" class="btn" data-act="tscancel">Sign out</button><button class="btn-primary">Switch on</button></div></form>');
+    }).catch(function (err) { logout(err.message); });
+  }
   function start() {
     $('login').hidden = true; $('app').hidden = false;
     Promise.all([loadUsers(), loadMe()]).then(poll);
@@ -1144,8 +1165,7 @@
         $('lgPass').value = ''; $('lgCode').value = ''; $('lgCodeBox').hidden = true;
         S.token = r.token; S.role = r.role; S.officer = r.name; S.key = '';
         store.set('token', S.token); store.set('role', S.role); store.set('officer', S.officer); store.set('key', null);
-        // officers check in on signing in; operators do not supervise
-        (can('OFFICER') ? api('/api/checkin', {}) : Promise.resolve({ ok: true, message: 'Signed in as ' + r.name + ' (' + r.role + ')' })).then(function (c) { start(); toast(c.message, c.ok ? 'good' : 'bad'); });
+        if (r.twoStepSetUp) twoStepSetUp(); else welcome();
       }).catch(function (err) { $('lgErr').textContent = err.message || 'The server cannot be reached.'; });
       return;
     }
@@ -1165,7 +1185,7 @@
     S.logins = !!me.logins;
     if (me.signedIn && (S.token || S.officer)) {
       if (S.token) { S.role = me.role; S.officer = me.name; }
-      start();
+      if (me.twoStepSetUp) twoStepSetUp(); else start();
     } else logout();
   }).catch(function () { logout('The server cannot be reached.'); });
 })();

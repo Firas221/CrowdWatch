@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 774 ms, longest sensor wait during the save 27 ms
+    alerts kept 1000, save took 710 ms, longest sensor wait during the save 37 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@22071f0 -> [Ljava.lang.String;@2fedf25b -> [Ljava.lang.String;@35825d43 -> [Ljava.lang.String;@5f84e764 -> [Ljava.lang.String;@5eaab295]
+    [[Ljava.lang.String;@37b04a2a -> [Ljava.lang.String;@3b910a4b -> [Ljava.lang.String;@2ae92511 -> [Ljava.lang.String;@582ce329 -> [Ljava.lang.String;@6df8131c]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -941,5 +941,22 @@ TC-154  Device codes are kept only as SHA-256 in the accounts file, like sign-in
   Actual:   no plain code in the file, works, old code works, old code hashed
   Result:   PASS
 
+PART T - TWO-STEP SIGN-IN REQUIRED FOR OFFICERS AND ADMINISTRATORS
+
+TC-155  Two-step sign-in is required for officers and administrators: with the right password but no authenticator app they get a session that can only set it up; once it is on, the same session gets its full rights and the next sign-in needs the code; operators are not affected
+  Expected: admin set-up only, omar full, sara at the desk set-up only, required: sara yes omar no, switched on, then full rights, next sign-in needs the code
+  Actual:   admin set-up only, omar full, sara at the desk set-up only, required: sara yes omar no, switched on, then full rights, next sign-in needs the code
+  Result:   PASS
+
+TC-156  On the server an officer without two-step sign-in can only see who they are and set it up; after confirming the code the same session works; it cannot be switched off for the role; an operator signs in as before; the plain dashboard sends such an officer to the web console
+  Expected: login 200 set-up, me set-up, areas 403 with reason, change 403, start 200, confirm 200, then areas 200, switch off refused, operator areas 200, plain dashboard: no cookie, message
+  Actual:   login 200 set-up, me set-up, areas 403 with reason, change 403, start 200, confirm 200, then areas 200, switch off refused, operator areas 200, plain dashboard: no cookie, message
+  Result:   PASS
+
+TC-157  A lost phone: an administrator resets the officer's two-step sign-in and the officer sets up a new app at the next sign-in; the required roles can be changed with crowdwatch.twoStepRoles
+  Expected: reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only
+  Actual:   reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only
+  Result:   PASS
+
 =====================================
-TOTAL: 154 passed, 0 failed
+TOTAL: 157 passed, 0 failed

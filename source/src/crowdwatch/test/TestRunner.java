@@ -100,6 +100,8 @@ public class TestRunner {
     public static void main(String[] args) throws Exception {
         System.out.println("CROWDWATCH - TEST EVIDENCE AND TRACES");
         System.out.println("=====================================\n");
+        // the parts before Part T sign officers and administrators in with a password only; Part T tests the default
+        System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "none");
         System.out.println("PART A - DATA STRUCTURES\n");
 
         AVLTree<String, String> bst = new AVLTree<>();
@@ -2212,6 +2214,74 @@ public class TestRunner {
         check("Device codes are kept only as SHA-256 in the accounts file, like sign-in tokens; a code from an earlier file still works and is hashed at the next save",
             "no plain code in the file, works, old code works, old code hashed",
             (ksPlain ? "plain code in the file" : "no plain code in the file") + ", " + ksWorks + ", " + ksOldWorks + ", " + (ksOldPlain ? "old code still plain" : "old code hashed"));
+
+        System.out.println("PART T - TWO-STEP SIGN-IN REQUIRED FOR OFFICERS AND ADMINISTRATORS\n");
+        System.clearProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES);
+        java.nio.file.Path tsDir = java.nio.file.Path.of("build", "test-db", "twostep");
+        deleteTree(tsDir.toFile());
+        CrowdMonitor tsM = venue("airport");
+        crowdwatch.net.Accounts tsAcc = new crowdwatch.net.Accounts(tsDir.resolve("accounts.txt"));
+        tsAcc.setUser("admin", crowdwatch.net.Accounts.Role.ADMIN, "Admin-pass-1");
+        tsAcc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
+        tsAcc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        LocalDateTime tsT = tsM.now();
+        crowdwatch.net.Accounts.Login tsAdmin = tsAcc.login("admin", "Admin-pass-1", null, tsT);
+        crowdwatch.net.Accounts.Login tsOmar = tsAcc.login("omar", "Omar-pass-1", null, tsT);
+        crowdwatch.net.Accounts.Who tsDesk = tsAcc.verify("sara", "Sara-pass-1", null, tsT, "desktop sign-in");
+        boolean tsBefore = tsAcc.session(tsAdmin.token, tsT).setUpOnly;
+        String tsSecret = tsAcc.startTwoStep("admin");
+        String tsOn = tsAcc.confirmTwoStep("admin", crowdwatch.net.Totp.code(tsSecret, tsT), tsT);
+        boolean tsAfter = tsAcc.session(tsAdmin.token, tsT).setUpOnly;
+        crowdwatch.net.Accounts.Login tsAgain = tsAcc.login("admin", "Admin-pass-1", null, tsT);
+        check("Two-step sign-in is required for officers and administrators: with the right password but no authenticator app they get a session that can only set it up; once it is on, the same session gets its full rights and the next sign-in needs the code; operators are not affected",
+            "admin set-up only, omar full, sara at the desk set-up only, required: sara yes omar no, switched on, then full rights, next sign-in needs the code",
+            "admin " + (tsAdmin.token != null && tsAdmin.setUpOnly && tsBefore ? "set-up only" : "full") + ", omar " + (tsOmar.setUpOnly ? "set-up only" : "full")
+                + ", sara at the desk " + (tsDesk != null && tsDesk.setUpOnly ? "set-up only" : "full") + ", required: sara " + (tsAcc.twoStepRequired("sara") ? "yes" : "no") + " omar " + (tsAcc.twoStepRequired("omar") ? "yes" : "no")
+                + ", " + (tsOn == null ? "switched on" : tsOn) + ", then " + (tsAfter ? "still set-up only" : "full rights") + ", next sign-in " + (tsAgain.needCode ? "needs the code" : "no code asked"));
+
+        crowdwatch.net.ApiServer tsApi = new crowdwatch.net.ApiServer(tsM, null, null, 0);
+        tsApi.setAccounts(tsAcc);
+        String tsUrl = "http://127.0.0.1:" + tsApi.start(0);
+        java.net.http.HttpClient tsC = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).followRedirects(java.net.http.HttpClient.Redirect.NEVER).build();
+        String tsLogin = call(tsC, tsUrl + "/api/login", "user=sara&password=Sara-pass-1");
+        String tsTok = token(tsLogin);
+        String tsMe = call(tsC, tsUrl + "/api/me", null, "Authorization", "Bearer " + tsTok);
+        String tsAreas = call(tsC, tsUrl + "/api/areas", null, "Authorization", "Bearer " + tsTok);
+        String tsPost = call(tsC, tsUrl + "/api/occupancy", "area=GATE-B&count=100", "Authorization", "Bearer " + tsTok);
+        String tsStart = call(tsC, tsUrl + "/api/twostep/start", "", "Authorization", "Bearer " + tsTok);
+        java.util.regex.Matcher tsSm = java.util.regex.Pattern.compile("\"secret\":\"([A-Z2-7]+)\"").matcher(tsStart);
+        String tsSaraSecret = tsSm.find() ? tsSm.group(1) : "";
+        String tsConfirm = call(tsC, tsUrl + "/api/twostep/confirm", "code=" + crowdwatch.net.Totp.code(tsSaraSecret, tsM.now()), "Authorization", "Bearer " + tsTok);
+        String tsAreas2 = call(tsC, tsUrl + "/api/areas", null, "Authorization", "Bearer " + tsTok);
+        String tsOff = call(tsC, tsUrl + "/api/twostep/off", "code=" + crowdwatch.net.Totp.code(tsSaraSecret, tsM.now()), "Authorization", "Bearer " + tsTok);
+        String tsOmarTok = token(call(tsC, tsUrl + "/api/login", "user=omar&password=Omar-pass-1"));
+        String tsOmarAreas = call(tsC, tsUrl + "/api/areas", null, "Authorization", "Bearer " + tsOmarTok);
+        tsAcc.setUser("lina", crowdwatch.net.Accounts.Role.OFFICER, "Lina-pass-1");
+        java.net.http.HttpResponse<String> tsCl = tsC.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(tsUrl + "/classic/login")).header("Content-Type", "application/x-www-form-urlencoded")
+            .POST(java.net.http.HttpRequest.BodyPublishers.ofString("user=lina&password=Lina-pass-1")).build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+        check("On the server an officer without two-step sign-in can only see who they are and set it up; after confirming the code the same session works; it cannot be switched off for the role; an operator signs in as before; the plain dashboard sends such an officer to the web console",
+            "login 200 set-up, me set-up, areas 403 with reason, change 403, start 200, confirm 200, then areas 200, switch off refused, operator areas 200, plain dashboard: no cookie, message",
+            "login " + code(tsLogin) + (tsLogin.contains("\"twoStepSetUp\":true") ? " set-up" : " full") + ", me " + (tsMe.contains("\"twoStepSetUp\":true") ? "set-up" : "full")
+                + ", areas " + code(tsAreas) + (tsAreas.contains("set up two-step") ? " with reason" : "") + ", change " + code(tsPost) + ", start " + code(tsStart) + ", confirm " + code(tsConfirm)
+                + ", then areas " + code(tsAreas2) + ", switch off " + (tsOff.contains("must keep") ? "refused" : "allowed") + ", operator areas " + code(tsOmarAreas)
+                + ", plain dashboard: " + (tsCl.headers().firstValue("Set-Cookie").isPresent() ? "cookie" : "no cookie") + (tsCl.headers().firstValue("Location").orElse("").contains("msg=") ? ", message" : ""));
+
+        String tsAdminTok = token(call(tsC, tsUrl + "/api/login", "user=admin&password=Admin-pass-1&code=" + crowdwatch.net.Totp.code(tsSecret, tsM.now())));
+        String tsReset = call(tsC, tsUrl + "/api/users", "name=sara&role=OFFICER&twostep=off", "Authorization", "Bearer " + tsAdminTok);
+        String tsAfterReset = call(tsC, tsUrl + "/api/login", "user=sara&password=Sara-pass-1");
+        tsApi.stop();
+        System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "none");
+        crowdwatch.net.Accounts tsNone = new crowdwatch.net.Accounts(null);
+        tsNone.setUser("admin", crowdwatch.net.Accounts.Role.ADMIN, "Admin-pass-1");
+        System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "OPERATOR,OFFICER,ADMIN");
+        crowdwatch.net.Accounts tsAll = new crowdwatch.net.Accounts(null);
+        tsAll.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "none");
+        check("A lost phone: an administrator resets the officer's two-step sign-in and the officer sets up a new app at the next sign-in; the required roles can be changed with crowdwatch.twoStepRoles",
+            "reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only",
+            "reset " + code(tsReset) + ", next sign-in " + (tsAfterReset.contains("\"twoStepSetUp\":true") ? "set-up only" : "full")
+                + ", none: admin " + (tsNone.login("admin", "Admin-pass-1", null, tsT).setUpOnly ? "set-up only" : "full")
+                + ", all roles: operator " + (tsAll.login("omar", "Omar-pass-1", null, tsT).setUpOnly ? "set-up only" : "full"));
 
         if (Database.driverAvailable()) Database.shutdown();
 
