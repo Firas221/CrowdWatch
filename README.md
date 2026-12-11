@@ -15,11 +15,12 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Server and web console | `program/run-server.bat` or `program/run-server.sh`, then open `http://<this-pc>:8080/` and sign in |
 | HTTPS | add `--https`, or set `CROWDWATCH_HTTPS=1` before `run-server` |
 | Standby server | set the same `CROWDWATCH_STANDBY_KEY` on both computers, copy the main server's `crowdwatch-data/data.key` to the second one, then `program/run-standby.bat http://<main>:8080` or `./run-standby.sh http://<main>:8080` there |
+| Witness and switching back | optional: `program/run-witness.bat` or `./run-witness.sh` on a third computer, and `CROWDWATCH_WITNESS=http://<witness>:8090` on both servers; set `CROWDWATCH_PEER` on the main server to the standby's address; `program/handover.bat http://<server-in-charge>:8080` moves the venue back |
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
-| Tests (147 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (151 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 17+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 

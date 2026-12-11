@@ -35,6 +35,21 @@ import crowdwatch.db.Database;
  * starts as the venue's server. Any answer, even an error, counts as alive, so a busy or
  * degraded main server is never taken over. Without a copy it never takes over, because it would
  * have only sample data.
+ * <p>
+ * <b>Copies on change.</b> The check is a long poll of /api/standby/changes: the main server answers
+ * as soon as something changes, and the standby fetches a copy {@link #GAP_SECONDS} seconds after
+ * its last one at the latest. The timed copy every {@link #COPY_SECONDS} seconds stays as a safety
+ * net. Each copy is the whole database, so at most the last {@link #GAP_SECONDS} seconds can be
+ * lost, not every single change is sent on its own.
+ * <p>
+ * <b>Terms and the witness.</b> Each server in charge has a term number, kept in
+ * standby/&lt;venue&gt;.term; a takeover uses the main server's term plus one. With a witness
+ * ({@value #WITNESS_VARIABLE}, see {@link Witness}) the standby takes over only when the witness
+ * grants it the venue, which it does only once the main server has stopped renewing its lease, so
+ * the two never both take changes. The main server's side is {@link Failover}.
+ * <p>
+ * <b>Handing back.</b> {@link #handover} asks the main server to pause changes and hand over; the
+ * standby fetches a last copy and takes over at once with the next term.
  */
 public final class Standby {
     /** Environment variable and system property holding the key shared by the main server and the standby. */
@@ -45,8 +60,14 @@ public final class Standby {
     public static final int CHECK_SECONDS = Math.max(1, Integer.getInteger("crowdwatch.standbyCheck", 5));
     /** Checks in a row without an answer before taking over (property crowdwatch.standbyMisses, at least 2; default 3). */
     public static final int MISSES = Math.max(2, Integer.getInteger("crowdwatch.standbyMisses", 3));
+    /** Seconds from a change on the main server to the next copy at the latest (property crowdwatch.standbyGap, 0 to 60; default 2). */
+    public static final int GAP_SECONDS = Math.min(60, Math.max(0, Integer.getInteger("crowdwatch.standbyGap", 2)));
     /** The request header carrying the standby key. */
     public static final String HEADER = "X-Standby-Key";
+    /** Response headers of a copy: the main server's term and its change count when the copy was made. */
+    public static final String TERM_HEADER = "X-Standby-Term", CHANGES_HEADER = "X-Standby-Changes";
+    /** Environment variable and system property holding the witness's address, the same on both servers. */
+    public static final String WITNESS_VARIABLE = "CROWDWATCH_WITNESS", WITNESS_PROPERTY = "crowdwatch.witness";
 
     static final String KEY_CHECK_ENTRY = "key-check.txt", ACCOUNTS_ENTRY = "accounts.txt", DB_PREFIX = "db/";
 
@@ -55,6 +76,110 @@ public final class Standby {
         String k = System.getProperty(KEY_PROPERTY);
         if (k == null || k.isBlank()) k = System.getenv(KEY_VARIABLE);
         return k == null || k.isBlank() ? null : k.trim();
+    }
+
+    /** @return the witness's address from the property or the environment, or null if none is set */
+    public static String witness() {
+        String w = System.getProperty(WITNESS_PROPERTY);
+        if (w == null || w.isBlank()) w = System.getenv(WITNESS_VARIABLE);
+        return w == null || w.isBlank() ? null : trimSlash(w.trim());
+    }
+
+    static String trimSlash(String url) { return url.endsWith("/") ? url.substring(0, url.length() - 1) : url; }
+
+    /** @return the term this computer last served the venue with, or 1 if it never took over */
+    public static long term(Path dataFolder, String code) {
+        try { return Math.max(1, Long.parseLong(Files.readString(stateFile(dataFolder, code, ".term")).trim())); }
+        catch (IOException | NumberFormatException e) { return 1; }
+    }
+
+    static void saveTerm(Path dataFolder, String code, long term) throws IOException {
+        Path f = stateFile(dataFolder, code, ".term");
+        Files.createDirectories(f.getParent());
+        Files.writeString(f, term + "\n");
+    }
+
+    /** @return this computer's name as a lease holder at the witness, made once and kept */
+    public static String holder(Path dataFolder, String code) {
+        Path f = stateFile(dataFolder, code, ".id");
+        try {
+            if (Files.exists(f)) return Files.readString(f).trim();
+            Files.createDirectories(f.getParent());
+            String id = java.util.UUID.randomUUID().toString();
+            Files.writeString(f, id + "\n");
+            return id;
+        } catch (IOException e) {
+            return "server-" + ProcessHandle.current().pid();
+        }
+    }
+
+    private static Path stateFile(Path dataFolder, String code, String ending) {
+        return dataFolder.resolve("standby").resolve(Database.safeName(code) + ending);
+    }
+
+    /** The status and body of an answer, or a status of -1 when nothing answered. */
+    static final class Answer {
+        final int code;
+        final String body;
+        Answer(int code, String body) { this.code = code; this.body = body; }
+        boolean answered() { return code >= 0; }
+        long number(String field) {
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":(-?\\d+)").matcher(body);
+            return mt.find() ? Long.parseLong(mt.group(1)) : -1;
+        }
+        String text(String field) {
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":\"([^\"]*)\"").matcher(body);
+            return mt.find() ? mt.group(1) : null;
+        }
+    }
+
+    static Answer send(HttpClient http, String url, String key, String form, long timeoutMillis) {
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMillis(timeoutMillis));
+            if (key != null) b.header(HEADER, key);
+            if (form == null) b.GET();
+            else b.header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form));
+            HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            return new Answer(r.statusCode(), r.body());
+        } catch (IOException | IllegalArgumentException e) {
+            return new Answer(-1, "");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return new Answer(-1, "");
+        }
+    }
+
+    static String form(String... pairs) {
+        StringBuilder sb = new StringBuilder();
+        for (int k = 0; k + 1 < pairs.length; k += 2)
+            sb.append(k > 0 ? "&" : "").append(pairs[k]).append('=').append(java.net.URLEncoder.encode(pairs[k + 1], StandardCharsets.UTF_8));
+        return sb.toString();
+    }
+
+    static HttpClient client(long connectMillis) {
+        return HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofMillis(Math.max(1000, connectMillis))).build();
+    }
+
+    /**
+     * Asks the witness for the venue for a term: granted only while nobody else holds an unexpired
+     * lease and no higher term was granted.
+     */
+    static Answer lease(HttpClient http, String witness, String key, String code, String holder, long term, long millis, boolean release) {
+        return send(http, witness + "/witness/lease", key,
+            form("venue", Database.safeName(code), "holder", holder, "term", Long.toString(term), "millis", Long.toString(millis), "release", release ? "1" : "0"), Math.max(1000, millis));
+    }
+
+    /**
+     * Asks the main server to pause changes and hand the venue to its standby, which takes over at
+     * once with a last copy (the switch back after a takeover).
+     *
+     * @return the main server's message
+     */
+    public static String handover(String mainUrl, String key) {
+        Answer a = send(client(5000), trimSlash(mainUrl) + "/api/standby/handover", key, "", 30_000);
+        if (!a.answered()) return "the main server at " + mainUrl + " did not answer";
+        String msg = a.text("message");
+        return a.code == 200 ? msg : "refused (" + a.code + "): " + msg;
     }
 
     /**
@@ -109,9 +234,10 @@ public final class Standby {
     private final int misses;
     private final Consumer<String> log;
     private final HttpClient http;
-    private long nextCopy;
-    private int missed;
-    private boolean warnedNoCopy;
+    private String witness, holder;
+    private long gapMillis = GAP_SECONDS * 1000L, nextCopy, lastFetch, seenChanges = -1, latest = -1, mainTerm = 1, newTerm;
+    private int missed, port;
+    private boolean https, changed, handingOver, longPolled, warnedNoCopy, warnedWitness;
     private volatile boolean stopped;
     private volatile LocalDateTime lastCopy;
 
@@ -134,8 +260,25 @@ public final class Standby {
         this.checkMillis = checkMillis;
         this.misses = misses;
         this.log = log;
-        this.http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofMillis(Math.max(1000, checkMillis))).build();
+        this.http = client(checkMillis);
+        this.mainTerm = term(data, code);
     }
+
+    /** Takes over only when this witness grants the venue; null for no witness. */
+    public Standby witness(String url) {
+        witness = url == null ? null : trimSlash(url);
+        holder = holder(data, code);
+        return this;
+    }
+
+    /** Sets the longest time from a change on the main server to the next copy. */
+    public Standby gap(long millis) { gapMillis = Math.max(0, millis); return this; }
+
+    /** Tells the main server where this computer will serve after a takeover, so it can step down to it later. */
+    public Standby serving(int port, boolean https) { this.port = port; this.https = https; return this; }
+
+    /** @return the term this standby took over with, or 0 before a takeover */
+    public long newTerm() { return newTerm; }
 
     /** @return where the newest good copy is kept */
     public Path copyFile() { return data.resolve("standby").resolve(code + ".zip"); }
@@ -157,12 +300,16 @@ public final class Standby {
         try {
             Files.createDirectories(tmp.getParent());
             HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/api/standby/copy")).header(HEADER, key).timeout(Duration.ofMinutes(2)).GET().build();
+            lastFetch = System.currentTimeMillis();
             HttpResponse<Path> r = http.send(rq, HttpResponse.BodyHandlers.ofFile(tmp));
             if (r.statusCode() != 200) return "the main server answered " + r.statusCode() + (r.statusCode() == 401 ? " (the standby keys differ)" : "");
             String why = verify(tmp);
             if (why != null) return why;
             Files.move(tmp, copyFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             lastCopy = LocalDateTime.now();
+            mainTerm = Math.max(mainTerm, Long.parseLong(r.headers().firstValue(TERM_HEADER).orElse("1")));
+            long at = Long.parseLong(r.headers().firstValue(CHANGES_HEADER).orElse("-1"));
+            if (at >= seenChanges) { seenChanges = at; changed = latest > at; }
             return null;
         } catch (IOException e) {
             return "no copy: " + (e.getMessage() == null ? "the main server did not answer" : e.getMessage());
@@ -220,26 +367,69 @@ public final class Standby {
         }
     }
 
+    // the long poll: true if the main server answered at all; notes a change and a handover request
+    private boolean poll(long waitMillis) {
+        String q = "?since=" + Math.max(latest, seenChanges) + "&wait=" + waitMillis + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "");
+        Answer a = send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis));
+        longPolled = a.code == 200;
+        if (!a.answered()) return false;
+        if (a.code == 200) {
+            latest = Math.max(latest, a.number("changes"));
+            if (latest > seenChanges) changed = true;
+            mainTerm = Math.max(mainTerm, a.number("term"));
+            handingOver = a.body.contains("\"handover\":true");
+        }
+        return true;
+    }
+
+    // asks the witness for the next term; null if granted (or no witness), otherwise why not
+    private String claim(boolean handover) throws IOException {
+        long term = mainTerm + 1;
+        if (witness != null) {
+            Answer a = lease(http, witness, key, code, holder, term, checkMillis * misses, false);
+            if (!a.answered()) return "the witness does not answer either, not taking over";
+            if (a.code != 200) return handover ? "the witness has not released the venue yet" : "the witness still hears from the main server, not taking over";
+        }
+        saveTerm(data, code, term);
+        newTerm = term;
+        return null;
+    }
+
+    private String status(String s) { log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: " + s); return s; }
+
     /**
-     * One step: fetches a copy when one is due, then checks the main server, and takes over after
-     * {@code misses} checks in a row without an answer if a good copy exists.
+     * One step: fetches a copy when one is due (a change was reported, or the timed copy), then
+     * polls the main server, and takes over after {@code misses} polls in a row without an answer
+     * if a good copy exists and the witness, if any, grants the venue. When the main server is
+     * handing over, it fetches a last copy and takes over at once.
      *
-     * @return "copied", "watching", "missed N of M", "no copy, not taking over" or "took over"
+     * @return "copied", "watching", "missed N of M", "no copy, not taking over", a witness refusal or "took over"
      */
     public String step() throws IOException {
         long now = System.currentTimeMillis();
         String status = "watching";
-        if (now >= nextCopy) {
+        if (handingOver) {
             String why = fetchCopy();
-            nextCopy = now + copyMillis;
+            if (why != null) return status("handover: no last copy - " + why);
+            why = claim(true);
+            if (why != null) return status(why);
+            takeOver();
+            log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server handed over; serving with term " + newTerm);
+            return "took over";
+        }
+        if (now >= nextCopy || (changed && now >= lastFetch + gapMillis)) {
+            String why = fetchCopy();
+            if (now >= nextCopy) nextCopy = now + copyMillis;
             if (why == null) status = "copied";
             else log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: copy not kept - " + why);
         }
-        if (primaryAnswers()) {
+        long wait = changed ? Math.max(0, lastFetch + gapMillis - System.currentTimeMillis()) : checkMillis;
+        if (poll(wait)) {
             if (missed > 0) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server answers again");
             missed = 0;
             warnedNoCopy = false;
-            return status;
+            warnedWitness = false;
+            return handingOver ? "handover requested" : status;
         }
         missed++;
         if (missed < misses) {
@@ -250,6 +440,12 @@ public final class Standby {
             if (!warnedNoCopy) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server is down but there is no copy yet - not taking over");
             warnedNoCopy = true;
             return "no copy, not taking over";
+        }
+        String why = claim(false);
+        if (why != null) {
+            if (!warnedWitness) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server is down for this computer but " + why.replace(", not taking over", " - not taking over"));
+            warnedWitness = true;
+            return why;
         }
         takeOver();
         return "took over";
@@ -262,8 +458,10 @@ public final class Standby {
      */
     public boolean watch() throws IOException, InterruptedException {
         while (!stopped) {
+            long began = System.currentTimeMillis();
             if (step().equals("took over")) return true;
-            Thread.sleep(checkMillis);
+            long rest = checkMillis - (System.currentTimeMillis() - began);
+            if (rest > 0 && !longPolled) Thread.sleep(rest);
         }
         return false;
     }

@@ -2021,6 +2021,151 @@ public class TestRunner {
             System.clearProperty(Database.COPY_PROPERTY);
         }
 
+        System.out.println("PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK\n");
+        if (Database.driverAvailable()) {
+            java.nio.file.Path frRoot = java.nio.file.Path.of("build", "test-db", "failover");
+            deleteTree(frRoot.toFile());
+            java.net.http.HttpClient fc = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+            crowdwatch.ds.LinkedList<String> frLog = new crowdwatch.ds.LinkedList<>();
+
+            java.nio.file.Path frAData = frRoot.resolve("a"), frBData = frRoot.resolve("b");
+            CrowdMonitor frAm = venue("airport");
+            frAm.officerCheckIn("Officer Sara");
+            Database frAdb = new Database(frAData.resolve("airport").toString());
+            frAdb.save(frAm);
+            crowdwatch.net.ApiServer frAapi = new crowdwatch.net.ApiServer(frAm, "ctl-a", null, 0);
+            frAapi.setDatabase(frAdb);
+            frAapi.setDataFolder(frAData);
+            frAapi.setStandby("fo-key", frAData.resolve("accounts.txt"));
+            String frAUrl = "http://127.0.0.1:" + frAapi.start(0);
+            java.nio.file.Files.createDirectories(frBData);
+            java.nio.file.Files.copy(frAData.resolve("data.key"), frBData.resolve("data.key"));
+            int frBPort;
+            try (java.net.ServerSocket frFree = new java.net.ServerSocket(0)) { frBPort = frFree.getLocalPort(); }
+            crowdwatch.net.Standby frBsb = new crowdwatch.net.Standby(frAUrl, "fo-key", frBData, "airport", 60_000, 300, 2, frLog::addLast).gap(200).serving(frBPort, false);
+            String frR1 = frBsb.step();
+            long frQ0 = System.currentTimeMillis();
+            String frR2 = frBsb.step();
+            long frQuiet = System.currentTimeMillis() - frQ0;
+            frAm.reportIncident("MEDICAL", "GATE-B", "Copied on change", "+20 100 555 0505", "English");
+            int frId = frAm.nextIncidentId() - 1;
+            long frC0 = System.currentTimeMillis();
+            String frRc = "";
+            for (int k = 0; k < 6 && !frRc.equals("copied"); k++) frRc = frBsb.step();
+            long frToCopy = System.currentTimeMillis() - frC0;
+            check("Standby copies on change: the check waits for a change; a change is copied within the gap, not at the next timed copy (60 s here); no change, no copy",
+                "copied, quiet: watching after a full wait, change copied in under 2 s",
+                frR1 + ", quiet: " + frR2 + (frQuiet >= 250 ? " after a full wait" : " after " + frQuiet + " ms") + ", change " + (frRc.equals("copied") && frToCopy < 2000 ? "copied in under 2 s" : frRc + " after " + frToCopy + " ms"));
+
+            crowdwatch.net.Witness frWit = new crowdwatch.net.Witness("fo-key", frRoot.resolve("witness.txt"));
+            String frWUrl = "http://127.0.0.1:" + frWit.start(0);
+            crowdwatch.net.Failover frAfo = new crowdwatch.net.Failover(frAapi, "fo-key", "airport", frWUrl, "server-a", null, 100, 40, frLog::addLast);
+            String frW0 = call(fc, frAUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=x", "X-Api-Key", "ctl-a").substring(0, 3);
+            String frW1 = frAfo.step();
+            String frW2 = call(fc, frAUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=Before+the+split", "X-Api-Key", "ctl-a").substring(0, 3);
+            java.nio.file.Path frCData = frRoot.resolve("c");
+            java.nio.file.Files.createDirectories(frCData.resolve("standby"));
+            java.nio.file.Files.copy(frAData.resolve("data.key"), frCData.resolve("data.key"));
+            java.nio.file.Files.copy(frBsb.copyFile(), frCData.resolve("standby").resolve("airport.zip"));
+            crowdwatch.net.Standby frCsb = new crowdwatch.net.Standby("http://127.0.0.1:1", "fo-key", frCData, "airport", 60_000, 100, 2, frLog::addLast).witness(frWUrl);
+            String frW3 = frCsb.step();
+            frAfo.step();
+            long frRenewed = System.currentTimeMillis();
+            String frW4 = frCsb.step();
+            crowdwatch.net.Failover frCut = new crowdwatch.net.Failover(frAapi, "fo-key", "airport", "http://127.0.0.1:1", "server-a", null, 100, 40, frLog::addLast);
+            String frW5 = frCut.step();
+            String frW6 = call(fc, frAUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=During+the+split", "X-Api-Key", "ctl-a");
+            String frW6h = call(fc, frAUrl + "/health", null);
+            Thread.sleep(Math.max(0, frRenewed + 4100 - System.currentTimeMillis()));
+            String frW7 = frCsb.step();
+            long frCTerm = crowdwatch.net.Standby.term(frCData, "airport");
+            check("Witness: the main server waits for the witness before taking changes; a standby cut off from the main server is refused while the main server holds the venue; the main server cut off from the witness pauses changes before the witness lets the standby take over with term 2",
+                "waiting 503, main, change 200, missed 1 of 2, the witness still hears from the main server, not taking over, changes paused, change 503, health shows paused, took over, term 2",
+                "waiting " + frW0 + ", " + frW1 + ", change " + frW2 + ", " + frW3 + ", " + frW4 + ", " + frW5 + ", change " + frW6.substring(0, 3)
+                    + ", " + (frW6h.contains("\"role\":\"changes paused\"") ? "health shows paused" : frW6h) + ", " + frW7 + ", term " + frCTerm);
+
+            CrowdMonitor frCm = new CrowdMonitor(() -> time);
+            Database frCdb = new Database(frCData.resolve("airport").toString());
+            frCdb.load(frCm);
+            crowdwatch.net.ApiServer frCapi = new crowdwatch.net.ApiServer(frCm, "ctl-a", null, 0);
+            frCapi.setDatabase(frCdb);
+            frCapi.setDataFolder(frCData);
+            frCapi.setStandby("fo-key", frCData.resolve("accounts.txt"), frCTerm);
+            String frCUrl = "http://127.0.0.1:" + frCapi.start(0);
+            String frT1 = frAfo.step();
+            String frT1c = call(fc, frAUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=After", "X-Api-Key", "ctl-a");
+            CrowdMonitor frDm = venue("airport");
+            java.nio.file.Path frDData = frRoot.resolve("d");
+            Database frDdb = new Database(frDData.resolve("airport").toString());
+            frDdb.save(frDm);
+            crowdwatch.net.ApiServer frDapi = new crowdwatch.net.ApiServer(frDm, "ctl-a", null, 0);
+            frDapi.setDatabase(frDdb);
+            frDapi.setDataFolder(frDData);
+            frDapi.setStandby("fo-key", frDData.resolve("accounts.txt"), 1);
+            String frDUrl = "http://127.0.0.1:" + frDapi.start(0);
+            String frT2 = new crowdwatch.net.Failover(frDapi, "fo-key", "airport", null, "server-d", frCUrl, 100, 3, frLog::addLast).step();
+            CrowdMonitor frEm = venue("airport");
+            java.nio.file.Path frEData = frRoot.resolve("e");
+            Database frEdb = new Database(frEData.resolve("airport").toString());
+            frEdb.save(frEm);
+            crowdwatch.net.ApiServer frEapi = new crowdwatch.net.ApiServer(frEm, "ctl-a", null, 0);
+            frEapi.setDatabase(frEdb);
+            frEapi.setDataFolder(frEData);
+            frEapi.setStandby("fo-key", frEData.resolve("accounts.txt"), 1);
+            String frEUrl = "http://127.0.0.1:" + frEapi.start(0);
+            new crowdwatch.net.Failover(frCapi, "fo-key", "airport", null, "server-c", frEUrl, 100, 3, frLog::addLast).step();
+            String frT3 = call(fc, frEUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=Old", "X-Api-Key", "ctl-a");
+            check("Terms: an old main server steps down for the server with the higher term, whether the witness or that server tells it, and also when it starts again knowing only the other's address; a server in charge tells an older one it finds to step down",
+                "witness: stepped down, change 503 naming the new server, restart: stepped down, older server told: stepped down, change 503",
+                "witness: " + frT1 + ", change " + frT1c.substring(0, 3) + (frT1c.contains("stepped down") ? " naming the new server" : "")
+                    + ", restart: " + frT2 + ", older server told: " + (frEapi.steppedDown() ? "stepped down" : "still in charge") + ", change " + frT3.substring(0, 3));
+            frEapi.stop();
+            frDapi.stop();
+            frAapi.stop();
+            frAdb.close();
+            frDdb.close();
+            frEdb.close();
+
+            java.nio.file.Path frHData = frRoot.resolve("h");
+            java.nio.file.Files.createDirectories(frHData);
+            java.nio.file.Files.copy(frCData.resolve("data.key"), frHData.resolve("data.key"));
+            int frHPort;
+            try (java.net.ServerSocket frFree = new java.net.ServerSocket(0)) { frHPort = frFree.getLocalPort(); }
+            crowdwatch.net.Failover frCfo = new crowdwatch.net.Failover(frCapi, "fo-key", "airport", null, "server-c", null, 100, 3, frLog::addLast);
+            crowdwatch.net.Standby frHsb = new crowdwatch.net.Standby(frCUrl, "fo-key", frHData, "airport", 60_000, 200, 2, frLog::addLast).gap(0).serving(frHPort, false);
+            String frH1 = frHsb.step();
+            frCm.reportIncident("MEDICAL", "GATE-B", "Last change before the handover", "+20 100 555 0606", "English");
+            int frHId = frCm.nextIncidentId() - 1;
+            String frH2 = crowdwatch.net.Standby.handover(frCUrl, "fo-key");
+            String frH3 = call(fc, frCUrl + "/api/incidents", "category=SECURITY&area=GATE-A&details=During+handover", "X-Api-Key", "ctl-a").substring(0, 3);
+            String frH4 = frHsb.step(), frH5 = frHsb.step();
+            CrowdMonitor frHm = new CrowdMonitor(() -> time);
+            Database frHdb = new Database(frHData.resolve("airport").toString());
+            frHdb.load(frHm);
+            Incident frHInc = frHm.findIncident(frHId);
+            crowdwatch.net.ApiServer frHapi = new crowdwatch.net.ApiServer(frHm, "ctl-a", null, 0);
+            frHapi.setDatabase(frHdb);
+            frHapi.setDataFolder(frHData);
+            frHapi.setStandby("fo-key", frHData.resolve("accounts.txt"), frHsb.newTerm());
+            frHapi.start(frHPort);
+            String frHUrl = "http://127.0.0.1:" + frHPort;
+            String frH6 = frCfo.step();
+            frCapi.stop();
+            frCdb.close();
+            crowdwatch.net.Standby frBack = new crowdwatch.net.Standby(frHUrl, "fo-key", frCData, "airport", 60_000, 200, 2, frLog::addLast).gap(0).serving(1, false);
+            String frH7 = frBack.step();
+            String frH8 = crowdwatch.net.Standby.handover(frHUrl, "fo-key");
+            String frH9 = frBack.step(), frH10 = frBack.step();
+            frHapi.stop();
+            frHdb.close();
+            frWit.stop();
+            check("Handing back: one command pauses changes on the server in charge; its standby takes a last copy (with the last incident) and takes over with the next term; the old server steps down, rejoins as standby, copies, and is handed the venue back the same way",
+                "copied, handover asked, change 503, handover requested, took over, last incident there, term 3, old server stepped down, rejoined: copied, handed back: handover requested, took over, term 4",
+                frH1 + ", " + (frH2.startsWith("changes paused") ? "handover asked" : frH2) + ", change " + frH3 + ", " + frH4 + ", " + frH5
+                    + ", " + (frHInc != null && "Last change before the handover".equals(frHInc.details) && "+20 100 555 0606".equals(frHInc.contact) ? "last incident there" : "last incident missing")
+                    + ", term " + frHsb.newTerm() + ", old server " + frH6 + ", rejoined: " + frH7 + ", handed back: " + (frH8.startsWith("changes paused") ? "" : frH8 + " ") + frH9 + ", " + frH10 + ", term " + frBack.newTerm());
+        }
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
