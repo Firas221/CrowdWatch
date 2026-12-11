@@ -72,7 +72,7 @@ public class ApiServer {
         "POST /api/ack", "POST /api/sos", "POST /api/found", "POST /api/foundperson", "POST /api/reassign", "POST /api/escalate", "POST /api/alarm" };
     private static final String[] ADMIN_ONLY = { "GET /api/users", "POST /api/users", "POST /api/users/reset", "GET /api/privacy", "GET /api/privacy/export", "POST /api/privacy/erase",
         "GET /api/venuefile", "POST /api/venuefile" };
-    private static final String[] OFFICER_GETS = { "GET /api/audit", "GET /api/report" };
+    private static final String[] OFFICER_GETS = { "GET /api/audit", "GET /api/audit/check", "GET /api/report" };
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
     private final java.util.concurrent.Semaphore turns = new java.util.concurrent.Semaphore(WORKING, true);
     /** Requests allowed to work on the monitor at the same time; the others queue fairly. */
@@ -357,7 +357,7 @@ public class ApiServer {
                 sendBytes(ex, rp.code, rp.type, rp.body);
                 return;
             }
-            if (path.startsWith("/api/users") || path.startsWith("/api/devices") || path.startsWith("/api/twostep") || endpoint.equals("GET /api/audit")) {
+            if (path.startsWith("/api/users") || path.startsWith("/api/devices") || path.startsWith("/api/twostep") || endpoint.startsWith("GET /api/audit")) {
                 if (acc == null) { send(ex, 404, type, err("personal logins are not switched on for this server")); return; }
                 String[] reply = accountsEndpoint(acc, who, endpoint, q);
                 send(ex, Integer.parseInt(reply[0]), type, reply[1]);
@@ -1210,6 +1210,13 @@ public class ApiServer {
                 }
             }
             case "POST /api/devices/revoke" -> done = acc.revokeDevice(String.valueOf(q.search("unit"))) ? "OK: the device code of " + q.search("unit") + " was cancelled" : "unit " + q.search("unit") + " has no device code";
+            case "GET /api/audit/check" -> {
+                AuditChain.Result r = acc.checkAudit();
+                StringBuilder sb = new StringBuilder("{\"intact\":" + r.intact() + ",\"checked\":" + r.checked + ",\"message\":" + str(r.intact() ? "Intact: " + r.checked + " linked entries checked." : r.problems.size() + " problem(s) found") + ",\"problems\":[");
+                int n = 0;
+                for (String p : r.problems) { if (n++ > 0) sb.append(','); sb.append(str(p)); }
+                return new String[] { "200", sb.append("]}").toString() };
+            }
             case "GET /api/audit" -> {
                 StringBuilder sb = new StringBuilder("[");
                 for (Accounts.Entry e : acc.recentAudit(200)) {

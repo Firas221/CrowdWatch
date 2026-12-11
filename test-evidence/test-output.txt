@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 721 ms, longest sensor wait during the save 37 ms
+    alerts kept 1000, save took 862 ms, longest sensor wait during the save 39 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@4a0e3bd -> [Ljava.lang.String;@6a6a60f3 -> [Ljava.lang.String;@2d9cc10 -> [Ljava.lang.String;@3bc82aa3 -> [Ljava.lang.String;@38769b6c]
+    [[Ljava.lang.String;@22ac1a0d -> [Ljava.lang.String;@1895f7fe -> [Ljava.lang.String;@3a4181ba -> [Ljava.lang.String;@e77c9c3 -> [Ljava.lang.String;@4cc9d672]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -997,5 +997,27 @@ TC-164  On the server: the sign-in reply says after how many idle minutes the se
   Actual:   idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401
   Result:   PASS
 
+PART W - AUDIT LOG: ENTRIES LINKED SO EDITS SHOW
+
+TC-165  Audit entries are numbered and linked: the log checks intact; a summary changed in the database, or a row deleted from it, is found and named
+  Expected: intact: 6 entries, changed: entry 2 found, deleted: entry 4 found
+  Actual:   intact: 6 entries, changed: entry 2 found, deleted: entry 4 found
+  Result:   PASS
+
+TC-166  A row put back without the venue's data key does not match its link; entries cut off the end of both copies are found against the running server's count
+  Expected: put back: entry 4 changed, cut: entries 4 to 5 missing
+  Actual:   put back: entry 4 changed, cut: entries 4 to 5 missing
+  Result:   PASS
+
+TC-167  After a restart (or on the server that takes over) numbering goes on from the newest kept entry; daily files missing entries written while another server was in charge are fine; lines written before entries were linked are skipped; without a database a gap counts
+  Expected: restart: entry 2 after 1, intact, files only: entries 3 to 3 missing
+  Actual:   restart: entry 2 after 1, intact, files only: entries 3 to 3 missing
+  Result:   PASS
+
+TC-168  GET /api/audit/check (officer): the console's Check audit log button; an operator is refused
+  Expected: officer 200 intact, operator 403
+  Actual:   officer 200 intact, operator 403
+  Result:   PASS
+
 =====================================
-TOTAL: 164 passed, 0 failed
+TOTAL: 168 passed, 0 failed

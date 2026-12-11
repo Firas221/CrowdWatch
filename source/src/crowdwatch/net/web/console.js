@@ -725,7 +725,8 @@
       h += '<h2>Scout device codes</h2><div class="sub">Each scout phone gets its own code that only works for its unit. A new code cancels the old one.</div>'
         + '<form class="form" data-form="devcode"><div class="inline"><label>Unit<select id="dcUnit" data-keep>' + units + '</select></label>'
         + '<button class="btn-primary">Issue new code</button><button type="button" class="btn" data-act="devrevoke">Cancel code</button></div></form>'
-        + '<div class="actions"><button class="btn" data-act="audit">Show audit log</button></div>';
+        + '<div class="actions"><button class="btn" data-act="audit">Show audit log</button><button class="btn" data-act="auditcheck">Check audit log</button></div>';
+      if (S.auditCheck) h += '<div class="sub ' + (S.auditCheck.intact ? '' : 'bad') + '">' + esc(S.auditCheck.intact ? S.auditCheck.message : 'Audit log changed: ' + S.auditCheck.problems.join('; ')) + '</div>';
       if (S.audit) h += '<div class="tbl-wrap audit"><table><thead><tr><th>Time</th><th>User</th><th>Role</th><th>Action</th><th>Result</th><th>Details</th></tr></thead><tbody>'
         + (S.audit.length ? S.audit.map(function (e) {
           return '<tr><td class="mono">' + esc(e.time.replace('T', ' ')) + '</td><td>' + esc(e.user) + '</td><td>' + esc(e.role) + '</td><td class="mono">' + esc(e.action) + '</td><td class="' + (e.ok ? '' : 'bad') + '">' + (e.ok ? 'OK' : 'REFUSED') + '</td><td>' + esc(e.summary) + '</td></tr>';
@@ -1020,6 +1021,7 @@
         var blob = new Blob([editedVenueText()], { type: 'text/plain' }), a2 = document.createElement('a');
         a2.href = URL.createObjectURL(blob); a2.download = (S.venue && S.venue.code || 'venue') + '.venue'; document.body.appendChild(a2); a2.click(); a2.remove(); break;
       case 'ed-save': act('/api/venuefile', { text: editedVenueText() }); break;
+      case 'auditcheck': api('/api/audit/check').then(function (r) { if (typeof r.intact === 'boolean') S.auditCheck = r; else toast(r.message, 'bad'); render(); }).catch(fail); break;
       case 'audit': api('/api/audit').then(function (r) { if (Array.isArray(r)) S.audit = r; else toast(r.message, 'bad'); render(); }).catch(fail); break;
       case 'twostep': api('/api/twostep/start', {}).then(function (r) { if (r.ok) S.twoStep = r; else toast(r.message, 'bad'); render(); }).catch(fail); break;
       case 'devrevoke': act('/api/devices/revoke', { unit: $('dcUnit').value }); break;
@@ -1153,7 +1155,7 @@
   function logout(msg) {
     clearInterval(S.timer);
     if (S.token) fetch('/api/logout', { method: 'POST', headers: auth() }).catch(function () { });
-    S.key = ''; S.token = ''; S.role = ''; S.users = null; S.audit = null;
+    S.key = ''; S.token = ''; S.role = ''; S.users = null; S.audit = null; S.auditCheck = null;
     store.set('key', null); store.set('token', null); store.set('role', null);
     $('app').hidden = true; $('login').hidden = false;
     $('lgErr').textContent = typeof msg === 'string' ? msg : '';

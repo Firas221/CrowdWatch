@@ -59,6 +59,7 @@ public class App {
         if (args.length > 0 && args[0].equals("--user")) { user(args); return; }
         if (args.length > 0 && args[0].equals("--site")) { site(args); return; }
         if (args.length > 0 && args[0].equals("--restore")) { restore(args); return; }
+        if (args.length > 0 && args[0].equals("--check-audit")) { checkAudit(args); return; }
         if (args.length > 0 && args[0].equals("--witness")) { witness(args); return; }
         if (args.length > 0 && args[0].equals("--handover")) { handover(args); return; }
         if (args.length > 0 && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
@@ -356,9 +357,50 @@ public class App {
      */
     public static crowdwatch.net.Accounts openAccounts(Database db, String code) throws java.io.IOException {
         crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
+        Path folder = auditFolder(code);
+        byte[] key = db == null ? null : db.auditKey();
+        long seq = -1;
+        String hash = null;
+        if (db != null) {
+            try {
+                String[] h = db.auditHead();
+                if (h != null) { seq = Long.parseLong(h[0]); hash = h[1]; }
+            } catch (java.sql.SQLException e) { throw new java.io.IOException("the audit log cannot be read: " + e.getMessage(), e); }
+        }
+        crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> files = crowdwatch.net.AuditChain.readFiles(folder);
+        if (!files.isEmpty() && files.getLast().seq > seq) { seq = files.getLast().seq; hash = files.getLast().hash; }
+        a.continueChain(key, seq, hash);
         if (db != null) a.addSink(db.auditSink());
-        a.addSink(crowdwatch.net.Accounts.dailyFile(Path.of("crowdwatch-data", "audit", Database.safeName(code))));
+        a.addSink(crowdwatch.net.Accounts.dailyFile(folder));
+        a.auditCheck(() -> checkAudit(db, folder, key, a.chainHead()));
         return a;
+    }
+
+    /** @return the folder of a venue's daily audit files */
+    public static Path auditFolder(String code) { return Path.of("crowdwatch-data", "audit", Database.safeName(code)); }
+
+    /** Checks a venue's audit log in its database and its daily files. */
+    public static crowdwatch.net.AuditChain.Result checkAudit(Database db, Path folder, byte[] key, long head) {
+        try {
+            return crowdwatch.net.AuditChain.check(key, db == null ? null : db.auditChain(), crowdwatch.net.AuditChain.readFiles(folder), head);
+        } catch (java.sql.SQLException | java.io.IOException e) {
+            crowdwatch.net.AuditChain.Result r = new crowdwatch.net.AuditChain.Result();
+            r.problems.addLast("the audit log cannot be read: " + e.getMessage());
+            return r;
+        }
+    }
+
+    /** --check-audit &lt;venue&gt;: checks the venue's audit log for changed, missing or added entries. */
+    private static void checkAudit(String[] args) throws Exception {
+        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --check-audit <venue>"); return; }
+        VenueProfile p = pick(args[1]);
+        boolean has = new java.io.File("crowdwatch-data", Database.safeName(p.code)).isDirectory();
+        Database db = has ? openDatabase(p.code) : null;
+        crowdwatch.net.AuditChain.Result r;
+        try { r = checkAudit(db, auditFolder(p.code), db == null ? null : db.auditKey(), -1); }
+        finally { if (db != null) Database.shutdown(); }
+        System.out.println(r);
+        if (!r.intact()) System.exit(2);
     }
 
     /**

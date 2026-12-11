@@ -29,7 +29,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            automatic checks or outgoing messages. Set CROWDWATCH_PEER on the main server to the standby's address so it
            rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 164 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 168 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')
@@ -64,6 +64,8 @@ Data:      incident details and contacts are encrypted in the database with crow
            -Dcrowdwatch.autosave=SECONDS changes the 60-second autosave.
 Restore:   stop the server, then program/restore.bat airport (or ./restore.sh airport) lists the backup days;
            add a day (restore.sh airport 2026-12-01) to restore it; the data from before is kept in crowdwatch-data/restore.
+Audit:     java -jar CrowdWatch.jar --check-audit airport (in program) checks that no audit entry was changed,
+           deleted or added; officers can also press Check audit log in the web console.
 Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/airport-fire.drill -> training server, nothing saved
 Service:   fill in program/service.conf; install-service-windows.bat (as administrator), sudo ./install-service-linux.sh or
            sudo ./install-service-mac.sh -> starts with the computer; logs in crowdwatch-data/logs (30 days)
