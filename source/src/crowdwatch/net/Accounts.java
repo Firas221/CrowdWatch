@@ -108,7 +108,7 @@ public class Accounts {
 
     private final AVLTree<String, User> users = new AVLTree<>();
     private final AVLTree<String, Session> sessions = new AVLTree<>();
-    // device code -> unit id
+    // SHA-256 of the device code -> unit id (the codes themselves are never stored)
     private final AVLTree<String, String> devices = new AVLTree<>();
     private final CircularBuffer<Entry> audit = new CircularBuffer<>(AUDIT_KEPT);
     private final LinkedList<Sink> sinks = new LinkedList<>();
@@ -415,7 +415,7 @@ public class Accounts {
         String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I
         StringBuilder sb = new StringBuilder();
         for (int k = 0; k < 10; k++) sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        devices.insert(sb.toString(), unit);
+        devices.insert(tokenKey(sb.toString()), unit);
         saveQuietly();
         return sb.toString();
     }
@@ -430,7 +430,7 @@ public class Accounts {
 
     /** @return the caller for a device code, or null if the code is unknown */
     public synchronized Who device(String code) {
-        String unit = code == null ? null : devices.search(code.trim().toUpperCase(java.util.Locale.ROOT));
+        String unit = code == null ? null : devices.search(tokenKey(code.trim().toUpperCase(java.util.Locale.ROOT)));
         return unit == null ? null : new Who("device " + unit, null, unit);
     }
 
@@ -489,7 +489,7 @@ public class Accounts {
     /*
      * File format, one record a line, fields separated by '|':
      *   user|name|ROLE|active(1/0)|salt|hash[|two-step secret]
-     *   device|CODE|unit
+     *   device|SHA-256 of the code|unit   (a plain code from an earlier version is hashed when read)
      *   session|SHA-256 of the token|user|expiry   (signed-in users stay signed in after a restart)
      */
     private void load() throws IOException {
@@ -506,7 +506,7 @@ public class Accounts {
                 if (f.length == 7 && !f[6].isEmpty()) u.totp = f[6];
                 users.insert(key(f[1]), u);
             } else if (f.length == 3 && f[0].equals("device")) {
-                devices.insert(f[1], f[2]);
+                devices.insert(f[1].matches("[0-9a-f]{64}") ? f[1] : tokenKey(f[1].toUpperCase(java.util.Locale.ROOT)), f[2]);
             } else if (f.length == 4 && f[0].equals("session")) {
                 try { sessions.insert(f[1], new Session(f[2], LocalDateTime.parse(f[3]))); } catch (java.time.format.DateTimeParseException ignored) { }
             }

@@ -2166,6 +2166,53 @@ public class TestRunner {
                     + ", term " + frHsb.newTerm() + ", old server " + frH6 + ", rejoined: " + frH7 + ", handed back: " + (frH8.startsWith("changes paused") ? "" : frH8 + " ") + frH9 + ", " + frH10 + ", term " + frBack.newTerm());
         }
 
+        System.out.println("PART S - KEYS AND FRAMING\n");
+        CrowdMonitor ksM = venue("airport");
+        java.nio.file.Path ksDir = java.nio.file.Path.of("build", "test-db", "keys");
+        deleteTree(ksDir.toFile());
+        java.nio.file.Files.createDirectories(ksDir);
+        crowdwatch.net.ApiServer ksApi = new crowdwatch.net.ApiServer(ksM, "ctl-secret", "scout-secret", 0);
+        String ksUrl = "http://127.0.0.1:" + ksApi.start(0);
+        java.net.http.HttpClient ksC = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+        String ksAddr = call(ksC, ksUrl + "/api/summary?key=ctl-secret", null);
+        String ksHead = call(ksC, ksUrl + "/api/summary", null, "X-Api-Key", "ctl-secret").substring(0, 3);
+        String ksBody = call(ksC, ksUrl + "/api/occupancy", "key=ctl-secret&area=GATE-B&count=100").substring(0, 3);
+        String ksPostAddr = call(ksC, ksUrl + "/api/occupancy?key=ctl-secret", "area=GATE-B&count=100").substring(0, 3);
+        String ksWrong = call(ksC, ksUrl + "/api/summary", null, "X-Api-Key", "ctl-secreT").substring(0, 3);
+        String ksLonger = call(ksC, ksUrl + "/api/summary", null, "X-Api-Key", "ctl-secret-and-more").substring(0, 3);
+        String ksScout = call(ksC, ksUrl + "/api/unit?id=A03", null, "X-Api-Key", "scout-secret").substring(0, 3);
+        check("Keys: a key in the address is refused with a reason (addresses end up in logs and history); the header and a POST body still work; keys are compared in constant time, so a nearly right or longer key is just wrong",
+            "address 400 with reason, header 200, POST body 200, POST with key in address 400, nearly right 401, longer 401, scout key 200, same key true, different false, missing false",
+            "address " + ksAddr.substring(0, 3) + (ksAddr.contains("X-Api-Key header") ? " with reason" : "") + ", header " + ksHead + ", POST body " + ksBody + ", POST with key in address " + ksPostAddr
+                + ", nearly right " + ksWrong + ", longer " + ksLonger + ", scout key " + ksScout
+                + ", same key " + crowdwatch.net.ApiServer.sameKey("abc", "abc") + ", different " + crowdwatch.net.ApiServer.sameKey("abc", "abd") + ", missing " + crowdwatch.net.ApiServer.sameKey("abc", null));
+
+        StringBuilder ksFrames = new StringBuilder();
+        for (String ksPath : new String[] { "/", "/classic", "/scout", "/help", "/health", "/api/summary" }) {
+            try {
+                java.net.http.HttpResponse<String> ksR = ksC.send(java.net.http.HttpRequest.newBuilder(java.net.URI.create(ksUrl + ksPath)).header("X-Api-Key", "ctl-secret").build(), java.net.http.HttpResponse.BodyHandlers.ofString());
+                boolean deny = "DENY".equals(ksR.headers().firstValue("X-Frame-Options").orElse(null)) && ksR.headers().firstValue("Content-Security-Policy").orElse("").contains("frame-ancestors 'none'");
+                if (!deny) ksFrames.append(ksPath).append(' ');
+            } catch (java.io.IOException e) { ksFrames.append(ksPath).append("(error) "); }
+        }
+        ksApi.stop();
+        check("Framing: every page and reply tells browsers not to show it inside another site (X-Frame-Options DENY and frame-ancestors 'none'), so the console cannot be overlaid to trick an operator into clicking",
+            "all 6 refuse framing", ksFrames.length() == 0 ? "all 6 refuse framing" : "allowed: " + ksFrames.toString().trim());
+
+        java.nio.file.Path ksAccFile = ksDir.resolve("accounts.txt");
+        crowdwatch.net.Accounts ksAcc = new crowdwatch.net.Accounts(ksAccFile);
+        String ksCode = ksAcc.issueDevice("A03");
+        boolean ksPlain = java.nio.file.Files.readString(ksAccFile).contains(ksCode);
+        String ksWorks = ksAcc.device(ksCode.toLowerCase()) != null ? "works" : "refused";
+        java.nio.file.Files.writeString(ksAccFile, "device|OLDCODE234|A05\n");
+        crowdwatch.net.Accounts ksOld = new crowdwatch.net.Accounts(ksAccFile);
+        String ksOldWorks = ksOld.device("oldcode234") != null && "A05".equals(ksOld.device("OLDCODE234").unit) ? "old code works" : "old code refused";
+        ksOld.issueDevice("A02");
+        boolean ksOldPlain = java.nio.file.Files.readString(ksAccFile).contains("OLDCODE234");
+        check("Device codes are kept only as SHA-256 in the accounts file, like sign-in tokens; a code from an earlier file still works and is hashed at the next save",
+            "no plain code in the file, works, old code works, old code hashed",
+            (ksPlain ? "plain code in the file" : "no plain code in the file") + ", " + ksWorks + ", " + ksOldWorks + ", " + (ksOldPlain ? "old code still plain" : "old code hashed"));
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
