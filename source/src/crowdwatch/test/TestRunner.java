@@ -1878,6 +1878,90 @@ public class TestRunner {
             "SEC-1 camera http://cctv.local/view?camera=sec1, weather line applied, outdoor CURB-1 CURB-2",
             "SEC-1 camera " + cm.venue().cameraOf("SEC-1") + ", weather line " + (wl == null ? "applied" : wl) + ", outdoor " + String.join(" ", cm.outdoorAreas()));
 
+        System.out.println("PART P - STANDBY SERVER\n");
+        if (Database.driverAvailable()) {
+            java.nio.file.Path sbRoot = java.nio.file.Path.of("build", "test-db", "standby");
+            deleteTree(sbRoot.toFile());
+            java.nio.file.Path pData = sbRoot.resolve("main"), sData = sbRoot.resolve("standby");
+            CrowdMonitor pm = venue("airport");
+            pm.officerCheckIn("Officer Sara");
+            pm.reportIncident("MEDICAL", "GATE-B", "Woman fainted by the cafe", "+20 100 555 0202", "English");
+            int sbId = pm.nextIncidentId() - 1;
+            Database pdb = new Database(pData.resolve("airport").toString());
+            crowdwatch.net.Accounts sbPacc = new crowdwatch.net.Accounts(pData.resolve("accounts.txt"));
+            sbPacc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
+            crowdwatch.net.ApiServer papi = new crowdwatch.net.ApiServer(pm, "ctl-p", null, 0);
+            papi.setAccounts(sbPacc);
+            papi.setDatabase(pdb);
+            papi.setDataFolder(pData);
+            String pb = "http://127.0.0.1:" + papi.start(0);
+            java.net.http.HttpClient pc = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+            String sbOff = call(pc, pb + "/api/standby/copy", null).substring(0, 3);
+            papi.setStandby("sb-key-1", pData.resolve("accounts.txt"));
+            check("Standby copies: off until a standby key is set; then only the standby key opens them, not a wrong key or the control key",
+                "off 404, no key 401, wrong key 401, control key 401",
+                "off " + sbOff + ", no key " + call(pc, pb + "/api/standby/copy", null).substring(0, 3)
+                    + ", wrong key " + call(pc, pb + "/api/standby/copy", null, "X-Standby-Key", "sb-key-2").substring(0, 3)
+                    + ", control key " + call(pc, pb + "/api/standby/copy", null, "X-Api-Key", "ctl-p").substring(0, 3));
+
+            pdb.save(pm);
+            java.nio.file.Files.createDirectories(sData);
+            java.nio.file.Files.copy(pData.resolve("data.key"), sData.resolve("data.key"));
+            java.nio.file.Files.writeString(sData.resolve("accounts.txt"), "old standby accounts\n");
+            crowdwatch.ds.LinkedList<String> sbLog = new crowdwatch.ds.LinkedList<>();
+            crowdwatch.net.Standby sb = new crowdwatch.net.Standby(pb, "sb-key-1", sData, "airport", 60_000, 200, 2, sbLog::addLast);
+            String sbA = sb.step();
+            String sbH1 = call(pc, pb + "/health", null);
+            later(2);
+            String sbH2 = call(pc, pb + "/health", null);
+            String[] sbLeft = pData.resolve("standby-out").toFile().list();
+            papi.stop();
+            String sbB = sb.step(), sbC = sb.step();
+            CrowdMonitor sbTm = new CrowdMonitor(() -> time);
+            new Database(sData.resolve("airport").toString()).load(sbTm);
+            Incident sbTb = sbTm.findIncident(sbId);
+            crowdwatch.net.Accounts sbAcc = new crowdwatch.net.Accounts(sData.resolve("accounts.txt"));
+            java.io.File[] sbAside = sData.resolve("standby").toFile().listFiles((d, fname) -> fname.startsWith("before-takeover-"));
+            check("Standby: copies the venue while the main server answers (its health shows the copy, and warns when copies stop); takes over after 2 missed checks with the incident, personal details and logins; its own old files are kept aside",
+                "copied, health shows the copy, warns after 2 min, no temporary files left, missed 1 of 2, took over, incident with details and contact, sara can sign in, old accounts kept aside",
+                sbA + ", " + (sbH1.contains("\"standbyCopied\":\"") ? "health shows the copy" : sbH1) + ", " + (sbH2.contains("standby has no recent copy") ? "warns after 2 min" : sbH2)
+                    + ", " + (sbLeft == null || sbLeft.length == 0 ? "no temporary files left" : sbLeft.length + " left") + ", " + sbB + ", " + sbC
+                    + ", " + (sbTb != null && "Woman fainted by the cafe".equals(sbTb.details) && "+20 100 555 0202".equals(sbTb.contact) ? "incident with details and contact" : "incident missing")
+                    + ", " + (sbAcc.login("sara", "Sara-pass-1", LocalDateTime.now()) != null ? "sara can sign in" : "sara refused")
+                    + ", " + (sbAside != null && sbAside.length == 1 && java.nio.file.Files.exists(sbAside[0].toPath().resolve("accounts.txt")) ? "old accounts kept aside" : "old accounts lost"));
+
+            java.nio.file.Path eData = sbRoot.resolve("empty");
+            crowdwatch.net.Standby sbNone = new crowdwatch.net.Standby(pb, "sb-key-1", eData, "airport", 60_000, 200, 2, sbLog::addLast);
+            String noA = sbNone.step(), noB = sbNone.step(), noC = sbNone.step();
+            check("Standby with no copy: when the main server is down it never starts on sample data, it waits and says so once",
+                "missed 1 of 2, no copy, not taking over, no copy, not taking over, no database made, warned once",
+                noA + ", " + noB + ", " + noC + ", " + (java.nio.file.Files.exists(eData.resolve("airport")) ? "database made" : "no database made")
+                    + ", warned " + (count(sbLog, "no copy yet") == 1 ? "once" : count(sbLog, "no copy yet") + " times"));
+
+            crowdwatch.net.ApiServer papi2 = new crowdwatch.net.ApiServer(pm, "ctl-p", null, 0);
+            papi2.setDatabase(pdb);
+            papi2.setDataFolder(pData);
+            papi2.setStandby("sb-key-1", pData.resolve("accounts.txt"));
+            String pb2 = "http://127.0.0.1:" + papi2.start(0);
+            java.nio.file.Path gData = sbRoot.resolve("checks");
+            java.nio.file.Files.createDirectories(gData);
+            java.nio.file.Files.copy(pData.resolve("data.key"), gData.resolve("data.key"));
+            crowdwatch.net.Standby sbGood = new crowdwatch.net.Standby(pb2, "sb-key-1", gData, "airport", 60_000, 200, 2, sbLog::addLast);
+            String sbG1 = sbGood.fetchCopy();
+            long sbKept = java.nio.file.Files.getLastModifiedTime(sbGood.copyFile()).toMillis();
+            Thread.sleep(20);
+            String sbG2 = new crowdwatch.net.Standby(pb2, "sb-key-2", gData, "airport", 60_000, 200, 2, sbLog::addLast).fetchCopy();
+            new Database(sbRoot.resolve("other").resolve("airport").toString()).keyCheck();
+            java.nio.file.Files.copy(sbRoot.resolve("other").resolve("data.key"), gData.resolve("data.key"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            String sbG3 = sbGood.fetchCopy();
+            boolean sbSame = java.nio.file.Files.getLastModifiedTime(sbGood.copyFile()).toMillis() == sbKept;
+            papi2.stop();
+            check("Standby keeps only copies it can use: a wrong standby key or a different data key is refused, and the last good copy stays",
+                "first copy kept, wrong standby key refused, other data key refused, good copy unchanged",
+                (sbG1 == null ? "first copy kept" : sbG1) + ", " + (sbG2 != null && sbG2.contains("401") ? "wrong standby key refused" : sbG2)
+                    + ", " + (sbG3 != null && sbG3.contains("data key differs") ? "other data key refused" : sbG3) + ", " + (sbSame ? "good copy unchanged" : "good copy replaced"));
+        }
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
@@ -1916,6 +2000,12 @@ public class TestRunner {
     }
 
     /** Deletes a folder and everything in it (removes the previous test database). */
+    private static int count(crowdwatch.ds.LinkedList<String> lines, String text) {
+        int c = 0;
+        for (String l : lines) if (l.contains(text)) c++;
+        return c;
+    }
+
     private static void deleteTree(java.io.File f) {
         java.io.File[] kids = f.listFiles();
         if (kids != null) for (java.io.File k : kids) deleteTree(k);

@@ -58,6 +58,42 @@ public class Database {
     /** @return the key file used for this database's personal fields (unless CROWDWATCH_DATA_KEY is set) */
     public File keyFile() { return new File(folder.getParentFile(), "data.key"); }
 
+    /** @return true if a data key is set (CROWDWATCH_DATA_KEY) or its key file exists, without making one */
+    public boolean hasDataKey() {
+        String env = System.getenv(FieldCipher.KEY_VARIABLE);
+        return (env != null && !env.isBlank()) || keyFile().exists();
+    }
+
+    /** @return a known text encrypted with this database's data key, for a standby to check its own key against */
+    public String keyCheck() { return cipher().encrypt(KEY_CHECK); }
+
+    /** @return true if this database's data key can read a {@link #keyCheck()} made elsewhere; never makes a key */
+    public boolean keyMatches(String check) {
+        if (!hasDataKey()) return false;
+        try { return KEY_CHECK.equals(cipher().decrypt(check)); }
+        catch (RuntimeException e) { return false; }
+    }
+
+    private static final String KEY_CHECK = "crowdwatch data key check";
+
+    /** @return the name of the database folder (the venue's safe code) */
+    public String folderName() { return folderName; }
+
+    /**
+     * Copies the whole database, while it stays in use, into a folder (Derby's online backup).
+     *
+     * @param dir an empty folder; the copy is made in dir/&lt;folder name&gt;
+     * @return the copied database folder
+     */
+    public File copyTo(File dir) throws SQLException {
+        dir.mkdirs();
+        try (Connection c = open(); java.sql.CallableStatement cs = c.prepareCall("CALL SYSCS_UTIL.SYSCS_BACKUP_DATABASE(?)")) {
+            cs.setString(1, dir.getPath());
+            cs.execute();
+        }
+        return new File(dir, folderName);
+    }
+
     // encrypts columns 5 and 6 (details, contact) of incident rows
     private void encryptRows(LinkedList<Object[]> rows) {
         FieldCipher c = cipher();
