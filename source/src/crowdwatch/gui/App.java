@@ -56,6 +56,7 @@ public class App {
     public static void main(String[] args) throws Exception {
         if (args.length > 0 && args[0].equals("--user")) { user(args); return; }
         if (args.length > 0 && args[0].equals("--site")) { site(args); return; }
+        if (args.length > 0 && args[0].equals("--restore")) { restore(args); return; }
         if (args.length > 0 && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
             boolean https = false, drill = args[0].equals("--drill");
             int n = 0;
@@ -78,11 +79,35 @@ public class App {
         } catch (ClassNotFoundException e) {
             System.out.println("The desktop console needs JavaFX: start it with program/run.bat (Windows) or ./run.sh (macOS, Linux).");
             System.out.println("Server without a window: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
+            System.out.println("Restore: java -jar CrowdWatch.jar --restore <venue> [date]   (stop the server first)");
             System.out.println("Standby: java -jar CrowdWatch.jar --standby <venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
             System.out.println("Users: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN>   Sites: --site list   Drill: --drill <venue> [port] [file.drill]");
             return;
         }
         Class.forName("crowdwatch.fx.FxLauncher").getMethod("main", String[].class).invoke(null, (Object) args);
+    }
+
+    /**
+     * --restore &lt;venue&gt; lists the venue's daily backups; --restore &lt;venue&gt; &lt;date&gt; brings back
+     * that day's database and users file (see {@link crowdwatch.db.Restore}). Exit code 1 on failure.
+     */
+    private static void restore(String[] args) throws Exception {
+        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --restore <airport|stadium|umrah|file.venue> [date]"); return; }
+        String code = pick(args[1]).code;
+        java.io.File data = new java.io.File("crowdwatch-data");
+        if (args.length < 3) {
+            crowdwatch.ds.LinkedList<String> days = crowdwatch.db.Restore.dates(data, code);
+            System.out.println(days.isEmpty() ? "No backups of " + code + " yet." : "Backups of " + code + ": " + String.join(", ", days.toArray(new String[0])));
+            return;
+        }
+        try {
+            System.out.println(crowdwatch.db.Restore.run(data, code, args[2]));
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            System.out.println("ERROR: " + e.getMessage());
+            System.exit(1);
+        } finally {
+            Database.shutdown();
+        }
     }
 
     /**

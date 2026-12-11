@@ -18,7 +18,8 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
-| Tests (145 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
+| Tests (147 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 17+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
@@ -27,7 +28,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 - Hand-written data structures: AVL trees, queues, linked lists, circular buffers, a min-heap, a graph with Dijkstra, merge sort.
 - Two consoles (JavaFX desktop and web), a scout phone page and a JSON API.
 - Security: personal logins with three roles in the web console, the plain dashboard and the desktop console; optional two-step sign-in with an authenticator app; PBKDF2 password hashes, lock after wrong passwords, sign-ins kept over a restart; a device code per scout phone that works only for its unit; officer approval for restricted areas; an audit log of every change (database and daily file); built-in HTTPS; control and scout keys for other systems.
-- Personal data: incident details and contacts encrypted in the database (AES-256-GCM), erased from archived incidents after 30 days; daily backups optionally copied to a second folder.
+- Personal data: incident details and contacts encrypted in the database (AES-256-GCM), erased from archived incidents after 30 days; daily backups (database and users) optionally copied to a second folder, and a restore command.
 - Sensors: `feed:` lines connect counting systems by folder, web address (text or JSON) or TCP socket, besides the JSON API.
 - Crowd density: with an area's floor area the level also follows people per square metre (dangerous from 4 per m²).
 - Reports (Excel/CSV and PDF), replay of any period minute by minute, drills on a training server, a venue editor on the drawing, several venues in one head-office view.

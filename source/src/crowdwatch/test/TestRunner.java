@@ -1963,6 +1963,64 @@ public class TestRunner {
                     + ", " + (sbG3 != null && sbG3.contains("data key differs") ? "other data key refused" : sbG3) + ", " + (sbSame ? "good copy unchanged" : "good copy replaced"));
         }
 
+        System.out.println("PART Q - BACKUP AND RESTORE\n");
+        if (Database.driverAvailable()) {
+            java.io.File rData = new java.io.File("build/test-db/restore");
+            deleteTree(rData);
+            System.setProperty(Database.COPY_PROPERTY, new java.io.File(rData, "second-disk").getPath());
+            CrowdMonitor qm = venue("airport");
+            qm.officerCheckIn("Officer Sara");
+            qm.reportIncident("MEDICAL", "GATE-B", "Backup patient", "+20 100 555 0404", "English");
+            int qId = qm.nextIncidentId() - 1;
+            crowdwatch.net.Accounts qacc = new crowdwatch.net.Accounts(rData.toPath().resolve("accounts.txt"));
+            qacc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
+            Database qdb = new Database(new java.io.File(rData, "airport").getPath());
+            qdb.save(qm);
+            String today = java.time.LocalDate.now().toString();
+            java.io.File qDay = new java.io.File(rData, "second-disk/airport/" + today);
+            boolean qUsers = new java.io.File(qDay, "accounts.txt").exists(), qCheck = new java.io.File(qDay, "key-check.txt").exists();
+            qm.reportIncident("SECURITY", "GATE-A", "After the backup", null, null);
+            qdb.save(qm);
+            qacc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+            qdb.close();
+            System.clearProperty(Database.COPY_PROPERTY);
+            deleteTree(new java.io.File(rData, "backups"));
+            System.setProperty(Database.COPY_PROPERTY, new java.io.File(rData, "second-disk").getPath());
+            String qListed = String.join(",", crowdwatch.db.Restore.dates(rData, "airport").toArray(new String[0]));
+            String qMsg = crowdwatch.db.Restore.run(rData, "airport", today);
+            CrowdMonitor qb = new CrowdMonitor(() -> time);
+            Database qdb2 = new Database(new java.io.File(rData, "airport").getPath());
+            qdb2.load(qb);
+            qdb2.close();
+            Incident qi = qb.findIncident(qId);
+            crowdwatch.net.Accounts qacc2 = new crowdwatch.net.Accounts(rData.toPath().resolve("accounts.txt"));
+            java.io.File[] qAside = new java.io.File(rData, "restore").listFiles();
+            check("Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside",
+                "users and key check in the backup, listed " + today + ", restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside",
+                (qUsers && qCheck ? "users and key check in the backup" : "users " + qUsers + " key check " + qCheck) + ", listed " + qListed
+                    + ", " + (qMsg.startsWith("Restored") ? "restored" : qMsg)
+                    + ", " + (qi != null && "Backup patient".equals(qi.details) && "+20 100 555 0404".equals(qi.contact) ? "incident with details and contact" : "incident missing")
+                    + ", " + (qb.findIncident(qId + 1) == null ? "later incident gone" : "later incident still there")
+                    + ", " + (qacc2.user("sara") != null ? "sara restored" : "sara missing") + ", " + (qacc2.user("omar") == null ? "omar (added after) gone" : "omar still there")
+                    + ", " + (qAside != null && qAside.length == 1 && new java.io.File(qAside[0], "accounts.txt").exists() && new java.io.File(qAside[0], "airport").isDirectory() ? "old data kept aside" : "old data lost"));
+
+            java.nio.file.Path realKey = rData.toPath().resolve("data.key"), keptKey = rData.toPath().resolve("data.key.real");
+            java.nio.file.Files.move(realKey, keptKey);
+            new Database("build/test-db/restore-other/airport").keyCheck();
+            java.nio.file.Files.copy(java.nio.file.Path.of("build/test-db/restore-other/data.key"), realKey);
+            String qWrong, qMissing;
+            try { crowdwatch.db.Restore.run(rData, "airport", today); qWrong = "restored"; }
+            catch (IllegalStateException e) { qWrong = e.getMessage().contains("data key") ? "other data key refused" : e.getMessage(); }
+            java.nio.file.Files.move(keptKey, realKey, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try { crowdwatch.db.Restore.run(rData, "airport", "2000-01-01"); qMissing = "restored"; }
+            catch (IllegalArgumentException e) { qMissing = e.getMessage().contains(today) ? "unknown date refused, lists " + today : e.getMessage(); }
+            java.io.File[] qAside2 = new java.io.File(rData, "restore").listFiles();
+            check("Restore refuses a backup it could not read and a date with no backup, and changes nothing",
+                "other data key refused, unknown date refused, lists " + today + ", nothing moved",
+                qWrong + ", " + qMissing + ", " + (qAside2 != null && qAside2.length == 1 ? "nothing moved" : "moved again"));
+            System.clearProperty(Database.COPY_PROPERTY);
+        }
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");

@@ -363,9 +363,13 @@ public class Database {
     // date of the newest backup made by this program
     private java.time.LocalDate lastBackup;
 
+    /** @return the users file kept next to this database's folder (crowdwatch-data/accounts.txt) */
+    public java.nio.file.Path accountsFile() { return folder.toPath().resolveSibling("accounts.txt"); }
+
     /**
      * Makes the day's backup after the first save of each day: Derby copies the whole database,
-     * while it stays in use, to backups/&lt;date&gt;/ next to the database folder. Only the newest
+     * while it stays in use, to backups/&lt;date&gt;/ next to the database folder, with the users file
+     * and a check of the data key, so {@link Restore} can bring back both. Only the newest
      * {@link #BACKUP_DAYS} backups are kept. A failed backup never stops the save.
      *
      * @return the new backup folder, or null if none was made
@@ -379,6 +383,13 @@ public class Database {
                 dir.mkdirs();
                 cs.setString(1, dir.getPath());
                 cs.execute();
+                java.nio.file.Files.writeString(new File(dir, Restore.KEY_CHECK_FILE).toPath(), keyCheck());
+                java.nio.file.Path users = accountsFile();
+                if (java.nio.file.Files.exists(users)) {
+                    java.nio.file.Path to = dir.toPath().resolve(users.getFileName());
+                    java.nio.file.Files.copy(users, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    crowdwatch.net.Accounts.ownerOnlyFile(to);
+                }
             }
             lastBackup = today;
             prune(dir.getParentFile());
@@ -395,7 +406,7 @@ public class Database {
                 }
             }
             return dir.getPath();
-        } catch (SQLException | RuntimeException e) {
+        } catch (SQLException | java.io.IOException | RuntimeException e) {
             lastBackup = today;   // try again tomorrow, not on every save
             return null;
         }
@@ -426,7 +437,7 @@ public class Database {
     }
 
     // copies a folder with everything in it
-    private static void copyTree(java.nio.file.Path from, java.nio.file.Path to) throws java.io.IOException {
+    static void copyTree(java.nio.file.Path from, java.nio.file.Path to) throws java.io.IOException {
         try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(from)) {
             for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) all::iterator) {
                 java.nio.file.Path t = to.resolve(from.relativize(p).toString());
@@ -437,7 +448,7 @@ public class Database {
     }
 
     /** Deletes a folder and everything in it. */
-    private static void deleteTree(File f) {
+    static void deleteTree(File f) {
         File[] kids = f.listFiles();
         if (kids != null) for (File k : kids) deleteTree(k);
         f.delete();
@@ -716,6 +727,14 @@ public class Database {
     public static void shutdown() {
         try { DriverManager.getConnection("jdbc:derby:;shutdown=true"); } catch (SQLException ignored) { }
     }
+
+    /** Closes this database (if open) so its folder can be moved, leaving other databases open. */
+    public void close() {
+        try { DriverManager.getConnection("jdbc:derby:" + folder.getPath() + ";shutdown=true"); } catch (SQLException ignored) { }
+    }
+
+    /** @return this database's folder */
+    public File folder() { return folder; }
 
     // LocalDateTime -> SQL timestamp, keeping null
     private static Timestamp ts(LocalDateTime d) { return d == null ? null : Timestamp.valueOf(d); }
