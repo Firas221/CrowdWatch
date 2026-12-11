@@ -61,7 +61,7 @@ public class SimulatedFeed implements CrowdFeed {
      */
     public void tick(CrowdMonitor monitor) {
         if (monitor.standingBy() != null) return;
-        synchronized (monitor) {
+        try (var lockHeld = monitor.write()) {
             Area[] all = monitor.areaTree().inOrder().toArray(new Area[0]);
             if (all.length == 0) return;
             for (int k = 0; k < Math.max(1, all.length / 3); k++) {

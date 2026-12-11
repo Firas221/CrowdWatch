@@ -2,6 +2,8 @@ package crowdwatch.core;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantReadWriteLock;
 import crowdwatch.ds.*;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
@@ -22,10 +24,12 @@ import crowdwatch.model.Enums.*;
  * <li>linked lists for alerts and listeners</li>
  * <li>merge sort for the reports</li>
  * </ul>
- * <b>Thread safety:</b> every public method that reads or changes data is synchronized on
- * this object, so feeds and API requests can run on their own threads. Code that walks the
- * trees directly (through {@link #areaTree()} and similar accessors) must hold the same lock,
- * i.e. use {@code synchronized (monitor) { ... }}. Listeners are called on a separate event
+ * <b>Thread safety:</b> every public method that reads or changes data holds this monitor's
+ * read/write lock, so feeds and API requests can run on their own threads. Methods that only
+ * read take the shared read lock and run side by side; methods that change data take the write
+ * lock and run alone. Code that walks the trees directly (through {@link #areaTree()} and
+ * similar accessors) must hold the lock too, i.e. use {@code try (var h = monitor.read()) { ... }},
+ * or {@link #write()} if it changes anything. Listeners are called on a separate event
  * thread, outside the lock (see {@link MonitorListener}).
  */
 public class CrowdMonitor {
@@ -75,7 +79,10 @@ public class CrowdMonitor {
     private long alertNumber;
     // registered output hooks
     private final LinkedList<MonitorListener> listeners = new LinkedList<>();
-    // area ID -> Dijkstra result from that area; cleared when areas or links change
+    // readers share it, writers hold it alone
+    private final ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
+    private final Hold readHold = new Hold(rw.readLock()), writeHold = new Hold(rw.writeLock());
+    // area ID -> Dijkstra result from that area; cleared when areas or links change; readers fill it under its own lock
     private final AVLTree<String, Graph.Paths> distanceCache = new AVLTree<>();
     // delivers listener calls on its own thread, outside this monitor's lock
     private final EventDispatcher events = new EventDispatcher();
@@ -123,6 +130,34 @@ public class CrowdMonitor {
      * @param clock time source; {@link Clock#SYSTEM} in the application, a fixed clock in tests
      */
     public CrowdMonitor(Clock clock) { this.clock = clock; }
+
+    /** A held lock; closing it releases the lock, so it fits a try-with-resources block. */
+    public static final class Hold implements AutoCloseable {
+        private final Lock lock;
+        private Hold(Lock lock) { this.lock = lock; }
+        /** Releases the lock. */
+        @Override
+        public void close() { lock.unlock(); }
+    }
+
+    /** Takes the shared read lock: other readers may run at the same time, writers wait. */
+    public Hold read() {
+        rw.readLock().lock();
+        return readHold;
+    }
+
+    /**
+     * Takes the write lock: nothing else runs on the monitor until it is released.
+     *
+     * @throws IllegalStateException if this thread holds only the read lock, because waiting for
+     *         the write lock then would wait for itself forever
+     */
+    public Hold write() {
+        if (rw.getReadHoldCount() > 0 && !rw.isWriteLockedByCurrentThread())
+            throw new IllegalStateException("cannot change the monitor while only reading it");
+        rw.writeLock().lock();
+        return writeHold;
+    }
 
     /** Creates one empty queue for each priority level. */
     @SuppressWarnings("unchecked")
@@ -176,19 +211,19 @@ public class CrowdMonitor {
      * @param areaId starting area
      * @return distances and paths from that area
      */
-    public synchronized Graph.Paths distancesFrom(String areaId) {
+    public Graph.Paths distancesFrom(String areaId) { try (Hold lockHeld = read()) { synchronized (distanceCache) {
         Graph.Paths p = distanceCache.search(areaId);
         if (p != null) { cacheHits++; return p; }
         cacheMisses++;
         p = map.shortestPaths(areaId);
         distanceCache.insert(areaId, p);
         return p;
-    }
+    } } }
 
     /** Registers an output hook that is told about every alert and change. */
-    public synchronized void addListener(MonitorListener l) { listeners.addLast(l); }
+    public void addListener(MonitorListener l) { try (Hold lockHeld = write()) { listeners.addLast(l); } }
     /** Unregisters an output hook. */
-    public synchronized void removeListener(MonitorListener l) { listeners.remove(l); }
+    public void removeListener(MonitorListener l) { try (Hold lockHeld = write()) { listeners.remove(l); } }
 
     /**
      * Tells every listener that something changed (the GUI refreshes).
@@ -200,7 +235,7 @@ public class CrowdMonitor {
         changePending = true;
         events.post(() -> {
             MonitorListener[] ls;
-            synchronized (this) { changePending = false; ls = listeners.toArray(new MonitorListener[0]); }
+            try (Hold lockHeld = write()) { changePending = false; ls = listeners.toArray(new MonitorListener[0]); }
             for (MonitorListener l : ls) l.onChange();
         });
     }
@@ -248,7 +283,7 @@ public class CrowdMonitor {
      * @param seed true to also create the sample units and starting counts from the profile;
      *             false when the database is about to restore its own units and incidents
      */
-    public synchronized void loadVenue(VenueProfile p, boolean seed) {
+    public void loadVenue(VenueProfile p, boolean seed) { try (Hold lockHeld = write()) {
         venue = p;
         thresholds = p.thresholds.clone();
         distanceCache.clear(); areas.clear(); units.clear(); incidents.clear(); categories.clear(); map.clear(); alerts.clear();
@@ -304,66 +339,66 @@ public class CrowdMonitor {
             for (String[] o : p.occupancy) updateOccupancy(o[0], Integer.parseInt(o[1]), Source.OFFICIAL);
         }
         changed();
-    }
+    } }
 
     /**
      * Adds an area to the tree and the graph. IDs are stored in upper case.
      *
      * @return the new area
      */
-    public synchronized Area addArea(String id, String name, String sector, String type, int capacity, boolean restricted) {
+    public Area addArea(String id, String name, String sector, String type, int capacity, boolean restricted) { try (Hold lockHeld = write()) {
         Area a = new Area(id.trim().toUpperCase(), name.trim(), sector.trim(), type.trim().toUpperCase(), capacity, restricted);
         areas.insert(a.id, a);
         map.addNode(a.id);
         distanceCache.clear();
         return a;
-    }
+    } }
 
     /**
      * Adds a two-way walking link between two areas and clears the distance cache.
      *
      * @return false if an area is unknown, the link exists already, or the time is not positive
      */
-    public synchronized boolean connect(String a, String b, int walkMinutes) {
+    public boolean connect(String a, String b, int walkMinutes) { try (Hold lockHeld = write()) {
         distanceCache.clear();
         return map.connect(norm(a), norm(b), walkMinutes);
-    }
+    } }
 
     /**
      * Adds an incident category. The code is stored in upper case.
      *
      * @return the new category
      */
-    public synchronized Category addCategory(String code, String label, Priority priority, String skill, boolean personal) {
+    public Category addCategory(String code, String label, Priority priority, String skill, boolean personal) { try (Hold lockHeld = write()) {
         Category c = new Category(code.trim().toUpperCase(), label.trim(), priority, skill, personal);
         categories.insert(c.code, c);
         return c;
-    }
+    } }
 
     /**
      * @param id area ID (not case-sensitive)
      * @return the area, or null if there is none
      */
-    public synchronized Area findArea(String id) { return id == null ? null : areas.search(norm(id)); }
+    public Area findArea(String id) { try (Hold lockHeld = read()) { return id == null ? null : areas.search(norm(id)); } }
     /**
      * @param id unit ID (not case-sensitive)
      * @return the unit, or null if there is none
      */
-    public synchronized Unit findUnit(String id) { return id == null ? null : units.search(norm(id)); }
+    public Unit findUnit(String id) { try (Hold lockHeld = read()) { return id == null ? null : units.search(norm(id)); } }
     /**
      * @param id incident number, e.g. 1001
      * @return the incident, or null if there is none
      */
-    public synchronized Incident findIncident(int id) { return incidents.search(id); }
+    public Incident findIncident(int id) { try (Hold lockHeld = read()) { return incidents.search(id); } }
     /**
      * @param code category code (not case-sensitive)
      * @return the category, or null if there is none
      */
-    public synchronized Category findCategory(String code) {
+    public Category findCategory(String code) { try (Hold lockHeld = read()) {
         if (code == null) return null;
         Category c = categories.search(norm(code));
         return c == null && SOS_CODE.equals(norm(code)) ? sos : c;
-    }
+    } }
 
     /**
      * Adds a response unit at an area. A new unit is free at once, so any waiting incident it
@@ -372,7 +407,7 @@ public class CrowdMonitor {
      * @param skills skills and languages, e.g. "Arabic", "first-aid"
      * @return refused if the ID or name is missing, the ID is taken, or the area is unknown
      */
-    public synchronized Result addUnit(String id, String name, String areaId, String... skills) {
+    public Result addUnit(String id, String name, String areaId, String... skills) { try (Hold lockHeld = write()) {
         if (id == null || id.isBlank() || name == null || name.isBlank()) return Result.fail("Unit ID and name are required.");
         if (findUnit(id) != null) return Result.fail("Unit " + norm(id) + " already exists.");
         Area a = findArea(areaId);
@@ -384,7 +419,7 @@ public class CrowdMonitor {
         String extra = dispatchWaiting();
         changed();
         return Result.ok("Unit " + u.id + " added at " + a.name + "." + extra);
-    }
+    } }
 
     /**
      * Moves a unit to another area.
@@ -393,7 +428,7 @@ public class CrowdMonitor {
      * @return refused if the unit or area is unknown, it is already there, the area is restricted
      *         without approval, or the area cannot be reached from where the unit is
      */
-    public synchronized Result moveUnit(String unitId, String areaId, boolean approved) { return moveUnit(unitId, areaId, approved ? "supervisor" : null); }
+    public Result moveUnit(String unitId, String areaId, boolean approved) { try (Hold lockHeld = write()) { return moveUnit(unitId, areaId, approved ? "supervisor" : null); } }
 
     /**
      * Moves a unit; a restricted area needs the name of the person who approved it, which is kept
@@ -401,7 +436,7 @@ public class CrowdMonitor {
      *
      * @param approvedBy who approved entering a restricted area, or null if nobody did
      */
-    public synchronized Result moveUnit(String unitId, String areaId, String approvedBy) {
+    public Result moveUnit(String unitId, String areaId, String approvedBy) { try (Hold lockHeld = write()) {
         boolean approved = approvedBy != null && !approvedBy.isBlank();
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
@@ -415,7 +450,7 @@ public class CrowdMonitor {
         u.history.addLast(new HistoryEntry(now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
         changed();
         return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
-    }
+    } }
 
     /**
      * Sets a unit AVAILABLE or OFF_DUTY.
@@ -429,16 +464,16 @@ public class CrowdMonitor {
     // ================================================================ records, scout phones, weather
 
     /** Notes that urgent alerts were sent to the duty officer's phone because nobody dealt with them. */
-    public synchronized void alertNotified(int n) {
+    public void alertNotified(int n) { try (Hold lockHeld = write()) {
         alert(AlertKind.NOTIFY, "officer", n + " urgent alert(s) sent to the duty officer's phone: no officer dealt with them at a console in time");
         changed();
-    }
+    } }
 
     /** Frames, messages and weather (call under the monitor's lock). */
     public final Records records = new Records(this);
 
     /** @return the outdoor areas: the venue's outdoor: line, else COURTYARD, PLAZA and ENTRANCE areas */
-    public synchronized String[] outdoorAreas() {
+    public String[] outdoorAreas() { try (Hold lockHeld = read()) {
         LinkedList<String> out = new LinkedList<>();
         for (Area a : areas.inOrder()) {
             boolean o = venue != null && !venue.outdoor.isEmpty() ? venue.outdoor.contains(a.id)
@@ -446,21 +481,21 @@ public class CrowdMonitor {
             if (o && !a.restricted) out.addLast(a.id);
         }
         return out.toArray(new String[0]);
-    }
+    } }
 
     /** Records temperature (C) and relative humidity (%); alerts when the heat-stress band changes. */
-    public synchronized Result weather(double tempC, double humidity) {
+    public Result weather(double tempC, double humidity) { try (Hold lockHeld = write()) {
         Result r = records.weather(tempC, humidity, now());
         changed();
         return r;
-    }
+    } }
 
     /**
      * A text from the control room to one unit (and its radio, if its phone is offline).
      *
      * @param incident the incident it is about, or 0
      */
-    public synchronized Result messageUnit(String unitId, String text, String by, int incident) {
+    public Result messageUnit(String unitId, String text, String by, int incident) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         if (text == null || text.isBlank()) return Result.fail("Message text is required.");
@@ -470,14 +505,14 @@ public class CrowdMonitor {
         notifyUnit(u, MessageKind.MESSAGE, incident > 0 ? findIncident(incident) : null, "FROM CONTROL (" + who + "): " + text.trim());
         changed();
         return Result.ok("Message sent to " + u.id + ".");
-    }
+    } }
 
     /**
      * A text (and optionally a photo already stored by the server) from a unit to the control room.
      *
      * @param photo the stored photo's file name, or null
      */
-    public synchronized Result messageFromUnit(String unitId, String text, int incident, String photo) {
+    public Result messageFromUnit(String unitId, String text, int incident, String photo) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         if ((text == null || text.isBlank()) && photo == null) return Result.fail("Write a message or add a photo.");
@@ -487,10 +522,10 @@ public class CrowdMonitor {
         alert(AlertKind.MESSAGE, u.id, u.id + (incident > 0 ? " about I" + incident : "") + ": " + (msg.text.isEmpty() ? "" : msg.text) + (photo != null ? " [photo]" : ""));
         changed();
         return Result.ok("Message sent to the control room.");
-    }
+    } }
 
     /** A unit says where it is now (scout phone): it is moved there unless the area is staff-only. */
-    public synchronized Result reportPosition(String unitId, String areaId) {
+    public Result reportPosition(String unitId, String areaId) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         Area a = findArea(areaId);
@@ -503,10 +538,10 @@ public class CrowdMonitor {
         devicePoll(u.id);
         changed();
         return Result.ok(u.id + " is now at " + a.id + ".");
-    }
+    } }
 
     /** A unit starts or ends its duty from its phone. Going off duty with an open task is refused. */
-    public synchronized Result duty(String unitId, boolean on) {
+    public Result duty(String unitId, boolean on) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         if (!on && activeIncident(u.id) != null) return Result.fail(u.id + " still has " + activeIncident(u.id) + ": finish or hand it over first.");
@@ -514,10 +549,10 @@ public class CrowdMonitor {
         Result r = setUnitStatus(u.id, on ? UnitStatus.AVAILABLE : UnitStatus.OFF_DUTY);
         if (r.ok) u.history.addLast(new HistoryEntry(now(), on ? "Started duty (phone)" : "Ended duty (phone)"));
         return r;
-    }
+    } }
 
     /** The battery level a unit's phone reported; one alert when it drops to 15 % or below. */
-    public synchronized void battery(String unitId, int percent) {
+    public void battery(String unitId, int percent) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null || percent < 0 || percent > 100) return;
         u.battery = percent;
@@ -525,7 +560,7 @@ public class CrowdMonitor {
             u.batteryWarned = true;
             alert(AlertKind.BATTERY, u.id, u.id + " phone battery at " + percent + "%: it may stop receiving tasks - send a charger or use the radio");
         } else if (percent >= 30) u.batteryWarned = false;
-    }
+    } }
 
     /**
      * Erases the personal data of an incident held in memory (details and contact), for a
@@ -533,7 +568,7 @@ public class CrowdMonitor {
      *
      * @return true if the incident was found
      */
-    public synchronized boolean erasePersonal(int id, String by) {
+    public boolean erasePersonal(int id, String by) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return false;
         i.details = "(erased on request)";
@@ -542,9 +577,9 @@ public class CrowdMonitor {
         for (Records.Message x : records.messages(null, id)) { x.text = "(erased on request)"; x.photo = null; }
         changed();
         return true;
-    }
+    } }
 
-    public synchronized Result setUnitStatus(String unitId, UnitStatus status) {
+    public Result setUnitStatus(String unitId, UnitStatus status) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         if (u.status == status) return Result.fail("Unit " + u.id + " is already " + status + ".");
@@ -555,13 +590,13 @@ public class CrowdMonitor {
         String extra = status == UnitStatus.AVAILABLE ? dispatchWaiting() : "";
         changed();
         return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
-    }
+    } }
 
     /** @return the open incident assigned to this unit, or null if it has none */
-    public synchronized Incident activeIncident(String unitId) {
+    public Incident activeIncident(String unitId) { try (Hold lockHeld = read()) {
         for (Incident i : incidents.inOrder()) if (i.open() && unitId.equals(i.unitId)) return i;
         return null;
-    }
+    } }
 
     /**
      * The new level for an area's count, with hysteresis: a level only drops once the occupancy
@@ -588,25 +623,25 @@ public class CrowdMonitor {
      * figures are often set for comfort or fire rules; density says directly how tightly people
      * stand, which is what makes a crowd dangerous.
      */
-    public synchronized CrowdLevel densityLevel(Area a) {
+    public CrowdLevel densityLevel(Area a) { try (Hold lockHeld = read()) {
         double d = a.density();
         if (a.sizeM2 <= 0) return CrowdLevel.LOW;
         if (d >= density[2]) return CrowdLevel.CRITICAL;
         if (d >= density[1]) return CrowdLevel.HIGH;
         if (d >= density[0]) return CrowdLevel.MODERATE;
         return CrowdLevel.LOW;
-    }
+    } }
 
     /**
      * Converts an occupancy percentage to a crowd level using the venue's three thresholds.
      * For the sample airport (60/80/95): below 60 LOW, 60-79 MODERATE, 80-94 HIGH, 95 and above CRITICAL.
      */
-    public synchronized CrowdLevel levelFor(int percent) {
+    public CrowdLevel levelFor(int percent) { try (Hold lockHeld = read()) {
         if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;
         if (percent >= thresholds[1]) return CrowdLevel.HIGH;
         if (percent >= thresholds[0]) return CrowdLevel.MODERATE;
         return CrowdLevel.LOW;
-    }
+    } }
 
     /**
      * Sets the people count of an area, for example from a camera head count or a staff count.
@@ -618,7 +653,7 @@ public class CrowdMonitor {
      * @param source where the count came from
      * @return the outcome; the message mentions a CROWD or TREND alert if one was raised
      */
-    public synchronized Result updateOccupancy(String areaId, int count, Source source) {
+    public Result updateOccupancy(String areaId, int count, Source source) { try (Hold lockHeld = write()) {
         Area a = findArea(areaId);
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (count < 0) return Result.fail("Occupancy cannot be negative.");
@@ -630,17 +665,17 @@ public class CrowdMonitor {
         rules.onReading(a, before, previous, count, source);
         String trend = checkTrend(a);
         return trend == null ? r : Result.ok(r.message + trend);
-    }
+    } }
 
     /**
      * @return how fast the area is filling over the last {@link #TREND_WINDOW_MINUTES} minutes, in people per minute
      */
-    public synchronized double ratePerMinute(Area a) { return a.ratePerMinute(now(), TREND_WINDOW_MINUTES); }
+    public double ratePerMinute(Area a) { try (Hold lockHeld = read()) { return a.ratePerMinute(now(), TREND_WINDOW_MINUTES); } }
 
     /**
      * @return predicted minutes until the area reaches CRITICAL at the current rate; 0 if already there, -1 if not rising
      */
-    public synchronized int minutesToCritical(Area a) { return a.minutesTo(thresholds[2] - a.thresholdOffset, ratePerMinute(a)); }
+    public int minutesToCritical(Area a) { try (Hold lockHeld = read()) { return a.minutesTo(thresholds[2] - a.thresholdOffset, ratePerMinute(a)); } }
 
     /**
      * Trend warning: raises one TREND alert when an area that is not yet CRITICAL is expected to
@@ -725,7 +760,7 @@ public class CrowdMonitor {
      * @param people how many people crossed, 1 to 10,000
      * @return the outcome; it says so if {@code from} had fewer people than crossed (its count was too low)
      */
-    public synchronized Result movePeople(String fromId, String toId, int people, Source source) {
+    public Result movePeople(String fromId, String toId, int people, Source source) { try (Hold lockHeld = write()) {
         boolean fromOut = OUTSIDE.equalsIgnoreCase(fromId == null ? "" : fromId.trim()), toOut = OUTSIDE.equalsIgnoreCase(toId == null ? "" : toId.trim());
         if (people <= 0 || people > 10_000) return Result.fail("The number of people must be 1 to 10,000.");
         if (fromOut && toOut) return Result.fail("Choose at least one area.");
@@ -748,7 +783,7 @@ public class CrowdMonitor {
         else { gateOut += people; gateCounting = true; }
         changed();
         return Result.ok(people + " moved " + (fromOut ? "in through " + to.id : toOut ? "out through " + from.id : from.id + " -> " + to.id) + "." + note);
-    }
+    } }
 
     /** @return true if two areas have a direct walking link */
     private boolean linked(String a, String b) {
@@ -757,11 +792,11 @@ public class CrowdMonitor {
     }
 
     /** @return the people counted in all areas now */
-    public synchronized long peopleCounted() {
+    public long peopleCounted() { try (Hold lockHeld = read()) {
         long n = 0;
         for (Area a : areas.inOrder()) n += a.occupancy;
         return n;
-    }
+    } }
 
     /**
      * The count check: with gate counting in use (people in and out through {@link #OUTSIDE}), the people
@@ -769,14 +804,14 @@ public class CrowdMonitor {
      *
      * @return {expected, counted, difference}, or null if gates are not being counted
      */
-    public synchronized long[] countCheck() {
+    public long[] countCheck() { try (Hold lockHeld = read()) {
         if (!gateCounting) return null;
         long expected = gateBaseline + gateIn - gateOut, counted = peopleCounted();
         return new long[] { expected, counted, counted - expected };
-    }
+    } }
 
     /** After a full recount by hand: the areas' total becomes the starting point for the gate counts again. */
-    public synchronized Result resetCountCheck(String by) {
+    public Result resetCountCheck(String by) { try (Hold lockHeld = write()) {
         Result in = officerCheckIn(by);
         if (!in.ok) return in;
         gateBaseline = peopleCounted();
@@ -787,13 +822,13 @@ public class CrowdMonitor {
         alert(AlertKind.SENSOR, "count", "Count check reset by " + officer + " at " + gateBaseline + " people on site");
         changed();
         return Result.ok("Count check reset: " + gateBaseline + " people on site is the new starting point.");
-    }
+    } }
 
     /** @return {baseline, in, out, 1 if gate counting is in use} (saved with the database) */
-    public synchronized long[] gateCounts() { return new long[] { gateBaseline, gateIn, gateOut, gateCounting ? 1 : 0 }; }
+    public long[] gateCounts() { try (Hold lockHeld = read()) { return new long[] { gateBaseline, gateIn, gateOut, gateCounting ? 1 : 0 }; } }
 
     /** Restores the gate counts after loading from the database. */
-    public synchronized void restoreGateCounts(long baseline, long in, long out, boolean counting) { gateBaseline = baseline; gateIn = in; gateOut = out; gateCounting = counting; }
+    public void restoreGateCounts(long baseline, long in, long out, boolean counting) { try (Hold lockHeld = write()) { gateBaseline = baseline; gateIn = in; gateOut = out; gateCounting = counting; } }
 
     /**
      * Called by the 15-second check: raises one SENSOR alert when the areas' total and the gate counts
@@ -828,19 +863,19 @@ public class CrowdMonitor {
      *
      * @param delta positive for people entering, negative for people leaving
      */
-    public synchronized Result adjustOccupancy(String areaId, int delta, Source source) {
+    public Result adjustOccupancy(String areaId, int delta, Source source) { try (Hold lockHeld = write()) {
         Area a = findArea(areaId);
         if (a == null) return Result.fail("Unknown area: " + areaId);
         return updateOccupancy(a.id, Math.max(0, a.occupancy + delta), source);
-    }
+    } }
 
     /** Records a crowd level observed by staff, without a people count (the original Umra Tech way). */
-    public synchronized Result recordLevel(String areaId, CrowdLevel level, Source source) {
+    public Result recordLevel(String areaId, CrowdLevel level, Source source) { try (Hold lockHeld = write()) {
         Area a = findArea(areaId);
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (level == null) return Result.fail("Choose a crowd level.");
         return applyLevel(a, level, source, a.id + " observed " + level);
-    }
+    } }
 
     /**
      * Sets an area's level and raises alerts when it crosses {@link #ALERT_LEVEL}:
@@ -883,7 +918,7 @@ public class CrowdMonitor {
      * @param language reporter's language, or null
      * @return the chosen unit, or null if none is suitable
      */
-    public synchronized Unit bestUnit(Area area, String skill, String language) { return bestUnit(area, skill, language, null); }
+    public Unit bestUnit(Area area, String skill, String language) { try (Hold lockHeld = write()) { return bestUnit(area, skill, language, null); } }
 
     /**
      * {@link #bestUnit(Area, String, String)} that never chooses {@code exclude} (for example the
@@ -917,7 +952,7 @@ public class CrowdMonitor {
      * @param language     reporter's language, or blank
      * @return the outcome: assigned to which unit, or the queue position
      */
-    public synchronized Result reportIncident(String categoryCode, String areaId, String details, String contact, String language) {
+    public Result reportIncident(String categoryCode, String areaId, String details, String contact, String language) { try (Hold lockHeld = write()) {
         Category c = findCategory(categoryCode);
         if (c == null) return Result.fail("Unknown incident category: " + categoryCode);
         Area a = findArea(areaId);
@@ -933,7 +968,7 @@ public class CrowdMonitor {
         outcome += rules.onReported(i);
         changed();
         return Result.ok(i + " recorded" + outcome);
-    }
+    } }
 
     /** Creates an incident, gives it the next number and stores it in the incident tree. */
     Incident create(Category c, Area a, String details, String contact, String lang) {
@@ -1006,20 +1041,20 @@ public class CrowdMonitor {
     }
 
     /** Called on the event thread when a channel could not deliver: tells the control room. */
-    private synchronized void deliveryFailed(UnitChannel c, Unit u, UnitMessage msg, Exception e) {
+    private void deliveryFailed(UnitChannel c, Unit u, UnitMessage msg, Exception e) { try (Hold lockHeld = write()) {
         alert(AlertKind.DELIVERY, u.id, msg.kind + " for " + u.id + " not delivered via " + c.name() + " (" + e.getMessage() + "): reach the unit another way");
         changed();
-    }
+    } }
 
     /**
      * Registers a delivery channel (radio gateway, console relay) for unit messages.
      * Every open task that has not been acknowledged yet is sent to the new channel at once, so a
      * task created before the channel was connected (for example at startup) still reaches the unit.
      */
-    public synchronized void addChannel(UnitChannel c) {
+    public void addChannel(UnitChannel c) { try (Hold lockHeld = write()) {
         channels.addLast(c);
         if (standingBy == null) resendOpenTasks(new UnitChannel[] { c });
-    }
+    } }
 
     // sends every open task that has not been acknowledged yet to the given channels
     private void resendOpenTasks(UnitChannel[] cs) {
@@ -1047,11 +1082,11 @@ public class CrowdMonitor {
     public void standBy(String why) { standingBy = why == null ? "standing by" : why; }
 
     /** Takes charge again after {@link #standBy}: every open task not yet acknowledged is sent to the channels again. */
-    public synchronized void takeCharge() {
+    public void takeCharge() { try (Hold lockHeld = write()) {
         if (standingBy == null) return;
         standingBy = null;
         if (!channels.isEmpty()) resendOpenTasks(channels.toArray(new UnitChannel[0]));
-    }
+    } }
 
     /** @return why this monitor is standing by, or null while it is in charge */
     public String standingBy() { return standingBy; }
@@ -1063,13 +1098,13 @@ public class CrowdMonitor {
         events.post(() -> {
             for (UnitChannel c : cs) {
                 try { c.announce(text); }
-                catch (Exception e) { synchronized (this) { alert(AlertKind.DELIVERY, "signs", "Public message not delivered via " + c.name() + " (" + e.getMessage() + ")"); changed(); } }
+                catch (Exception e) { try (Hold lockHeld = write()) { alert(AlertKind.DELIVERY, "signs", "Public message not delivered via " + c.name() + " (" + e.getMessage() + ")"); changed(); } }
             }
         });
     }
 
     /** Unregisters a delivery channel. */
-    public synchronized void removeChannel(UnitChannel c) { channels.remove(c); }
+    public void removeChannel(UnitChannel c) { try (Hold lockHeld = write()) { channels.remove(c); } }
 
     /**
      * Frees the unit of an incident (back to AVAILABLE) and notes why in its history.
@@ -1111,7 +1146,7 @@ public class CrowdMonitor {
      * Marks that the assigned unit has arrived. Only an ASSIGNED incident can go ON_SCENE.
      * The unit's location becomes the incident area.
      */
-    public synchronized Result confirmOnScene(int id) {
+    public Result confirmOnScene(int id) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (i.status != IncidentStatus.ASSIGNED) return Result.fail(i + " is " + i.status + "; only an ASSIGNED incident can be marked on scene.");
@@ -1124,7 +1159,7 @@ public class CrowdMonitor {
         arrive(i);
         changed();
         return Result.ok(i.unitId + " is on scene at " + i + ".");
-    }
+    } }
 
     /**
      * Closes an incident.
@@ -1135,7 +1170,7 @@ public class CrowdMonitor {
      *
      * @param note optional closing note for the history
      */
-    public synchronized Result resolve(int id, String note) {
+    public Result resolve(int id, String note) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (!i.open()) return Result.fail(i + " is already resolved.");
@@ -1150,7 +1185,7 @@ public class CrowdMonitor {
         String extra = dispatchWaiting();
         changed();
         return Result.ok(i + " resolved after " + i.minutesOpen(now()) + " min." + (i.category.personalData ? " Personal data erased." : "") + extra);
-    }
+    } }
 
     /**
      * Hands an open incident to a different available unit that has the required skill.
@@ -1158,7 +1193,7 @@ public class CrowdMonitor {
      *
      * @param reason why it was reassigned (written to the history)
      */
-    public synchronized Result reassign(int id, String unitId, String reason) {
+    public Result reassign(int id, String unitId, String reason) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (!i.open()) return Result.fail(i + " is resolved.");
@@ -1175,13 +1210,13 @@ public class CrowdMonitor {
         String extra = dispatchWaiting();
         changed();
         return Result.ok(i + " reassigned " + (old == null ? "from the queue" : "from " + old) + " to " + nu.id + "." + extra);
-    }
+    } }
 
     /**
      * Raises an open incident's priority by one level (LOW -&gt; NORMAL -&gt; HIGH -&gt; CRITICAL).
      * A waiting incident moves to the rear of the higher queue.
      */
-    public synchronized Result escalate(int id) {
+    public Result escalate(int id) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (!i.open()) return Result.fail(i + " is resolved.");
@@ -1192,7 +1227,7 @@ public class CrowdMonitor {
         raise(i, to, null);
         changed();
         return Result.ok(i + " escalated from " + from + " to " + to + ".");
-    }
+    } }
 
     /**
      * Raises an incident's priority: a waiting incident moves to the rear of the higher queue,
@@ -1221,7 +1256,7 @@ public class CrowdMonitor {
      *
      * @return text describing each assignment made, or an empty string
      */
-    public synchronized String dispatchWaiting() {
+    public String dispatchWaiting() { try (Hold lockHeld = write()) {
         StringBuilder sb = new StringBuilder();
         boolean progress = true;
         while (progress) {
@@ -1241,14 +1276,14 @@ public class CrowdMonitor {
             }
         }
         return sb.toString();
-    }
+    } }
 
     /** @return the total number of incidents waiting in all queues */
-    public synchronized int waitingCount() {
+    public int waitingCount() { try (Hold lockHeld = read()) {
         int n = 0;
         for (Queue<Incident> q : queues) n += q.size();
         return n;
-    }
+    } }
 
     /** A route between two areas for signage or staff guidance. */
     public static final class Route {
@@ -1277,9 +1312,9 @@ public class CrowdMonitor {
      * Cost multiplier for entering an area in crowd-aware routing:
      * LOW x1, MODERATE x2, HIGH x4, CRITICAL x10.
      */
-    public synchronized int congestionFactor(CrowdLevel level) {
+    public int congestionFactor(CrowdLevel level) { try (Hold lockHeld = read()) {
         return switch (level) { case LOW -> 1; case MODERATE -> 2; case HIGH -> 4; case CRITICAL -> 10; };
-    }
+    } }
 
     /**
      * Finds a walking route between two areas with Dijkstra.
@@ -1292,7 +1327,7 @@ public class CrowdMonitor {
      * @param avoidCrowds true for the crowd-aware route, false for the shortest walk
      * @return the route; {@link Route#found()} is false if there is none
      */
-    public synchronized Route route(String fromId, String toId, boolean avoidCrowds) { return route(fromId, toId, avoidCrowds, true); }
+    public Route route(String fromId, String toId, boolean avoidCrowds) { try (Hold lockHeld = read()) { return route(fromId, toId, avoidCrowds, true); } }
 
     /**
      * Route with a choice about the evacuation zone: public routes avoid it, while a responder
@@ -1318,7 +1353,7 @@ public class CrowdMonitor {
     }
 
     /** @return open incidents sorted by priority, then oldest first (merge sort, stable) */
-    public synchronized Incident[] openIncidentsByPriority() {
+    public Incident[] openIncidentsByPriority() { try (Hold lockHeld = read()) {
         LinkedList<Incident> open = new LinkedList<>();
         for (Incident i : incidents.inOrder()) if (i.open()) open.addLast(i);
         Incident[] a = open.toArray(new Incident[0]);
@@ -1327,17 +1362,17 @@ public class CrowdMonitor {
             return c != 0 ? c : x.reported.compareTo(y.reported);
         });
         return a;
-    }
+    } }
 
     /** @return all incidents sorted by time reported (merge sort) */
-    public synchronized Incident[] incidentsByTime() {
+    public Incident[] incidentsByTime() { try (Hold lockHeld = read()) {
         Incident[] a = incidents.inOrder().toArray(new Incident[0]);
         MergeSort.sort(a, (x, y) -> x.reported.compareTo(y.reported));
         return a;
-    }
+    } }
 
     /** @return areas sorted by level (CRITICAL first), then occupancy %, then ID (merge sort) */
-    public synchronized Area[] areasByLoad() {
+    public Area[] areasByLoad() { try (Hold lockHeld = read()) {
         Area[] a = areas.inOrder().toArray(new Area[0]);
         MergeSort.sort(a, (x, y) -> {
             int c = y.level.compareTo(x.level);
@@ -1346,10 +1381,10 @@ public class CrowdMonitor {
             return c != 0 ? c : x.id.compareTo(y.id);
         });
         return a;
-    }
+    } }
 
     /** @return units sorted by status, then sector, then ID (merge sort) */
-    public synchronized Unit[] unitsSorted() {
+    public Unit[] unitsSorted() { try (Hold lockHeld = read()) {
         Unit[] a = units.inOrder().toArray(new Unit[0]);
         MergeSort.sort(a, (x, y) -> {
             int c = x.status.compareTo(y.status);
@@ -1358,12 +1393,12 @@ public class CrowdMonitor {
             return c != 0 ? c : x.id.compareTo(y.id);
         });
         return a;
-    }
+    } }
 
     /**
      * @return a short text summary: people on site, hot areas, units, incidents, average time to resolve and queue sizes
      */
-    public synchronized String summary() {
+    public String summary() { try (Hold lockHeld = read()) {
         int avail = 0, busy = 0, off = 0, open = 0, done = 0, people = 0, cap = 0, hot = 0;
         long total = 0;
         int unreachable = 0;
@@ -1390,7 +1425,7 @@ public class CrowdMonitor {
             + "Automatic dispatch: " + (venue == null || venue.autoCategory == null ? "not configured" : automation ? "ON (" + venue.autoCategory + " at " + venue.autoLevel + (venue.autoOnTrend ? " or TREND" : "") + ")" : "OFF") + "\n"
             + "Security officer: " + officerStatus() + "; automatic incidents awaiting review: " + awaitingReview().length
             + (evacuationZone == null ? "" : "\nEVACUATION IN PROGRESS: " + evacuationZone + " (ordered by " + evacuationBy + " at " + evacuationStarted.format(HistoryEntry.FORMAT) + ")");
-    }
+    } }
 
     // ================================================================ automation and emergency operations
 
@@ -1398,17 +1433,17 @@ public class CrowdMonitor {
      * Switches automatic dispatch on or off (for example during a drill or a planned event the
      * officer wants to handle by hand). Crowd alerts are still raised when it is off.
      */
-    public synchronized void setAutomation(boolean on) {
+    public void setAutomation(boolean on) { try (Hold lockHeld = write()) {
         if (automation != on) alert(AlertKind.SYSTEM, "automation", "Automatic dispatch switched " + (on ? "ON" : "OFF") + (officer == null ? "" : " (" + officer + ")"));
         automation = on;
         changed();
-    }
+    } }
 
     /** Sets automatic dispatch as it was saved, without raising an alert. */
-    public synchronized void restoreAutomation(boolean on) { automation = on; }
+    public void restoreAutomation(boolean on) { try (Hold lockHeld = write()) { automation = on; } }
 
     /** @return true if crowd levels start automatic dispatch */
-    public synchronized boolean automation() { return automation; }
+    public boolean automation() { try (Hold lockHeld = read()) { return automation; } }
 
     /**
      * A security officer confirms they are watching the system. The venue's {@code supervision:}
@@ -1416,7 +1451,7 @@ public class CrowdMonitor {
      *
      * @param name officer's name or badge number
      */
-    public synchronized Result officerCheckIn(String name) {
+    public Result officerCheckIn(String name) { try (Hold lockHeld = write()) {
         if (name == null || name.isBlank()) return Result.fail("Officer name is required.");
         if (tooLong("Officer name", name, 40) != null) return tooLong("Officer name", name, 40);
         officer = name.trim();
@@ -1426,27 +1461,27 @@ public class CrowdMonitor {
         int waiting = awaitingReview().length;
         return Result.ok(officer + " checked in at " + officerCheckIn.format(HistoryEntry.FORMAT) + ". Next check-in due within "
             + supervisionMinutes() + " min." + (waiting > 0 ? " " + waiting + " automatic incident(s) await your review." : ""));
-    }
+    } }
 
     /** @return the officer's name and how long ago they checked in, or "none checked in" / "OVERDUE" */
-    public synchronized String officerStatus() {
+    public String officerStatus() { try (Hold lockHeld = read()) {
         if (officerCheckIn == null) return "none checked in";
         long ago = Duration.between(officerCheckIn, now()).toMinutes();
         return officer + ", checked in " + ago + " min ago" + (ago >= supervisionMinutes() ? " - OVERDUE" : "");
-    }
+    } }
 
     /** @return name of the last officer who checked in, or null */
-    public synchronized String officer() { return officer; }
+    public String officer() { try (Hold lockHeld = read()) { return officer; } }
 
     // minutes between required officer check-ins
     private int supervisionMinutes() { return venue == null ? 15 : venue.supervisionMinutes; }
 
     /** @return open automatic incidents that no officer has reviewed yet, oldest first */
-    public synchronized Incident[] awaitingReview() {
+    public Incident[] awaitingReview() { try (Hold lockHeld = read()) {
         LinkedList<Incident> out = new LinkedList<>();
         for (Incident i : incidents.inOrder()) if (i.automatic && i.reviewedBy == null && i.open()) out.addLast(i);
         return out.toArray(new Incident[0]);
-    }
+    } }
 
     /**
      * The officer reviews an automatic incident: either confirms the dispatch, or declares a false
@@ -1455,7 +1490,7 @@ public class CrowdMonitor {
      * @param confirmed true to confirm, false for a false alarm
      * @param note      optional remark for the history
      */
-    public synchronized Result review(int id, String officerName, boolean confirmed, String note) {
+    public Result review(int id, String officerName, boolean confirmed, String note) { try (Hold lockHeld = write()) {
         Incident i = findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (!i.automatic) return Result.fail(i + " was reported by a person; only automatic incidents need review.");
@@ -1469,13 +1504,13 @@ public class CrowdMonitor {
         if (!confirmed) return resolve(id, "False alarm (" + officer + ")" + extra);
         changed();
         return Result.ok(i + " confirmed by " + officer + ".");
-    }
+    } }
 
     /**
      * Called when a unit acknowledges its current task on its device (or the control room
      * records a radio acknowledgement). Stops the reminders for that task.
      */
-    public synchronized Result acknowledge(String unitId) {
+    public Result acknowledge(String unitId) { try (Hold lockHeld = write()) {
         Unit u = findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         contact(u);
@@ -1486,13 +1521,16 @@ public class CrowdMonitor {
         i.history.addLast(new HistoryEntry(now(), u.id + " acknowledged the task"));
         changed();
         return Result.ok(u.id + " acknowledged " + i + ".");
-    }
+    } }
 
-    /** Records that a unit's device asked for its task list (shows the device is online). */
-    public synchronized void devicePoll(String unitId) {
+    /**
+     * Records that a unit's device asked for its task list (shows the device is online). It only sets
+     * the unit's volatile contact time, so it takes the read lock and device polls run side by side.
+     */
+    public void devicePoll(String unitId) { try (Hold lockHeld = read()) {
         Unit u = findUnit(unitId);
         if (u != null) u.lastContact = now();
-    }
+    } }
 
     /**
      * A person on the unit answered (acknowledge, on scene, SOS). An UNREACHABLE unit becomes
@@ -1522,7 +1560,7 @@ public class CrowdMonitor {
      * </ol>
      * @return short text listing what was done (empty if nothing), for logs and tests
      */
-    public synchronized String tick() {
+    public String tick() { try (Hold lockHeld = write()) {
         if (venue == null || standingBy != null) return "";
         LocalDateTime t = now();
         records.sample(t);
@@ -1581,31 +1619,31 @@ public class CrowdMonitor {
         rules.tick(t, done);
         if (done.length() > 0) changed();
         return done.toString().trim();
-    }
+    } }
 
     /**
      * Hands the incidents waiting for the archive to the database and empties the list.
      * Called by {@link crowdwatch.db.Database#save} while it holds the monitor's lock.
      */
-    public synchronized LinkedList<Incident> takeArchive() {
+    public LinkedList<Incident> takeArchive() { try (Hold lockHeld = write()) {
         LinkedList<Incident> out = pendingArchive;
         pendingArchive = new LinkedList<>();
         return out;
-    }
+    } }
 
     /** Puts incidents back in the archive queue after a failed save, so they are written next time. */
-    public synchronized void returnArchive(LinkedList<Incident> list) {
+    public void returnArchive(LinkedList<Incident> list) { try (Hold lockHeld = write()) {
         LinkedList<Incident> merged = new LinkedList<>();
         for (Incident i : list) merged.addLast(i);
         for (Incident i : pendingArchive) merged.addLast(i);
         pendingArchive = merged;
-    }
+    } }
 
     /** @return number of incidents archived since the venue was created */
-    public synchronized int archivedCount() { return archivedCount; }
+    public int archivedCount() { try (Hold lockHeld = read()) { return archivedCount; } }
 
     /** Sets the archived count (used when loading from the database). */
-    public synchronized void setArchivedCount(int n) { archivedCount = n; }
+    public void setArchivedCount(int n) { try (Hold lockHeld = write()) { archivedCount = n; } }
 
     /**
      * SOS: someone is in danger. Creates a CRITICAL incident (built-in category SOS) and:
@@ -1621,7 +1659,7 @@ public class CrowdMonitor {
      * @param fromUnit   ID of the unit that pressed SOS on its device, or null if reported otherwise
      * @param text       short description, may be empty
      */
-    public synchronized Result sos(String areaId, String fromUnit, String text) {
+    public Result sos(String areaId, String fromUnit, String text) { try (Hold lockHeld = write()) {
         Unit reporter = null;
         if (fromUnit != null && !fromUnit.isBlank()) {
             reporter = findUnit(fromUnit);
@@ -1659,7 +1697,7 @@ public class CrowdMonitor {
         alert(AlertKind.SOS, i.toString(), what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted");
         changed();
         return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted.");
-    }
+    } }
 
     /**
      * Frees the nearest unit that is busy with a NORMAL or LOW incident so it can answer an SOS.
@@ -1701,7 +1739,7 @@ public class CrowdMonitor {
      * @param zone      area ID or sector name
      * @param orderedBy officer's name (counts as a check-in)
      */
-    public synchronized Result evacuate(String zone, String orderedBy) {
+    public Result evacuate(String zone, String orderedBy) { try (Hold lockHeld = write()) {
         if (venue == null || venue.exits.isEmpty()) return Result.fail("No exits are defined: add an 'exit:' line to the venue file.");
         if (evacuationZone != null) return Result.fail("An evacuation of " + evacuationZone + " is already in progress. End it first.");
         if (zone == null || zone.isBlank()) return Result.fail("Choose the area or sector to evacuate.");
@@ -1728,10 +1766,10 @@ public class CrowdMonitor {
         rules.onEvacuation(evacuationZone);
         changed();
         return Result.ok("Evacuation of " + evacuationZone + " started: " + inZone.size() + " area(s), plan sent to " + told + " unit(s).");
-    }
+    } }
 
     /** Ends the evacuation: areas are open again and every unit is told. */
-    public synchronized Result endEvacuation(String by) {
+    public Result endEvacuation(String by) { try (Hold lockHeld = write()) {
         if (evacuationZone == null) return Result.fail("No evacuation is in progress.");
         Result in = officerCheckIn(by);
         if (!in.ok) return in;
@@ -1743,7 +1781,7 @@ public class CrowdMonitor {
         alert(AlertKind.EVACUATION, zone, "Evacuation of " + zone + " ended by " + officer);
         changed();
         return Result.ok("Evacuation of " + zone + " ended.");
-    }
+    } }
 
     /**
      * Works out the evacuation plan: an exit for every public area, by a route that never enters the
@@ -1886,7 +1924,7 @@ public class CrowdMonitor {
      * @param zone area ID or sector name to preview; ignored while an evacuation is in progress
      * @return the rows; empty if no exits are defined or the zone is unknown
      */
-    public synchronized LinkedList<String[]> evacuationRows(String zone) {
+    public LinkedList<String[]> evacuationRows(String zone) { try (Hold lockHeld = write()) {
         LinkedList<String[]> out = new LinkedList<>();
         if (venue == null || venue.exits.isEmpty()) return out;
         LinkedList<String[]> saved = new LinkedList<>();
@@ -1910,7 +1948,7 @@ public class CrowdMonitor {
             evacuationClear = savedClear;
         }
         return out;
-    }
+    } }
 
     /** @return the plan row for an area, or null */
     private String[] planFor(String areaId) {
@@ -1940,22 +1978,22 @@ public class CrowdMonitor {
      * Route for a responder: like {@link #route} with the shortest walk, but allowed through an
      * evacuation zone (responders may have to go in).
      */
-    public synchronized Route responderRoute(String fromId, String toId) { return route(fromId, toId, false, false); }
+    public Route responderRoute(String fromId, String toId) { try (Hold lockHeld = read()) { return route(fromId, toId, false, false); } }
 
     /** @return when the officer last checked in, or null */
-    public synchronized LocalDateTime officerCheckInTime() { return officerCheckIn; }
+    public LocalDateTime officerCheckInTime() { try (Hold lockHeld = read()) { return officerCheckIn; } }
 
     /** @return who ordered the current evacuation, or null */
-    public synchronized String evacuationBy() { return evacuationBy; }
+    public String evacuationBy() { try (Hold lockHeld = read()) { return evacuationBy; } }
 
     /** @return when the current evacuation started, or null */
-    public synchronized LocalDateTime evacuationStarted() { return evacuationStarted; }
+    public LocalDateTime evacuationStarted() { try (Hold lockHeld = read()) { return evacuationStarted; } }
 
     /**
      * Restores the officer check-in and an evacuation in progress after loading from the database.
      * The evacuation flags of the areas are re-applied from the zone and the plan is worked out again.
      */
-    public synchronized void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) {
+    public void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) { try (Hold lockHeld = write()) {
         officer = officerName;
         officerCheckIn = checkIn;
         evacuationZone = zone;
@@ -1967,30 +2005,30 @@ public class CrowdMonitor {
             buildEvacuationPlan();
         }
         changed();
-    }
+    } }
 
     /** @return the zone being evacuated, or null if none */
-    public synchronized String evacuationZone() { return evacuationZone; }
+    public String evacuationZone() { try (Hold lockHeld = read()) { return evacuationZone; } }
 
     /**
      * @return the current evacuation plan as text lines "AREA -&gt; EXIT via [path] (N min)";
      *         empty when no evacuation is in progress
      */
-    public synchronized LinkedList<String> evacuationPlan() {
+    public LinkedList<String> evacuationPlan() { try (Hold lockHeld = read()) {
         LinkedList<String> out = new LinkedList<>();
         for (String[] r : evacuationPlan)
             out.addLast(r[0].equals(r[1]) ? r[0] + " is an exit: keep it clear"
                 : r[0] + (findArea(r[0]).evacuating ? " (zone)" : "") + " -> " + r[1] + " via " + r[2] + " (" + r[3] + " min"
                     + (evacuationClear > 0 && !r[5].equals("-") ? ", " + r[4] + " people out in about " + r[5] + " min" : "") + ")");
         return out;
-    }
+    } }
 
     /**
      * Sends a message to every unit on duty (for example "Gates C1-C4 closed, redirect to C5").
      *
      * @param by officer's name (counts as a check-in)
      */
-    public synchronized Result broadcast(String text, String by) {
+    public Result broadcast(String text, String by) { try (Hold lockHeld = write()) {
         if (text == null || text.isBlank()) return Result.fail("Message text is required.");
         if (tooLong("Message", text, 300) != null) return tooLong("Message", text, 300);
         Result in = officerCheckIn(by);
@@ -2000,7 +2038,7 @@ public class CrowdMonitor {
         alert(AlertKind.BROADCAST, "all", officer + " to all units: " + text.trim());
         changed();
         return Result.ok("Message sent to " + n + " unit(s).");
-    }
+    } }
 
     /**
      * Length check for text typed by users, matching the database column sizes.
@@ -2015,21 +2053,21 @@ public class CrowdMonitor {
     static String norm(String s) { return s == null ? null : s.trim().toUpperCase(); }
 
     /** @return the areas of a zone: the area with that ID, or every area of the sector with that name */
-    public synchronized LinkedList<Area> zoneAreas(String zone) {
+    public LinkedList<Area> zoneAreas(String zone) { try (Hold lockHeld = read()) {
         LinkedList<Area> out = new LinkedList<>();
         if (zone == null || zone.isBlank()) return out;
         for (Area a : areas.inOrder()) if (a.id.equalsIgnoreCase(zone.trim()) || a.sector.equalsIgnoreCase(zone.trim())) out.addLast(a);
         if (out.isEmpty() && venue != null)
             for (String[] z : venue.fireZones) if (z[0].equalsIgnoreCase(zone.trim())) for (int k = 1; k < z.length; k++) { Area a = areas.search(z[k]); if (a != null && !out.contains(a)) out.addLast(a); }
         return out;
-    }
+    } }
 
     /** @return the name of the fire zone an area belongs to, or null */
-    public synchronized String fireZoneOf(String areaId) {
+    public String fireZoneOf(String areaId) { try (Hold lockHeld = read()) {
         if (venue == null) return null;
         for (String[] z : venue.fireZones) for (int k = 1; k < z.length; k++) if (z[k].equalsIgnoreCase(areaId)) return z[0];
         return null;
-    }
+    } }
 
     /** @return the key of a link in {@link #linkInfo}: the two IDs in alphabetical order */
     private static String linkKey(String a, String b) {
@@ -2038,19 +2076,19 @@ public class CrowdMonitor {
     }
 
     /** @return people per minute a link can carry, 0 if no limit is known */
-    public synchronized int linkCapacity(String a, String b) { int[] i = linkInfo.search(linkKey(a, b)); return i == null ? 0 : i[0]; }
+    public int linkCapacity(String a, String b) { try (Hold lockHeld = read()) { int[] i = linkInfo.search(linkKey(a, b)); return i == null ? 0 : i[0]; } }
 
     /** @return true if a link is a lift (never used in an evacuation) */
-    public synchronized boolean isLift(String a, String b) { int[] i = linkInfo.search(linkKey(a, b)); return i != null && i[1] == 1; }
+    public boolean isLift(String a, String b) { try (Hold lockHeld = read()) { int[] i = linkInfo.search(linkKey(a, b)); return i != null && i[1] == 1; } }
 
     /** @return people per minute an exit lets out, 0 if not known */
-    public synchronized int exitFlow(String exitId) { Integer f = exitFlow.search(norm(exitId)); return f == null ? 0 : f; }
+    public int exitFlow(String exitId) { try (Hold lockHeld = read()) { Integer f = exitFlow.search(norm(exitId)); return f == null ? 0 : f; } }
 
     /** @return estimated minutes until everyone is out, for the current evacuation plan (0 if not known) */
-    public synchronized int evacuationClearMinutes() { return evacuationClear; }
+    public int evacuationClearMinutes() { try (Hold lockHeld = read()) { return evacuationClear; } }
 
     /** @return true if the venue has exit flows or link capacities, so clearing times can be estimated */
-    public synchronized boolean evacuationClearMinutesKnown() { return !exitFlow.isEmpty() || linkInfo.size() > 0; }
+    public boolean evacuationClearMinutesKnown() { try (Hold lockHeld = read()) { return !exitFlow.isEmpty() || linkInfo.size() > 0; } }
 
     /**
      * Walking minutes between two areas worked out from the drawing: the straight distance between the
@@ -2082,55 +2120,55 @@ public class CrowdMonitor {
     String exits() { return exitList(); }
 
     /** Records a successful save and the newest backup folder (called by the database). */
-    public synchronized void noteSaved(LocalDateTime when, String backup) { lastSaved = when; if (backup != null) lastBackup = backup; }
+    public void noteSaved(LocalDateTime when, String backup) { try (Hold lockHeld = write()) { lastSaved = when; if (backup != null) lastBackup = backup; } }
 
     /** @return when the database last saved, or null if never in this run */
-    public synchronized LocalDateTime lastSaved() { return lastSaved; }
+    public LocalDateTime lastSaved() { try (Hold lockHeld = read()) { return lastSaved; } }
 
     /** @return the newest database backup folder, or null */
-    public synchronized String lastBackup() { return lastBackup; }
+    public String lastBackup() { try (Hold lockHeld = read()) { return lastBackup; } }
 
     // ================================================================ further automation (see AutoRules)
 
     /** A lost person was found: the lookout stops and the person is brought to the meeting point. */
-    public synchronized Result found(int id, String areaId, String by) { return rules.found(id, areaId, by); }
+    public Result found(int id, String areaId, String by) { try (Hold lockHeld = write()) { return rules.found(id, areaId, by); } }
     /** Someone found an unaccompanied person: a unit looks after them and open lost cases are listed for matching. */
-    public synchronized Result foundPerson(String areaId, String details, String contact, String by) { return rules.foundPerson(areaId, details, contact, by); }
+    public Result foundPerson(String areaId, String details, String contact, String by) { try (Hold lockHeld = write()) { return rules.foundPerson(areaId, details, contact, by); } }
     /** A fire or other alarm panel reports an alarm in an area. */
-    public synchronized Result alarm(String areaId, String what) { return rules.alarm(areaId, what); }
+    public Result alarm(String areaId, String what) { try (Hold lockHeld = write()) { return rules.alarm(areaId, what); } }
     /** The officer starts or dismisses the proposed evacuation. */
-    public synchronized Result decideProposal(boolean start, String by) { return rules.decideProposal(start, by); }
+    public Result decideProposal(boolean start, String by) { try (Hold lockHeld = write()) { return rules.decideProposal(start, by); } }
     /** The officer approves or rejects a drafted public announcement. */
-    public synchronized Result decideAnnouncement(int id, boolean approve, String by) { return rules.decideAnnouncement(id, approve, by); }
+    public Result decideAnnouncement(int id, boolean approve, String by) { try (Hold lockHeld = write()) { return rules.decideAnnouncement(id, approve, by); } }
     /** The officer sends a public announcement of their own (signs, PA). */
-    public synchronized Result announce(String text, String by) { return rules.announce(text, by); }
+    public Result announce(String text, String by) { try (Hold lockHeld = write()) { return rules.announce(text, by); } }
     /** @return the evacuation proposal {zone, reason, time}, or null if none */
-    public synchronized String[] proposal() { return rules.proposal(); }
+    public String[] proposal() { try (Hold lockHeld = read()) { return rules.proposal(); } }
     /** @return drafted announcements waiting for a decision, oldest first */
-    public synchronized AutoRules.Announcement[] pendingAnnouncements() { return rules.pending(); }
+    public AutoRules.Announcement[] pendingAnnouncements() { try (Hold lockHeld = read()) { return rules.pending(); } }
     /** @return every announcement still in memory (newest first) */
-    public synchronized LinkedList<AutoRules.Announcement> announcements() { return rules.announcements(); }
+    public LinkedList<AutoRules.Announcement> announcements() { try (Hold lockHeld = read()) { return rules.announcements(); } }
     /** @return open lost-person cases, oldest first */
-    public synchronized Incident[] lostCases() { return rules.lostCases(); }
+    public Incident[] lostCases() { try (Hold lockHeld = read()) { return rules.lostCases(); } }
     /** @return the areas searched for a lost-person case (within its search radius of where the person was last seen) */
-    public synchronized LinkedList<String> searchAreas(Incident i) { return rules.searchAreas(i); }
+    public LinkedList<String> searchAreas(Incident i) { try (Hold lockHeld = read()) { return rules.searchAreas(i); } }
     /** @return the handover report for the shift now, as text */
-    public synchronized String handoverReport() { return rules.handoverReport(); }
+    public String handoverReport() { try (Hold lockHeld = write()) { return rules.handoverReport(); } }
     /** @return the reports written at shift changes, newest first, as {time, text} */
-    public synchronized LinkedList<String[]> handovers() { return rules.handovers(); }
+    public LinkedList<String[]> handovers() { try (Hold lockHeld = write()) { return rules.handovers(); } }
     /** Folder where handover reports are written as text files (null: memory only). */
-    public synchronized void setReportFolder(java.nio.file.Path folder) { rules.reportFolder = folder; }
+    public void setReportFolder(java.nio.file.Path folder) { try (Hold lockHeld = write()) { rules.reportFolder = folder; } }
     /** @return names of the scheduled events whose preparation or peak is running now */
-    public synchronized LinkedList<String> activeEvents() { return rules.activeEvents(); }
+    public LinkedList<String> activeEvents() { try (Hold lockHeld = read()) { return rules.activeEvents(); } }
     /** @return the venue's meeting point for found persons, or null */
-    public synchronized String meetingPoint() { return venue == null ? null : venue.meetingPoint; }
+    public String meetingPoint() { try (Hold lockHeld = read()) { return venue == null ? null : venue.meetingPoint; } }
 
     /**
      * @return the meeting point for a found person last seen at {@code areaId}: the nearest of the venue's
      *         meeting points that can be reached from there (each site, such as Makkah and Madinah, has its
      *         own), or the area itself if none can be reached
      */
-    public synchronized String meetingFor(String areaId) {
+    public String meetingFor(String areaId) { try (Hold lockHeld = read()) {
         Area a = findArea(areaId);
         if (a == null || venue == null || venue.meetingPoint == null) return areaId;
         Graph.Paths p = distancesFrom(a.id);
@@ -2138,5 +2176,5 @@ public class CrowdMonitor {
         int bestD = Graph.INF;
         for (String mp : venue.meetingPoint.split("\\s+")) { int d = p.distanceTo(mp); if (d < bestD) { bestD = d; best = mp; } }
         return best == null ? a.id : best;
-    }
+    } }
 }

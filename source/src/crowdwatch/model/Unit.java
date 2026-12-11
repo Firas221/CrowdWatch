@@ -26,8 +26,8 @@ public class Unit {
     public final LinkedList<HistoryEntry> history = new LinkedList<>();
     // last 20 messages sent to the unit's device, oldest overwritten first
     public final CircularBuffer<UnitMessage> inbox = new CircularBuffer<>(20);
-    // last time the unit's device contacted the system, null if never
-    public LocalDateTime lastContact;
+    // last time the unit's device contacted the system, null if never; volatile because a poll sets it under the read lock
+    public volatile LocalDateTime lastContact;
     // battery of the unit's phone in percent as it last reported it, -1 if unknown; warned once when low
     public int battery = -1;
     public boolean batteryWarned;

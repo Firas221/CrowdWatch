@@ -34,9 +34,11 @@ Results (before = first server version, after = delivered version)
   30,000 incidents: memory after GC              130-160 MB                          87-98 MB
   30,000 incidents: final save / restart         5.3 s / 3.1 s                       2.2 s / 1.5 s
   Reading data without a key                     allowed                             401
+  Reads while a change runs                      wait (one lock)                     share a read lock (results-locking.txt)
 
 Remaining limits
-  - One global lock: about 5,400-5,900 requests/s at most on this machine (about 10x the busy-venue load).
+  - Changes run one at a time: reads now share the monitor (read/write lock, results-locking.txt: 9-18% more
+    requests a second with a quarter of them changing counts), but each change still runs alone.
   - 600+ half-sent connections at once can still delay replies by up to 5 s: use a reverse proxy
     (for example nginx) with per-address connection limits and TLS in front of the server.
   - Keys are shared per role, not personal.

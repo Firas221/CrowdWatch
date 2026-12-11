@@ -82,8 +82,8 @@ final class ApiExtras {
             case "POST /api/message": return message(q, who);
             case "GET /api/messages": return messages(q, who);
             case "GET /api/photo": return photo(q, who);
-            case "POST /api/position": synchronized (m) { return Reply.ok(m.reportPosition(q.search("unit"), q.search("area"))); }
-            case "POST /api/duty": synchronized (m) { return Reply.ok(m.duty(q.search("unit"), !"0".equals(q.search("on")))); }
+            case "POST /api/position": try (var lockHeld = m.write()) { return Reply.ok(m.reportPosition(q.search("unit"), q.search("area"))); }
+            case "POST /api/duty": try (var lockHeld = m.write()) { return Reply.ok(m.duty(q.search("unit"), !"0".equals(q.search("on")))); }
             case "POST /api/weather": {
                 double t = Double.parseDouble(q.search("temp")), h = Double.parseDouble(q.search("humidity"));
                 return Reply.ok(m.weather(t, h));
@@ -104,7 +104,7 @@ final class ApiExtras {
                 String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
                 return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
             }
-            case "GET /api/venuefile": synchronized (m) { return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null); }
+            case "GET /api/venuefile": try (var lockHeld = m.write()) { return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null); }
             case "POST /api/venuefile": return saveVenue(q);
             case "GET /help": return Reply.text("text/html; charset=utf-8", HelpPage.page(publicAreas(), q.search("area"), m.venueName()), null);
             case "POST /api/public/report": return publicReport(q, address);
@@ -127,7 +127,7 @@ final class ApiExtras {
         if (db != null) try { for (Object[] r : db.incidentTimes(start, end)) incidents.addLast(r); } catch (java.sql.SQLException e) { /* memory only */ }
         LinkedList<Alert> alerts = new LinkedList<>();
         Reports.Report r;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             for (Incident i : m.incidentTree().inOrder()) incidents.addLast(Reports.times(i));
             for (Alert a : m.alerts()) alerts.addLast(a);
             r = Reports.build(m, from, to, frames, incidents, alerts);
@@ -145,7 +145,7 @@ final class ApiExtras {
     private LinkedList<Records.Frame> frames(LocalDateTime from, LocalDateTime to) {
         LinkedList<Records.Frame> out = new LinkedList<>();
         LocalDateTime firstInMemory;
-        synchronized (m) { firstInMemory = m.records.firstFrame(); }
+        try (var lockHeld = m.write()) { firstInMemory = m.records.firstFrame(); }
         Database db = server.database();
         if (db != null && (firstInMemory == null || from.isBefore(firstInMemory))) {
             try {
@@ -153,7 +153,7 @@ final class ApiExtras {
                 for (Records.Frame f : db.frames(from, dbTo)) out.addLast(f);
             } catch (java.sql.SQLException e) { /* only what is in memory */ }
         }
-        synchronized (m) { for (Records.Frame f : m.records.frames(from, to)) out.addLast(f); }
+        try (var lockHeld = m.write()) { for (Records.Frame f : m.records.frames(from, to)) out.addLast(f); }
         return out;
     }
 
@@ -171,7 +171,7 @@ final class ApiExtras {
         }
         sb.append("],\"alerts\":[");
         k = 0;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             for (Alert a : m.alerts()) {
                 if (a.time.isBefore(from) || a.time.isAfter(to)) continue;
                 sb.append(k++ > 0 ? "," : "").append("{\"time\":").append(str(a.time.withNano(0).toString())).append(",\"kind\":").append(str(a.kind.name())).append(",\"text\":").append(str(a.text)).append('}');
@@ -185,7 +185,7 @@ final class ApiExtras {
     private Path photoFolder() {
         Path base = server.dataFolder();
         String code;
-        synchronized (m) { code = m.venue() == null ? "venue" : Database.safeName(m.venue().code); }
+        try (var lockHeld = m.write()) { code = m.venue() == null ? "venue" : Database.safeName(m.venue().code); }
         return base == null ? null : base.resolve("photos").resolve(code);
     }
 
@@ -209,7 +209,7 @@ final class ApiExtras {
         }
         int incident = q.search("incident") == null || q.search("incident").isBlank() ? 0 : ApiServer.num(q.search("incident"));
         Result r;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             r = who != null && who.role == null
                 ? m.messageFromUnit(q.search("unit"), q.search("text"), incident, photoName)
                 : m.messageUnit(q.search("unit"), q.search("text"), who == null ? "control" : who.name, incident);
@@ -220,7 +220,7 @@ final class ApiExtras {
     // photos are personal data: they are deleted after the venue's retention period
     private void cleanPhotos(Path folder) {
         int days;
-        synchronized (m) { days = m.venue() == null ? 30 : m.venue().retentionDays; }
+        try (var lockHeld = m.write()) { days = m.venue() == null ? 30 : m.venue().retentionDays; }
         if (days <= 0) return;
         long limit = System.currentTimeMillis() - days * 86_400_000L;
         try (java.nio.file.DirectoryStream<Path> ds = Files.newDirectoryStream(folder, "photo-*")) {
@@ -232,7 +232,7 @@ final class ApiExtras {
         String unit = who != null && who.unit != null ? who.unit : q.search("unit");
         int incident = q.search("incident") == null ? 0 : ApiServer.num(q.search("incident"));
         StringBuilder sb = new StringBuilder("[");
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             int k = 0;
             for (Records.Message x : m.records.messages(unit == null || unit.isBlank() ? null : unit, incident)) {
                 sb.append(k++ > 0 ? "," : "").append("{\"id\":").append(x.id).append(",\"time\":").append(str(x.time.withNano(0).toString())).append(",\"unit\":").append(str(x.unit))
@@ -245,7 +245,7 @@ final class ApiExtras {
 
     private Reply photo(AVLTree<String, String> q, Accounts.Who who) throws IOException {
         Records.Message x;
-        synchronized (m) { x = m.records.message(ApiServer.num(q.search("id"))); }
+        try (var lockHeld = m.write()) { x = m.records.message(ApiServer.num(q.search("id"))); }
         if (x == null || x.photo == null) return Reply.json(404, "{\"ok\":false,\"message\":\"no photo\"}");
         if (who != null && who.unit != null && !who.unit.equalsIgnoreCase(x.unit)) return Reply.json(403, "{\"ok\":false,\"message\":\"this device can only see its own unit's photos\"}");
         Path folder = photoFolder();
@@ -307,7 +307,7 @@ final class ApiExtras {
         String needle = find.toLowerCase(java.util.Locale.ROOT);
         StringBuilder sb = new StringBuilder("{\"find\":").append(str(find)).append(",\"incidents\":[");
         int k = 0;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             for (Incident i : m.incidentTree().inOrder()) {
                 if (!contains(i.details, needle) && !contains(i.contact, needle)) continue;
                 sb.append(k++ > 0 ? "," : "").append(hit(i.id, i.category.code, i.area.id, i.reported, i.details, i.contact, "current"));
@@ -322,7 +322,7 @@ final class ApiExtras {
         }
         sb.append("],\"messages\":[");
         k = 0;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             for (Records.Message x : m.records.allMessages()) {
                 if (!contains(x.text, needle)) continue;
                 sb.append(k++ > 0 ? "," : "").append("{\"id\":").append(x.id).append(",\"time\":").append(str(x.time.withNano(0).toString())).append(",\"unit\":").append(str(x.unit))
@@ -350,7 +350,7 @@ final class ApiExtras {
             int id = ApiServer.num(part);
             boolean any;
             LinkedList<String> photos = new LinkedList<>();
-            synchronized (m) {
+            try (var lockHeld = m.write()) {
                 for (Records.Message x : m.records.messages(null, id)) if (x.photo != null) photos.addLast(x.photo);
                 any = m.erasePersonal(id, who == null ? "admin" : who.name);
             }
@@ -383,7 +383,7 @@ final class ApiExtras {
 
     private String[][] publicAreas() {
         LinkedList<String[]> out = new LinkedList<>();
-        synchronized (m) { for (Area a : m.areaTree().inOrder()) if (!a.restricted) out.addLast(new String[] { a.id, a.name }); }
+        try (var lockHeld = m.write()) { for (Area a : m.areaTree().inOrder()) if (!a.restricted) out.addLast(new String[] { a.id, a.name }); }
         return out.toArray(new String[0][]);
     }
 
@@ -401,7 +401,7 @@ final class ApiExtras {
         if (details == null || details.isBlank()) return Reply.json(400, "{\"ok\":false,\"message\":\"Please describe what is needed.\"}");
         String text = "[visitor report] " + details.trim();
         Result r;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             Area a = m.findArea(area);
             if (a == null || a.restricted) return Reply.json(400, "{\"ok\":false,\"message\":\"Choose where you are.\"}");
             if (kind.equals("found")) r = m.foundPerson(a.id, text, contact, "visitor");
@@ -439,7 +439,7 @@ final class ApiExtras {
     /** Prometheus text format: people, areas, incidents, units, alerts, requests, saves. */
     private String metrics() {
         StringBuilder sb = new StringBuilder();
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             int people = 0;
             sb.append("# HELP crowdwatch_area_people People counted in an area now\n# TYPE crowdwatch_area_people gauge\n");
             for (Area a : m.areaTree().inOrder()) { people += a.occupancy; sb.append("crowdwatch_area_people{area=\"").append(a.id).append("\"} ").append(a.occupancy).append('\n'); }
