@@ -11,6 +11,8 @@ import crowdwatch.db.Database;
  * when JavaFX is on the class path; otherwise it says how to start it. With
  * {@code --server <venue> [port] [api-key]} it runs without a window as a network server; with
  * {@code --standby <venue> <port> <main-server-url> [api-key]} it waits as that server's standby.
+ * A server that steps down for another one goes on as that one's standby, and a standby that takes
+ * over goes on as the server.
  */
 public class App {
     /**
@@ -57,6 +59,8 @@ public class App {
         if (args.length > 0 && args[0].equals("--user")) { user(args); return; }
         if (args.length > 0 && args[0].equals("--site")) { site(args); return; }
         if (args.length > 0 && args[0].equals("--restore")) { restore(args); return; }
+        if (args.length > 0 && args[0].equals("--witness")) { witness(args); return; }
+        if (args.length > 0 && args[0].equals("--handover")) { handover(args); return; }
         if (args.length > 0 && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
             boolean https = false, drill = args[0].equals("--drill");
             int n = 0;
@@ -70,7 +74,10 @@ public class App {
                 String[] srv = { "--server", rest.length > 1 ? rest[1] : "airport", rest.length > 2 ? rest[2] : "8081" };
                 headless(srv, https, true, script);
             } else if (rest[0].equals("--standby")) standby(rest, https);
-            else headless(rest, https, false, null);
+            else {
+                String to = headless(rest, https, false, null);
+                if (to != null) standby(follow(rest, to), https);
+            }
             return;
         }
         // the desktop console is the JavaFX one (run.bat / run.sh put JavaFX on the path)
@@ -81,6 +88,7 @@ public class App {
             System.out.println("Server without a window: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
             System.out.println("Restore: java -jar CrowdWatch.jar --restore <venue> [date]   (stop the server first)");
             System.out.println("Standby: java -jar CrowdWatch.jar --standby <venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
+            System.out.println("Hand back: java -jar CrowdWatch.jar --handover <main-server-url>   Witness: --witness [port]");
             System.out.println("Users: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN>   Sites: --site list   Drill: --drill <venue> [port] [file.drill]");
             return;
         }
@@ -110,6 +118,37 @@ public class App {
         }
     }
 
+    // the standby arguments for following the server at url: same venue, port and keys
+    private static String[] follow(String[] server, String url) {
+        String[] sb = new String[Math.max(4, server.length + 1)];
+        sb[0] = "--standby";
+        sb[1] = server[1];
+        sb[2] = server.length > 2 ? server[2] : "8080";
+        sb[3] = url;
+        for (int k = 3; k < server.length; k++) sb[k + 1] = server[k];
+        return sb;
+    }
+
+    /** --witness [port]: runs the witness that decides which server is in charge (see {@link crowdwatch.net.Witness}). */
+    private static void witness(String[] args) throws Exception {
+        String key = crowdwatch.net.Standby.key();
+        if (key == null) { System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " here and on both servers."); System.exit(1); }
+        int port = args.length > 1 ? Integer.parseInt(args[1]) : 8090;
+        crowdwatch.net.Witness w = new crowdwatch.net.Witness(key, Path.of("crowdwatch-data", "witness-leases.txt"));
+        System.out.println("CrowdWatch witness on port " + w.start(port) + ": set " + crowdwatch.net.Standby.WITNESS_VARIABLE + "=http://<this-pc>:" + port + " on the main server and the standby.");
+        Thread.currentThread().join();
+    }
+
+    /** --handover &lt;main-url&gt;: asks the main server to hand the venue to its standby (the switch back). */
+    private static void handover(String[] args) {
+        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --handover <main-server-url>"); return; }
+        String key = crowdwatch.net.Standby.key();
+        if (key == null) { System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " as on the servers."); System.exit(1); }
+        String r = crowdwatch.net.Standby.handover(args[1], key);
+        System.out.println(r);
+        if (r.startsWith("refused") || r.contains("did not answer")) System.exit(1);
+    }
+
     /**
      * Standby mode: keeps a copy of the main server's venue and, when the main server stops
      * answering, takes over as the venue's server on this computer with the same keys and port.
@@ -124,21 +163,29 @@ public class App {
         Database own = openDatabase(p.code);
         if (own == null) { System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar)."); System.exit(1); }
         if (!own.hasDataKey()) { System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set " + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key."); System.exit(1); }
-        java.io.PrintStream out = System.out, err = System.err;
-        LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + "-standby");
-        crowdwatch.net.Standby s = new crowdwatch.net.Standby(args[3], key, Path.of("crowdwatch-data"), p.code,
-            crowdwatch.net.Standby.COPY_SECONDS * 1000L, crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println);
-        System.out.println("STANDBY for " + p.name + ": copying from " + args[3] + " every " + crowdwatch.net.Standby.COPY_SECONDS + " s; taking over on port " + args[2]
-            + " after " + crowdwatch.net.Standby.MISSES + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart).");
-        if (!s.watch()) return;
-        System.setOut(out);
-        System.setErr(err);
-        String[] srv = new String[args.length - 1];
-        srv[0] = "--server";
-        srv[1] = args[1];
-        srv[2] = args[2];
-        for (int k = 4; k < args.length; k++) srv[k - 1] = args[k];
-        headless(srv, https, false, null);
+        while (true) {
+            java.io.PrintStream out = System.out, err = System.err;
+            LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + "-standby");
+            String witness = crowdwatch.net.Standby.witness();
+            crowdwatch.net.Standby s = new crowdwatch.net.Standby(args[3], key, Path.of("crowdwatch-data"), p.code,
+                crowdwatch.net.Standby.COPY_SECONDS * 1000L, crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println)
+                .witness(witness).serving(Integer.parseInt(args[2]), https);
+            System.out.println("STANDBY for " + p.name + ": copying from " + args[3] + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change (and every " + crowdwatch.net.Standby.COPY_SECONDS
+                + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart)"
+                + (witness == null ? "." : " if the witness at " + witness + " agrees."));
+            boolean took = s.watch();
+            System.setOut(out);
+            System.setErr(err);
+            if (!took) return;
+            String[] srv = new String[args.length - 1];
+            srv[0] = "--server";
+            srv[1] = args[1];
+            srv[2] = args[2];
+            for (int k = 4; k < args.length; k++) srv[k - 1] = args[k];
+            String to = headless(srv, https, false, null, args[3]);
+            if (to == null) return;
+            args = follow(srv, to);
+        }
     }
 
     /**
@@ -149,12 +196,25 @@ public class App {
      * are printed as "RADIO &gt;&gt; unit: text" for a radio operator ({@link ConsoleRelay}); every
      * message also goes to the venue's radio gateway if one is configured. The {@link Watchdog} runs the officer and acknowledgement checks.
      */
-    private static void headless(String[] args, boolean https, boolean drill, String drillScript) throws Exception {
-        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]"); return; }
+    private static String headless(String[] args, boolean https, boolean drill, String drillScript) throws Exception {
+        return headless(args, https, drill, drillScript, crowdwatch.net.Failover.configuredPeer());
+    }
+
+    // what the shutdown hook stops: the server running now
+    private static final java.util.concurrent.atomic.AtomicReference<Runnable> STOP = new java.util.concurrent.atomic.AtomicReference<>();
+    private static boolean hooked;
+
+    /**
+     * @param peer the other server's address, or null
+     * @return the address of the server this one stepped down to (the program goes on as its standby), or null
+     */
+    private static String headless(String[] args, boolean https, boolean drill, String drillScript, String peer) throws Exception {
+        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]"); return null; }
         VenueProfile p = pick(args[1]);
         int port = args.length > 2 ? Integer.parseInt(args[2]) : 8080;
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         // console output also goes to daily log files (30 days kept)
+        java.io.PrintStream out = System.out, err = System.err;
         LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
         Database db = drill ? null : openDatabase(p.code);
         if (drill) System.out.println("DRILL: a training server with the sample data of " + p.name + " - nothing is saved and the real venue is not touched.");
@@ -182,9 +242,27 @@ public class App {
         api.setDatabase(db);
         api.setDataFolder(Path.of("crowdwatch-data"));
         api.setDrill(drill);
+        crowdwatch.net.Failover failover = null;
         if (db != null && crowdwatch.net.Standby.key() != null) {
-            api.setStandby(crowdwatch.net.Standby.key(), ACCOUNTS_FILE);
-            System.out.println("A standby server can copy this venue every " + crowdwatch.net.Standby.COPY_SECONDS + " s with " + crowdwatch.net.Standby.KEY_VARIABLE + ".");
+            Path data = Path.of("crowdwatch-data");
+            long term = crowdwatch.net.Standby.term(data, p.code);
+            api.setStandby(crowdwatch.net.Standby.key(), ACCOUNTS_FILE, term);
+            String witness = crowdwatch.net.Standby.witness();
+            failover = new crowdwatch.net.Failover(api, crowdwatch.net.Standby.key(), p.code, witness, crowdwatch.net.Standby.holder(data, p.code), peer,
+                crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println);
+            if (witness == null) api.pause("checking who is in charge");
+            if (failover.step().equals("stepped down")) {
+                System.out.println("Another server is in charge of " + p.name + "; this one starts as its standby.");
+                watchdog.stop();
+                crowdwatch.feed.Feeds.stopAll(feeds);
+                db.close();
+                System.setOut(out);
+                System.setErr(err);
+                return failover.peer();
+            }
+            if (witness == null) api.resume();
+            System.out.println("Term " + term + ": a standby server can copy this venue with " + crowdwatch.net.Standby.KEY_VARIABLE + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change"
+                + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
         }
         if (p.notifyUrl != null) {
             new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
@@ -206,7 +284,9 @@ public class App {
         if (db != null) saver.scheduleAtFixedRate(() -> {
             try { db.save(m); } catch (Exception e) { System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e)); }
         }, AUTOSAVE_SECONDS, AUTOSAVE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
-        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+        crowdwatch.net.Failover fo = failover;
+        Runnable stop = () -> {
+            if (fo != null) fo.stop();
             api.stop();
             crowdwatch.feed.Feeds.stopAll(feeds);
             watchdog.stop();
@@ -216,9 +296,23 @@ public class App {
             if (db == null) { System.out.println("Stopped (memory only, nothing saved)."); return; }
             try { db.save(m); System.out.println("Saved and stopped."); }
             catch (Exception e) { System.out.println("FINAL SAVE FAILED: " + Database.explain(e)); }
-            Database.shutdown();
-        }));
-        Thread.currentThread().join();
+        };
+        STOP.set(stop);
+        if (!hooked) {
+            hooked = true;
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> { Runnable r = STOP.get(); if (r != null) r.run(); Database.shutdown(); }));
+        }
+        if (fo == null) { Thread.currentThread().join(); return null; }
+        fo.start();
+        fo.awaitStepDown();
+        STOP.set(null);
+        stop.run();
+        db.close();
+        System.out.println("This server stepped down; it goes on as the standby of " + (fo.peer() == null ? "the server in charge" : fo.peer()) + ".");
+        System.setOut(out);
+        System.setErr(err);
+        if (fo.peer() == null) { System.out.println("ERROR: the address of the server in charge is not known; set " + crowdwatch.net.Failover.PEER_VARIABLE + " and start this one again."); System.exit(1); }
+        return fo.peer();
     }
 
     /** Seconds between automatic saves (property crowdwatch.autosave, at least 10; default 60). */

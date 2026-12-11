@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 810 ms, longest sensor wait during the save 20 ms
+    alerts kept 1000, save took 544 ms, longest sensor wait during the save 22 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@35825d43 -> [Ljava.lang.String;@5f84e764 -> [Ljava.lang.String;@5eaab295 -> [Ljava.lang.String;@1e95fc31 -> [Ljava.lang.String;@395ac2e5]
+    [[Ljava.lang.String;@6230a15a -> [Ljava.lang.String;@7225f871 -> [Ljava.lang.String;@1bff4cb9 -> [Ljava.lang.String;@c521a79 -> [Ljava.lang.String;@6b0f50d8]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -902,5 +902,27 @@ TC-147  Restore refuses a backup it could not read and a date with no backup, an
   Actual:   other data key refused, unknown date refused, lists 2026-12-11, nothing moved
   Result:   PASS
 
+PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
+
+TC-148  Standby copies on change: the check waits for a change; a change is copied within the gap, not at the next timed copy (60 s here); no change, no copy
+  Expected: copied, quiet: watching after a full wait, change copied in under 2 s
+  Actual:   copied, quiet: watching after a full wait, change copied in under 2 s
+  Result:   PASS
+
+TC-149  Witness: the main server waits for the witness before taking changes; a standby cut off from the main server is refused while the main server holds the venue; the main server cut off from the witness pauses changes before the witness lets the standby take over with term 2
+  Expected: waiting 503, main, change 200, missed 1 of 2, the witness still hears from the main server, not taking over, changes paused, change 503, health shows paused, took over, term 2
+  Actual:   waiting 503, main, change 200, missed 1 of 2, the witness still hears from the main server, not taking over, changes paused, change 503, health shows paused, took over, term 2
+  Result:   PASS
+
+TC-150  Terms: an old main server steps down for the server with the higher term, whether the witness or that server tells it, and also when it starts again knowing only the other's address; a server in charge tells an older one it finds to step down
+  Expected: witness: stepped down, change 503 naming the new server, restart: stepped down, older server told: stepped down, change 503
+  Actual:   witness: stepped down, change 503 naming the new server, restart: stepped down, older server told: stepped down, change 503
+  Result:   PASS
+
+TC-151  Handing back: one command pauses changes on the server in charge; its standby takes a last copy (with the last incident) and takes over with the next term; the old server steps down, rejoins as standby, copies, and is handed the venue back the same way
+  Expected: copied, handover asked, change 503, handover requested, took over, last incident there, term 3, old server stepped down, rejoined: copied, handed back: handover requested, took over, term 4
+  Actual:   copied, handover asked, change 503, handover requested, took over, last incident there, term 3, old server stepped down, rejoined: copied, handed back: handover requested, took over, term 4
+  Result:   PASS
+
 =====================================
-TOTAL: 147 passed, 0 failed
+TOTAL: 151 passed, 0 failed
