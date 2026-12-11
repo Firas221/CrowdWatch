@@ -85,8 +85,17 @@ public class ApiServer {
     public static final int REQUEST_SECONDS = 5;
     /** Requests a second allowed per address for requests without the control key (property crowdwatch.rateLimit, 0 = off). */
     public static final int RATE_LIMIT = Integer.getInteger("crowdwatch.rateLimit", 50);
+    /**
+     * Content-Security-Policy of every reply: scripts only from this server's own files (no inline
+     * script or event handler, nothing from other sites), so text that slips into a page cannot run
+     * and read the session token; data only from this server; no framing.
+     */
+    public static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
+        + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    /** Header the consoles send with "1" on their own background refresh, which does not keep a session open. */
+    public static final String BACKGROUND = "X-Background";
     // pages that hold no data and may be loaded without a key
-    private static final String[] PUBLIC = { "GET /", "GET /console", "GET /console.css", "GET /console.js", "GET /i18n.js", "GET /classic", "GET /scout", "GET /health",
+    private static final String[] PUBLIC = { "GET /", "GET /console", "GET /console.css", "GET /console.js", "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js", "GET /classic", "GET /scout", "GET /health",
         "POST /api/login", "GET /api/me", "POST /api/logout", "POST /classic/login", "POST /classic/logout", "GET /help", "POST /api/public/report", "POST /api/password/reset", "GET /metrics" };
     // changes still allowed while this server is paused or stepped down
     // all a user may do before setting up the two-step sign-in their role requires
@@ -292,7 +301,7 @@ public class ApiServer {
             String path = ex.getRequestURI().getPath();
             String method = ex.getRequestMethod();
             ex.getResponseHeaders().set("X-Frame-Options", "DENY");
-            ex.getResponseHeaders().set("Content-Security-Policy", "frame-ancestors 'none'");
+            ex.getResponseHeaders().set("Content-Security-Policy", CSP);
             AVLTree<String, String> q = params(ex.getRequestURI().getRawQuery());
             if (q.contains("key")) { send(ex, 400, type, err("send the key in the X-Api-Key header, not in the address: addresses are kept in logs and browser history")); return; }
             String formKey = null;
@@ -381,7 +390,7 @@ public class ApiServer {
                     case "GET /", "GET /console" -> { code = 200; type = "text/html; charset=utf-8"; body = resource("console.html"); }
                     case "GET /console.css" -> { code = 200; type = "text/css; charset=utf-8"; body = resource("console.css"); }
                     case "GET /console.js" -> { code = 200; type = "application/javascript; charset=utf-8"; body = resource("console.js"); }
-                    case "GET /i18n.js" -> { code = 200; type = "application/javascript; charset=utf-8"; body = resource("i18n.js"); }
+                    case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" -> { code = 200; type = "application/javascript; charset=utf-8"; body = resource(path.substring(1)); }
                     case "GET /classic" -> { code = 200; type = "text/html; charset=utf-8"; body = Dashboard.page(m, apiKey != null && (who == null || who == SYSTEM), who != null && who != SYSTEM); }
                     case "GET /api/overview" -> { code = 200; body = overview(); }
                     case "GET /api/units" -> { code = 200; body = units(); }
@@ -1050,9 +1059,10 @@ public class ApiServer {
     /** @return who is calling: a signed-in user, a scout device code, the scout key, or null */
     private Accounts.Who identify(Accounts acc, HttpExchange ex, String given) {
         if (acc != null) {
-            Accounts.Who w = acc.session(bearer(ex), m.now());
+            boolean active = !"1".equals(ex.getRequestHeaders().getFirst(BACKGROUND));
+            Accounts.Who w = acc.session(bearer(ex), m.now(), active);
             if (w != null) return w;
-            w = acc.session(cookie(ex, COOKIE), m.now());   // the plain dashboard signs in with a cookie
+            w = acc.session(cookie(ex, COOKIE), m.now(), active);   // the plain dashboard signs in with a cookie
             if (w != null) return w;
             w = acc.device(given);
             if (w != null) return w;
@@ -1122,7 +1132,7 @@ public class ApiServer {
         if (token == null) { send(ex, 401, type, err("wrong user name or password, or the account is locked or switched off")); return; }
         Accounts.Who w = acc.session(token, m.now());
         send(ex, 200, type, "{\"ok\":true,\"token\":" + str(token) + ",\"name\":" + str(w.name) + ",\"role\":" + str(w.role.name())
-            + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
+            + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"idleMinutes\":" + acc.idleMinutes() + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
     }
 
     /** GET /api/me: who the caller is, and whether the server asks for a login. */

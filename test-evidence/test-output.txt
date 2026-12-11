@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 702 ms, longest sensor wait during the save 24 ms
+    alerts kept 1000, save took 721 ms, longest sensor wait during the save 37 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@5e888fba -> [Ljava.lang.String;@3d2af8d7 -> [Ljava.lang.String;@22071f0 -> [Ljava.lang.String;@2fedf25b -> [Ljava.lang.String;@35825d43]
+    [[Ljava.lang.String;@4a0e3bd -> [Ljava.lang.String;@6a6a60f3 -> [Ljava.lang.String;@2d9cc10 -> [Ljava.lang.String;@3bc82aa3 -> [Ljava.lang.String;@38769b6c]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -980,5 +980,22 @@ TC-161  A standby refuses to start without a witness, so a network split cannot 
   Actual:   no witness: refused, with witness: starts
   Result:   PASS
 
+PART V - CONSOLE HARDENING: CONTENT SECURITY POLICY AND IDLE SIGN-OUT
+
+TC-162  Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one
+  Expected: strict on 8 of 8, scripts served 5 of 5, inline: none
+  Actual:   strict on 8 of 8, scripts served 5 of 5, inline: none
+  Result:   PASS
+
+TC-163  A session ends after 30 minutes without activity; the console's own background refresh does not keep it open; a session in use stays open until its 12 hours; crowdwatch.sessionIdleMinutes=0 switches this off
+  Expected: 20 min: open, 45 min background: open, 51 min background: ended, then: ended, in use 5 h: open, audit: signed out after 30 minutes without activity, off: open after 3 h
+  Actual:   20 min: open, 45 min background: open, 51 min background: ended, then: ended, in use 5 h: open, audit: signed out after 30 minutes without activity, off: open after 3 h
+  Result:   PASS
+
+TC-164  On the server: the sign-in reply says after how many idle minutes the session ends; a request marked as background refresh does not count as activity
+  Expected: idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401
+  Actual:   idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401
+  Result:   PASS
+
 =====================================
-TOTAL: 161 passed, 0 failed
+TOTAL: 164 passed, 0 failed

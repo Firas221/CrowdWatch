@@ -204,7 +204,7 @@ public final class Reports {
             .append("th,td{border-bottom:1px solid #D9E0EC;padding:5px 8px;text-align:left}th{background:#EEF2F8}.bar{display:inline-block;height:10px;background:#2F7CF6;border-radius:3px}")
             .append(".k{display:inline-block;margin:0 18px 8px 0}.k b{font-size:20px;display:block}button{margin:10px 0;padding:8px 14px}@media print{button{display:none}}</style></head><body>")
             .append("<h1>").append(h(r.venue)).append("</h1><div>Report ").append(r.from).append(" to ").append(r.to).append(" - ").append(r.frames).append(" minutes recorded</div>")
-            .append("<button onclick='print()'>Print / save as PDF</button>");
+            .append("<button data-print>Print / save as PDF</button>");
         sb.append("<h2>Response</h2>");
         sb.append(kpi("Incidents", r.incidents)).append(kpi("Automatic", r.automatic)).append(kpi("Median to acknowledge (min)", r.ackMedian < 0 ? "-" : r.ackMedian))
           .append(kpi("90% acknowledged within", r.ackP90 < 0 ? "-" : r.ackP90 + " min")).append(kpi("Median to on scene (min)", r.sceneMedian < 0 ? "-" : r.sceneMedian))

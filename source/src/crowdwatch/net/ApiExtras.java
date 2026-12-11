@@ -426,7 +426,7 @@ final class ApiExtras {
             .append(".c{border:1px solid #ccd;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}.c b{display:block;font-size:16px}.c small{word-break:break-all;color:#556}")
             .append("button{padding:8px 14px;margin-bottom:12px}@media print{button{display:none}}</style></head><body><h1>")
             .append(ApiServer.html(m.venueName())).append(" - help codes for visitors</h1><p>Print and put each code up in its area. Scanning it opens the help page with the area already chosen. Help / مساعدة</p>")
-            .append("<button onclick='print()'>Print</button><div class='grid'>");
+            .append("<button data-print>Print</button><div class='grid'>");
         for (String[] a : publicAreas()) {
             String url = base + "/help?area=" + java.net.URLEncoder.encode(a[0], StandardCharsets.UTF_8);
             sb.append("<div class='c'><b>Need help? / تحتاج مساعدة؟</b>").append(QrCode.encode(url).svg(4)).append("<div>").append(ApiServer.html(a[1])).append("</div><small>").append(ApiServer.html(url)).append("</small></div>");
