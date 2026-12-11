@@ -1,6 +1,6 @@
 @echo off
 rem Builds program\CrowdWatch.jar from source\src and runs the automatic tests.
-rem Needs a JDK 17 or newer (javac and jar on the PATH).
+rem Needs a JDK 21 or newer (javac and jar on the PATH).
 rem   build.bat              build and test
 rem   build.bat --no-tests   build only
 setlocal
@@ -10,6 +10,7 @@ if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"
 echo Compiling...
 dir /s /b source\src\*.java > build\sources.txt
+rem classes stay Java 17 so an older Java gets a clear message from App.requireJava instead of a class-version error
 javac --release 17 -encoding UTF-8 -Xlint:-options -cp "source\lib\*;program\lib\javafx\win\*" -d "%OUT%" @build\sources.txt
 if errorlevel 1 goto failed
 xcopy /e /i /q /y source\src\crowdwatch\venues "%OUT%\crowdwatch\venues" > nul
@@ -18,7 +19,7 @@ copy /y source\src\crowdwatch\fx\*.css "%OUT%\crowdwatch\fx\" > nul
 (
 echo Manifest-Version: 1.0
 echo Main-Class: crowdwatch.gui.App
-echo Class-Path: lib/derby-10.16.1.1.jar lib/derbyshared-10.16.1.1.jar lib/derbytools-10.16.1.1.jar
+echo Class-Path: lib/derby-10.17.1.0.jar lib/derbyshared-10.17.1.0.jar lib/derbytools-10.17.1.0.jar
 ) > build\manifest.txt
 jar cfm program\CrowdWatch.jar build\manifest.txt -C "%OUT%" crowdwatch
 if errorlevel 1 goto failed

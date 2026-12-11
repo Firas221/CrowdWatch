@@ -1,4 +1,4 @@
-CrowdWatch 2.4 - general crowd monitoring and response (Java 17 or later)
+CrowdWatch 2.4 - general crowd monitoring and response (Java 21 or later)
 
 Desktop:   program/run.bat (or ./run.sh) -> choose Airport, Stadium, Umrah, or open a .venue file (JavaFX console:
            venue map, lost persons, evacuation proposals, public messages and the count check; dark control-room theme,
@@ -29,7 +29,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            automatic checks or outgoing messages. Set CROWDWATCH_PEER on the main server to the standby's address so it
            rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 168 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 169 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')
@@ -53,7 +53,7 @@ Sensors:   feed: lines in the venue file: folder (count files), poll (a web addr
            outer gate counters use from=OUTSIDE / to=OUTSIDE, and the count check alerts when the zones' total and the gates disagree
 Outputs:   implement crowdwatch.core.MonitorListener, or poll /api/alerts
 Build:     build.bat (Windows) or ./build.sh -> compiles source/src, makes program/CrowdWatch.jar and runs the tests
-           (./build.sh --no-tests to skip them). Needs a JDK 17 or newer. GitHub runs the same build for every change.
+           (./build.sh --no-tests to skip them). Needs a JDK 21 or newer. GitHub runs the same build for every change.
 Stress:    test-evidence/stress-test/REPORT.txt (load generator, venue and results); web console load: test-evidence/web-console-load.txt
 Guide:     docs/CrowdWatch_Design-and-Integration-Guide.pdf (class diagram: docs/CrowdWatch_Class-Diagram.png)
 Licence:   MIT (see LICENSE); Apache Derby and OpenJFX keep their own licences.

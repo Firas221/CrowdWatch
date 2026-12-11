@@ -9,7 +9,7 @@ PLIST=/Library/LaunchDaemons/org.crowdwatch.server.plist
 if [ "$(id -u)" != "0" ]; then echo "Run with sudo"; exit 1; fi
 if [ "$1" = "remove" ]; then launchctl unload "$PLIST" 2>/dev/null || true; rm -f "$PLIST"; echo "CrowdWatch service removed"; exit 0; fi
 . ./service.conf
-JAVA="$(/usr/libexec/java_home -v 17+ 2>/dev/null)/bin/java"
+JAVA="$(/usr/libexec/java_home -v 21+ 2>/dev/null)/bin/java"
 [ -x "$JAVA" ] || JAVA="$(command -v java)"
 ARGS="<string>$JAVA</string><string>-jar</string><string>CrowdWatch.jar</string><string>--server</string><string>${VENUE:-airport}</string><string>${PORT:-8080}</string>"
 [ -n "$CONTROL_KEY" ] && ARGS="$ARGS<string>$CONTROL_KEY</string>"

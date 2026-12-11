@@ -49,6 +49,17 @@ public class App {
         return "New database for " + p.name + " created with its sample data.";
     }
 
+    /** Lowest Java version: the database (Apache Derby 10.17) needs Java 21. */
+    public static final int JAVA_NEEDED = 21;
+
+    /** Stops with a clear message on a Java older than {@link #JAVA_NEEDED}. */
+    public static void requireJava() {
+        int v = Runtime.version().feature();
+        if (v >= JAVA_NEEDED) return;
+        System.err.println("ERROR: CrowdWatch needs Java " + JAVA_NEEDED + " or later; this is Java " + v + ". Install a Java " + JAVA_NEEDED + " JDK (for example Eclipse Temurin 21) and run it again.");
+        System.exit(1);
+    }
+
     /**
      * Starts CrowdWatch.
      *
@@ -56,6 +67,7 @@ public class App {
      *             directly; or --server &lt;venue&gt; [port] [api-key] for headless mode
      */
     public static void main(String[] args) throws Exception {
+        requireJava();
         if (args.length > 0 && args[0].equals("--user")) { user(args); return; }
         if (args.length > 0 && args[0].equals("--site")) { site(args); return; }
         if (args.length > 0 && args[0].equals("--restore")) { restore(args); return; }
