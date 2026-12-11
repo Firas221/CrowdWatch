@@ -68,7 +68,7 @@ public final class Witness {
         if (endpoint.equals("GET /health")) { send(ex, 200, "{\"status\":\"ok\",\"role\":\"witness\"}"); return; }
         if (!endpoint.equals("POST /witness/lease")) { send(ex, 404, "{\"ok\":false,\"message\":\"not found\"}"); return; }
         String given = ex.getRequestHeaders().getFirst(Standby.HEADER);
-        if (given == null || !java.security.MessageDigest.isEqual(key, given.getBytes(StandardCharsets.UTF_8))) { send(ex, 401, "{\"ok\":false,\"message\":\"missing or wrong standby key\"}"); return; }
+        if (!ApiServer.sameKey(new String(key, StandardCharsets.UTF_8), given)) { send(ex, 401, "{\"ok\":false,\"message\":\"missing or wrong standby key\"}"); return; }
         AVLTree<String, String> q = ApiServer.params(new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8));
         String venue = q.search("venue"), holder = q.search("holder");
         long term, millis;

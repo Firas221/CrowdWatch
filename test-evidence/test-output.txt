@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 544 ms, longest sensor wait during the save 22 ms
+    alerts kept 1000, save took 774 ms, longest sensor wait during the save 27 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@6230a15a -> [Ljava.lang.String;@7225f871 -> [Ljava.lang.String;@1bff4cb9 -> [Ljava.lang.String;@c521a79 -> [Ljava.lang.String;@6b0f50d8]
+    [[Ljava.lang.String;@22071f0 -> [Ljava.lang.String;@2fedf25b -> [Ljava.lang.String;@35825d43 -> [Ljava.lang.String;@5f84e764 -> [Ljava.lang.String;@5eaab295]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -924,5 +924,22 @@ TC-151  Handing back: one command pauses changes on the server in charge; its st
   Actual:   copied, handover asked, change 503, handover requested, took over, last incident there, term 3, old server stepped down, rejoined: copied, handed back: handover requested, took over, term 4
   Result:   PASS
 
+PART S - KEYS AND FRAMING
+
+TC-152  Keys: a key in the address is refused with a reason (addresses end up in logs and history); the header and a POST body still work; keys are compared in constant time, so a nearly right or longer key is just wrong
+  Expected: address 400 with reason, header 200, POST body 200, POST with key in address 400, nearly right 401, longer 401, scout key 200, same key true, different false, missing false
+  Actual:   address 400 with reason, header 200, POST body 200, POST with key in address 400, nearly right 401, longer 401, scout key 200, same key true, different false, missing false
+  Result:   PASS
+
+TC-153  Framing: every page and reply tells browsers not to show it inside another site (X-Frame-Options DENY and frame-ancestors 'none'), so the console cannot be overlaid to trick an operator into clicking
+  Expected: all 6 refuse framing
+  Actual:   all 6 refuse framing
+  Result:   PASS
+
+TC-154  Device codes are kept only as SHA-256 in the accounts file, like sign-in tokens; a code from an earlier file still works and is hashed at the next save
+  Expected: no plain code in the file, works, old code works, old code hashed
+  Actual:   no plain code in the file, works, old code works, old code hashed
+  Result:   PASS
+
 =====================================
-TOTAL: 151 passed, 0 failed
+TOTAL: 154 passed, 0 failed

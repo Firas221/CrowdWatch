@@ -32,7 +32,8 @@ import crowdwatch.core.VenueProfile;
  * second (see {@link ReplyCache}). Bodies over {@link #MAX_BODY} get 413.
  * <p>
  * <b>Keys.</b> With a control key set, every /api request needs a key in the X-Api-Key header
- * (or a {@code key} field): the control key allows everything; the optional scout key allows
+ * (or a {@code key} field in a POST body; a key in the address gets 400, because addresses are
+ * kept in logs and browser history). Keys are compared in constant time. The control key allows everything; the optional scout key allows
  * only what a scout device needs (GET /api/unit and POST /api/ack, /api/onscene, /api/resolve,
  * /api/sos). Missing or wrong key: 401; scout key on a control function: 403. The pages / and
  * /scout are open (they hold no data; their scripts send the key). Requests without the control
@@ -283,20 +284,25 @@ public class ApiServer {
         try {
             String path = ex.getRequestURI().getPath();
             String method = ex.getRequestMethod();
+            ex.getResponseHeaders().set("X-Frame-Options", "DENY");
+            ex.getResponseHeaders().set("Content-Security-Policy", "frame-ancestors 'none'");
             AVLTree<String, String> q = params(ex.getRequestURI().getRawQuery());
+            if (q.contains("key")) { send(ex, 400, type, err("send the key in the X-Api-Key header, not in the address: addresses are kept in logs and browser history")); return; }
+            String formKey = null;
             if (method.equals("POST")) {
                 int limit = path.equals("/api/message") ? ApiExtras.MAX_MESSAGE_BODY : MAX_BODY;
                 byte[] raw = ex.getRequestBody().readNBytes(limit + 1);
                 if (raw.length > limit) { send(ex, 413, type, err("request body larger than " + limit + " bytes")); return; }
                 AVLTree<String, String> form = params(new String(raw, StandardCharsets.UTF_8));
+                formKey = form.search("key");
                 // merge the form body into the query parameters
                 for (String k : form.keysInOrder()) q.insert(k, form.search(k));
             }
             String endpoint = method + " " + path;
-            String given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : q.search("key");
+            String given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : formKey;
             Accounts acc = accounts;
             boolean open = apiKey == null && (acc == null || !acc.hasUsers());
-            boolean control = open || (apiKey != null && apiKey.equals(given));
+            boolean control = open || (apiKey != null && sameKey(apiKey, given));
             if (!control && limiter.tooMany(ex.getRemoteAddress().getAddress().getHostAddress())) { send(ex, 429, type, err("too many requests, slow down")); return; }
             if (path.startsWith("/api/standby/")) { standbyEndpoint(ex, endpoint, q); return; }
             if (method.equals("POST") && paused() && !in(endpoint, WHILE_PAUSED)) {
@@ -308,7 +314,7 @@ public class ApiServer {
             extras.requests.incrementAndGet();
             if (endpoint.equals("GET /metrics")) {
                 String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
-                boolean ok = control || (mk != null && !mk.isBlank() && mk.equals(bearer(ex)));
+                boolean ok = control || (mk != null && !mk.isBlank() && sameKey(mk, bearer(ex)));
                 if (!ok) { send(ex, 401, type, err("metrics need the control key or the metrics key (bearer)")); return; }
             }
             if (endpoint.equals("POST /api/login")) { login(ex, acc, q); return; }
@@ -836,7 +842,7 @@ public class ApiServer {
         byte[] k = standbyKey;
         if (k == null || database == null || dataFolder == null) { send(ex, 404, "application/json", err("no standby is set up on this server")); return; }
         String given = header(ex, Standby.HEADER);
-        if (given == null || !java.security.MessageDigest.isEqual(k, given.getBytes(StandardCharsets.UTF_8))) { send(ex, 401, "application/json", err("missing or wrong standby key")); return; }
+        if (!sameKey(new String(k, StandardCharsets.UTF_8), given)) { send(ex, 401, "application/json", err("missing or wrong standby key")); return; }
         String caller = ex.getRemoteAddress().getAddress().getHostAddress();
         switch (endpoint) {
             case "GET /api/standby/copy" -> standbyCopy(ex);
@@ -868,6 +874,20 @@ public class ApiServer {
                 send(ex, 200, "application/json", "{\"ok\":true,\"message\":\"stepped down\"}");
             }
             default -> send(ex, 404, "application/json", err("unknown standby request"));
+        }
+    }
+
+    /**
+     * Compares a key in constant time: both are hashed first, so neither the matching prefix nor
+     * the key's length shows in how long the comparison takes.
+     */
+    public static boolean sameKey(String expected, String given) {
+        if (expected == null || given == null) return false;
+        try {
+            java.security.MessageDigest a = java.security.MessageDigest.getInstance("SHA-256"), b = java.security.MessageDigest.getInstance("SHA-256");
+            return java.security.MessageDigest.isEqual(a.digest(expected.getBytes(StandardCharsets.UTF_8)), b.digest(given.getBytes(StandardCharsets.UTF_8)));
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
         }
     }
 
@@ -1028,7 +1048,7 @@ public class ApiServer {
             w = acc.device(given);
             if (w != null) return w;
         }
-        if (scoutKey != null && scoutKey.equals(given)) return new Accounts.Who("scout key", null, null);
+        if (scoutKey != null && sameKey(scoutKey, given)) return new Accounts.Who("scout key", null, null);
         return null;
     }
 
