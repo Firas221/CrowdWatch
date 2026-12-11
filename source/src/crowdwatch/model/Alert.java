@@ -9,6 +9,8 @@ import crowdwatch.model.Enums.AlertKind;
  * Alerts are kept in a linked list and passed to every {@link crowdwatch.core.MonitorListener}.
  */
 public class Alert {
+    // counts up by one for each new alert, so a saved alert keeps its row
+    public final long number;
     public final LocalDateTime time;
     public final AlertKind kind;
     // ID of the area or incident the alert is about
@@ -16,7 +18,8 @@ public class Alert {
     public final String text;
 
     /** Creates an alert. */
-    public Alert(LocalDateTime time, AlertKind kind, String ref, String text) {
+    public Alert(long number, LocalDateTime time, AlertKind kind, String ref, String text) {
+        this.number = number;
         this.time = time;
         this.kind = kind;
         this.ref = ref;

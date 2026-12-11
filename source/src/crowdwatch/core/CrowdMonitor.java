@@ -72,6 +72,7 @@ public class CrowdMonitor {
     private final Queue<Incident>[] queues = newQueues();
     // the newest MAX_ALERTS alerts, newest first
     private final LinkedList<Alert> alerts = new LinkedList<>();
+    private long alertNumber;
     // registered output hooks
     private final LinkedList<MonitorListener> listeners = new LinkedList<>();
     // area ID -> Dijkstra result from that area; cleared when areas or links change
@@ -204,6 +205,12 @@ public class CrowdMonitor {
         });
     }
 
+    /** Adds a loaded alert at the back of the list; new alerts are numbered after the highest loaded one. */
+    public void restoreAlert(Alert a) {
+        alerts.addLast(a);
+        alertNumber = Math.max(alertNumber, a.number);
+    }
+
     /**
      * Records a new alert at the front of the alert list and queues it for every listener.
      * Only the newest {@link #MAX_ALERTS} alerts are kept.
@@ -211,7 +218,7 @@ public class CrowdMonitor {
      * monitor's lock, so a slow listener cannot hold up the monitor.
      */
     void alert(AlertKind kind, String ref, String text) {
-        Alert a = new Alert(now(), kind, ref, text);
+        Alert a = new Alert(++alertNumber, now(), kind, ref, text);
         alerts.addFirst(a);
         if (alerts.size() > MAX_ALERTS) alerts.removeLast();
         if (listeners.isEmpty()) return;
@@ -1396,6 +1403,9 @@ public class CrowdMonitor {
         automation = on;
         changed();
     }
+
+    /** Sets automatic dispatch as it was saved, without raising an alert. */
+    public synchronized void restoreAutomation(boolean on) { automation = on; }
 
     /** @return true if crowd levels start automatic dispatch */
     public synchronized boolean automation() { return automation; }
