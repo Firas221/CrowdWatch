@@ -21,7 +21,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
-| Tests (179 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (184 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 21+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
@@ -37,7 +37,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 - Messages and photos between scout phones and the control room; the phone reports its position, duty and battery.
 - Urgent alerts nobody dealt with go to the duty officer's phone (SMS, WhatsApp or e-mail gateway); heat-stress alerts; camera views per area.
 - A public help page with printable QR codes, in English and Arabic, for visitors to report a lost person or ask for help.
-- Company directory (LDAP / Active Directory) sign-in, password reset codes, data-protection requests (find, export, erase), Prometheus metrics, daily log files, service installers.
+- Company directory (LDAP / Active Directory) sign-in with roles from directory groups, password reset codes, data-protection requests (find, export, erase), Prometheus metrics, daily log files, service installers.
 - Arabic: the web console and the scout page switch to Arabic, right to left.
 - Automation: automatic dispatch, officer supervision, task acknowledgement, SOS, evacuation proposals and plans, reinforcement of crowded areas, sensor checks, lost persons, shifts and handover reports, public messages that need officer approval, and a count check against the gates.
 - Venue layouts: a drawing, area positions or outlines, exit flows, corridor capacities, lifts and fire zones. All sample venues include one; the Umrah layout is a schematic of the real mosques with estimated figures, not official data.

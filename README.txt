@@ -29,7 +29,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            automatic checks or outgoing messages. Set CROWDWATCH_PEER on the main server to the standby's address so it
            rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console and the scout page have a language button (العربية): right to left, kept per browser
-Tests:     program/run-tests.bat (or ./run-tests.sh) -> 179 cases, see test-evidence/test-output.txt
+Tests:     program/run-tests.bat (or ./run-tests.sh) -> 184 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')
@@ -70,7 +70,7 @@ Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/ai
 Service:   fill in program/service.conf; install-service-windows.bat (as administrator), sudo ./install-service-linux.sh or
            sudo ./install-service-mac.sh -> starts with the computer; logs in crowdwatch-data/logs (30 days)
 Sites:     java -jar CrowdWatch.jar --site add NAME http://address:8080 CONTROL-KEY -> Sites view of a head office
-Directory: java -jar CrowdWatch.jar --user NAME ROLE directory, with CROWDWATCH_LDAP_URL and CROWDWATCH_LDAP_USER set
+Directory: java -jar CrowdWatch.jar --user NAME ROLE directory, with CROWDWATCH_LDAP_URL and CROWDWATCH_LDAP_USER set; to take roles from directory groups, also set CROWDWATCH_LDAP_ADMIN_GROUP, CROWDWATCH_LDAP_OFFICER_GROUP and CROWDWATCH_LDAP_OPERATOR_GROUP
 Help page: http://<server>:8080/help for visitors (English/Arabic); Venue settings > Print help QR codes
 Phones:    notify: URL in the venue file sends urgent alerts nobody dealt with to an SMS/WhatsApp/e-mail gateway
 Venue:     size: (m2, for density), camera:, outdoor:, density:, notify: lines - see examples/template.venue
