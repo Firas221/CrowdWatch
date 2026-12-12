@@ -2,7 +2,7 @@
 rem Installs CrowdWatch as a task that starts when Windows starts (and restarts after a failure).
 rem Run in a command prompt opened with "Run as administrator":   install-service-windows.bat
 rem Remove:   install-service-windows.bat remove
-rem Settings: service.conf (VENUE, PORT, CONTROL_KEY, SCOUT_KEY, CROWDWATCH_HTTPS)
+rem Settings: service.conf (VENUE, PORT, CONTROL_KEY, SCOUT_KEY, CROWDWATCH_HTTPS and any other setting)
 setlocal
 cd /d "%~dp0"
 net session >nul 2>&1
