@@ -21,7 +21,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
-| Tests (173 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (175 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 21+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
@@ -42,7 +42,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 - Automation: automatic dispatch, officer supervision, task acknowledgement, SOS, evacuation proposals and plans, reinforcement of crowded areas, sensor checks, lost persons, shifts and handover reports, public messages that need officer approval, and a count check against the gates.
 - Venue layouts: a drawing, area positions or outlines, exit flows, corridor capacities, lifts and fire zones. All sample venues include one; the Umrah layout is a schematic of the real mosques with estimated figures, not official data.
 - Apache Derby persistence with archive tables and daily backups.
-- A standby server on a second computer keeps a copy of the venue every 30 seconds and takes over when the main server stops answering and the witness agrees. A server that is not in charge runs no feeds, automatic checks or outgoing messages.
+- A standby server on a second computer receives each change as it happens (and a full copy every 30 seconds) and takes over when the main server stops answering and the witness agrees. A server that is not in charge runs no feeds, automatic checks or outgoing messages.
 
 ## Folders
 

@@ -62,6 +62,13 @@ public class ApiServer {
     private volatile boolean handingOver, steppedDown;
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
     private final Object changeSignal = new Object();
+    // saves soon after each change while a standby follows, so the change reaches it as it happens
+    private volatile Thread saver;
+
+    /** Milliseconds from a change to the save that sends it to the standby (property crowdwatch.standbySaveMillis, 0 to 5000; default 200). */
+    public static final long STANDBY_SAVE_MILLIS = Math.min(5000, Math.max(0, Long.getLong("crowdwatch.standbySaveMillis", 200)));
+    // most characters of journal entries in one answer to the standby
+    private static final long ENTRY_CHARS = 4L << 20;
     // true when this server runs a drill (training, nothing saved)
     private volatile boolean drill;
     private final ApiExtras extras;
@@ -155,7 +162,7 @@ public class ApiServer {
     }
 
     /** Gives the server the venue's database, for reports, replay and data-protection requests. */
-    public void setDatabase(crowdwatch.db.Database db) { database = db; }
+    public void setDatabase(crowdwatch.db.Database db) { database = db; follow(); }
 
     crowdwatch.db.Database database() { return database; }
 
@@ -184,6 +191,50 @@ public class ApiServer {
             @Override public void onChange() { changed(); }
             @Override public void onAlert(crowdwatch.model.Alert a) { changed(); }
         });
+        follow();
+    }
+
+    // once the server runs with a standby key and a database: keep a journal and save soon after each change
+    private synchronized void follow() {
+        crowdwatch.db.Database db = database;
+        if (server == null || standbyKey == null || db == null || saver != null) return;
+        db.keepJournal().onAppend(() -> { synchronized (changeSignal) { changeSignal.notifyAll(); } });
+        Thread t = new Thread(() -> saveChanges(db), "standby-save");
+        t.setDaemon(true);
+        saver = t;
+        t.start();
+    }
+
+    private void saveChanges(crowdwatch.db.Database db) {
+        Thread self = Thread.currentThread();
+        long saved = changes.get();
+        String seen = accountsStamp();
+        try {
+            while (saver == self) {
+                synchronized (changeSignal) { if (changes.get() == saved && saver == self) changeSignal.wait(5000); }
+                if (saver != self) return;
+                if (changes.get() != saved) {
+                    Thread.sleep(STANDBY_SAVE_MILLIS);
+                    long at = changes.get();
+                    try { db.save(m); saved = at; }
+                    catch (Exception e) { Thread.sleep(1000); }
+                }
+                String now = accountsStamp();
+                if (!now.equals(seen) && db.journal() != null) {
+                    try { db.journal().append(crowdwatch.db.Journal.accounts(java.nio.file.Files.readAllBytes(standbyAccounts))); seen = now; }
+                    catch (IOException e) { seen = now; }
+                }
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // when and how big the accounts file is, "" if there is none
+    private String accountsStamp() {
+        java.nio.file.Path f = standbyAccounts;
+        try { return f == null || !java.nio.file.Files.exists(f) ? "" : java.nio.file.Files.getLastModifiedTime(f).toMillis() + ":" + java.nio.file.Files.size(f); }
+        catch (IOException e) { return ""; }
     }
 
     private void changed() {
@@ -273,6 +324,7 @@ public class ApiServer {
         server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> { Thread t = new Thread(r, "api"); t.setDaemon(true); return t; }));
         server.createContext("/", this::handle);
         server.start();
+        follow();
         return server.getAddress().getPort();
     }
 
@@ -280,6 +332,12 @@ public class ApiServer {
     public synchronized void stop() {
         if (server != null) server.stop(0);
         server = null;
+        Thread t = saver;
+        saver = null;
+        if (t != null) {
+            synchronized (changeSignal) { changeSignal.notifyAll(); }
+            try { t.join(10_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+        }
     }
 
     /** @return true while the server is listening */
@@ -866,12 +924,30 @@ public class ApiServer {
                 long since = parseLong(q.search("since"), -1), wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
                 long port = parseLong(q.search("port"), 0);
                 if (port > 0 && port < 65536 && !steppedDown) standbyPeer = ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port;
+                crowdwatch.db.Journal j = database.journal();
+                String epoch = q.search("epoch");
+                long from = parseLong(q.search("from"), -1);
+                boolean follows = j != null && epoch != null && from >= 1;
                 long until = System.currentTimeMillis() + wait;
                 synchronized (changeSignal) {
-                    for (long left = wait; changes.get() <= since && !handingOver && !steppedDown && left > 0; left = until - System.currentTimeMillis())
+                    for (long left = wait; (follows ? !j.ready(epoch, from) : changes.get() <= since) && !handingOver && !steppedDown && left > 0; left = until - System.currentTimeMillis())
                         try { changeSignal.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
                 }
-                send(ex, 200, "application/json", "{\"changes\":" + changes.get() + ",\"term\":" + term + ",\"role\":" + str(role()) + ",\"handover\":" + handingOver + "}");
+                StringBuilder sb = new StringBuilder("{\"changes\":").append(changes.get()).append(",\"term\":").append(term).append(",\"role\":").append(str(role()))
+                    .append(",\"handover\":").append(handingOver);
+                if (j != null) sb.append(",\"epoch\":").append(str(j.epoch));
+                if (follows) {
+                    crowdwatch.ds.LinkedList<crowdwatch.db.Journal.Entry> es = j.from(epoch, from, ENTRY_CHARS);
+                    if (es == null) sb.append(",\"gone\":true");
+                    else if (!es.isEmpty()) {
+                        sb.append(",\"next\":").append(es.getFirst().seq()).append(",\"entries\":[");
+                        int n = 0;
+                        for (crowdwatch.db.Journal.Entry e : es)
+                            sb.append(n++ > 0 ? ",\"" : "\"").append(java.util.Base64.getEncoder().encodeToString(e.text().getBytes(StandardCharsets.UTF_8))).append('"');
+                        sb.append(']');
+                    }
+                }
+                send(ex, 200, "application/json", sb.append('}').toString());
             }
             case "POST /api/standby/handover" -> {
                 if (steppedDown) { send(ex, 409, "application/json", err("this server already stepped down")); return; }

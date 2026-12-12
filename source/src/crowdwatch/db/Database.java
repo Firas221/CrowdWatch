@@ -76,6 +76,44 @@ public class Database {
 
     private static final String KEY_CHECK = "crowdwatch data key check";
 
+    // set once a standby follows this database: every committed change is noted in it
+    private volatile Journal journal;
+
+    /** Notes every change committed from now on in a {@link Journal}, for a standby to follow. @return the journal */
+    public synchronized Journal keepJournal() {
+        if (journal == null) journal = new Journal();
+        return journal;
+    }
+
+    /** @return the journal, or null if none is kept */
+    public Journal journal() { return journal; }
+
+    /**
+     * Copies the database like {@link #copyTo}, with no change committed during the copy.
+     *
+     * @return the journal's epoch and newest entry number that the copy holds ("epoch:number"), or "" if no journal is kept
+     */
+    public synchronized String copyMarked(File dir) throws SQLException {
+        copyTo(dir);
+        Journal j = journal;
+        return j == null ? "" : j.epoch + ":" + j.last();
+    }
+
+    /** Runs a journal entry's statements as one transaction (a standby catching up after it takes over). */
+    public synchronized void replay(String entry) throws SQLException {
+        try (Connection c = open()) {
+            schema(c);
+            c.setAutoCommit(false);
+            try {
+                for (Journal.Statement st : Journal.statements(entry)) run(c, st.sql(), st.rows(), null, false);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+        }
+    }
+
     /** @return the name of the database folder (the venue's safe code) */
     public String folderName() { return folderName; }
 
@@ -85,7 +123,7 @@ public class Database {
      * @param dir an empty folder; the copy is made in dir/&lt;folder name&gt;
      * @return the copied database folder
      */
-    public File copyTo(File dir) throws SQLException {
+    public synchronized File copyTo(File dir) throws SQLException {
         dir.mkdirs();
         try (Connection c = open(); java.sql.CallableStatement cs = c.prepareCall("CALL SYSCS_UTIL.SYSCS_BACKUP_DATABASE(?)")) {
             cs.setString(1, dir.getPath());
@@ -241,16 +279,15 @@ public class Database {
      */
     public crowdwatch.net.Accounts.Sink auditSink() {
         return e -> {
-            try (Connection c = open()) {
-                if (!auditReady) { schema(c); auditReady = true; }
-                try (PreparedStatement ps = c.prepareStatement("INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)")) {
-                    ps.setTimestamp(1, Timestamp.valueOf(e.at));
-                    ps.setString(2, e.user); ps.setString(3, e.role); ps.setString(4, e.action); ps.setString(5, e.summary);
-                    ps.setInt(6, e.ok ? 1 : 0);
-                    ps.setLong(7, e.seq); ps.setString(8, e.prev); ps.setString(9, e.hash);
-                    ps.executeUpdate();
-                }
-            } catch (SQLException ex) { throw new IllegalStateException(ex); }
+            synchronized (this) {
+                try (Connection c = open()) {
+                    if (!auditReady) { schema(c); auditReady = true; }
+                    StringBuilder rec = journal == null ? null : new StringBuilder();
+                    run(c, "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)",
+                        one(Timestamp.valueOf(e.at), e.user, e.role, e.action, e.summary, e.ok ? 1 : 0, e.seq, e.prev, e.hash), rec, false);
+                    if (rec != null) journal.append(rec.toString());
+                } catch (SQLException ex) { throw new IllegalStateException(ex); }
+            }
         };
     }
 
@@ -379,14 +416,13 @@ public class Database {
     }
 
     /** Erases the details and contact of an archived incident. @return true if a row was changed */
-    public boolean eraseArchived(int id) throws SQLException {
+    public synchronized boolean eraseArchived(int id) throws SQLException {
         try (Connection c = open()) {
             schema(c);
-            try (PreparedStatement ps = c.prepareStatement("UPDATE incident_archive SET details = ?, contact = NULL WHERE id = ?")) {
-                ps.setString(1, "(erased on request)");
-                ps.setInt(2, id);
-                return ps.executeUpdate() > 0;
-            }
+            StringBuilder rec = journal == null ? null : new StringBuilder();
+            boolean changed = run(c, "UPDATE incident_archive SET details = ?, contact = NULL WHERE id = ?", one("(erased on request)", id), rec, true) > 0;
+            if (rec != null && rec.length() > 0) journal.append(rec.toString());
+            return changed;
         }
     }
 
@@ -501,35 +537,31 @@ public class Database {
         encryptRows(s.archiveRows);
         for (Object[] r : tables[9].changed()) r[6] = cipher().encrypt((String) r[6]);   // messages may name people
         int written = 0;
+        StringBuilder rec = journal == null ? null : new StringBuilder();
         try (Connection c = open()) {
             schema(c);
             c.setAutoCommit(false);
             try {
-                if (before == null) try (Statement st = c.createStatement()) { for (String t : TABLES) st.executeUpdate("DELETE FROM " + t); }
-                for (Table t : tables) written += t.delete(c, before == null);
-                for (int k = tables.length - 1; k >= 0; k--) written += tables[k].write(c);
-                insert(c, "INSERT INTO incident_archive VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.archiveRows);
-                insert(c, "INSERT INTO history_archive VALUES (?,?,?,?,?)", s.archiveHistory);
+                if (before == null) for (String t : TABLES) run(c, "DELETE FROM " + t, null, rec, false);
+                for (Table t : tables) written += t.delete(c, before == null, rec);
+                for (int k = tables.length - 1; k >= 0; k--) written += tables[k].write(c, rec);
+                run(c, "INSERT INTO incident_archive VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.archiveRows, rec, false);
+                run(c, "INSERT INTO history_archive VALUES (?,?,?,?,?)", s.archiveHistory, rec, false);
                 LinkedList<Object[]> frameRows = new LinkedList<>();
                 for (crowdwatch.core.Records.Frame f : s.frames)
                     for (int k = 0; k < f.ids.length; k++) frameRows.addLast(new Object[] { ts(f.minute), f.ids[k], f.occupancy[k], f.level[k] });
-                insert(c, "INSERT INTO frames VALUES (?,?,?,?)", frameRows);
+                run(c, "INSERT INTO frames VALUES (?,?,?,?)", frameRows, rec, false);
                 written += s.archiveRows.size() + s.archiveHistory.size() + frameRows.size();
-                try (PreparedStatement ps = c.prepareStatement("DELETE FROM frames WHERE at_minute < ?")) {
-                    ps.setTimestamp(1, Timestamp.valueOf(s.now.minusDays(FRAME_DAYS)));
-                    ps.executeUpdate();
-                }
-                if (s.retentionDays > 0) try (PreparedStatement ps = c.prepareStatement(
-                        "UPDATE incident_archive SET details = NULL, contact = NULL WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)")) {
-                    ps.setTimestamp(1, Timestamp.valueOf(s.now.minusDays(s.retentionDays)));
-                    s.erased = ps.executeUpdate();
-                }
+                run(c, "DELETE FROM frames WHERE at_minute < ?", one(Timestamp.valueOf(s.now.minusDays(FRAME_DAYS))), rec, true);
+                if (s.retentionDays > 0) s.erased = run(c, "UPDATE incident_archive SET details = NULL, contact = NULL WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)",
+                    one(Timestamp.valueOf(s.now.minusDays(s.retentionDays))), rec, true);
                 c.commit();
             } catch (SQLException | RuntimeException e) {
                 c.rollback();
                 throw e;
             }
         }
+        if (rec != null && rec.length() > 0) journal.append(rec.toString());
         java.util.HashMap<String, java.util.HashMap<String, Long>> now = new java.util.HashMap<>();
         for (Table t : tables) now.put(t.name, t.now);
         held = now;
@@ -585,29 +617,30 @@ public class Database {
             return all;
         }
 
-        int delete(Connection c, boolean cleared) throws SQLException {
+        int delete(Connection c, boolean cleared, StringBuilder rec) throws SQLException {
             if (cleared) return 0;
             if (deletes.isEmpty()) return 0;
             String[] cols = columns(c, name);
             StringBuilder sql = new StringBuilder("DELETE FROM " + name + " WHERE ");
             for (int k = 0; k < keys; k++) sql.append(k > 0 ? " AND " : "").append(cols[k]).append(" = ?");
+            LinkedList<Object[]> rows = new LinkedList<>();
             try (PreparedStatement p = c.prepareStatement(sql.toString())) {
                 ParameterMetaData md = p.getParameterMetaData();
                 for (String key : deletes) {
                     String[] parts = key.split("\u0001", -1);
+                    Object[] r = new Object[keys];
                     for (int k = 0; k < keys; k++) {
                         int type = md.getParameterType(k + 1);
-                        if (type == Types.INTEGER || type == Types.BIGINT) p.setInt(k + 1, Integer.parseInt(parts[k]));
-                        else p.setString(k + 1, parts[k]);
+                        r[k] = type == Types.INTEGER || type == Types.BIGINT ? (Object) Integer.parseInt(parts[k]) : parts[k];
                     }
-                    p.addBatch();
+                    rows.addLast(r);
                 }
-                p.executeBatch();
             }
+            run(c, sql.toString(), rows, rec, false);
             return deletes.size();
         }
 
-        int write(Connection c) throws SQLException {
+        int write(Connection c, StringBuilder rec) throws SQLException {
             String[] cols = columns(c, name);
             if (!updates.isEmpty()) {
                 StringBuilder sql = new StringBuilder("UPDATE " + name + " SET ");
@@ -621,12 +654,12 @@ public class Database {
                     System.arraycopy(r, 0, x, r.length - keys, keys);
                     shifted.addLast(x);
                 }
-                insert(c, sql.toString(), shifted);
+                run(c, sql.toString(), shifted, rec, false);
             }
             if (!inserts.isEmpty()) {
                 StringBuilder sql = new StringBuilder("INSERT INTO " + name + " VALUES (");
                 for (int k = 0; k < cols.length; k++) sql.append(k > 0 ? ",?" : "?");
-                insert(c, sql.append(')').toString(), inserts);
+                run(c, sql.append(')').toString(), inserts, rec, false);
             }
             return updates.size() + inserts.size();
         }
@@ -747,7 +780,8 @@ public class Database {
      * Inserts rows with one prepared statement, sent to the database in batches of 500.
      * The column types are taken from the statement's parameter metadata, so null values get the right SQL type.
      */
-    private static void insert(Connection c, String sql, LinkedList<Object[]> rows) throws SQLException {
+    private static int insert(Connection c, String sql, LinkedList<Object[]> rows) throws SQLException {
+        int changed = 0;
         try (PreparedStatement p = c.prepareStatement(sql)) {
             ParameterMetaData md = p.getParameterMetaData();
             int n = 0;
@@ -756,14 +790,42 @@ public class Database {
                     Object v = row[k];
                     if (v == null) p.setNull(k + 1, md.getParameterType(k + 1));
                     else if (v instanceof Integer x) p.setInt(k + 1, x);
+                    else if (v instanceof Long x) p.setLong(k + 1, x);
                     else if (v instanceof Timestamp t) p.setTimestamp(k + 1, t);
                     else p.setString(k + 1, (String) v);
                 }
                 p.addBatch();
-                if (++n % 500 == 0) p.executeBatch();
+                if (++n % 500 == 0) changed += count(p.executeBatch());
             }
-            p.executeBatch();
+            changed += count(p.executeBatch());
         }
+        return changed;
+    }
+
+    private static int count(int[] results) {
+        int n = 0;
+        for (int r : results) if (r > 0) n += r;
+        return n;
+    }
+
+    private static LinkedList<Object[]> one(Object... values) {
+        LinkedList<Object[]> rows = new LinkedList<>();
+        rows.addLast(values);
+        return rows;
+    }
+
+    /**
+     * Runs a statement once for each row of values (once without values if rows is null) and
+     * notes it in the journal entry being made, if any; with {@code ifChanged}, only when it
+     * changed a row. @return the rows it changed
+     */
+    private static int run(Connection c, String sql, LinkedList<Object[]> rows, StringBuilder rec, boolean ifChanged) throws SQLException {
+        if (rows != null && rows.isEmpty()) return 0;
+        int n;
+        if (rows == null) try (Statement st = c.createStatement()) { n = st.executeUpdate(sql); }
+        else n = insert(c, sql, rows);
+        if (rec != null && (!ifChanged || n > 0)) Journal.statement(rec, sql, rows);
+        return n;
     }
 
     /** @return the text cut to at most {@code max} characters (null stays null) */

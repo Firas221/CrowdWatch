@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 830 ms, longest sensor wait during the save 26 ms
+    alerts kept 1000, save took 1027 ms, longest sensor wait during the save 26 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@10d56aab -> [Ljava.lang.String;@7fb84ef7 -> [Ljava.lang.String;@4563d421 -> [Ljava.lang.String;@1465914 -> [Ljava.lang.String;@3a7deba5]
+    [[Ljava.lang.String;@3e668743 -> [Ljava.lang.String;@35b8b69f -> [Ljava.lang.String;@6fca831e -> [Ljava.lang.String;@3b67c637 -> [Ljava.lang.String;@31b11287]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -904,9 +904,9 @@ TC-147  Restore refuses a backup it could not read and a date with no backup, an
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
 
-TC-148  Standby copies on change: the check waits for a change; a change is copied within the gap, not at the next timed copy (60 s here); no change, no copy
-  Expected: copied, quiet: watching after a full wait, change copied in under 2 s
-  Actual:   copied, quiet: watching after a full wait, change copied in under 2 s
+TC-148  Standby follows each change: the check waits for a change; a change is sent to the standby as it happens, without waiting for the next timed copy (60 s here); no change, nothing sent
+  Expected: copied, quiet: watching after a full wait, change streamed in under 2 s
+  Actual:   copied, quiet: watching after a full wait, change streamed in under 2 s
   Result:   PASS
 
 TC-149  Witness: the main server waits for the witness before taking changes; a standby cut off from the main server is refused while the main server holds the venue; the main server cut off from the witness pauses changes before the witness lets the standby take over with term 2
@@ -1052,5 +1052,17 @@ TC-173  Incidents moved to the archive are deleted from the current tables; afte
   Actual:   archived 2000, current rows 2001, next save full
   Result:   PASS
 
+PART Z - STANDBY: EACH CHANGE SENT AS IT HAPPENS
+
+TC-174  Standby follows each change: changes made after the last copy (an incident, a resolved incident, a sensor count, a new login) reach the standby without a new copy, and survive a takeover
+  Expected: copied, streamed, same copy, missed 1 of 2, took over, changes after the copy applied, incident with details and contact, other incident RESOLVED, GATE-B 333, omar can sign in, same incidents and alerts as the main server
+  Actual:   copied, streamed, same copy, missed 1 of 2, took over, changes after the copy applied, incident with details and contact, other incident RESOLVED, GATE-B 333, omar can sign in, same incidents and alerts as the main server
+  Result:   PASS
+
+TC-175  A standby that missed changes (here the main server restarted, so its journal began again) takes a new copy at once and then follows the new journal
+  Expected: copied, after the restart: watching, copied, then streamed
+  Actual:   copied, after the restart: watching, copied, then streamed
+  Result:   PASS
+
 =====================================
-TOTAL: 173 passed, 0 failed
+TOTAL: 175 passed, 0 failed

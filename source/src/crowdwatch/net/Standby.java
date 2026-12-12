@@ -36,11 +36,15 @@ import crowdwatch.db.Database;
  * degraded main server is never taken over. Without a copy it never takes over, because it would
  * have only sample data.
  * <p>
- * <b>Copies on change.</b> The check is a long poll of /api/standby/changes: the main server answers
- * as soon as something changes, and the standby fetches a copy {@link #GAP_SECONDS} seconds after
- * its last one at the latest. The timed copy every {@link #COPY_SECONDS} seconds stays as a safety
- * net. Each copy is the whole database, so at most the last {@link #GAP_SECONDS} seconds can be
- * lost, not every single change is sent on its own.
+ * <b>Each change as it happens.</b> With a standby key set, the main server keeps a {@link crowdwatch.db.Journal}
+ * of every change it commits and saves soon after each change
+ * ({@link ApiServer#STANDBY_SAVE_MILLIS}). The check is a long poll of /api/standby/changes that
+ * answers with the journal entries after the last one the standby holds; the standby writes them
+ * to standby/&lt;venue&gt;.journal (forced to disk) before it asks again. Each copy names the last
+ * entry it holds, so on takeover the standby unpacks the copy and runs the entries after it. A
+ * standby that missed entries (the main server restarted, or dropped entries it no longer keeps)
+ * takes a new copy at once, at most every {@link #GAP_SECONDS} seconds. The timed copy every
+ * {@link #COPY_SECONDS} seconds keeps the journal file short.
  * <p>
  * <b>Terms and the witness.</b> Each server in charge has a term number, kept in
  * standby/&lt;venue&gt;.term; a takeover uses the main server's term plus one. With a witness
@@ -60,7 +64,7 @@ public final class Standby {
     public static final int CHECK_SECONDS = Math.max(1, Integer.getInteger("crowdwatch.standbyCheck", 5));
     /** Checks in a row without an answer before taking over (property crowdwatch.standbyMisses, at least 2; default 3). */
     public static final int MISSES = Math.max(2, Integer.getInteger("crowdwatch.standbyMisses", 3));
-    /** Seconds from a change on the main server to the next copy at the latest (property crowdwatch.standbyGap, 0 to 60; default 2). */
+    /** Seconds between copies when the standby missed journal entries and needs a new copy at once (property crowdwatch.standbyGap, 0 to 60; default 2). */
     public static final int GAP_SECONDS = Math.min(60, Math.max(0, Integer.getInteger("crowdwatch.standbyGap", 2)));
     /** The request header carrying the standby key. */
     public static final String HEADER = "X-Standby-Key";
@@ -69,7 +73,7 @@ public final class Standby {
     /** Environment variable and system property holding the witness's address, the same on both servers. */
     public static final String WITNESS_VARIABLE = "CROWDWATCH_WITNESS", WITNESS_PROPERTY = "crowdwatch.witness";
 
-    static final String KEY_CHECK_ENTRY = "key-check.txt", ACCOUNTS_ENTRY = "accounts.txt", DB_PREFIX = "db/";
+    static final String KEY_CHECK_ENTRY = "key-check.txt", ACCOUNTS_ENTRY = "accounts.txt", JOURNAL_ENTRY = "journal.txt", DB_PREFIX = "db/";
 
     /** @return the standby key from the property or the environment, or null if none is set */
     public static String key() {
@@ -199,7 +203,7 @@ public final class Standby {
         db.save(m);
         Path dir = dataFolder.resolve("standby-out").resolve(Long.toString(System.nanoTime()));
         Files.createDirectories(dir);
-        db.copyTo(dir.toFile());
+        Files.writeString(dir.resolve(JOURNAL_ENTRY), db.copyMarked(dir.toFile()));
         return dir;
     }
 
@@ -212,6 +216,11 @@ public final class Standby {
         if (accountsFile != null && Files.exists(accountsFile)) {
             z.putNextEntry(new ZipEntry(ACCOUNTS_ENTRY));
             Files.copy(accountsFile, z);
+            z.closeEntry();
+        }
+        if (Files.exists(prepared.resolve(JOURNAL_ENTRY))) {
+            z.putNextEntry(new ZipEntry(JOURNAL_ENTRY));
+            Files.copy(prepared.resolve(JOURNAL_ENTRY), z);
             z.closeEntry();
         }
         Path root = prepared.resolve(db.folderName());
@@ -243,9 +252,12 @@ public final class Standby {
     private final Consumer<String> log;
     private final HttpClient http;
     private String witness, holder;
-    private long gapMillis = GAP_SECONDS * 1000L, nextCopy, lastFetch, seenChanges = -1, latest = -1, mainTerm = 1, newTerm;
-    private int missed, port;
-    private boolean https, changed, handingOver, longPolled, warnedNoCopy, warnedWitness;
+    private long gapMillis = GAP_SECONDS * 1000L, nextCopy, lastFetch, latest = -1, mainTerm = 1, newTerm;
+    // the journal followed: its epoch (null: not following, a copy is due) and the next entry wanted
+    private String epoch;
+    private long next;
+    private int missed, port, streamed;
+    private boolean https, needCopy, handingOver, longPolled, warnedNoCopy, warnedWitness;
     private volatile boolean stopped;
     private volatile LocalDateTime lastCopy;
 
@@ -279,7 +291,7 @@ public final class Standby {
         return this;
     }
 
-    /** Sets the longest time from a change on the main server to the next copy. */
+    /** Sets the shortest time between copies taken because journal entries were missed. */
     public Standby gap(long millis) { gapMillis = Math.max(0, millis); return this; }
 
     /** Tells the main server where this computer will serve after a takeover, so it can step down to it later. */
@@ -290,6 +302,9 @@ public final class Standby {
 
     /** @return where the newest good copy is kept */
     public Path copyFile() { return data.resolve("standby").resolve(code + ".zip"); }
+
+    /** @return where the changes made after the copy are kept */
+    public Path journalFile() { return data.resolve("standby").resolve(code + ".journal"); }
 
     /** @return when the newest good copy was taken, or null if none was taken since this standby started */
     public LocalDateTime lastCopy() { return lastCopy; }
@@ -316,8 +331,8 @@ public final class Standby {
             Files.move(tmp, copyFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             lastCopy = LocalDateTime.now();
             mainTerm = Math.max(mainTerm, Long.parseLong(r.headers().firstValue(TERM_HEADER).orElse("1")));
-            long at = Long.parseLong(r.headers().firstValue(CHANGES_HEADER).orElse("-1"));
-            if (at >= seenChanges) { seenChanges = at; changed = latest > at; }
+            latest = Math.max(latest, Long.parseLong(r.headers().firstValue(CHANGES_HEADER).orElse("-1")));
+            follow(mark(copyFile()));
             return null;
         } catch (IOException e) {
             return "no copy: " + (e.getMessage() == null ? "the main server did not answer" : e.getMessage());
@@ -336,7 +351,7 @@ public final class Standby {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
                 String n = e.getName();
-                if (target(n) == null && !n.equals(KEY_CHECK_ENTRY)) return "the copy holds an unexpected file " + n;
+                if (target(n) == null && !n.equals(KEY_CHECK_ENTRY) && !n.equals(JOURNAL_ENTRY)) return "the copy holds an unexpected file " + n;
                 byte[] b = in.readAllBytes();
                 if (n.equals(KEY_CHECK_ENTRY)) check = new String(b, StandardCharsets.UTF_8);
                 if (n.equals(DB_PREFIX + code + "/service.properties")) service = true;
@@ -349,6 +364,60 @@ public final class Standby {
         if (!new Database(data.resolve(code).toString()).keyMatches(check))
             return "this computer's data key differs from the main server's: copy its data.key here or set " + crowdwatch.db.FieldCipher.KEY_VARIABLE;
         return null;
+    }
+
+    // the journal epoch and the last entry a copy holds, or null if it names none
+    private static String[] mark(Path zip) throws IOException {
+        try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
+            for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry())
+                if (e.getName().equals(JOURNAL_ENTRY)) {
+                    String[] m = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim().split(":");
+                    return m.length == 2 && m[1].matches("\\d+") ? m : null;
+                }
+        }
+        return null;
+    }
+
+    // entries of the journal file after a copy's mark, in order and without gaps: {seq, Base64 text}
+    private crowdwatch.ds.LinkedList<String[]> after(String[] mark) throws IOException {
+        crowdwatch.ds.LinkedList<String[]> out = new crowdwatch.ds.LinkedList<>();
+        if (mark == null || !Files.exists(journalFile())) return out;
+        long want = Long.parseLong(mark[1]) + 1;
+        for (String line : Files.readAllLines(journalFile())) {
+            String[] f = line.split("\t");
+            if (f.length != 3 || !f[0].equals(mark[0]) || !f[1].matches("\\d+")) continue;
+            long seq = Long.parseLong(f[1]);
+            if (seq < want) continue;
+            if (seq > want) break;
+            out.addLast(new String[] { f[1], f[2] });
+            want++;
+        }
+        return out;
+    }
+
+    // after a new copy: keeps the journal entries it does not hold and follows on from them
+    private void follow(String[] mark) throws IOException {
+        crowdwatch.ds.LinkedList<String[]> keep = after(mark);
+        Path tmp = journalFile().resolveSibling(code + ".journal.part");
+        StringBuilder sb = new StringBuilder();
+        for (String[] e : keep) sb.append(mark[0]).append('\t').append(e[0]).append('\t').append(e[1]).append('\n');
+        Files.writeString(tmp, sb);
+        Files.move(tmp, journalFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        needCopy = false;
+        epoch = mark == null ? null : mark[0];
+        next = mark == null ? 0 : Long.parseLong(mark[1]) + 1 + keep.size();
+    }
+
+    // writes entries to the end of the journal file and forces them to disk
+    private void keep(String ep, long first, crowdwatch.ds.LinkedList<String> texts) throws IOException {
+        StringBuilder sb = new StringBuilder();
+        long seq = first;
+        for (String t : texts) sb.append(ep).append('\t').append(seq++).append('\t').append(t).append('\n');
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(journalFile(), java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.APPEND)) {
+            ch.write(java.nio.ByteBuffer.wrap(sb.toString().getBytes(StandardCharsets.UTF_8)));
+            ch.force(true);
+        }
     }
 
     // where a zip entry goes on takeover, or null if it is not one this standby accepts
@@ -375,17 +444,27 @@ public final class Standby {
         }
     }
 
-    // the long poll: true if the main server answered at all; notes a change and a handover request
-    private boolean poll(long waitMillis) {
-        String q = "?since=" + Math.max(latest, seenChanges) + "&wait=" + waitMillis + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "");
+    // the long poll: true if the main server answered at all; keeps the journal entries it sends and notes a handover request
+    private boolean poll(long waitMillis) throws IOException {
+        String q = "?since=" + latest + "&wait=" + waitMillis + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "")
+            + (epoch != null ? "&epoch=" + java.net.URLEncoder.encode(epoch, StandardCharsets.UTF_8) + "&from=" + next : "");
         Answer a = send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis));
         longPolled = a.code == 200;
+        streamed = 0;
         if (!a.answered()) return false;
         if (a.code == 200) {
             latest = Math.max(latest, a.number("changes"));
-            if (latest > seenChanges) changed = true;
             mainTerm = Math.max(mainTerm, a.number("term"));
             handingOver = a.body.contains("\"handover\":true");
+            if (epoch != null && a.body.contains("\"gone\":true")) { epoch = null; needCopy = true; }
+            java.util.regex.Matcher es = java.util.regex.Pattern.compile("\"entries\":\\[([^\\]]*)\\]").matcher(a.body);
+            if (epoch != null && es.find() && a.number("next") == next) {
+                crowdwatch.ds.LinkedList<String> texts = new crowdwatch.ds.LinkedList<>();
+                for (String t : es.group(1).split(",")) if (t.length() > 2) texts.addLast(t.substring(1, t.length() - 1));
+                keep(epoch, next, texts);
+                next += texts.size();
+                streamed = texts.size();
+            }
         }
         return true;
     }
@@ -425,19 +504,19 @@ public final class Standby {
             log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server handed over; serving with term " + newTerm);
             return "took over";
         }
-        if (now >= nextCopy || (changed && now >= lastFetch + gapMillis)) {
+        if (now >= nextCopy || (needCopy && now >= lastFetch + gapMillis)) {
             String why = fetchCopy();
             if (now >= nextCopy) nextCopy = now + copyMillis;
             if (why == null) status = "copied";
             else log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: copy not kept - " + why);
         }
-        long wait = changed ? Math.max(0, lastFetch + gapMillis - System.currentTimeMillis()) : checkMillis;
+        long wait = needCopy ? Math.max(0, lastFetch + gapMillis - System.currentTimeMillis()) : checkMillis;
         if (poll(wait)) {
             if (missed > 0) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server answers again");
             missed = 0;
             warnedNoCopy = false;
             warnedWitness = false;
-            return handingOver ? "handover requested" : status;
+            return handingOver ? "handover requested" : streamed > 0 && status.equals("watching") ? "streamed" : status;
         }
         missed++;
         if (missed < misses) {
@@ -491,9 +570,23 @@ public final class Standby {
                 Files.copy(in, t, StandardCopyOption.REPLACE_EXISTING);
             }
         }
+        int applied = 0;
+        Database restored = new Database(db.toString());
+        for (String[] e : after(mark(copyFile()))) {
+            String text = new String(java.util.Base64.getDecoder().decode(e[1]), StandardCharsets.UTF_8);
+            byte[] accounts = crowdwatch.db.Journal.accountsOf(text);
+            try {
+                if (accounts != null) Files.write(acc, accounts);
+                else restored.replay(text);
+            } catch (java.sql.SQLException | RuntimeException ex) {
+                log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: change " + e[0] + " after the copy could not be applied (" + Database.explain(ex) + "); later changes are left out");
+                break;
+            }
+            applied++;
+        }
         if (Files.exists(acc)) Accounts.ownerOnlyFile(acc);
         LocalDateTime taken = LocalDateTime.ofInstant(Files.getLastModifiedTime(copyFile()).toInstant(), java.time.ZoneId.systemDefault()).withNano(0);
-        log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: TAKING OVER " + code + " with the copy of " + taken
+        log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: TAKING OVER " + code + " with the copy of " + taken + " and the " + applied + " changes sent after it"
             + (Files.exists(aside) ? "; this computer's old data is in " + aside : ""));
     }
 }

@@ -2055,11 +2055,11 @@ public class TestRunner {
             int frId = frAm.nextIncidentId() - 1;
             long frC0 = System.currentTimeMillis();
             String frRc = "";
-            for (int k = 0; k < 6 && !frRc.equals("copied"); k++) frRc = frBsb.step();
+            for (int k = 0; k < 6 && !frRc.equals("streamed"); k++) frRc = frBsb.step();
             long frToCopy = System.currentTimeMillis() - frC0;
-            check("Standby copies on change: the check waits for a change; a change is copied within the gap, not at the next timed copy (60 s here); no change, no copy",
-                "copied, quiet: watching after a full wait, change copied in under 2 s",
-                frR1 + ", quiet: " + frR2 + (frQuiet >= 250 ? " after a full wait" : " after " + frQuiet + " ms") + ", change " + (frRc.equals("copied") && frToCopy < 2000 ? "copied in under 2 s" : frRc + " after " + frToCopy + " ms"));
+            check("Standby follows each change: the check waits for a change; a change is sent to the standby as it happens, without waiting for the next timed copy (60 s here); no change, nothing sent",
+                "copied, quiet: watching after a full wait, change streamed in under 2 s",
+                frR1 + ", quiet: " + frR2 + (frQuiet >= 250 ? " after a full wait" : " after " + frQuiet + " ms") + ", change " + (frRc.equals("streamed") && frToCopy < 2000 ? "streamed in under 2 s" : frRc + " after " + frToCopy + " ms"));
 
             crowdwatch.net.Witness frWit = new crowdwatch.net.Witness("fo-key", frRoot.resolve("witness.txt"));
             String frWUrl = "http://127.0.0.1:" + frWit.start(0);
@@ -2608,6 +2608,94 @@ public class TestRunner {
             check("Incidents moved to the archive are deleted from the current tables; after forgetSaved (or a failed save) the next save rewrites everything",
                 "archived " + dArchived + ", current rows " + ym.incidentTree().size() + ", next save full",
                 "archived " + dArchived + ", current rows " + dRows + (dArch > 0 ? "" : " (nothing written)") + ", next save " + (ydb.lastFull() ? "full" : "not full"));
+        }
+
+        System.out.println("PART Z - STANDBY: EACH CHANGE SENT AS IT HAPPENS\n");
+        if (Database.driverAvailable()) {
+            java.nio.file.Path zRoot = java.nio.file.Path.of("build", "test-db", "stream");
+            deleteTree(zRoot.toFile());
+            java.nio.file.Path zA = zRoot.resolve("main"), zB = zRoot.resolve("standby"), zC = zRoot.resolve("standby2");
+            crowdwatch.ds.LinkedList<String> zLog = new crowdwatch.ds.LinkedList<>();
+            CrowdMonitor zm = venue("airport");
+            zm.officerCheckIn("Officer Sara");
+            zm.reportIncident("SECURITY", "GATE-A", "Unattended bag", "", "English");
+            int zFirst = zm.nextIncidentId() - 1;
+            Database zdb = new Database(zA.resolve("airport").toString());
+            zdb.save(zm);
+            crowdwatch.net.Accounts zAcc = new crowdwatch.net.Accounts(zA.resolve("accounts.txt"));
+            zAcc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
+            crowdwatch.net.ApiServer zApi = new crowdwatch.net.ApiServer(zm, "ctl-z", null, 0);
+            zApi.setAccounts(zAcc);
+            zApi.setDatabase(zdb);
+            zApi.setDataFolder(zA);
+            zApi.setStandby("z-key", zA.resolve("accounts.txt"));
+            String zUrl = "http://127.0.0.1:" + zApi.start(0);
+            java.nio.file.Files.createDirectories(zB);
+            java.nio.file.Files.copy(zA.resolve("data.key"), zB.resolve("data.key"));
+            crowdwatch.net.Standby zSb = new crowdwatch.net.Standby(zUrl, "z-key", zB, "airport", 60_000, 300, 2, zLog::addLast);
+            String zS1 = zSb.step();
+            long zCopied = java.nio.file.Files.getLastModifiedTime(zSb.copyFile()).toMillis();
+            later(1);
+            zAcc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+            zm.reportIncident("MEDICAL", "GATE-B", "After the last copy", "+20 100 555 0707", "English");
+            int zId = zm.nextIncidentId() - 1;
+            zm.resolve(zFirst, "Bag claimed");
+            zm.updateOccupancy("GATE-B", 333, Source.SENSOR);
+            long zT0 = System.currentTimeMillis();
+            String zS2 = "";
+            while (System.currentTimeMillis() - zT0 < 8000) {
+                String zSt = zSb.step();
+                if (zSt.equals("streamed")) zS2 = zSt;
+                if (zS2.equals("streamed") && java.nio.file.Files.readAllLines(zSb.journalFile()).stream()
+                        .anyMatch(l -> new String(java.util.Base64.getDecoder().decode(l.split("\t")[2])).startsWith("A\t"))) break;
+            }
+            boolean zSameCopy = java.nio.file.Files.getLastModifiedTime(zSb.copyFile()).toMillis() == zCopied;
+            zApi.stop();
+            String zS3 = zSb.step(), zS4 = zSb.step();
+            CrowdMonitor zBm = new CrowdMonitor(() -> time);
+            new Database(zB.resolve("airport").toString()).load(zBm);
+            Incident zInc = zBm.findIncident(zId), zRes = zBm.findIncident(zFirst);
+            String zTook = "";
+            for (String l : zLog) if (l.contains("TAKING OVER")) zTook = l;
+            check("Standby follows each change: changes made after the last copy (an incident, a resolved incident, a sensor count, a new login) reach the standby without a new copy, and survive a takeover",
+                "copied, streamed, same copy, missed 1 of 2, took over, changes after the copy applied, incident with details and contact, other incident RESOLVED, GATE-B 333, omar can sign in, same incidents and alerts as the main server",
+                zS1 + ", " + zS2 + ", " + (zSameCopy ? "same copy" : "new copy") + ", " + zS3 + ", " + zS4
+                    + ", " + (zTook.matches(".* and the [1-9][0-9]* changes sent after it.*") ? "changes after the copy applied" : zTook)
+                    + ", " + (zInc != null && "After the last copy".equals(zInc.details) && "+20 100 555 0707".equals(zInc.contact) ? "incident with details and contact" : "incident missing")
+                    + ", other incident " + (zRes == null ? "missing" : zRes.status)
+                    + ", GATE-B " + zBm.findArea("GATE-B").occupancy
+                    + ", " + (new crowdwatch.net.Accounts(zB.resolve("accounts.txt")).login("omar", "Omar-pass-1", LocalDateTime.now()) != null ? "omar can sign in" : "omar refused")
+                    + ", " + (zBm.incidentTree().size() == zm.incidentTree().size() && zBm.alerts().size() == zm.alerts().size() ? "same incidents and alerts as the main server"
+                        : zBm.incidentTree().size() + "/" + zm.incidentTree().size() + " incidents, " + zBm.alerts().size() + "/" + zm.alerts().size() + " alerts"));
+
+            zdb.close();
+            Database zdb2 = new Database(zA.resolve("airport").toString());
+            crowdwatch.net.ApiServer zApi2 = new crowdwatch.net.ApiServer(zm, "ctl-z", null, 0);
+            zApi2.setDatabase(zdb2);
+            zApi2.setDataFolder(zA);
+            zApi2.setStandby("z-key", zA.resolve("accounts.txt"));
+            int zPort = zApi2.start(0);
+            java.nio.file.Files.createDirectories(zC);
+            java.nio.file.Files.copy(zA.resolve("data.key"), zC.resolve("data.key"));
+            crowdwatch.net.Standby zSc = new crowdwatch.net.Standby("http://127.0.0.1:" + zPort, "z-key", zC, "airport", 60_000, 300, 2, zLog::addLast).gap(0);
+            String zR1 = zSc.step();
+            zApi2.stop();
+            zdb2.close();
+            Database zdb3 = new Database(zA.resolve("airport").toString());
+            crowdwatch.net.ApiServer zApi3 = new crowdwatch.net.ApiServer(zm, "ctl-z", null, 0);
+            zApi3.setDatabase(zdb3);
+            zApi3.setDataFolder(zA);
+            zApi3.setStandby("z-key", zA.resolve("accounts.txt"));
+            zApi3.start(zPort);
+            String zR2 = zSc.step(), zR3 = zSc.step();
+            zm.reportIncident("INFO", "GATE-A", "After the restart", "", "English");
+            String zR4 = "";
+            for (int k = 0; k < 10 && !zR4.equals("streamed"); k++) zR4 = zSc.step();
+            zApi3.stop();
+            zdb3.close();
+            check("A standby that missed changes (here the main server restarted, so its journal began again) takes a new copy at once and then follows the new journal",
+                "copied, after the restart: watching, copied, then streamed",
+                zR1 + ", after the restart: " + zR2 + ", " + zR3 + ", then " + zR4);
         }
 
         if (Database.driverAvailable()) Database.shutdown();

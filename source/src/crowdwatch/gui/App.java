@@ -184,7 +184,7 @@ public class App {
             crowdwatch.net.Standby s = new crowdwatch.net.Standby(args[3], key, Path.of("crowdwatch-data"), p.code,
                 crowdwatch.net.Standby.COPY_SECONDS * 1000L, crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println)
                 .witness(witness).serving(Integer.parseInt(args[2]), https);
-            System.out.println("STANDBY for " + p.name + ": copying from " + args[3] + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change (and every " + crowdwatch.net.Standby.COPY_SECONDS
+            System.out.println("STANDBY for " + p.name + ": following each change from " + args[3] + " as it happens (and a full copy every " + crowdwatch.net.Standby.COPY_SECONDS
                 + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart)"
                 + " if the witness at " + witness + " agrees.");
             boolean took = s.watch();
@@ -276,7 +276,7 @@ public class App {
             }
             if (witness == null) api.resume();
             if (!api.paused()) m.takeCharge();
-            System.out.println("Term " + term + ": a standby server can copy this venue with " + crowdwatch.net.Standby.KEY_VARIABLE + " within " + crowdwatch.net.Standby.GAP_SECONDS + " s of each change"
+            System.out.println("Term " + term + ": a standby server can follow each change of this venue as it happens with " + crowdwatch.net.Standby.KEY_VARIABLE
                 + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
         }
         Watchdog watchdog = new Watchdog(m);
