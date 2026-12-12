@@ -1,13 +1,49 @@
 @echo off
-rem Started by the CrowdWatch task (install-service-windows.bat): reads service.conf and keeps the server running.
+rem Started by the CrowdWatch task (install-service-windows.bat): reads service.conf and keeps the
+rem server, the standby or the witness running, as ROLE says.
+rem   run-service.bat --check   checks service.conf and shows what would start
+setlocal
 cd /d "%~dp0"
 for /f "usebackq eol=# tokens=1,* delims==" %%a in ("service.conf") do set "%%a=%%b"
+if "%ROLE%"=="" set ROLE=server
 if "%VENUE%"=="" set VENUE=airport
-if "%PORT%"=="" set PORT=8080
 set HTTPS=
 if not "%CROWDWATCH_HTTPS%"=="" set HTTPS=--https
+if /i "%ROLE%"=="server" goto server
+if /i "%ROLE%"=="standby" goto standby
+if /i "%ROLE%"=="witness" goto witness
+echo service.conf: ROLE must be server, standby or witness
+exit /b 1
+
+:server
+if "%PORT%"=="" set PORT=8080
+set ARGS=--server %VENUE% %PORT%
+goto keys
+
+:standby
+if "%MAIN_URL%"=="" (echo service.conf: set MAIN_URL to the main server's address, e.g. http://192.168.1.10:8080& exit /b 1)
+if "%CROWDWATCH_STANDBY_KEY%"=="" (echo service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server& exit /b 1)
+if "%PORT%"=="" set PORT=8080
+set ARGS=--standby %VENUE% %PORT% %MAIN_URL%
+goto keys
+
+:witness
+if "%CROWDWATCH_STANDBY_KEY%"=="" (echo service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server and the standby& exit /b 1)
+if "%PORT%"=="" set PORT=8090
+set ARGS=--witness %PORT%
+set SHOW=%ARGS%
+goto run
+
+:keys
+set SHOW=%ARGS%
+if not "%CONTROL_KEY%"=="" set ARGS=%ARGS% %CONTROL_KEY%& set SHOW=%SHOW% [control-key]
+if not "%SCOUT_KEY%"=="" set ARGS=%ARGS% %SCOUT_KEY%& set SHOW=%SHOW% [scout-key]
+if not "%HTTPS%"=="" set ARGS=%ARGS% %HTTPS%& set SHOW=%SHOW% %HTTPS%
+
+:run
+if /i "%~1"=="--check" (echo would start: java -jar CrowdWatch.jar %SHOW%& exit /b 0)
 :again
-java -jar CrowdWatch.jar --server %VENUE% %PORT% %CONTROL_KEY% %SCOUT_KEY% %HTTPS%
-rem stopped or failed: wait 10 seconds and start again
-timeout /t 10 /nobreak >nul
+java -jar CrowdWatch.jar %ARGS%
+rem stopped or failed: wait 10 seconds and start again (ping waits without a console, timeout needs one)
+ping -n 11 127.0.0.1 >nul
 goto again

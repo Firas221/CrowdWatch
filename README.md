@@ -14,15 +14,15 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Users | `program/add-user.bat <name> <ROLE>` or `./add-user.sh` (roles OPERATOR, OFFICER, ADMIN; the first should be ADMIN; `<name> reset-two-step` clears a lost authenticator app) |
 | Server and web console | `program/run-server.bat` or `program/run-server.sh`, then open `http://<this-pc>:8080/` and sign in |
 | HTTPS | add `--https`, or set `CROWDWATCH_HTTPS=1` before `run-server` |
-| Standby server | start the witness on a third computer (`program/run-witness.bat` or `./run-witness.sh`), set the same `CROWDWATCH_STANDBY_KEY` and `CROWDWATCH_WITNESS=http://<witness>:8090` on both servers, copy the main server's `crowdwatch-data/data.key` to the second one, then `program/run-standby.bat http://<main>:8080` or `./run-standby.sh http://<main>:8080` there; a standby refuses to start without a witness |
+| Standby server | start the witness on a third computer (`program/run-witness.bat` or `./run-witness.sh`), set the same `CROWDWATCH_STANDBY_KEY` and `CROWDWATCH_WITNESS=http://<witness>:8090` on both servers, copy the main server's `crowdwatch-data/data.key` to the second one, then `program/run-standby.bat http://<main>:8080` or `./run-standby.sh http://<main>:8080` there, or install the service with `ROLE=standby` and `MAIN_URL` (and `ROLE=witness` on the witness); a standby refuses to start without a witness |
 | Switching back | set `CROWDWATCH_PEER` on the main server to the standby's address; `program/handover.bat http://<server-in-charge>:8080` moves the venue back |
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
-| Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
+| Run as a service | fill in `program/service.conf` (`ROLE` is `server`, `standby` or `witness`), then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Deploying at a venue | follow the step-by-step checklist in section 16 of the guide (`docs/CrowdWatch_Design-and-Integration-Guide.pdf`) |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
-| Tests (184 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (189 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 21+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 
