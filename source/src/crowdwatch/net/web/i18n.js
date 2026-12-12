@@ -109,7 +109,7 @@
     'Switch two-step off (lost phone)': 'إيقاف الخطوتين (هاتف مفقود)', 'enter the 6-digit code from your authenticator app': 'أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة',
     'On: signing in also needs the code from your authenticator app.': 'مفعّل: يتطلب الدخول أيضاً رمز تطبيق المصادقة.',
     'Off. With it on, signing in needs a 6-digit code from an app on your phone as well as the password, so a stolen password is not enough. Recommended for administrators.': 'متوقف. عند تفعيله يتطلب الدخول رمزاً من 6 أرقام من تطبيق على هاتفك إضافة إلى كلمة المرور، فلا تكفي كلمة مرور مسروقة. يُنصح به للمسؤولين.', 'Users': 'المستخدمون', 'Role': 'الدور', 'Can sign in': 'يمكنه الدخول', 'Save user': 'حفظ المستخدم',
-    'Audit log': 'سجل التدقيق', 'Show audit log': 'عرض سجل التدقيق', 'Time': 'الوقت', 'User': 'المستخدم', 'Action': 'الإجراء', 'Result': 'النتيجة',
+    'Audit log': 'سجل التدقيق', 'Show audit log': 'عرض سجل التدقيق', 'Check audit log': 'فحص سجل التدقيق', 'Time': 'الوقت', 'User': 'المستخدم', 'Action': 'الإجراء', 'Result': 'النتيجة',
     'Scout device codes': 'رموز أجهزة الكشافة', 'Issue new code': 'إصدار رمز جديد', 'Cancel code': 'إلغاء الرمز', 'Signed in as': 'مسجّل باسم',
     'OPERATOR': 'مشغّل', 'OFFICER': 'ضابط', 'ADMIN': 'مسؤول', 'DESKTOP': 'سطح المكتب', 'DEVICE': 'جهاز', 'SCOUT': 'كشاف',
     'OK': 'تم', 'REFUSED': 'مرفوض', 'empty keeps the current password': 'اتركها فارغة للإبقاء على كلمة المرور الحالية',

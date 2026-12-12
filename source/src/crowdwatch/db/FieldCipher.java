@@ -55,6 +55,15 @@ public final class FieldCipher {
         return k;
     }
 
+    /** @return a 32-byte key for another use, made from this key and a label */
+    byte[] derive(String label) {
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
+            return mac.doFinal(label.getBytes(StandardCharsets.UTF_8));
+        } catch (java.security.GeneralSecurityException e) { throw new IllegalStateException(e); }
+    }
+
     /** @return the value encrypted (null and empty stay as they are) */
     String encrypt(String plain) {
         if (plain == null || plain.isEmpty() || plain.startsWith(PREFIX)) return plain;

@@ -853,7 +853,8 @@ public class FxApp extends Application {
             lines = new String[e.length];
             for (int k = 0; k < e.length; k++) lines[k] = e[k].toString();
         }
-        TextArea t = new TextArea(lines == null || lines.length == 0 ? "No entries yet." : String.join("\n", lines));
+        String check = accounts == null ? "" : accounts.checkAudit() + "\n\n";
+        TextArea t = new TextArea(check + (lines == null || lines.length == 0 ? "No entries yet." : String.join("\n", lines)));
         t.setEditable(false);
         t.setPrefSize(900, 500);
         t.setStyle("-fx-font-family: monospace;");

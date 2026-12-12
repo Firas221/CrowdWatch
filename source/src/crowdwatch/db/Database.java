@@ -194,7 +194,10 @@ public class Database {
             // every area's count once a minute (replay and reports), and the messages between units and the control room
             "CREATE TABLE frames (at_minute TIMESTAMP, area VARCHAR(40), occupancy INT, level VARCHAR(10))",
             "CREATE INDEX frames_minute ON frames(at_minute)",
-            "CREATE TABLE messages (id INT, sent TIMESTAMP, unit VARCHAR(20), from_unit INT, by_name VARCHAR(40), incident INT, text VARCHAR(1400), photo VARCHAR(80))" };
+            "CREATE TABLE messages (id INT, sent TIMESTAMP, unit VARCHAR(20), from_unit INT, by_name VARCHAR(40), incident INT, text VARCHAR(1400), photo VARCHAR(80))",
+            // audit entries numbered and linked to the one before (rows written earlier keep these empty)
+            "ALTER TABLE audit ADD COLUMN seq BIGINT", "ALTER TABLE audit ADD COLUMN prev_hash VARCHAR(64)", "ALTER TABLE audit ADD COLUMN hash VARCHAR(64)",
+            "CREATE INDEX audit_seq ON audit(seq)" };
         try (Statement s = c.createStatement()) {
             for (String sql : steps) {
                 try { s.executeUpdate(sql); }
@@ -240,14 +243,43 @@ public class Database {
         return e -> {
             try (Connection c = open()) {
                 if (!auditReady) { schema(c); auditReady = true; }
-                try (PreparedStatement ps = c.prepareStatement("INSERT INTO audit VALUES (?,?,?,?,?,?)")) {
+                try (PreparedStatement ps = c.prepareStatement("INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)")) {
                     ps.setTimestamp(1, Timestamp.valueOf(e.at));
                     ps.setString(2, e.user); ps.setString(3, e.role); ps.setString(4, e.action); ps.setString(5, e.summary);
                     ps.setInt(6, e.ok ? 1 : 0);
+                    ps.setLong(7, e.seq); ps.setString(8, e.prev); ps.setString(9, e.hash);
                     ps.executeUpdate();
                 }
             } catch (SQLException ex) { throw new IllegalStateException(ex); }
         };
+    }
+
+    /** @return the key that links this venue's audit entries, made from its data key */
+    public byte[] auditKey() { return cipher().derive("crowdwatch audit chain"); }
+
+    /** @return the linked audit entries, oldest first (rows written before entries were linked are left out) */
+    public LinkedList<crowdwatch.net.Accounts.Entry> auditChain() throws SQLException {
+        LinkedList<crowdwatch.net.Accounts.Entry> out = new LinkedList<>();
+        try (Connection c = open()) {
+            schema(c);
+            try (Statement s = c.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT seq, happened_at, username, role, action, summary, ok, prev_hash, hash FROM audit WHERE seq IS NOT NULL ORDER BY seq")) {
+                while (rs.next()) out.addLast(new crowdwatch.net.Accounts.Entry(rs.getLong(1), rs.getTimestamp(2).toLocalDateTime(), rs.getString(3), rs.getString(4),
+                    rs.getString(5), rs.getString(6), rs.getInt(7) == 1, rs.getString(8), rs.getString(9)));
+            }
+        }
+        return out;
+    }
+
+    /** @return the number and hash of the newest linked audit entry, or null if there is none */
+    public String[] auditHead() throws SQLException {
+        try (Connection c = open()) {
+            schema(c);
+            try (Statement s = c.createStatement();
+                 ResultSet rs = s.executeQuery("SELECT seq, hash FROM audit WHERE seq = (SELECT MAX(seq) FROM audit)")) {
+                return rs.next() ? new String[] { Long.toString(rs.getLong(1)), rs.getString(2) } : null;
+            }
+        }
     }
 
     /**

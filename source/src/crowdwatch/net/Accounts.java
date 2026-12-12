@@ -39,6 +39,8 @@ import crowdwatch.ds.LinkedList;
  * account change) is written with time, user, role, action, summary and result. The newest
  * {@link #AUDIT_KEPT} entries are kept in memory for the console; every entry also goes to the
  * {@link Sink} (the venue's database and a daily text file) so the trail survives a restart.
+ * Each entry is numbered and linked to the one before it ({@link AuditChain}), so an entry
+ * changed, removed or added later shows up when the log is checked.
  * <p>
  * Users, device codes and open sessions are saved in a small text file (password hashes and the
  * SHA-256 of each session token only), readable by its owner only, that is replaced atomically, so a
@@ -103,11 +105,15 @@ public class Accounts {
 
     /** One line of the audit log. */
     public static final class Entry {
+        /** Number of the entry: one more than the entry before it ({@link AuditChain}). */
+        public final long seq;
         public final LocalDateTime at;
         public final String user, role, action, summary;
         public final boolean ok;
-        Entry(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
-            this.at = at; this.user = user; this.role = role; this.action = action; this.summary = summary; this.ok = ok;
+        /** Hash of the entry before (null if not known) and of this one. */
+        public final String prev, hash;
+        public Entry(long seq, LocalDateTime at, String user, String role, String action, String summary, boolean ok, String prev, String hash) {
+            this.seq = seq; this.at = at; this.user = user; this.role = role; this.action = action; this.summary = summary; this.ok = ok; this.prev = prev; this.hash = hash;
         }
         @Override public String toString() { return at.withNano(0) + "  " + user + " (" + role + ")  " + action + "  " + (ok ? "OK" : "REFUSED") + "  " + summary; }
     }
@@ -129,6 +135,16 @@ public class Accounts {
     private final AVLTree<String, String> devices = new AVLTree<>();
     private final CircularBuffer<Entry> audit = new CircularBuffer<>(AUDIT_KEPT);
     private final LinkedList<Sink> sinks = new LinkedList<>();
+    // entries are numbered under this object's lock and queued; the sinks then take them in order,
+    // one writer at a time, without this object's lock, so a caller holding it never waits on a
+    // writer that waits for it
+    private final Object chainLock = new Object();
+    private final Object queueLock = new Object();
+    private final LinkedList<Object[]> queued = new LinkedList<>();
+    private byte[] chainKey;
+    private long chainSeq = -1;
+    private String chainHash = AuditChain.START;
+    private java.util.function.Supplier<AuditChain.Result> checker;
     private final SecureRandom random = new SecureRandom();
     // null = memory only
     private final Path file;
@@ -500,15 +516,66 @@ public class Accounts {
      * the request it records.
      */
     public void record(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
-        Entry e = new Entry(at, clip(user, 40), clip(role, 12), clip(action, 40), clip(summary, 400), ok);
-        Sink[] to;
-        synchronized (this) { audit.add(e); to = sinks.toArray(new Sink[0]); }
-        for (Sink s : to) {
-            try { s.write(e); } catch (RuntimeException ignored) { }
+        at = at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+        user = clip(user, 40); role = clip(role, 12); action = clip(action, 40); summary = clip(summary, 400);
+        synchronized (this) {
+            long seq = chainSeq + 1;
+            Entry e = new Entry(seq, at, user, role, action, summary, ok, chainHash, AuditChain.hash(chainKey, chainHash, seq, at, user, role, action, summary, ok));
+            chainSeq = seq;
+            chainHash = e.hash;
+            audit.add(e);
+            Sink[] to = sinks.toArray(new Sink[0]);
+            synchronized (queueLock) { queued.addLast(new Object[] { e, to }); }
+        }
+        synchronized (chainLock) {
+            for (;;) {
+                Object[] next;
+                synchronized (queueLock) {
+                    if (queued.isEmpty()) break;
+                    next = queued.removeFirst();
+                }
+                for (Sink s : (Sink[]) next[1]) {
+                    try { s.write((Entry) next[0]); } catch (RuntimeException ignored) { }
+                }
+            }
         }
     }
 
-    private static String clip(String s, int max) { s = s == null ? "" : s.replace('\n', ' '); return s.length() > max ? s.substring(0, max) : s; }
+    /**
+     * Sets the key that links audit entries and the newest entry already kept, so numbering and
+     * linking go on from there after a restart.
+     *
+     * @param key  the chain key (null = plain SHA-256)
+     * @param seq  number of the newest entry kept (-1 = none)
+     * @param hash its hash (ignored if seq is -1)
+     */
+    public synchronized void continueChain(byte[] key, long seq, String hash) {
+        chainKey = key == null ? null : key.clone();
+        chainSeq = seq;
+        chainHash = seq < 0 ? AuditChain.START : hash;
+    }
+
+    /** @return the chain key (null = plain SHA-256) */
+    public synchronized byte[] chainKey() { return chainKey == null ? null : chainKey.clone(); }
+
+    /** Sets how {@link #checkAudit()} reads the kept copies of the log. */
+    public synchronized void auditCheck(java.util.function.Supplier<AuditChain.Result> how) { checker = how; }
+
+    /** @return what a check of the kept copies of the audit log found (memory only if none is set) */
+    public AuditChain.Result checkAudit() {
+        java.util.function.Supplier<AuditChain.Result> how;
+        LinkedList<Entry> kept = new LinkedList<>();
+        synchronized (this) {
+            how = checker;
+            for (int k = 0; k < audit.size(); k++) kept.addLast(audit.get(k));
+        }
+        return how != null ? how.get() : AuditChain.check(chainKey(), kept, null, chainHead());
+    }
+
+    /** @return the number of the newest audit entry written (-1 = none) */
+    public synchronized long chainHead() { return chainSeq; }
+
+    private static String clip(String s, int max) { s = s == null ? "" : s.replace('\n', ' ').replace('\r', ' ').replace('\t', ' '); return s.length() > max ? s.substring(0, max) : s; }
 
     /** @return the newest audit entries, newest first, at most {@code max} */
     public synchronized Entry[] recentAudit(int max) {
@@ -610,7 +677,7 @@ public class Accounts {
         return e -> {
             try {
                 Files.createDirectories(folder);
-                Files.writeString(folder.resolve("audit-" + e.at.toLocalDate() + ".log"), e + System.lineSeparator(), StandardCharsets.UTF_8,
+                Files.writeString(folder.resolve("audit-" + e.at.toLocalDate() + ".log"), AuditChain.line(e) + System.lineSeparator(), StandardCharsets.UTF_8,
                     java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
             } catch (IOException ex) { throw new java.io.UncheckedIOException(ex); }
         };

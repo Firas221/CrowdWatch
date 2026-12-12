@@ -2438,6 +2438,97 @@ public class TestRunner {
             "idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401",
             "idle " + (isLogin.contains("\"idleMinutes\":30") ? "30" : isLogin) + ", used at 20 min: " + code(isActive) + ", background at 45 min: " + code(isBg) + ", background at 55 min: " + code(isBg2));
 
+        System.out.println("PART W - AUDIT LOG: ENTRIES LINKED SO EDITS SHOW\n");
+        if (Database.driverAvailable()) {
+            deleteTree(new java.io.File("build/test-db/chain"));
+            deleteTree(new java.io.File("build/test-db/chain2"));
+            Database ch = new Database("build/test-db/chain/airport");
+            java.nio.file.Path chFiles = java.nio.file.Path.of("build/test-db/chain/audit");
+            byte[] chKey = ch.auditKey();
+            crowdwatch.net.Accounts chAcc = new crowdwatch.net.Accounts(null);
+            chAcc.continueChain(chKey, -1, null);
+            chAcc.addSink(ch.auditSink());
+            chAcc.addSink(crowdwatch.net.Accounts.dailyFile(chFiles));
+            LocalDateTime chT = LocalDateTime.of(2026, 12, 1, 9, 0);
+            for (int k = 0; k < 6; k++) chAcc.record(chT.plusMinutes(k), k % 2 == 0 ? "sara" : "omar", "OFFICER", "evacuate", "zone=GATE-" + k + " -> done", true);
+            String chClean = crowdwatch.gui.App.checkAudit(ch, chFiles, chKey, chAcc.chainHead()).toString();
+            String chUrl = "jdbc:derby:" + new java.io.File("build/test-db/chain/airport").getAbsolutePath();
+            try (java.sql.Connection chC = java.sql.DriverManager.getConnection(chUrl); java.sql.Statement chSt = chC.createStatement()) {
+                chSt.executeUpdate("UPDATE audit SET summary = 'zone=GATE-2 -> nothing happened' WHERE seq = 2");
+            }
+            crowdwatch.net.AuditChain.Result chEdit = crowdwatch.gui.App.checkAudit(ch, chFiles, chKey, chAcc.chainHead());
+            try (java.sql.Connection chC = java.sql.DriverManager.getConnection(chUrl); java.sql.Statement chSt = chC.createStatement()) {
+                chSt.executeUpdate("UPDATE audit SET summary = 'zone=GATE-2 -> done' WHERE seq = 2");
+                chSt.executeUpdate("DELETE FROM audit WHERE seq = 4");
+            }
+            crowdwatch.net.AuditChain.Result chGone = crowdwatch.gui.App.checkAudit(ch, chFiles, chKey, chAcc.chainHead());
+            check("Audit entries are numbered and linked: the log checks intact; a summary changed in the database, or a row deleted from it, is found and named",
+                "intact: 6 entries, changed: entry 2 found, deleted: entry 4 found",
+                (chClean.startsWith("Audit log intact: 12 linked entries") ? "intact: 6 entries" : chClean)
+                    + ", changed: " + (chEdit.problems.contains("database: entry 2 (2026-12-01T09:02, sara) was changed") ? "entry 2 found" : chEdit.problems.toString())
+                    + ", deleted: " + (chGone.problems.contains("database: entries 4 to 4 are missing") && chGone.problems.contains("entry 4 is in the daily files but not in the database") ? "entry 4 found" : chGone.problems.toString()));
+
+            try (java.sql.Connection chC = java.sql.DriverManager.getConnection(chUrl); java.sql.PreparedStatement chPs = chC.prepareStatement("INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)")) {
+                crowdwatch.net.Accounts.Entry e3 = ch.auditChain().get(3);
+                String forged = crowdwatch.net.AuditChain.hash(null, e3.hash, 4, chT.plusMinutes(4), "sara", "OFFICER", "evacuate", "zone=GATE-4 -> done", true);
+                chPs.setTimestamp(1, java.sql.Timestamp.valueOf(chT.plusMinutes(4))); chPs.setString(2, "sara"); chPs.setString(3, "OFFICER"); chPs.setString(4, "evacuate"); chPs.setString(5, "zone=GATE-4 -> done");
+                chPs.setInt(6, 1); chPs.setLong(7, 4); chPs.setString(8, e3.hash); chPs.setString(9, forged);
+                chPs.executeUpdate();
+            }
+            crowdwatch.net.AuditChain.Result chForged = crowdwatch.gui.App.checkAudit(ch, chFiles, chKey, chAcc.chainHead());
+            java.nio.file.Path chDay = chFiles.resolve("audit-2026-12-01.log");
+            java.util.List<String> chLines = java.nio.file.Files.readAllLines(chDay);
+            java.nio.file.Files.write(chDay, chLines.subList(0, 4));
+            try (java.sql.Connection chC = java.sql.DriverManager.getConnection(chUrl); java.sql.Statement chSt = chC.createStatement()) { chSt.executeUpdate("DELETE FROM audit WHERE seq >= 4"); }
+            crowdwatch.net.AuditChain.Result chCut = crowdwatch.gui.App.checkAudit(ch, chFiles, chKey, chAcc.chainHead());
+            check("A row put back without the venue's data key does not match its link; entries cut off the end of both copies are found against the running server's count",
+                "put back: entry 4 changed, cut: entries 4 to 5 missing",
+                "put back: " + (chForged.problems.contains("database: entry 4 (2026-12-01T09:04, sara) was changed") ? "entry 4 changed" : chForged.problems.toString())
+                    + ", cut: " + (chCut.problems.contains("entries 4 to 5 are missing from both copies") ? "entries 4 to 5 missing" : chCut.problems.toString()));
+
+            deleteTree(new java.io.File("build/test-db/chain2"));
+            chFiles = java.nio.file.Path.of("build/test-db/chain2/audit");
+            Database rsDb = new Database("build/test-db/chain2/airport");
+            crowdwatch.net.Accounts rsA = new crowdwatch.net.Accounts(null);
+            rsA.continueChain(rsDb.auditKey(), -1, null);
+            rsA.addSink(rsDb.auditSink());
+            rsA.addSink(crowdwatch.net.Accounts.dailyFile(chFiles));
+            rsA.record(chT, "sara", "OFFICER", "login", "signed in", true);
+            rsA.record(chT.plusMinutes(1), "sara", "OFFICER", "evacuate", "zone=GATE-B -> done", true);
+            String[] rsHead = rsDb.auditHead();
+            crowdwatch.net.Accounts rsB = new crowdwatch.net.Accounts(null);
+            rsB.continueChain(rsDb.auditKey(), Long.parseLong(rsHead[0]), rsHead[1]);
+            rsB.addSink(rsDb.auditSink());
+            rsB.record(chT.plusMinutes(2), "omar", "OPERATOR", "resolve", "incident 7 -> resolved", true);
+            java.nio.file.Files.writeString(chFiles.resolve("audit-2026-11-30.log"), "2026-11-30T08:00  sara (OFFICER)  login  OK  signed in" + System.lineSeparator());
+            crowdwatch.net.AuditChain.Result rsR = crowdwatch.gui.App.checkAudit(rsDb, chFiles, rsDb.auditKey(), rsB.chainHead());
+            crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> rsFilesOnly = crowdwatch.net.AuditChain.readFiles(chFiles);
+            rsFilesOnly.addLast(rsDb.auditChain().getLast());
+            crowdwatch.net.Accounts.Entry rsLate = new crowdwatch.net.Accounts.Entry(4, chT.plusMinutes(4), "omar", "OPERATOR", "resolve", "x", true, null, "0");
+            rsFilesOnly.addLast(rsLate);
+            crowdwatch.net.AuditChain.Result rsNoDb = crowdwatch.net.AuditChain.check(rsDb.auditKey(), null, rsFilesOnly, -1);
+            check("After a restart (or on the server that takes over) numbering goes on from the newest kept entry; daily files missing entries written while another server was in charge are fine; lines written before entries were linked are skipped; without a database a gap counts",
+                "restart: entry 2 after 1, intact, files only: entries 3 to 3 missing",
+                "restart: entry " + rsB.chainHead() + " after " + rsHead[0] + ", " + (rsR.intact() ? "intact" : rsR.problems.toString())
+                    + ", files only: " + (rsNoDb.problems.contains("daily files: entries 3 to 3 are missing") ? "entries 3 to 3 missing" : rsNoDb.problems.toString()));
+        }
+
+        CrowdMonitor acM = venue("airport");
+        crowdwatch.net.Accounts acAcc = new crowdwatch.net.Accounts(null);
+        acAcc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
+        acAcc.setUser("omar", crowdwatch.net.Accounts.Role.OPERATOR, "Omar-pass-1");
+        crowdwatch.net.ApiServer acApi = new crowdwatch.net.ApiServer(acM, null, null, 0);
+        acApi.setAccounts(acAcc);
+        String acUrl = "http://127.0.0.1:" + acApi.start(0);
+        java.net.http.HttpClient acC = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+        String acSara = token(call(acC, acUrl + "/api/login", "user=sara&password=Sara-pass-1"));
+        String acOmar = token(call(acC, acUrl + "/api/login", "user=omar&password=Omar-pass-1"));
+        String acOk = call(acC, acUrl + "/api/audit/check", null, "Authorization", "Bearer " + acSara);
+        String acOp = call(acC, acUrl + "/api/audit/check", null, "Authorization", "Bearer " + acOmar);
+        acApi.stop();
+        check("GET /api/audit/check (officer): the console's Check audit log button; an operator is refused",
+            "officer 200 intact, operator 403", "officer " + code(acOk) + (acOk.contains("\"intact\":true") ? " intact" : " " + acOk) + ", operator " + code(acOp));
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
