@@ -15,6 +15,8 @@ public class LoadTest {
         .connectTimeout(Duration.ofSeconds(5)).executor(Executors.newVirtualThreadPerTaskExecutor()).build();
     static final Random rnd = new Random(42);
     static final int AREAS = 20;
+    // percent of ramp requests that change data (POST /api/occupancy); the rest are spread over three reads
+    static final int WRITE_SHARE = Integer.getInteger("writeShare", 25);
     static final String[] CATS = { "LOST_PERSON", "MEDICAL", "CROWD", "WHEELCHAIR", "INFO" };
 
     // ---------------------------------------------------------------- statistics
@@ -194,7 +196,7 @@ public class LoadTest {
         System.out.println("summary after phase:\n" + get("GET /api/summary", "/api/summary", 10));
     }
 
-    /** Closed-loop clients hammering a mixed workload, ramping up. */
+    /** Closed-loop clients hammering a mixed workload, ramping up (-DwriteShare=percent of changes, default 25). */
     static void ramp() throws Exception {
         for (int n : (System.getProperty("steps") != null ? java.util.Arrays.stream(System.getProperty("steps").split(",")).mapToInt(Integer::parseInt).toArray() : new int[] { 16, 64, 256, 1024 })) {
             reset();
@@ -203,7 +205,7 @@ public class LoadTest {
             for (int c = 0; c < n; c++) ex.submit(() -> {
                 Random r = new Random();
                 while (!stop.get()) {
-                    switch (r.nextInt(4)) {
+                    switch (r.nextInt(100) < WRITE_SHARE ? 3 : r.nextInt(3)) {
                         case 0 -> get("GET /api/areas", "/api/areas", 15);
                         case 1 -> get("GET /api/unit", "/api/unit?id=" + String.format("U%03d", r.nextInt(250)), 15);
                         case 2 -> get("GET /api/summary", "/api/summary", 15);

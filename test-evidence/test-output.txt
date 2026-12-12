@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 1027 ms, longest sensor wait during the save 26 ms
+    alerts kept 1000, save took 732 ms, longest sensor wait during the save 26 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@3e668743 -> [Ljava.lang.String;@35b8b69f -> [Ljava.lang.String;@6fca831e -> [Ljava.lang.String;@3b67c637 -> [Ljava.lang.String;@31b11287]
+    [[Ljava.lang.String;@6d4f1a44 -> [Ljava.lang.String;@6a9861de -> [Ljava.lang.String;@6deb2b19 -> [Ljava.lang.String;@6d86d1ad -> [Ljava.lang.String;@780e6b63]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -1064,5 +1064,31 @@ TC-175  A standby that missed changes (here the main server restarted, so its jo
   Actual:   copied, after the restart: watching, copied, then streamed
   Result:   PASS
 
+PART AA - READS SIDE BY SIDE
+
+TC-176  The monitor lets readers share it: a second reader runs while one holds the read lock, a change waits for it, and a change asked for while only reading is refused instead of waiting forever
+  Expected: second reader ran, writer waited until the reader finished, change while reading refused
+  Actual:   second reader ran, writer waited until the reader finished, change while reading refused
+  Result:   PASS
+
+  Trace - read rounds in 1 s on 8 threads:
+    167410
+TC-177  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
+  Expected: 0 errors
+  Actual:   0 errors
+  Result:   PASS
+
+TC-178  Every read-only reply is built under the shared read lock without trying to change the monitor; a device poll still marks the unit online, and a poll that reports the battery takes the write lock and records it
+  Expected: 16 of 16 read replies OK, poll seen, battery 42
+  Actual:   16 of 16 read replies OK, poll seen, battery 42
+  Result:   PASS
+
+  Trace - requests in 3 s with 20 clients:
+    16483
+TC-179  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
+  Expected: 0 failed, 4 of 4 areas on their last count
+  Actual:   0 failed, 4 of 4 areas on their last count
+  Result:   PASS
+
 =====================================
-TOTAL: 175 passed, 0 failed
+TOTAL: 179 passed, 0 failed

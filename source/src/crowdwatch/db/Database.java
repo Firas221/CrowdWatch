@@ -260,11 +260,11 @@ public class Database {
      */
     public synchronized void save(CrowdMonitor m) throws SQLException {
         Snapshot s;
-        synchronized (m) { s = new Snapshot(m); }
+        try (var lockHeld = m.write()) { s = new Snapshot(m); }
         try { write(s); }
         catch (SQLException | RuntimeException e) {
             m.returnArchive(s.archived);   // not written: keep them for the next save
-            synchronized (m) { m.records.returnUnsaved(s.frames); }
+            try (var lockHeld = m.write()) { m.records.returnUnsaved(s.frames); }
             throw e;
         }
         m.noteSaved(m.now(), backupIfDue());
@@ -856,7 +856,7 @@ public class Database {
                 if (!rs.next()) return false;
                 profile = rs.getString(1);
             }
-            synchronized (m) {
+            try (var lockHeld = m.write()) {
                 m.loadVenue(VenueProfile.parse(profile), false);
                 try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM area_state")) {
                     while (rs.next()) {

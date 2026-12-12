@@ -92,7 +92,7 @@ public final class DrillScript implements CrowdFeed {
             }
             case "lost" -> {
                 String cat = null;
-                synchronized (m) { for (crowdwatch.model.Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { cat = c.code; break; } }
+                try (var lockHeld = m.write()) { for (crowdwatch.model.Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { cat = c.code; break; } }
                 String[] b = args.split("\\s+", 2);
                 result = cat == null ? "no lost-person category" : m.reportIncident(cat, b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "lost person"), null, null).message;
             }

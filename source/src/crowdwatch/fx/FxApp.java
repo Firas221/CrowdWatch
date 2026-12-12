@@ -615,12 +615,12 @@ public class FxApp extends Application {
         lostDesc.setWrapText(true);
         ComboBox<String> lostArea = new ComboBox<>();
         lostArea.setPromptText("Last seen at");
-        lostArea.setOnShowing(e -> { synchronized (m) { lostArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
+        lostArea.setOnShowing(e -> { try (var lockHeld = m.write()) { lostArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
         TextField lostContact = new TextField();
         lostContact.setPromptText("Reporter contact");
         Button lookout = button("Send lookout", "btn-primary", e -> {
             String code = null;
-            synchronized (m) { for (Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { code = c.code; break; } }
+            try (var lockHeld = m.write()) { for (Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { code = c.code; break; } }
             if (code == null) { say("This venue has no lost-person category."); return; }
             act(m.reportIncident(code, lostArea.getValue(), lostDesc.getText(), lostContact.getText(), null));
             if (!lostDesc.getText().isBlank()) lostDesc.clear();
@@ -641,7 +641,7 @@ public class FxApp extends Application {
         Button ownSend = button("Send", "btn-primary", e -> { act(asOfficer(() -> m.announce(own.getText(), officerField.getText()))); own.clear(); });
         ComboBox<String> alarmArea = new ComboBox<>();
         alarmArea.setPromptText("Alarm at");
-        alarmArea.setOnShowing(e -> { synchronized (m) { alarmArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
+        alarmArea.setOnShowing(e -> { try (var lockHeld = m.write()) { alarmArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
         Button alarm = button("Fire alarm", "btn-danger", e -> { if (alarmArea.getValue() != null && confirm("Raise a fire alarm at " + alarmArea.getValue() + "?")) act(m.alarm(alarmArea.getValue(), "Fire alarm")); });
         VBox signsCard = card("Public screens and PA", sub("Drafted by the system; nothing reaches the public until an officer approves it."), signsBox, new HBox(8, own, ownSend),
             sectionLabel("Alarm input"), new HBox(8, alarmArea, alarm));
@@ -698,7 +698,7 @@ public class FxApp extends Application {
             if (f == null) return;
             try { Files.writeString(f.toPath(), reportOut.getText()); say("Report saved to " + f); } catch (Exception ex) { say("Not saved: " + ex.getMessage()); }
         });
-        Button h = button("Handover report", "btn", e -> { synchronized (m) { reportOut.setText(m.handoverReport()); } });
+        Button h = button("Handover report", "btn", e -> { try (var lockHeld = m.write()) { reportOut.setText(m.handoverReport()); } });
         Button rc = button("Reset count check", "btn", e -> { if (confirm("Reset the count check? Only after a full recount: the total now becomes the new starting point.")) act(asOfficer(() -> m.resetCountCheck(officerField.getText()))); });
         return card("Reports (sorted with merge sort)", new FlowPane(8, 8, a, b, c, d, h, rc, x), reportOut);
     }
@@ -828,7 +828,7 @@ public class FxApp extends Application {
         if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
         if (accounts == null) { say("The accounts file cannot be read."); return; }
         ComboBox<String> unit = new ComboBox<>();
-        synchronized (m) { unit.getItems().setAll(m.unitTree().keysInOrder().toArray(new String[0])); }
+        try (var lockHeld = m.write()) { unit.getItems().setAll(m.unitTree().keysInOrder().toArray(new String[0])); }
         if (!unit.getItems().isEmpty()) unit.setValue(unit.getItems().get(0));
         CheckBox cancel = new CheckBox("Cancel the unit's code instead of issuing a new one");
         if (!dialog("Scout device codes", new VBox(10, new Label("Unit"), unit, cancel)) || unit.getValue() == null) return;
@@ -884,7 +884,7 @@ public class FxApp extends Application {
     private void refreshDrawer() {
         if (selected == null || !drawer.isVisible()) return;
         drawer.getChildren().clear();
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             Incident i = m.findIncident(selected);
             Button close = button("Close", "btn", e -> { drawer.setVisible(false); selected = null; });
             close.setMinWidth(Region.USE_PREF_SIZE);
@@ -959,7 +959,7 @@ public class FxApp extends Application {
         d.setTitle("Report incident");
         d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         ComboBox<String> cat = new ComboBox<>(), area = new ComboBox<>();
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             for (Category c : m.categoryTree().inOrder()) cat.getItems().add(c.code);
             for (Area a : m.areaTree().inOrder()) area.getItems().add(a.id);
         }
@@ -1023,7 +1023,7 @@ public class FxApp extends Application {
     private void search(String text) {
         String q = text == null ? "" : text.trim().toUpperCase();
         if (q.isEmpty()) return;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             if (m.findArea(q) != null) { show("areas"); chartArea = q; areaPick.setValue(q); refreshChart(); return; }
             if (m.findUnit(q) != null) { selectedUnit = q; show("units"); return; }
             String digits = q.replaceAll("[^0-9]", "");
@@ -1041,7 +1041,7 @@ public class FxApp extends Application {
 
     /** Reloads what depends on the venue: title, drop-downs and settings. */
     private void venueChanged() {
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             venueLabel.setText(m.venueName() + (db == null ? "  [NOT SAVED - memory only]" : ""));
             stage.setTitle("CrowdWatch console - " + m.venueName());
             ObservableList<String> ids = FXCollections.observableArrayList();
@@ -1081,7 +1081,7 @@ public class FxApp extends Application {
     /** Redraws everything visible from the monitor's current data, under its lock. */
     private void refresh() {
         if (m == null || views == null) return;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             crumb.setText("CrowdWatch  >  " + m.venueName() + "  >  " + titleLabel.getText());
             if (officerField.getText().isBlank() && m.officer() != null && !officerField.isFocused()) officerField.setText(m.officer());
             refreshBanners();
@@ -1561,7 +1561,7 @@ public class FxApp extends Application {
     /** Live chart of the chosen area's sampled readings. */
     private void refreshChart() {
         if (m == null || chartArea == null) return;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             Area a = m.findArea(chartArea);
             if (a == null) return;
             XYChart.Series<Number, Number> s = new XYChart.Series<>();
@@ -1770,12 +1770,12 @@ public class FxApp extends Application {
 
     /** Fills a report under the monitor's lock. */
     private void report(String title, java.util.function.Supplier<String> body) {
-        synchronized (m) { reportOut.setText(m.venueName().toUpperCase() + " - " + title + "\nGenerated " + m.now().format(HistoryEntry.FORMAT) + "\n\n" + body.get()); }
+        try (var lockHeld = m.write()) { reportOut.setText(m.venueName().toUpperCase() + " - " + title + "\nGenerated " + m.now().format(HistoryEntry.FORMAT) + "\n\n" + body.get()); }
     }
 
     /** Fills the data-structure view under the monitor's lock. */
     private void ds(java.util.function.Supplier<String> body) {
-        synchronized (m) { dsOut.setText(body.get()); }
+        try (var lockHeld = m.write()) { dsOut.setText(body.get()); }
     }
 
     /** Saves now on a background thread and reports the outcome. */
@@ -1828,7 +1828,7 @@ public class FxApp extends Application {
         }
         sim.stop();
         String note;
-        synchronized (m) {
+        try (var lockHeld = m.write()) {
             db = next;
             useGateway(p);
             try { note = App.loadOrSeed(m, next, p); }

@@ -113,6 +113,10 @@ public class ApiServer {
     // what a scout device may do with the scout key
     private static final String[] SCOUT = { "GET /api/unit", "POST /api/ack", "POST /api/onscene", "POST /api/resolve", "POST /api/sos", "POST /api/found", "POST /api/foundperson",
         "GET /api/layout", "GET /api/map", "POST /api/message", "GET /api/messages", "GET /api/photo", "POST /api/position", "POST /api/duty" };
+    // replies built under the shared read lock: they read the monitor and change nothing in it
+    private static final String[] READS = { "GET /api/summary", "GET /api/areas", "GET /api/incidents", "GET /api/alerts", "GET /api/status",
+        "GET /api/overview", "GET /api/units", "GET /api/venue", "GET /api/lost", "GET /api/announcements", "GET /api/layout",
+        "GET /api/incident", "GET /api/readings", "GET /api/route", "GET /api/unit", "GET /health" };
     // read-only replies that may be cached for half a second
     private static final String[] CACHED = { "GET /api/summary", "GET /api/areas", "GET /api/incidents", "GET /api/alerts", "GET /api/status",
         "GET /api/overview", "GET /api/units", "GET /api/venue", "GET /api/lost", "GET /api/announcements", "GET /api/layout" };
@@ -424,7 +428,7 @@ public class ApiServer {
             if (endpoint.equals("GET /api/map")) {
                 byte[] img;
                 String imgType;
-                synchronized (m) { img = m.venue() == null ? null : m.venue().mapBytes(); imgType = m.venue() == null ? "" : m.venue().mapType(); }
+                try (var lockHeld = m.read()) { img = m.venue() == null ? null : m.venue().mapBytes(); imgType = m.venue() == null ? "" : m.venue().mapType(); }
                 if (img == null) { send(ex, 404, type, err("this venue has no map drawing")); return; }
                 ex.getResponseHeaders().set("Content-Type", imgType);
                 ex.getResponseHeaders().set("Cache-Control", "private, max-age=300");
@@ -440,15 +444,20 @@ public class ApiServer {
             }
             if (method.equals("POST")) cache.clear();
             Result r = null;
-            // build the reply while holding the monitor's lock; send it after releasing the lock,
-            // so a slow or stalled client never holds up the monitor
+            switch (endpoint) {
+                case "GET /", "GET /console" -> { send(ex, 200, "text/html; charset=utf-8", resource("console.html")); return; }
+                case "GET /console.css" -> { send(ex, 200, "text/css; charset=utf-8", resource("console.css")); return; }
+                case "GET /console.js" -> { send(ex, 200, "application/javascript; charset=utf-8", resource("console.js")); return; }
+                case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" -> { send(ex, 200, "application/javascript; charset=utf-8", resource(path.substring(1))); return; }
+                case "GET /scout" -> { send(ex, 200, "text/html; charset=utf-8", ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers()))); return; }
+                default -> { }
+            }
+            // build the reply while holding the monitor's lock (shared for reads, alone for changes); send it
+            // after releasing the lock, so a slow or stalled client never holds up the monitor
+            boolean reading = in(endpoint, READS) && !(endpoint.equals("GET /api/unit") && q.search("battery") != null);
             turns.acquireUninterruptibly();
-            try { synchronized (m) {
+            try { try (var lockHeld = reading ? m.read() : m.write()) {
                 switch (method + " " + path) {
-                    case "GET /", "GET /console" -> { code = 200; type = "text/html; charset=utf-8"; body = resource("console.html"); }
-                    case "GET /console.css" -> { code = 200; type = "text/css; charset=utf-8"; body = resource("console.css"); }
-                    case "GET /console.js" -> { code = 200; type = "application/javascript; charset=utf-8"; body = resource("console.js"); }
-                    case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" -> { code = 200; type = "application/javascript; charset=utf-8"; body = resource(path.substring(1)); }
                     case "GET /classic" -> { code = 200; type = "text/html; charset=utf-8"; body = Dashboard.page(m, apiKey != null && (who == null || who == SYSTEM), who != null && who != SYSTEM); }
                     case "GET /api/overview" -> { code = 200; body = overview(); }
                     case "GET /api/units" -> { code = 200; body = units(); }
@@ -482,7 +491,6 @@ public class ApiServer {
                     case "POST /api/incidents" -> { code = 0; body = null; r = m.reportIncident(q.search("category"), q.search("area"), q.search("details"), q.search("contact"), q.search("language")); }
                     case "POST /api/resolve" -> { code = 0; body = null; r = m.resolve(num(q.search("id")), q.search("note")); }
                     case "POST /api/onscene" -> { code = 0; body = null; r = m.confirmOnScene(num(q.search("id"))); }
-                    case "GET /scout" -> { code = 200; type = "text/html; charset=utf-8"; body = ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())); }
                     case "GET /api/unit" -> {
                         code = 200;
                         if (q.search("battery") != null && q.search("battery").matches("\\d{1,3}")) m.battery(q.search("id"), Integer.parseInt(q.search("battery")));
@@ -1164,7 +1172,7 @@ public class ApiServer {
                 case "GET /api/messages" -> q.insert("unit", who.unit);
                 case "POST /api/onscene", "POST /api/resolve", "POST /api/found" -> {
                     Incident i;
-                    synchronized (m) { i = m.findIncident(num(q.search("id"))); }
+                    try (var lockHeld = m.read()) { i = m.findIncident(num(q.search("id"))); }
                     if (i == null || !who.unit.equalsIgnoreCase(i.unitId)) return "this device belongs to " + who.unit + " and can only act on its own tasks";
                     q.insert("unit", who.unit);
                     q.delete("officer");
@@ -1251,7 +1259,7 @@ public class ApiServer {
             }
             case "POST /api/devices/code" -> {
                 String unit;
-                synchronized (m) { Unit u = m.findUnit(q.search("unit")); unit = u == null ? null : u.id; }
+                try (var lockHeld = m.read()) { Unit u = m.findUnit(q.search("unit")); unit = u == null ? null : u.id; }
                 if (unit == null) done = "unknown unit " + q.search("unit");
                 else {
                     String code = acc.issueDevice(unit);

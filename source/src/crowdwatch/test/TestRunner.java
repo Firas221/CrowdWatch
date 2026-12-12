@@ -1674,7 +1674,7 @@ public class TestRunner {
         crowdwatch.ds.LinkedList<Object[]> times = new crowdwatch.ds.LinkedList<>();
         for (Incident i : rm2.incidentTree().inOrder()) times.addLast(crowdwatch.core.Reports.times(i));
         crowdwatch.core.Reports.Report repO;
-        synchronized (rm2) { repO = crowdwatch.core.Reports.build(rm2, time.toLocalDate(), time.toLocalDate(), rm2.records.frames(time.minusHours(1), time), times, rm2.alerts()); }
+        try (var lockHeld = rm2.write()) { repO = crowdwatch.core.Reports.build(rm2, time.toLocalDate(), time.toLocalDate(), rm2.records.frames(time.minusHours(1), time), times, rm2.alerts()); }
         Object[] gate = null;
         for (Object[] a : repO.areas) if ("GATE-A".equals(a[0])) gate = a;
         String csvO = crowdwatch.core.Reports.csv(repO);
@@ -2697,6 +2697,114 @@ public class TestRunner {
                 "copied, after the restart: watching, copied, then streamed",
                 zR1 + ", after the restart: " + zR2 + ", " + zR3 + ", then " + zR4);
         }
+
+        System.out.println("PART AA - READS SIDE BY SIDE\n");
+        CrowdMonitor la2 = venue("airport");
+        java.util.concurrent.CountDownLatch aaHeld = new java.util.concurrent.CountDownLatch(1), aaRelease = new java.util.concurrent.CountDownLatch(1);
+        Thread aaReader = new Thread(() -> { try (var h = la2.read()) { aaHeld.countDown(); aaRelease.await(); } catch (InterruptedException e) { Thread.currentThread().interrupt(); } });
+        aaReader.start();
+        aaHeld.await();
+        java.util.concurrent.CompletableFuture<String> aaSecond = java.util.concurrent.CompletableFuture.supplyAsync(la2::summary);
+        String aaSecondRan = aaSecond.get(5, java.util.concurrent.TimeUnit.SECONDS).startsWith("Venue:") ? "second reader ran" : "second reader failed";
+        java.util.concurrent.CompletableFuture<Result> aaWriter = java.util.concurrent.CompletableFuture.supplyAsync(() -> la2.updateOccupancy("GATE-A", 700, Source.SENSOR));
+        Thread.sleep(300);
+        String aaWaited = aaWriter.isDone() ? "writer did not wait" : "writer waited";
+        aaRelease.countDown();
+        aaReader.join(5000);
+        String aaWrote = aaWriter.get(5, java.util.concurrent.TimeUnit.SECONDS).ok && la2.findArea("GATE-A").occupancy == 700 ? "until the reader finished" : "and failed";
+        String aaUpgrade;
+        try (var h = la2.read()) { la2.updateOccupancy("GATE-A", 1, Source.SENSOR); aaUpgrade = "change while reading allowed"; }
+        catch (IllegalStateException e) { aaUpgrade = "change while reading refused"; }
+        check("The monitor lets readers share it: a second reader runs while one holds the read lock, a change waits for it, and a change asked for while only reading is refused instead of waiting forever",
+            "second reader ran, writer waited until the reader finished, change while reading refused",
+            aaSecondRan + ", " + aaWaited + " " + aaWrote + ", " + aaUpgrade);
+
+        CrowdMonitor ld = venue("airport");
+        ld.reportIncident("LOST_PERSON", "GATE-A", "Boy, 7, blue cap", "", "English");
+        Incident ldLost = ld.findIncident(ld.nextIncidentId() - 1);
+        String[] ldIds = ld.areaTree().keysInOrder().toArray(new String[0]);
+        java.util.concurrent.atomic.AtomicInteger ldErrors = new java.util.concurrent.atomic.AtomicInteger(), ldCalls = new java.util.concurrent.atomic.AtomicInteger();
+        long ldUntil = System.currentTimeMillis() + 1000;
+        Thread[] ldThreads = new Thread[8];
+        for (int t = 0; t < ldThreads.length; t++) {
+            int id = t;
+            ldThreads[t] = new Thread(() -> {
+                for (int k = id; System.currentTimeMillis() < ldUntil; k++) {
+                    String a = ldIds[k % ldIds.length], b = ldIds[(k * 7 + 3) % ldIds.length];
+                    try (var h = ld.read()) {
+                        if (ld.findArea(a) == null || ld.findUnit("A0" + (1 + k % 8)) == null) ldErrors.incrementAndGet();
+                        ld.responderRoute(a, b);
+                        ld.meetingFor(a);
+                        ld.searchAreas(ldLost);
+                        crowdwatch.core.AutoRulesProbe.unitsAt(ld, a);
+                        if (k % 50 == 0) { ld.summary(); ld.areasByLoad(); }
+                        ldCalls.incrementAndGet();
+                    } catch (RuntimeException e) { ldErrors.incrementAndGet(); }
+                }
+            });
+            ldThreads[t].start();
+        }
+        for (Thread t : ldThreads) t.join(10_000);
+        trace("read rounds in 1 s on 8 threads", ldCalls.get());
+        check("Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way",
+            "0 errors", ldErrors.get() + " errors");
+
+        CrowdMonitor lb = venue("airport");
+        lb.officerCheckIn("Officer Sara");
+        lb.updateOccupancy("GATE-A", 1500, Source.SENSOR);
+        lb.reportIncident("MEDICAL", "DUTYFREE-1", "Fainted", "", "English");
+        lb.reportIncident("LOST_PERSON", "GATE-A", "Boy, 6, red shirt", "+966500000000", "English");
+        int lbInc = lb.nextIncidentId() - 1;
+        crowdwatch.net.ApiServer lbApi = new crowdwatch.net.ApiServer(lb, "ctl-aa", null, 0);
+        String lbUrl = "http://127.0.0.1:" + lbApi.start(0);
+        java.net.http.HttpClient lbHttp = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+        String[] lbReads = { "/api/summary", "/api/areas", "/api/incidents", "/api/alerts", "/api/status", "/api/overview", "/api/units", "/api/venue",
+            "/api/lost", "/api/announcements", "/api/layout", "/api/incident?id=" + lbInc, "/api/readings?area=GATE-A", "/api/route?from=CURB-1&to=GATE-A", "/api/unit?id=A05", "/health" };
+        int lbOk = 0;
+        StringBuilder lbBad = new StringBuilder();
+        for (String p : lbReads) { String lbR = call(lbHttp, lbUrl + p, null, "X-Api-Key", "ctl-aa"); if (lbR.startsWith("200 ")) lbOk++; else lbBad.append(' ').append(p).append(' ').append(lbR, 0, Math.min(80, lbR.length())); }
+        boolean lbPolled = lb.findUnit("A05").lastContact != null;
+        call(lbHttp, lbUrl + "/api/unit?id=A03&battery=42", null, "X-Api-Key", "ctl-aa");
+        int lbBattery = lb.findUnit("A03").battery;
+        lbApi.stop();
+        check("Every read-only reply is built under the shared read lock without trying to change the monitor; a device poll still marks the unit online, and a poll that reports the battery takes the write lock and records it",
+            "16 of 16 read replies OK, poll seen, battery 42",
+            lbOk + " of " + lbReads.length + " read replies OK" + lbBad + ", poll " + (lbPolled ? "seen" : "missing") + ", battery " + lbBattery);
+
+        CrowdMonitor lc = venue("airport");
+        lc.reportIncident("MEDICAL", "DUTYFREE-1", "Fainted", "", "English");
+        lc.reportIncident("LOST_PERSON", "GATE-A", "Girl, 5, yellow coat", "", "English");
+        int lcInc = lc.nextIncidentId() - 1;
+        String[] lcReads = { "/api/summary", "/api/areas", "/api/incidents", "/api/alerts", "/api/status", "/api/overview", "/api/units", "/api/venue",
+            "/api/lost", "/api/announcements", "/api/layout", "/api/incident?id=" + lcInc, "/api/readings?area=GATE-A", "/api/route?from=CURB-1&to=GATE-A", "/api/unit?id=A05", "/health" };
+        crowdwatch.net.ApiServer lcApi = new crowdwatch.net.ApiServer(lc, "ctl-ab", null, 0);
+        String lcUrl = "http://127.0.0.1:" + lcApi.start(0);
+        java.net.http.HttpClient lcHttp = java.net.http.HttpClient.newBuilder().proxy(java.net.http.HttpClient.Builder.NO_PROXY).build();
+        String[] lcAreas = { "GATE-A", "CHECKIN-1", "DUTYFREE-1", "SEC-1" };
+        int[] lcLast = new int[lcAreas.length];
+        java.util.concurrent.atomic.AtomicInteger lcFailed = new java.util.concurrent.atomic.AtomicInteger(), lcDone = new java.util.concurrent.atomic.AtomicInteger();
+        long lcUntil = System.currentTimeMillis() + 3000;
+        Thread[] lcThreads = new Thread[20];
+        for (int t = 0; t < lcThreads.length; t++) {
+            int id = t;
+            lcThreads[t] = new Thread(() -> {
+                for (int k = 1; System.currentTimeMillis() < lcUntil; k++) {
+                    String lcR;
+                    if (id < lcAreas.length) { lcR = call(lcHttp, lcUrl + "/api/occupancy", "area=" + lcAreas[id] + "&count=" + k, "X-Api-Key", "ctl-ab"); if (lcR.startsWith("200 ")) lcLast[id] = k; }
+                    else lcR = call(lcHttp, lcUrl + lcReads[(k + id) % lcReads.length], null, "X-Api-Key", "ctl-ab");
+                    if (!lcR.startsWith("200 ")) lcFailed.incrementAndGet();
+                    lcDone.incrementAndGet();
+                }
+            });
+            lcThreads[t].start();
+        }
+        for (Thread t : lcThreads) t.join(10_000);
+        lcApi.stop();
+        int lcMatch = 0;
+        for (int k = 0; k < lcAreas.length; k++) if (lcLast[k] > 0 && lc.findArea(lcAreas[k]).occupancy == lcLast[k]) lcMatch++;
+        trace("requests in 3 s with 20 clients", lcDone.get());
+        check("Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it",
+            "0 failed, 4 of 4 areas on their last count", lcFailed.get() + " failed, " + lcMatch + " of " + lcAreas.length + " areas on their last count");
 
         if (Database.driverAvailable()) Database.shutdown();
 

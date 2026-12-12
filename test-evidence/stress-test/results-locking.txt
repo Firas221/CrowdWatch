@@ -1,0 +1,44 @@
+Read/write lock: before and after (same machine, same day)
+=========================================================
+
+Machine: 4 cores, load generator on the same machine; this machine is slower than the one in REPORT.txt,
+so compare the two columns with each other, not with the earlier figures.
+Server: java -Dcrowdwatch.rateLimit=0 -Xmx512m -jar CrowdWatch.jar --server big.venue <port> <control-key> <scout-key>
+Load:   java -Dsteps=64,256,1024 -DscoutKey=<scout-key> LoadTest <port> <control-key> <pid> ramp
+        (a quarter of requests are POST /api/occupancy, the rest GET /api/areas, /api/unit and /api/summary)
+
+Clients   One lock (before)   Read/write lock (after)
+256       2,142 req/s         2,415 req/s   (+13%)
+256       1,628 req/s         1,915 req/s   (+18%, second run, with thread samples)
+1,024     1,789 req/s         1,953 req/s   (+9%)
+Errors    none                none
+
+Thread samples at 256 clients (16 requests may work on the monitor at once):
+  before: up to 14 of the 16 blocked on the single lock, 1-2 running
+  after:  readers share the lock; the 16 wait mostly for changes to finish (each change runs alone)
+
+The race found while testing: AVLTree.search recorded its path in one list shared by all threads,
+so two readers at once could corrupt it (GET /api/areas answered 400 about 1 in 20 under load).
+The path is now kept per thread; TC-177 fails without that fix (11,020 errors in one second) and passes with it.
+
+--- 256 clients, before ---
+== RAMP - 256 clients sending requests back to back ==
+endpoint                  count    req/s   p50 ms   p95 ms   p99 ms    max ms
+GET /api/areas             6092    402.8    146.4    253.5    384.3     790.1
+GET /api/summary           5964    394.3    151.9    246.9    387.8     791.6
+GET /api/unit              6294    416.1    170.7    264.6    401.5     760.2
+POST /api/occupancy        6269    414.5    176.6    317.8    677.6    1103.8
+total 24619 requests, 1628 req/s
+errors: none
+server during step: CPU 197% of one core (avg), VmRSS: 627912 kB Threads: 543
+
+--- 256 clients, after ---
+== RAMP - 256 clients sending requests back to back ==
+endpoint                  count    req/s   p50 ms   p95 ms   p99 ms    max ms
+GET /api/areas             7216    477.6    119.5    252.1    398.2     806.5
+GET /api/summary           7204    476.8    118.1    241.4    378.1     810.2
+GET /api/unit              7188    475.7    135.0    252.7    416.4     813.8
+POST /api/occupancy        7324    484.7    141.8    279.4    542.4     807.9
+total 28932 requests, 1915 req/s
+errors: none
+server during step: CPU 229% of one core (avg), VmRSS: 681356 kB Threads: 543
