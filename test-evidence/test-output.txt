@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 707 ms, longest sensor wait during the save 29 ms
+    alerts kept 1000, save took 736 ms, longest sensor wait during the save 31 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@771deee6 -> [Ljava.lang.String;@345effd7 -> [Ljava.lang.String;@b9750f0 -> [Ljava.lang.String;@2d854c13 -> [Ljava.lang.String;@3577fd9b]
+    [[Ljava.lang.String;@b9750f0 -> [Ljava.lang.String;@2d854c13 -> [Ljava.lang.String;@3577fd9b -> [Ljava.lang.String;@76140ca5 -> [Ljava.lang.String;@47b5c247]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -893,13 +893,13 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
 PART Q - BACKUP AND RESTORE
 
 TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
-  Expected: users and key check in the backup, listed 2026-12-11, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
-  Actual:   users and key check in the backup, listed 2026-12-11, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Expected: users and key check in the backup, listed 2026-12-12, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-12, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
   Result:   PASS
 
 TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
-  Expected: other data key refused, unknown date refused, lists 2026-12-11, nothing moved
-  Actual:   other data key refused, unknown date refused, lists 2026-12-11, nothing moved
+  Expected: other data key refused, unknown date refused, lists 2026-12-12, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-12, nothing moved
   Result:   PASS
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
@@ -1072,7 +1072,7 @@ TC-176  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    162781
+    117610
 TC-177  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1084,7 +1084,7 @@ TC-178  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    16341
+    12255
 TC-179  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count
@@ -1117,5 +1117,46 @@ TC-184  Sign-ins and audit entries from other threads, with a slow audit copy, n
   Actual:   640 of 640 finished, chain intact
   Result:   PASS
 
+PART AC - SERVICE: SERVER, STANDBY OR WITNESS
+
+  Trace - service launcher, server:
+    exit 0: would start: java -jar CrowdWatch.jar --server airport 8080
+    exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https
+TC-185  The service starts the server by default, and the check shows the settings without the keys
+  Expected: exit 0: would start: java -jar CrowdWatch.jar --server airport 8080 | exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https, keys hidden
+  Actual:   exit 0: would start: java -jar CrowdWatch.jar --server airport 8080 | exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https, keys hidden
+  Result:   PASS
+
+  Trace - service launcher, standby:
+    exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
+TC-186  With ROLE=standby the service starts the standby, following the main server at MAIN_URL
+  Expected: exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
+  Actual:   exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
+  Result:   PASS
+
+  Trace - standby settings missing:
+    exit 1: service.conf: set MAIN_URL to the main server's address, e.g. http://192.168.1.10:8080
+    exit 1: service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server
+TC-187  A standby without the main server's address or the standby key is refused before it starts
+  Expected: no MAIN_URL: exit 1, no standby key: exit 1
+  Actual:   no MAIN_URL: exit 1, no standby key: exit 1
+  Result:   PASS
+
+  Trace - service launcher, witness:
+    exit 0: would start: java -jar CrowdWatch.jar --witness 8090
+    exit 0: would start: java -jar CrowdWatch.jar --witness 8091
+    exit 1: service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server and the standby
+TC-188  With ROLE=witness the service starts the witness on PORT (8090 if empty), and needs the standby key
+  Expected: exit 0: would start: java -jar CrowdWatch.jar --witness 8090 | exit 0: would start: java -jar CrowdWatch.jar --witness 8091 | without the key: exit 1
+  Actual:   exit 0: would start: java -jar CrowdWatch.jar --witness 8090 | exit 0: would start: java -jar CrowdWatch.jar --witness 8091 | without the key: exit 1
+  Result:   PASS
+
+  Trace - unknown role:
+    exit 1: service.conf: ROLE must be server, standby or witness
+TC-189  An unknown ROLE is refused
+  Expected: exit 1: service.conf: ROLE must be server, standby or witness
+  Actual:   exit 1: service.conf: ROLE must be server, standby or witness
+  Result:   PASS
+
 =====================================
-TOTAL: 184 passed, 0 failed
+TOTAL: 189 passed, 0 failed
