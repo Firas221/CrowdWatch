@@ -26,7 +26,7 @@ jobs:
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Build and test
         run: ./build.sh
       - name: Package
@@ -43,5 +43,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "CrowdWatch $TAG" \
-            --notes "Ready-to-run package: unzip, then run program/run-server.bat (or run-server.sh) and open http://localhost:8080/, or program/run.bat (run.sh) for the desktop console. Needs Java 17 or newer. See README.md and docs/ for the guide." \
+            --notes "Ready-to-run package: unzip, then run program/run-server.bat (or run-server.sh) and open http://localhost:8080/, or program/run.bat (run.sh) for the desktop console. Needs Java 21 or newer. See README.md and docs/ for the guide." \
             || gh release upload "$TAG" "$ZIP" --clobber

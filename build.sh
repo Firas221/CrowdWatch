@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds program/CrowdWatch.jar from source/src and runs the automatic tests.
-# Needs a JDK 17 or newer (javac and jar on the PATH).
+# Needs a JDK 21 or newer (javac and jar on the PATH).
 #   ./build.sh              build and test
 #   ./build.sh --no-tests   build only
 set -e
@@ -15,13 +15,14 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 echo "Compiling..."
 find source/src -name '*.java' > build/sources.txt
+# classes stay Java 17 so an older Java gets a clear message from App.requireJava instead of a class-version error
 javac --release 17 -encoding UTF-8 -Xlint:-options -cp "source/lib/*:program/lib/javafx/$FX/*" -d "$OUT" @build/sources.txt
 # resources: venue files and drawings, web console, JavaFX style sheet
 mkdir -p "$OUT/crowdwatch/net/web" "$OUT/crowdwatch/fx"
 cp -R source/src/crowdwatch/venues "$OUT/crowdwatch/"
 cp source/src/crowdwatch/net/web/* "$OUT/crowdwatch/net/web/"
 cp source/src/crowdwatch/fx/*.css "$OUT/crowdwatch/fx/"
-printf 'Manifest-Version: 1.0\nMain-Class: crowdwatch.gui.App\nClass-Path: lib/derby-10.16.1.1.jar lib/derbyshared-10.16.1.1.jar lib/derbytools-10.16.1.1.jar\n' > build/manifest.txt
+printf 'Manifest-Version: 1.0\nMain-Class: crowdwatch.gui.App\nClass-Path: lib/derby-10.17.1.0.jar lib/derbyshared-10.17.1.0.jar lib/derbytools-10.17.1.0.jar\n' > build/manifest.txt
 jar cfm program/CrowdWatch.jar build/manifest.txt -C "$OUT" crowdwatch
 echo "Built program/CrowdWatch.jar"
 if [ "$1" != "--no-tests" ]; then

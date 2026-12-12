@@ -98,6 +98,7 @@ public class TestRunner {
 
     /** Runs every test case in order and prints the totals. */
     public static void main(String[] args) throws Exception {
+        crowdwatch.gui.App.requireJava();
         System.out.println("CROWDWATCH - TEST EVIDENCE AND TRACES");
         System.out.println("=====================================\n");
         // the parts before Part T sign officers and administrators in with a password only; Part T tests the default
@@ -2528,6 +2529,19 @@ public class TestRunner {
         acApi.stop();
         check("GET /api/audit/check (officer): the console's Check audit log button; an operator is refused",
             "officer 200 intact, operator 403", "officer " + code(acOk) + (acOk.contains("\"intact\":true") ? " intact" : " " + acOk) + ", operator " + code(acOp));
+
+        System.out.println("PART X - DATABASE ENGINE VERSION\n");
+        if (Database.driverAvailable()) {
+            String derbyVer;
+            try (java.sql.Connection c = java.sql.DriverManager.getConnection("jdbc:derby:memory:version;create=true")) {
+                java.sql.DatabaseMetaData md = c.getMetaData();
+                derbyVer = md.getDriverVersion().replaceAll(" .*", "");
+            }
+            String[] derbyParts = derbyVer.split("\\.");
+            boolean derbyFixed = Integer.parseInt(derbyParts[0]) > 10 || (Integer.parseInt(derbyParts[0]) == 10 && Integer.parseInt(derbyParts[1]) >= 17);
+            check("The database engine is Apache Derby 10.17.1.0 or later, which has the fix for CVE-2022-46337, and runs on Java 21 or later",
+                "Derby fixed: yes, Java 21 or later: yes", "Derby fixed: " + (derbyFixed ? "yes" : "no (" + derbyVer + ")") + ", Java 21 or later: " + (Runtime.version().feature() >= 21 ? "yes" : "no"));
+        }
 
         if (Database.driverAvailable()) Database.shutdown();
 

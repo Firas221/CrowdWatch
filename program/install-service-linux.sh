@@ -14,7 +14,7 @@ if [ "$1" = "remove" ]; then
 fi
 RUNAS="${SUDO_USER:-root}"
 JAVA="$(command -v java || true)"
-[ -n "$JAVA" ] || { echo "Java 17 or newer is needed (e.g. apt install openjdk-17-jre)"; exit 1; }
+[ -n "$JAVA" ] || { echo "Java 21 or newer is needed (e.g. apt install openjdk-21-jre)"; exit 1; }
 cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=CrowdWatch crowd monitoring server

@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 862 ms, longest sensor wait during the save 39 ms
+    alerts kept 1000, save took 819 ms, longest sensor wait during the save 31 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@22ac1a0d -> [Ljava.lang.String;@1895f7fe -> [Ljava.lang.String;@3a4181ba -> [Ljava.lang.String;@e77c9c3 -> [Ljava.lang.String;@4cc9d672]
+    [[Ljava.lang.String;@7c0b83af -> [Ljava.lang.String;@415cb259 -> [Ljava.lang.String;@3f1eb1bc -> [Ljava.lang.String;@69497a36 -> [Ljava.lang.String;@497f8a4b]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -1019,5 +1019,12 @@ TC-168  GET /api/audit/check (officer): the console's Check audit log button; an
   Actual:   officer 200 intact, operator 403
   Result:   PASS
 
+PART X - DATABASE ENGINE VERSION
+
+TC-169  The database engine is Apache Derby 10.17.1.0 or later, which has the fix for CVE-2022-46337, and runs on Java 21 or later
+  Expected: Derby fixed: yes, Java 21 or later: yes
+  Actual:   Derby fixed: yes, Java 21 or later: yes
+  Result:   PASS
+
 =====================================
-TOTAL: 168 passed, 0 failed
+TOTAL: 169 passed, 0 failed

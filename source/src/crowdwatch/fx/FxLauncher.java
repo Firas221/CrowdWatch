@@ -16,5 +16,8 @@ public final class FxLauncher {
     /**
      * @param args none for the venue chooser, or a venue code or .venue file to open directly
      */
-    public static void main(String[] args) { Application.launch(FxApp.class, args); }
+    public static void main(String[] args) {
+        crowdwatch.gui.App.requireJava();
+        Application.launch(FxApp.class, args);
+    }
 }
