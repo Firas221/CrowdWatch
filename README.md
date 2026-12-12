@@ -21,7 +21,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
-| Tests (169 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
+| Tests (173 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Build from source | `build.bat` or `./build.sh` (JDK 21+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 

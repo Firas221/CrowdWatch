@@ -490,30 +490,31 @@ public class Database {
     private void write(Snapshot s) throws SQLException {
         if (!safeName(s.code).equals(folderName))
             throw new IllegalStateException("Venue '" + s.code + "' does not belong to database '" + folderName + "'; not saved.");
-        encryptRows(s.incidents);
+        Table[] tables = {
+            new Table("history", s.history, 3), new Table("alerts", s.alerts, 1), new Table("incidents", s.incidents, 1),
+            new Table("unit_skills", s.skills, 2), new Table("units", s.units, 1), new Table("area_state", s.areas, 1),
+            new Table("venue", s.venue, 1), new Table("counters", s.counters, 1), new Table("state", s.state, 1), new Table("messages", s.messages, 1) };
+        java.util.HashMap<String, java.util.HashMap<String, Long>> before = held;
+        held = null;
+        for (Table t : tables) t.compare(before == null ? null : before.get(t.name));
+        encryptRows(tables[2].changed());
         encryptRows(s.archiveRows);
-        for (Object[] r : s.messages) r[6] = cipher().encrypt((String) r[6]);   // messages may name people
+        for (Object[] r : tables[9].changed()) r[6] = cipher().encrypt((String) r[6]);   // messages may name people
+        int written = 0;
         try (Connection c = open()) {
             schema(c);
             c.setAutoCommit(false);
             try {
-                try (Statement st = c.createStatement()) { for (String t : TABLES) st.executeUpdate("DELETE FROM " + t); }
-                insert(c, "INSERT INTO venue VALUES (?,?,?,?)", s.venue);
-                insert(c, "INSERT INTO area_state VALUES (?,?,?,?,?,?,?)", s.areas);
-                insert(c, "INSERT INTO units VALUES (?,?,?,?)", s.units);
-                insert(c, "INSERT INTO unit_skills VALUES (?,?,?)", s.skills);
-                insert(c, "INSERT INTO incidents VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.incidents);
-                insert(c, "INSERT INTO history VALUES (?,?,?,?,?)", s.history);
-                insert(c, "INSERT INTO alerts VALUES (?,?,?,?,?)", s.alerts);
-                insert(c, "INSERT INTO counters VALUES (?,?)", s.counters);
-                insert(c, "INSERT INTO state VALUES (?,?,?)", s.state);
+                if (before == null) try (Statement st = c.createStatement()) { for (String t : TABLES) st.executeUpdate("DELETE FROM " + t); }
+                for (Table t : tables) written += t.delete(c, before == null);
+                for (int k = tables.length - 1; k >= 0; k--) written += tables[k].write(c);
                 insert(c, "INSERT INTO incident_archive VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", s.archiveRows);
                 insert(c, "INSERT INTO history_archive VALUES (?,?,?,?,?)", s.archiveHistory);
-                insert(c, "INSERT INTO messages VALUES (?,?,?,?,?,?,?,?)", s.messages);
                 LinkedList<Object[]> frameRows = new LinkedList<>();
                 for (crowdwatch.core.Records.Frame f : s.frames)
                     for (int k = 0; k < f.ids.length; k++) frameRows.addLast(new Object[] { ts(f.minute), f.ids[k], f.occupancy[k], f.level[k] });
                 insert(c, "INSERT INTO frames VALUES (?,?,?,?)", frameRows);
+                written += s.archiveRows.size() + s.archiveHistory.size() + frameRows.size();
                 try (PreparedStatement ps = c.prepareStatement("DELETE FROM frames WHERE at_minute < ?")) {
                     ps.setTimestamp(1, Timestamp.valueOf(s.now.minusDays(FRAME_DAYS)));
                     ps.executeUpdate();
@@ -529,6 +530,139 @@ public class Database {
                 throw e;
             }
         }
+        java.util.HashMap<String, java.util.HashMap<String, Long>> now = new java.util.HashMap<>();
+        for (Table t : tables) now.put(t.name, t.now);
+        held = now;
+        lastWritten = written;
+        lastFull = before == null;
+    }
+
+    // what the database holds after the last save, per table: row key -> fingerprint of the row
+    // before encryption; null = not known (at start, or after a failed save), so the next save rewrites everything
+    private java.util.HashMap<String, java.util.HashMap<String, Long>> held;
+    private int lastWritten;
+    private boolean lastFull;
+
+    /** @return rows the last save inserted, changed or deleted */
+    public int lastWritten() { return lastWritten; }
+
+    /** @return true if the last save rewrote every table (the first save after start, or after a failed one) */
+    public boolean lastFull() { return lastFull; }
+
+    /** Makes the next save rewrite every table, as after a start. */
+    public synchronized void forgetSaved() { held = null; }
+
+    /**
+     * One table of the current state and how it differs from what the database holds. Rows are
+     * found by their first {@code keys} columns.
+     */
+    private static final class Table {
+        final String name;
+        final LinkedList<Object[]> rows;
+        final int keys;
+        final java.util.HashMap<String, Long> now = new java.util.HashMap<>();
+        final LinkedList<Object[]> inserts = new LinkedList<>(), updates = new LinkedList<>();
+        final LinkedList<String> deletes = new LinkedList<>();
+
+        Table(String name, LinkedList<Object[]> rows, int keys) { this.name = name; this.rows = rows; this.keys = keys; }
+
+        void compare(java.util.HashMap<String, Long> before) {
+            for (Object[] r : rows) {
+                String k = key(r, keys);
+                long fp = fingerprint(r, 0);
+                now.put(k, fp);
+                Long was = before == null ? null : before.get(k);
+                if (was == null) inserts.addLast(r);
+                else if (was != fp) updates.addLast(r);
+            }
+            if (before != null) for (String k : before.keySet()) if (!now.containsKey(k)) deletes.addLast(k);
+        }
+
+        LinkedList<Object[]> changed() {
+            LinkedList<Object[]> all = new LinkedList<>();
+            for (Object[] r : inserts) all.addLast(r);
+            for (Object[] r : updates) all.addLast(r);
+            return all;
+        }
+
+        int delete(Connection c, boolean cleared) throws SQLException {
+            if (cleared) return 0;
+            if (deletes.isEmpty()) return 0;
+            String[] cols = columns(c, name);
+            StringBuilder sql = new StringBuilder("DELETE FROM " + name + " WHERE ");
+            for (int k = 0; k < keys; k++) sql.append(k > 0 ? " AND " : "").append(cols[k]).append(" = ?");
+            try (PreparedStatement p = c.prepareStatement(sql.toString())) {
+                ParameterMetaData md = p.getParameterMetaData();
+                for (String key : deletes) {
+                    String[] parts = key.split("\u0001", -1);
+                    for (int k = 0; k < keys; k++) {
+                        int type = md.getParameterType(k + 1);
+                        if (type == Types.INTEGER || type == Types.BIGINT) p.setInt(k + 1, Integer.parseInt(parts[k]));
+                        else p.setString(k + 1, parts[k]);
+                    }
+                    p.addBatch();
+                }
+                p.executeBatch();
+            }
+            return deletes.size();
+        }
+
+        int write(Connection c) throws SQLException {
+            String[] cols = columns(c, name);
+            if (!updates.isEmpty()) {
+                StringBuilder sql = new StringBuilder("UPDATE " + name + " SET ");
+                for (int k = keys; k < cols.length; k++) sql.append(k > keys ? ", " : "").append(cols[k]).append(" = ?");
+                sql.append(" WHERE ");
+                for (int k = 0; k < keys; k++) sql.append(k > 0 ? " AND " : "").append(cols[k]).append(" = ?");
+                LinkedList<Object[]> shifted = new LinkedList<>();
+                for (Object[] r : updates) {
+                    Object[] x = new Object[r.length];
+                    System.arraycopy(r, keys, x, 0, r.length - keys);
+                    System.arraycopy(r, 0, x, r.length - keys, keys);
+                    shifted.addLast(x);
+                }
+                insert(c, sql.toString(), shifted);
+            }
+            if (!inserts.isEmpty()) {
+                StringBuilder sql = new StringBuilder("INSERT INTO " + name + " VALUES (");
+                for (int k = 0; k < cols.length; k++) sql.append(k > 0 ? ",?" : "?");
+                insert(c, sql.append(')').toString(), inserts);
+            }
+            return updates.size() + inserts.size();
+        }
+
+        private static String key(Object[] r, int keys) {
+            StringBuilder sb = new StringBuilder();
+            for (int k = 0; k < keys; k++) sb.append(k > 0 ? "\u0001" : "").append(r[k]);
+            return sb.toString();
+        }
+
+        // 64-bit FNV-1a over the row's values, with a separator between them
+        private static long fingerprint(Object[] r, long h) {
+            h = 0xcbf29ce484222325L;
+            for (Object v : r) {
+                String t = v == null ? "\u0000" : v.toString();
+                for (int k = 0; k < t.length(); k++) { h ^= t.charAt(k); h *= 0x100000001b3L; }
+                h ^= 0x1f; h *= 0x100000001b3L;
+            }
+            return h;
+        }
+    }
+
+    // column names of a table in table order, read once
+    private static final java.util.concurrent.ConcurrentHashMap<String, String[]> COLUMNS = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static String[] columns(Connection c, String table) throws SQLException {
+        String[] cols = COLUMNS.get(table);
+        if (cols != null) return cols;
+        LinkedList<String> names = new LinkedList<>();
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT * FROM " + table + " WHERE 1 = 0")) {
+            ResultSetMetaData md = rs.getMetaData();
+            for (int k = 1; k <= md.getColumnCount(); k++) names.addLast(md.getColumnName(k));
+        }
+        cols = names.toArray(new String[0]);
+        COLUMNS.put(table, cols);
+        return cols;
     }
 
     /**
@@ -580,8 +714,8 @@ public class Database {
                 incidents.addLast(incidentRow(m, i));
                 addHistory("I", String.valueOf(i.id), i.history);
             }
-            int seq = 0;
-            for (Alert a : m.alerts()) alerts.addLast(new Object[] { seq++, ts(a.time), fit(a.kind.name(), 20), fit(a.ref, 40), fit(a.text, 400) });
+            // seq is minus the alert's number, so the newest comes first and an alert keeps its row
+            for (Alert a : m.alerts()) alerts.addLast(new Object[] { (int) -a.number, ts(a.time), fit(a.kind.name(), 20), fit(a.ref, 40), fit(a.text, 400) });
             counters.addLast(new Object[] { "incident", m.nextIncidentId() });
             counters.addLast(new Object[] { "archived", m.archivedCount() });
             state.addLast(new Object[] { "automation", m.automation() ? "ON" : "OFF", null });
@@ -720,7 +854,10 @@ public class Database {
                     }
                 }
                 try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM alerts ORDER BY seq")) {
-                    while (rs.next()) m.alerts().addLast(new Alert(dt(rs.getTimestamp("happened_at")), AlertKind.valueOf(rs.getString("kind")), rs.getString("ref"), rs.getString("text")));
+                    LinkedList<Object[]> rows = new LinkedList<>();
+                    while (rs.next()) rows.addLast(new Object[] { dt(rs.getTimestamp("happened_at")), AlertKind.valueOf(rs.getString("kind")), rs.getString("ref"), rs.getString("text") });
+                    long n = rows.size();
+                    for (Object[] r : rows) m.restoreAlert(new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
                 }
                 try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT value FROM counters WHERE name = 'incident'")) {
                     if (rs.next()) m.setNextIncidentId(rs.getInt(1));
@@ -737,7 +874,7 @@ public class Database {
                 try (Statement s = c.createStatement(); ResultSet rs = s.executeQuery("SELECT * FROM state")) {
                     while (rs.next()) {
                         switch (rs.getString("name")) {
-                            case "automation" -> m.setAutomation(!"OFF".equals(rs.getString("text")));
+                            case "automation" -> m.restoreAutomation(!"OFF".equals(rs.getString("text")));
                             case "officer" -> { officer = rs.getString("text"); checkIn = dt(rs.getTimestamp("stamp")); }
                             case "evacuation" -> { zone = rs.getString("text"); started = dt(rs.getTimestamp("stamp")); }
                             case "evacuation_by" -> by = rs.getString("text");

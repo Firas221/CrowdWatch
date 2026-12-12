@@ -2543,6 +2543,73 @@ public class TestRunner {
                 "Derby fixed: yes, Java 21 or later: yes", "Derby fixed: " + (derbyFixed ? "yes" : "no (" + derbyVer + ")") + ", Java 21 or later: " + (Runtime.version().feature() >= 21 ? "yes" : "no"));
         }
 
+        System.out.println("PART Y - SAVES WRITE ONLY WHAT CHANGED\n");
+        if (Database.driverAvailable()) {
+            deleteTree(new java.io.File("build/test-db/diff"));
+            CrowdMonitor ym = venue("airport");
+            for (int k = 0; k < 4000; k++) { ym.reportIncident("INFO", "GATE-A", "d" + k, "", null); if (k % 2 == 0) ym.resolve(ym.nextIncidentId() - 1, ""); }
+            Database ydb = new Database("build/test-db/diff/airport");
+            ydb.save(ym);
+            int dFirst = ydb.lastWritten();
+            boolean dFirstFull = ydb.lastFull();
+            ydb.save(ym);
+            int dSame = ydb.lastWritten();
+            later(1);
+            ym.updateOccupancy("GATE-B", 777, Source.SENSOR);
+            ym.reportIncident("MEDICAL", "GATE-B", "fainted", "", null);
+            ydb.save(ym);
+            int dOne = ydb.lastWritten();
+            boolean dOneFull = ydb.lastFull();
+            trace("rows written by each save", "first save: " + dFirst + " (full: " + dFirstFull + ")\nsame state again: " + dSame
+                + "\none occupancy change and one new incident: " + dOne + " (full: " + dOneFull + ")");
+            check("After the first save, a save writes only the rows that changed: nothing when nothing changed, a handful for one change",
+                "first full, more than 8000 rows; then 0 rows; then fewer than 20 rows, not full",
+                (dFirstFull && dFirst > 8000 ? "first full, more than 8000 rows" : "first " + dFirst + " full " + dFirstFull)
+                    + "; then " + dSame + " rows; then " + (dOne > 0 && dOne < 20 && !dOneFull ? "fewer than 20 rows, not full" : dOne + " rows, full " + dOneFull));
+
+            CrowdMonitor dBack = new CrowdMonitor(() -> time);
+            ydb.load(dBack);
+            Incident dLast = dBack.findIncident(ym.nextIncidentId() - 1);
+            check("A database kept up by small saves loads back the same state as the monitor",
+                ym.incidentTree().size() + " incidents, GATE-B " + ym.findArea("GATE-B").occupancy + ", last " + ym.findIncident(ym.nextIncidentId() - 1).details + ", " + ym.alerts().size() + " alerts, newest " + ym.alerts().getFirst().text,
+                dBack.incidentTree().size() + " incidents, GATE-B " + dBack.findArea("GATE-B").occupancy + ", last " + (dLast == null ? "missing" : dLast.details) + ", " + dBack.alerts().size() + " alerts, newest " + dBack.alerts().getFirst().text);
+
+            for (int k = 0; k < 1100; k++) ym.updateOccupancy("SEC-1", k % 2 == 0 ? 440 : 300, Source.SENSOR);
+            ydb.save(ym);
+            int dAlertsFull = ydb.lastWritten();
+            ym.updateOccupancy("SEC-1", 440, Source.SENSOR);
+            ym.updateOccupancy("SEC-1", 300, Source.SENSOR);
+            ydb.save(ym);
+            int dAlertsMore = ydb.lastWritten();
+            CrowdMonitor dBack2 = new CrowdMonitor(() -> time);
+            ydb.load(dBack2);
+            StringBuilder dOrder = new StringBuilder();
+            int dSameOrder = 0, dIdx = 0;
+            for (Alert a : dBack2.alerts()) { Alert b = ym.alerts().get(dIdx++); if (a.text.equals(b.text) && a.time.equals(b.time)) dSameOrder++; }
+            dOrder.append(dSameOrder).append(" of ").append(ym.alerts().size());
+            check("With the alert list full (1000 kept), a new alert adds its row and drops the oldest instead of rewriting the list; the order survives a reload",
+                "a few rows, alerts in the same order: 1000 of 1000",
+                (dAlertsMore > 0 && dAlertsMore < 12 ? "a few rows" : dAlertsMore + " rows (after " + dAlertsFull + ")") + ", alerts in the same order: " + dOrder);
+
+            int dOpen = ym.incidentTree().size();
+            time = time.plusDays(2);
+            ym.tick();
+            int dArchived = dOpen - ym.incidentTree().size();
+            ydb.save(ym);
+            int dArch = ydb.lastWritten();
+            int dRows;
+            try (java.sql.Connection dC = java.sql.DriverManager.getConnection("jdbc:derby:" + new java.io.File("build/test-db/diff/airport").getAbsolutePath());
+                 java.sql.Statement dSt = dC.createStatement(); java.sql.ResultSet dRs = dSt.executeQuery("SELECT COUNT(*) FROM incidents")) {
+                dRs.next();
+                dRows = dRs.getInt(1);
+            }
+            ydb.forgetSaved();
+            ydb.save(ym);
+            check("Incidents moved to the archive are deleted from the current tables; after forgetSaved (or a failed save) the next save rewrites everything",
+                "archived " + dArchived + ", current rows " + ym.incidentTree().size() + ", next save full",
+                "archived " + dArchived + ", current rows " + dRows + (dArch > 0 ? "" : " (nothing written)") + ", next save " + (ydb.lastFull() ? "full" : "not full"));
+        }
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");

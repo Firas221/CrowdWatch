@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 819 ms, longest sensor wait during the save 31 ms
+    alerts kept 1000, save took 830 ms, longest sensor wait during the save 26 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@7c0b83af -> [Ljava.lang.String;@415cb259 -> [Ljava.lang.String;@3f1eb1bc -> [Ljava.lang.String;@69497a36 -> [Ljava.lang.String;@497f8a4b]
+    [[Ljava.lang.String;@10d56aab -> [Ljava.lang.String;@7fb84ef7 -> [Ljava.lang.String;@4563d421 -> [Ljava.lang.String;@1465914 -> [Ljava.lang.String;@3a7deba5]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -1026,5 +1026,31 @@ TC-169  The database engine is Apache Derby 10.17.1.0 or later, which has the fi
   Actual:   Derby fixed: yes, Java 21 or later: yes
   Result:   PASS
 
+PART Y - SAVES WRITE ONLY WHAT CHANGED
+
+  Trace - rows written by each save:
+    first save: 15114 (full: true)
+    same state again: 0
+    one occupancy change and one new incident: 7 (full: false)
+TC-170  After the first save, a save writes only the rows that changed: nothing when nothing changed, a handful for one change
+  Expected: first full, more than 8000 rows; then 0 rows; then fewer than 20 rows, not full
+  Actual:   first full, more than 8000 rows; then 0 rows; then fewer than 20 rows, not full
+  Result:   PASS
+
+TC-171  A database kept up by small saves loads back the same state as the monitor
+  Expected: 4001 incidents, GATE-B 777, last fainted, 1000 alerts, newest I5001 Medical emergency at GATE-B waiting (CRITICAL queue, position 1)
+  Actual:   4001 incidents, GATE-B 777, last fainted, 1000 alerts, newest I5001 Medical emergency at GATE-B waiting (CRITICAL queue, position 1)
+  Result:   PASS
+
+TC-172  With the alert list full (1000 kept), a new alert adds its row and drops the oldest instead of rewriting the list; the order survives a reload
+  Expected: a few rows, alerts in the same order: 1000 of 1000
+  Actual:   a few rows, alerts in the same order: 1000 of 1000
+  Result:   PASS
+
+TC-173  Incidents moved to the archive are deleted from the current tables; after forgetSaved (or a failed save) the next save rewrites everything
+  Expected: archived 2000, current rows 2001, next save full
+  Actual:   archived 2000, current rows 2001, next save full
+  Result:   PASS
+
 =====================================
-TOTAL: 169 passed, 0 failed
+TOTAL: 173 passed, 0 failed
