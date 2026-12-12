@@ -2806,6 +2806,117 @@ public class TestRunner {
         check("Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it",
             "0 failed, 4 of 4 areas on their last count", lcFailed.get() + " failed, " + lcMatch + " of " + lcAreas.length + " areas on their last count");
 
+        System.out.println("PART AB - ROLES FROM DIRECTORY GROUPS\n");
+        String[] abProps = { "crowdwatch.ldapUrl", "crowdwatch.ldapUser", "crowdwatch.ldapBase", "crowdwatch.ldapAdminGroup", "crowdwatch.ldapOfficerGroup", "crowdwatch.ldapOperatorGroup" };
+        LocalDateTime abAt = LocalDateTime.of(2026, 12, 1, 9, 0);
+        try (FakeLdap ad = new FakeLdap()) {
+            System.setProperty("crowdwatch.ldapUrl", ad.url());
+            System.setProperty("crowdwatch.ldapUser", "{0}@venue.local");
+            System.setProperty("crowdwatch.ldapAdminGroup", "CN=CW-Admins,OU=Groups,DC=venue,DC=local");
+            System.setProperty("crowdwatch.ldapOfficerGroup", "CN=CW-Officers,OU=Groups,DC=venue,DC=local");
+            System.setProperty("crowdwatch.ldapOperatorGroup", "CW-Operators");
+            String amira = "CN=Amira Haddad,OU=Staff,DC=venue,DC=local";
+            ad.login("amira@venue.local", "Amira-pass-1");
+            ad.entry(amira, "sAMAccountName=amira", "userPrincipalName=amira@venue.local", "memberOf=CN=CW-Operators,OU=Groups,DC=venue,DC=local", "memberOf=CN=Canteen,OU=Groups,DC=venue,DC=local");
+            crowdwatch.net.Accounts aba = new crowdwatch.net.Accounts(null);
+            aba.setUser("admin", crowdwatch.net.Accounts.Role.ADMIN, "Admin-pass-1");
+            aba.setDirectoryUser("amira", crowdwatch.net.Accounts.Role.OFFICER);
+            String abT1 = aba.login("amira", "Amira-pass-1", abAt);
+            String abR1 = abT1 == null ? "refused" : String.valueOf(aba.session(abT1, abAt).role);
+            ad.entry(amira, "sAMAccountName=amira", "userPrincipalName=amira@venue.local", "memberOf=CN=CW-Operators,OU=Groups,DC=venue,DC=local", "memberOf=CN=CW-Admins,OU=Groups,DC=venue,DC=local");
+            String abT2 = aba.login("amira", "Amira-pass-1", abAt.plusMinutes(1));
+            String abR2 = abT2 == null ? "refused" : String.valueOf(aba.session(abT2, abAt.plusMinutes(1)).role);
+            boolean abOldGone = aba.session(abT1, abAt.plusMinutes(1)) == null;
+            boolean abLogged = false;
+            for (crowdwatch.net.Accounts.Entry e : aba.recentAudit(20)) if (e.summary.equals("role from the company directory: ADMIN (was OPERATOR)")) abLogged = true;
+            check("Active Directory groups set the role at each sign-in: the highest group wins, a change is written to the audit log and sessions opened with the old role end",
+                "OPERATOR (CrowdWatch said OFFICER), then ADMIN, old session ended, change in the audit log",
+                abR1 + " (CrowdWatch said OFFICER), then " + abR2 + ", old session " + (abOldGone ? "ended" : "still open") + ", change " + (abLogged ? "in the audit log" : "not logged"));
+
+            ad.entry(amira, "sAMAccountName=amira", "userPrincipalName=amira@venue.local", "memberOf=CN=Canteen,OU=Groups,DC=venue,DC=local");
+            String abNone = aba.login("amira", "Amira-pass-1", abAt.plusMinutes(2));
+            String abWrong = aba.login("amira", "wrong-pass", abAt.plusMinutes(3));
+            ad.login("bilal@venue.local", "Bilal-pass-1");
+            ad.entry("CN=Bilal Saeed,OU=Staff,DC=venue,DC=local", "sAMAccountName=bilal", "userPrincipalName=bilal@venue.local", "memberOf=CN=CW-Officers,OU=Groups,DC=venue,DC=local");
+            ad.login("carla@venue.local", "Carla-pass-1");
+            ad.entry("CN=Carla Nunes,OU=Staff,DC=venue,DC=local", "sAMAccountName=carla", "userPrincipalName=carla@venue.local", "memberOf=CN=Canteen,OU=Groups,DC=venue,DC=local");
+            String abNew = aba.login("bilal", "Bilal-pass-1", abAt.plusMinutes(4));
+            String abNewRole = abNew == null ? "refused" : aba.session(abNew, abAt.plusMinutes(4)).role + (aba.isDirectoryUser("bilal") ? " directory user" : " local user");
+            String abOut = aba.login("carla", "Carla-pass-1", abAt.plusMinutes(5));
+            String abNoneWhy = "", abWrongWhy = "";
+            for (crowdwatch.net.Accounts.Entry e : aba.recentAudit(20)) {
+                if (e.user.equals("amira") && !e.ok && abNoneWhy.isEmpty() && e.at.equals(abAt.plusMinutes(2))) abNoneWhy = e.summary;
+                if (e.user.equals("amira") && !e.ok && e.at.equals(abAt.plusMinutes(3))) abWrongWhy = e.summary;
+            }
+            check("A user in none of the CrowdWatch groups is refused even with the right password; a wrong password is refused; a directory user in a group gets an account at first sign-in, one in no group does not",
+                "refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account",
+                (abNone == null ? "refused (" + abNoneWhy + ")" : "SIGNED IN") + ", " + (abWrong == null ? "refused (" + abWrongWhy + ")" : "SIGNED IN") + ", bilal " + abNewRole
+                    + ", carla " + (abOut == null ? "refused" : "SIGNED IN") + (aba.user("carla") == null ? " without an account" : " with an account"));
+        } finally {
+            for (String p : abProps) System.clearProperty(p);
+        }
+
+        try (FakeLdap ol = new FakeLdap()) {
+            System.setProperty("crowdwatch.ldapUrl", ol.url());
+            System.setProperty("crowdwatch.ldapUser", "uid={0},ou=people,dc=venue,dc=local");
+            System.setProperty("crowdwatch.ldapAdminGroup", "cw-admins");
+            System.setProperty("crowdwatch.ldapOfficerGroup", "cw-officers");
+            String omar = "uid=omar,ou=people,dc=venue,dc=local";
+            ol.login(omar, "Omar-pass-1");
+            ol.entry(omar, "uid=omar", "cn=Omar Farouk");
+            ol.entry("cn=cw-officers,ou=groups,dc=venue,dc=local", "cn=cw-officers", "member=" + omar);
+            ol.entry("cn=cw-admins,ou=groups,dc=venue,dc=local", "cn=cw-admins", "memberUid=nobody");
+            crowdwatch.net.Accounts abo = new crowdwatch.net.Accounts(null);
+            abo.setUser("admin", crowdwatch.net.Accounts.Role.ADMIN, "Admin-pass-1");
+            abo.setDirectoryUser("omar", crowdwatch.net.Accounts.Role.OPERATOR);
+            String abO1 = abo.login("omar", "Omar-pass-1", abAt);
+            String abOR1 = abO1 == null ? "refused" : String.valueOf(abo.session(abO1, abAt).role);
+            ol.entry("cn=cw-admins,ou=groups,dc=venue,dc=local", "cn=cw-admins", "memberUid=nobody", "memberUid=omar");
+            String abO2 = abo.login("omar", "Omar-pass-1", abAt.plusMinutes(1));
+            String abOR2 = abO2 == null ? "refused" : String.valueOf(abo.session(abO2, abAt.plusMinutes(1)).role);
+            check("OpenLDAP groups that list their members (member, memberUid) set the role too, with groups given by their short names",
+                "OFFICER, then ADMIN", abOR1 + ", then " + abOR2);
+
+            System.clearProperty("crowdwatch.ldapAdminGroup");
+            System.clearProperty("crowdwatch.ldapOfficerGroup");
+            ol.login("uid=dana,ou=people,dc=venue,dc=local", "Dana-pass-1");
+            String abKeep = abo.login("omar", "Omar-pass-1", abAt.plusMinutes(2));
+            String abKeepRole = abKeep == null ? "refused" : String.valueOf(abo.session(abKeep, abAt.plusMinutes(2)).role);
+            String abDana = abo.login("dana", "Dana-pass-1", abAt.plusMinutes(3));
+            String abBad = abo.login("omar", "wrong-pass", abAt.plusMinutes(4));
+            check("With no groups set the directory only checks the password: the role stays as set in CrowdWatch, and a name CrowdWatch does not know is refused",
+                "omar ADMIN as before, dana refused, wrong password refused",
+                "omar " + abKeepRole + " as before, dana " + (abDana == null ? "refused" : "SIGNED IN") + ", wrong password " + (abBad == null ? "refused" : "accepted"));
+        } finally {
+            for (String p : abProps) System.clearProperty(p);
+        }
+
+        crowdwatch.net.Accounts abl = new crowdwatch.net.Accounts(null);
+        abl.setUser("admin", crowdwatch.net.Accounts.Role.ADMIN, "Admin-pass-1");
+        java.util.concurrent.atomic.AtomicInteger ablSlow = new java.util.concurrent.atomic.AtomicInteger();
+        abl.addSink(e -> { if (ablSlow.incrementAndGet() % 7 == 0) { try { Thread.sleep(2); } catch (InterruptedException x) { Thread.currentThread().interrupt(); } } });
+        java.util.concurrent.atomic.AtomicInteger ablDone = new java.util.concurrent.atomic.AtomicInteger();
+        Thread[] ablThreads = new Thread[16];
+        for (int t = 0; t < ablThreads.length; t++) {
+            int id = t;
+            ablThreads[t] = new Thread(() -> {
+                for (int k = 0; k < 40; k++) {
+                    if (id % 2 == 0) abl.login("admin", "Admin-pass-1", abAt);
+                    else abl.record(abAt, "system", "-", "test", "entry " + id + "-" + k, true);
+                    ablDone.incrementAndGet();
+                }
+            });
+            ablThreads[t].setDaemon(true);
+            ablThreads[t].start();
+        }
+        long ablUntil = System.currentTimeMillis() + 20_000;
+        for (Thread t : ablThreads) t.join(Math.max(1, ablUntil - System.currentTimeMillis()));
+        boolean ablStuck = false;
+        for (Thread t : ablThreads) if (t.isAlive()) ablStuck = true;
+        crowdwatch.net.AuditChain.Result ablChain = abl.checkAudit();
+        check("Sign-ins and audit entries from other threads, with a slow audit copy, never wait on each other for ever, and every entry still links to the one before",
+            "640 of 640 finished, chain intact", ablDone.get() + " of 640 finished" + (ablStuck ? " (threads stuck)" : "") + ", chain " + (ablChain.intact() ? "intact" : "broken: " + ablChain));
+
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");

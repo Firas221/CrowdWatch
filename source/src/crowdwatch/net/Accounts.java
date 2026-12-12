@@ -238,8 +238,9 @@ public class Accounts {
 
     /**
      * Makes a user sign in with the company directory instead of a CrowdWatch password: the
-     * name and password are checked against LDAP or Active Directory ({@link Directory}); the
-     * role stays in CrowdWatch.
+     * name and password are checked against LDAP or Active Directory ({@link Directory}). The role
+     * stays in CrowdWatch, unless groups are set for the roles: then it follows the user's groups
+     * at each sign-in.
      *
      * @return null if done, otherwise why not
      */
@@ -365,9 +366,28 @@ public class Accounts {
     /** @return {@link Login} with a non-null token placeholder if the password and code are right */
     private Login check(String name, String password, String code, LocalDateTime now, String action) {
         User u = user(name);
+        Directory.Check dir = null;
+        if (u == null && name != null && name.trim().matches("[A-Za-z0-9._-]{2,40}") && Directory.groupsSet()) {
+            // a name the directory knows, in a CrowdWatch group: the account is made on first sign-in
+            dir = Directory.check(name.trim(), password);
+            if (dir.ok() && setDirectoryUser(name.trim(), dir.role()) == null) {
+                u = user(name);
+                record(now, u.name, u.role.name(), action, "account made from the company directory (group for " + u.role + ")", true);
+            }
+        }
         if (u == null || !u.active || u.hash == null) { record(now, name == null ? "?" : name, "-", action, "unknown or switched-off user", false); return new Login(null, false); }
         if (u.lockedUntil != null && now.isBefore(u.lockedUntil)) { record(now, u.name, u.role.name(), action, "locked after " + MAX_FAILURES + " wrong passwords", false); return new Login(null, false); }
-        if (password == null || !(LDAP.equals(u.hash) ? Directory.bind(u.name, password) : slowEquals(hash(password, u.salt), u.hash))) {
+        if (LDAP.equals(u.hash) && password != null) {
+            if (dir == null) dir = Directory.check(u.name, password);
+            if (dir.passwordRight() && dir.refused() != null) { record(now, u.name, u.role.name(), action, dir.refused(), false); return new Login(null, false); }
+            if (dir.ok() && dir.role() != null && dir.role() != u.role) {
+                record(now, u.name, dir.role().name(), action, "role from the company directory: " + dir.role() + " (was " + u.role + ")", true);
+                u.role = dir.role();
+                endSessions(u.name);   // sessions opened with the old role end
+                saveQuietly();
+            }
+        }
+        if (password == null || !(LDAP.equals(u.hash) ? dir.passwordRight() : slowEquals(hash(password, u.salt), u.hash))) {
             fail(u, now, "wrong password", action);
             return new Login(null, false);
         }

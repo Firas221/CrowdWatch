@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 732 ms, longest sensor wait during the save 26 ms
+    alerts kept 1000, save took 707 ms, longest sensor wait during the save 29 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -661,7 +661,7 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@6d4f1a44 -> [Ljava.lang.String;@6a9861de -> [Ljava.lang.String;@6deb2b19 -> [Ljava.lang.String;@6d86d1ad -> [Ljava.lang.String;@780e6b63]
+    [[Ljava.lang.String;@771deee6 -> [Ljava.lang.String;@345effd7 -> [Ljava.lang.String;@b9750f0 -> [Ljava.lang.String;@2d854c13 -> [Ljava.lang.String;@3577fd9b]
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -1072,7 +1072,7 @@ TC-176  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    167410
+    162781
 TC-177  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1084,11 +1084,38 @@ TC-178  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    16483
+    16341
 TC-179  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count
   Result:   PASS
 
+PART AB - ROLES FROM DIRECTORY GROUPS
+
+TC-180  Active Directory groups set the role at each sign-in: the highest group wins, a change is written to the audit log and sessions opened with the old role end
+  Expected: OPERATOR (CrowdWatch said OFFICER), then ADMIN, old session ended, change in the audit log
+  Actual:   OPERATOR (CrowdWatch said OFFICER), then ADMIN, old session ended, change in the audit log
+  Result:   PASS
+
+TC-181  A user in none of the CrowdWatch groups is refused even with the right password; a wrong password is refused; a directory user in a group gets an account at first sign-in, one in no group does not
+  Expected: refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account
+  Actual:   refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account
+  Result:   PASS
+
+TC-182  OpenLDAP groups that list their members (member, memberUid) set the role too, with groups given by their short names
+  Expected: OFFICER, then ADMIN
+  Actual:   OFFICER, then ADMIN
+  Result:   PASS
+
+TC-183  With no groups set the directory only checks the password: the role stays as set in CrowdWatch, and a name CrowdWatch does not know is refused
+  Expected: omar ADMIN as before, dana refused, wrong password refused
+  Actual:   omar ADMIN as before, dana refused, wrong password refused
+  Result:   PASS
+
+TC-184  Sign-ins and audit entries from other threads, with a slow audit copy, never wait on each other for ever, and every entry still links to the one before
+  Expected: 640 of 640 finished, chain intact
+  Actual:   640 of 640 finished, chain intact
+  Result:   PASS
+
 =====================================
-TOTAL: 179 passed, 0 failed
+TOTAL: 184 passed, 0 failed
