@@ -19,6 +19,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | Run as a service | fill in `program/service.conf`, then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh` |
+| Deploying at a venue | follow the step-by-step checklist in section 16 of the guide (`docs/CrowdWatch_Design-and-Integration-Guide.pdf`) |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
 | Tests (184 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
