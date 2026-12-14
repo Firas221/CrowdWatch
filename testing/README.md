@@ -1,0 +1,20 @@
+# CrowdWatch as a software testing project
+
+Five testing techniques applied to CrowdWatch, each with scripts you can run again. The results and what
+they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
+
+| Technique | What it does here | Run (Linux or macOS, JDK 21+) |
+|---|---|---|
+| Unit testing (JUnit 5) | 59 tests for the data structures, crowd levels, dispatch, routes and the venue parser | `./run-junit.sh` |
+| End-to-end testing (Selenium) | Drives the real web console in Chrome: sign in, every view, report an incident, live counts, Arabic, sign out | `python3 selenium/test_web_console.py` |
+| Differential fuzzing | Random inputs to CrowdWatch's structures and to the Java library's, answers compared; mutated venue files checked against the parser's contract | `java -cp "build/main:build/fuzz:../source/lib/*" DiffFuzz [seed] [rounds]` |
+| Mutation testing | PIT changes the compiled code automatically; `line_mutants.py` deletes chosen lines by hand. A good test suite fails for each change | `./run-pit.sh` and `python3 mutation/line_mutants.py` |
+| Debugging | Reproducers and a scripted `jdb` session that traced the threshold bug to its cause | `debug/` (see the report) |
+| Seeded faults and wrong tests | 12 realistic bugs planted to measure the suites (Mills' estimate); 8 deliberately wrong tests that must fail | `python3 mutation/seeded_faults.py` and `./run-wrong-tests.sh` |
+
+Tools in `lib/`: JUnit Platform Console Standalone 1.11.3, PIT 1.17.1 with its JUnit 5 plugin 1.2.1,
+Apache Commons Text 1.12.0 and Lang 3.17.0 (needed by PIT's reports). Selenium is the Python package
+(`pip install selenium`); set `CHROMEDRIVER` to a driver that matches your Chrome's major version, and
+`CHROME` to the browser if it is not the default one.
+
+`run-junit.sh` compiles everything into `build/` first; the fuzzer, PIT and the mutation scripts use that build.

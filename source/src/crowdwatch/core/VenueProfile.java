@@ -171,7 +171,13 @@ public class VenueProfile {
                 case "thresholds" -> {
                     String[] t = value.split("\\s+");
                     if (t.length != 3) throw new IllegalArgumentException("Line " + (i + 1) + ": thresholds need 3 numbers");
-                    for (int k = 0; k < 3; k++) p.thresholds[k] = Integer.parseInt(t[k]);
+                    for (int k = 0; k < 3; k++) {
+                        try { p.thresholds[k] = Integer.parseInt(t[k]); }
+                        catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (i + 1) + ": expected a whole number, got '" + t[k] + "'"); }
+                    }
+                    // levelFor checks CRITICAL first, so thresholds out of order would make a quiet area CRITICAL
+                    if (p.thresholds[0] <= 0 || p.thresholds[0] >= p.thresholds[1] || p.thresholds[1] >= p.thresholds[2])
+                        throw new IllegalArgumentException("Line " + (i + 1) + ": thresholds must rise: MODERATE < HIGH < CRITICAL, e.g. 60 80 95");
                 }
                 case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
                 case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
@@ -259,7 +265,7 @@ public class VenueProfile {
                     String[] f = need(fields(value, "\\|"), 4, i);
                     if (!f[0].matches("\\d{1,2}:\\d{2}")) throw new IllegalArgumentException("Line " + (i + 1) + ": event time must be HH:MM");
                     minutes(f[1], i);
-                    p.events.addLast(new String[] { time(f[0]), f[1], f[2], f[3] });
+                    p.events.addLast(new String[] { time(f[0], i), f[1], f[2], f[3] });
                 }
                 case "eventlead" -> p.eventLead = minutes(value, i);
                 case "eventoffset" -> p.eventOffset = minutes(value, i);
@@ -310,7 +316,7 @@ public class VenueProfile {
                 case "shift" -> {
                     for (String t : fields(value, "\\s+")) {
                         if (!t.matches("\\d{1,2}:\\d{2}")) throw new IllegalArgumentException("Line " + (i + 1) + ": shift times must be HH:MM");
-                        p.shiftChanges.addLast(time(t));
+                        p.shiftChanges.addLast(time(t, i));
                     }
                 }
                 default -> throw new IllegalArgumentException("Line " + (i + 1) + ": unknown keyword '" + key + "'");
@@ -385,6 +391,12 @@ public class VenueProfile {
     private static String fmt(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
 
     /** Checks that a text is a number (used for positions), naming the line if not. */
+    /** Checks a time of day (HH:MM), naming the line if it is not one, such as 12:99. */
+    private static String time(String t, int line) {
+        try { return time(t); }
+        catch (IllegalArgumentException e) { throw new IllegalArgumentException("Line " + (line + 1) + ": " + e.getMessage()); }
+    }
+
     private static double number(String s, int line) {
         try { return Double.parseDouble(s); }
         catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (line + 1) + ": expected a number, got '" + s + "'"); }
