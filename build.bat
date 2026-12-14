@@ -5,6 +5,10 @@ rem   build.bat              build and test
 rem   build.bat --no-tests   build only
 setlocal
 cd /d "%~dp0"
+rem started by a double-click: keep the window open at the end so the result can be read
+set KEEPOPEN=
+echo %cmdcmdline% | find /i "%~f0" >nul && set KEEPOPEN=1
+where javac >nul 2>nul || (echo javac was not found: building needs a JDK 21 or newer ^(for example Temurin 21 from adoptium.net^), not only Java. & goto failed)
 set OUT=build\classes
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"
@@ -28,12 +32,16 @@ if "%1"=="--no-tests" goto end
 echo Running the tests...
 pushd program
 java -cp "CrowdWatch.jar;lib\*" crowdwatch.test.TestRunner > ..\build\test-output.txt 2>&1
-if errorlevel 1 (popd & echo TESTS FAILED - full output in build\test-output.txt & exit /b 1)
+if errorlevel 1 (popd & echo TESTS FAILED - full output in build\test-output.txt & goto failed)
 popd
 powershell -NoProfile -Command "Get-Content build\test-output.txt -Tail 1"
 goto end
 :failed
 echo BUILD FAILED
+if defined KEEPOPEN pause
 exit /b 1
 :end
+echo.
+echo To open CrowdWatch: program\run.bat (desktop console) or program\run-server.bat (server and web console)
+if defined KEEPOPEN pause
 endlocal
