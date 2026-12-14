@@ -11,6 +11,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 | Mutation testing | PIT changes the compiled code automatically; `line_mutants.py` deletes chosen lines by hand. A good test suite fails for each change | `./run-pit.sh` and `python3 mutation/line_mutants.py` |
 | Debugging | Reproducers and a scripted `jdb` session that traced the threshold bug to its cause | `debug/` (see the report) |
 | Seeded faults and wrong tests | 12 realistic bugs planted to measure the suites (Mills' estimate); 8 deliberately wrong tests that must fail | `python3 mutation/seeded_faults.py` and `./run-wrong-tests.sh` |
+| Refactoring | `VenueProfile.parse` restructured in 4 steps (Extract Method, remove duplication); every step checked against the build saved before refactoring on 20,004 venue files, error messages included | `refactor/check.sh` (save `build/main` to `build/pre-refactor` first) |
 
 Tools in `lib/`: JUnit Platform Console Standalone 1.11.3, PIT 1.17.1 with its JUnit 5 plugin 1.2.1,
 Apache Commons Text 1.12.0 and Lang 3.17.0 (needed by PIT's reports). Selenium is the Python package

@@ -141,6 +141,17 @@ n_real = 4
 mills_total = n_real * s_total / s_found if s_found else float("inf")
 mills_left = mills_total - n_real
 
+# Refactoring: metrics before and after, behaviour check per seed
+import re as _re
+def _metrics(t):
+    n = [int(x) for x in _re.findall(r"(\d+)", t)]
+    return {"parse": n[0], "file": n[1], "line": n[2], "catch": n[3]}
+rf_b = _metrics(read("refactor-before.txt")); rf_a = _metrics(read("refactor-after.txt"))
+rf_seeds = [l for l in read("refactor-check.txt").splitlines() if "identical" in l]
+rf_files = sum(int(_re.search(r"(\d+) venue files", l).group(1)) for l in rf_seeds)
+rf_diff = sum(int(_re.search(r"(\d+) differences", l).group(1)) for l in rf_seeds)
+rf_junit = _re.search(r"(\d+) tests successful", read("refactor-junit.txt")).group(1)
+
 CSS = open(os.path.join(os.path.dirname(__file__), "report.css")).read()
 
 page = f"""<!DOCTYPE html>
@@ -149,8 +160,8 @@ page = f"""<!DOCTYPE html>
 
 <header>
   <div class="eyebrow">CrowdWatch · Software testing report</div>
-  <h1>Five ways to break CrowdWatch<br>and what they found</h1>
-  <p>Unit tests, browser tests, differential fuzzing, mutation testing, debugging and seeded faults, all run for real on the
+  <h1>Seven ways to test CrowdWatch<br>and what they found</h1>
+  <p>Unit tests, browser tests, differential fuzzing, mutation testing, debugging, seeded faults and refactoring, all run for real on the
      CrowdWatch code base. The aim: find real defects, and measure how good the existing tests are at finding them.</p>
   <div class="meta"><span><b>Date</b> 14 December 2026</span><span><b>Code</b> CrowdWatch main + PR #17 (Java 21)</span>
   <span><b>Tools</b> JUnit 5.11 · Selenium 4.55 · PIT 1.17 · jdb</span></div>
@@ -246,11 +257,53 @@ if (p.thresholds[0] &lt;= 0
 <p>Tests with false expectations (60 % is HIGH, Dijkstra takes the direct link, the AVL tree is as tall as a list, a too-short timeout …) all fail, so the harness reports failures. <b>The real warning came from a test that passed:</b> the first threshold test refused a venue without areas, for that reason and not the thresholds, so it passed on buggy code. Checking the <i>reason</i> for a refusal, not just that one happened, fixed it.</p></div>
 </div>
 
+<h2><span class="k">7 · Refactoring</span>Change the structure, keep the behaviour</h2>
+<p class="lead">Refactoring improves the design of code without changing what it does. The test is strict: every input must give the same result before and after, error messages included. The target was <code>VenueProfile.parse</code>, the venue parser that the fuzzer and the debugger had already been through, so its behaviour was well pinned down.</p>
+<div class="two">
+<div class="mini"><h4>Code smells found</h4><ul class="notes">
+<li><b>Long Method:</b> <code>VenueProfile.parse</code> was {rf_b["parse"]} lines, one <code>switch</code> doing everything.</li>
+<li><b>Duplicated Code:</b> the text <code>"Line " + (i + 1) + ": "</code> was built in {rf_b["line"]} places, and number parsing with its <code>try/catch</code> was copied {rf_b["catch"]} times. F2 and F3 were exactly copies that forgot the line number.</li>
+<li><b>Left for later (inventory):</b> <code>ApiServer.running</code> (181 lines), <code>ApiServer.handle</code> (170), <code>App.headless</code> (109), <code>FxApp.venueMap</code> (107), several <code>Database</code> methods near 100.</li>
+</ul></div>
+<div class="mini"><h4>Steps, each checked before the next</h4><ul class="notes">
+<li><b>R1 Extract Method</b> <code>bad(line, message)</code>: the one place an error with a line number is made. {rf_b["line"]} copies → {rf_a["line"]}.</li>
+<li><b>R2 Extract Method</b> per field: <code>thresholds</code>, <code>density</code>, <code>reinforce</code>, <code>shape</code>.</li>
+<li><b>R3 Extract helpers</b> <code>whole</code> and <code>decimal</code>: parse a number or refuse with the line.</li>
+<li><b>R4 Remove duplication</b>: <code>minutesOrOff</code> for three fields with the same "minutes or off" rule; <code>size</code> and <code>scale</code> reuse the helpers.</li>
+</ul></div>
+</div>
+<div class="flow" style="margin:18px 0"><div>Build saved<small>before refactoring</small></div><span>+</span><div>New build<small>after each step</small></div><span>→</span><div>Same {rf_files // max(len(rf_seeds),1):,} venue files<small>4 real ones + 20,000 mutated</small></div><span>→</span><div class="hl">Compare every field<small>and every error message</small></div></div>
+<div class="two">
+<div class="metric"><h4>Safety net</h4><div class="big">{rf_diff} differences in {rf_files:,} files</div>
+<p>The behaviour checker loads the old and the new parser side by side in separate class loaders ({len(rf_seeds)} seeds). JUnit {rf_junit}/{rf_junit} pass, the fuzzer finds 0, and the 189-case suite passes. <b>The checker was tested too:</b> changing one word of one error message made it report a difference, so "0" means something.</p></div>
+<div class="metric"><h4>Before → after</h4><table>
+<tr><th>Measure</th><th class="r">Before</th><th class="r">After</th></tr>
+<tr><td><code>parse</code> length</td><td class="r">{rf_b["parse"]} lines</td><td class="r"><b>{rf_a["parse"]} lines</b></td></tr>
+<tr><td>Places that build "Line N:"</td><td class="r">{rf_b["line"]}</td><td class="r"><b>{rf_a["line"]}</b></td></tr>
+<tr><td>Copied number <code>try/catch</code></td><td class="r">{rf_b["catch"]}</td><td class="r"><b>{rf_a["catch"]}</b></td></tr>
+<tr><td>File length</td><td class="r">{rf_b["file"]}</td><td class="r">{rf_a["file"]}</td></tr>
+</table><p>The file grew a little: small named methods cost lines, but a new field now gets its line number for free, so F2/F3-style bugs can't come back.</p></div>
+</div>
+
+<h2><span class="k">Checklist</span>Every technique, and its result</h2>
+<div class="card"><table>
+<tr><th>Technique</th><th>What was done</th><th>Result</th></tr>
+<tr><td><b>Unit testing</b></td><td>JUnit 5, {jtotal} tests</td><td>{pill(f"{jtotal - jfail}/{jtotal} pass", "ok")}</td></tr>
+<tr><td><b>System testing</b></td><td>Selenium on the web console</td><td>{pill(f"{sel_ok} pass + 1 known defect", "ok")}</td></tr>
+<tr><td><b>Differential fuzzing</b></td><td>Random inputs against the Java library</td><td>{pill(f"{fz_total/1e6:.1f} M checks, 0 findings", "ok")}</td></tr>
+<tr><td><b>Debugging</b></td><td>jdb, root cause of F1</td><td>{pill("F1–F3 fixed", "ok")}</td></tr>
+<tr><td><b>Mutation testing</b></td><td>PIT + lines removed by hand</td><td>{pill(f"{pb[3]}→{pa[3]}% killed", "ok")}</td></tr>
+<tr><td><b>Seeded faults</b></td><td>{s_total} planted bugs, Mills' estimate</td><td>{pill(f"{s_found}/{s_total} caught", "ok")}</td></tr>
+<tr><td><b>Wrong test cases</b></td><td>8 tests with false expectations</td><td>{pill("8/8 fail, as they must", "ok")}</td></tr>
+<tr><td><b>Refactoring</b></td><td><code>VenueProfile.parse</code>, steps R1–R4</td><td>{pill(f"{rf_diff} behaviour differences", "ok")}</td></tr>
+</table></div>
+
 <h2><span class="k">Next steps</span>What to do next</h2>
 <div class="card"><ul class="notes">
 <li><b>Run JUnit, the fuzzer and the wrong-test check on every change</b> next to the 189-case suite: together they take under a minute.</li>
 <li><b>Extend PIT to <code>crowdwatch.core</code></b>, starting with dispatch and evacuation, where a missed bug matters most.</li>
 <li><b>Fuzz the HTTP API and the sensor feeds</b> the same way as the venue parser.</li>
+<li><b>Refactor <code>ApiServer.handle</code> and <code>ApiServer.running</code> next</b>, with the same before/after behaviour check against the HTTP API.</li>
 <li><b>Fix F4 and F5</b>: serve a favicon, and say "send form fields" when a JSON body arrives.</li>
 </ul></div>
 
@@ -260,6 +313,7 @@ if (p.thresholds[0] &lt;= 0
 <tr><td>Selenium</td><td><code>python3 testing/selenium/test_web_console.py</code> (CHROMEDRIVER matching Chrome)</td></tr>
 <tr><td>Fuzzing</td><td><code>java -cp "build/main:build/fuzz:../source/lib/*" DiffFuzz 20261214 2000</code> in <code>testing</code></td></tr>
 <tr><td>Mutation</td><td><code>testing/run-pit.sh</code> · <code>python3 testing/mutation/line_mutants.py</code></td></tr>
+<tr><td>Refactoring check</td><td><code>testing/refactor/check.sh</code> (needs <code>build/pre-refactor</code>: a build saved before refactoring)</td></tr>
 <tr><td>Seeded faults</td><td><code>python3 testing/mutation/seeded_faults.py</code> · <code>testing/run-wrong-tests.sh</code></td></tr>
 </table></div>
 

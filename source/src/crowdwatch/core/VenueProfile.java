@@ -162,23 +162,13 @@ public class VenueProfile {
             String line = lines[i].trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
             int colon = line.indexOf(':');
-            if (colon < 0) throw new IllegalArgumentException("Line " + (i + 1) + ": expected 'keyword: value'");
+            if (colon < 0) throw bad(i, "expected 'keyword: value'");
             String key = line.substring(0, colon).trim().toLowerCase();
             String value = line.substring(colon + 1).trim();
             switch (key) {
                 case "venue" -> p.name = value;
                 case "code" -> p.code = value.toLowerCase();
-                case "thresholds" -> {
-                    String[] t = value.split("\\s+");
-                    if (t.length != 3) throw new IllegalArgumentException("Line " + (i + 1) + ": thresholds need 3 numbers");
-                    for (int k = 0; k < 3; k++) {
-                        try { p.thresholds[k] = Integer.parseInt(t[k]); }
-                        catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (i + 1) + ": expected a whole number, got '" + t[k] + "'"); }
-                    }
-                    // levelFor checks CRITICAL first, so thresholds out of order would make a quiet area CRITICAL
-                    if (p.thresholds[0] <= 0 || p.thresholds[0] >= p.thresholds[1] || p.thresholds[1] >= p.thresholds[2])
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": thresholds must rise: MODERATE < HIGH < CRITICAL, e.g. 60 80 95");
-                }
+                case "thresholds" -> thresholds(p, value, i);
                 case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
                 case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
                 case "category" -> p.categories.addLast(need(fields(value, "\\|"), 3, i));
@@ -189,7 +179,7 @@ public class VenueProfile {
                     p.autoCategory = f[0].toUpperCase();
                     p.autoLevel = f[1].toUpperCase();
                     if (!p.autoLevel.equals("HIGH") && !p.autoLevel.equals("CRITICAL"))
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": auto level must be HIGH or CRITICAL");
+                        throw bad(i, "auto level must be HIGH or CRITICAL");
                     p.autoOnTrend = f.length > 2 && f[2].equalsIgnoreCase("trend");
                 }
                 case "exit" -> { for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase()); }
@@ -203,33 +193,25 @@ public class VenueProfile {
                 case "feed" -> {
                     String[] f = value.trim().split("\\s+");
                     if (f.length < 2 || !(f[0].equalsIgnoreCase("folder") || f[0].equalsIgnoreCase("poll") || f[0].equalsIgnoreCase("tcp")))
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
+                        throw bad(i, "feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
                     p.feeds.addLast(value.trim());
                 }
-                case "density" -> {
-                    String[] f = need(fields(value, "\\s+"), 3, i);
-                    for (int k = 0; k < 3; k++) {
-                        try { p.density[k] = Double.parseDouble(f[k]); } catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (i + 1) + ": density needs three numbers (people per m2)"); }
-                    }
-                    if (!(p.density[0] > 0 && p.density[0] < p.density[1] && p.density[1] < p.density[2]))
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": density must rise: MODERATE < HIGH < CRITICAL");
-                }
+                case "density" -> density(p, value, i);
                 case "outdoor" -> { for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase()); }
                 case "notify" -> {
                     String[] f = fields(value, "\\s+");
-                    if (f.length == 0 || !f[0].matches("(?i)https?://\\S+")) throw new IllegalArgumentException("Line " + (i + 1) + ": notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
+                    if (f.length == 0 || !f[0].matches("(?i)https?://\\S+")) throw bad(i, "notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
                     p.notifyUrl = f[0];
                     if (f.length > 1) p.notifyMinutes = Math.max(1, minutes(f[1], i));
                 }
                 case "camera" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
-                    if (!f[1].matches("(?i)https?://\\S+")) throw new IllegalArgumentException("Line " + (i + 1) + ": camera needs an http:// or https:// address of the camera's web view");
+                    if (!f[1].matches("(?i)https?://\\S+")) throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
                     p.cameras.addLast(new String[] { f[0].toUpperCase(), f[1] });
                 }
                 case "size" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
-                    number(f[1], i);
-                    if (Double.parseDouble(f[1]) <= 0) throw new IllegalArgumentException("Line " + (i + 1) + ": size must be a positive number of square metres");
+                    if (number(f[1], i) <= 0) throw bad(i, "size must be a positive number of square metres");
                     p.sizes.addLast(new String[] { f[0].toUpperCase(), f[1] });
                 }
                 case "retention" -> p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
@@ -239,21 +221,15 @@ public class VenueProfile {
                 case "onscene" -> p.onSceneMinutes = minutes(value, i);
                 case "autoclose" -> p.autoCloseMinutes = minutes(value, i);
                 case "maxwait" -> p.maxWaitMinutes = minutes(value, i);
-                case "preposition" -> p.prepositionMinutes = value.trim().equalsIgnoreCase("off") ? 0 : minutes(value, i);
+                case "preposition" -> p.prepositionMinutes = minutesOrOff(value, i);
                 case "holdflow" -> p.holdFlow = onOff(value, i);
                 case "cover" -> p.coverSectors = onOff(value, i);
                 case "propose" -> p.proposeMinutes = minutes(value, i);
-                case "reinforce" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    try { p.reinforceHigh = Integer.parseInt(f[0]); p.reinforceCritical = Integer.parseInt(f[1]); }
-                    catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (i + 1) + ": reinforce needs two numbers (units at HIGH and at CRITICAL)"); }
-                    if (p.reinforceHigh < 0 || p.reinforceCritical < p.reinforceHigh || p.reinforceCritical > 50)
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": reinforce numbers must be 0-50, the CRITICAL one not smaller");
-                }
+                case "reinforce" -> reinforce(p, value, i);
                 case "reinforceskills" -> { p.reinforceSkills.clear(); for (String s : fields(value, "[\\s,]+")) if (!s.isEmpty()) p.reinforceSkills.addLast(s); }
                 case "reinforcehold" -> p.reinforceHold = minutes(value, i);
-                case "reconcile" -> p.reconcilePercent = value.trim().equalsIgnoreCase("off") ? 0 : minutes(value, i);
-                case "reinforcemax" -> p.reinforceMax = value.trim().equalsIgnoreCase("off") ? 0 : minutes(value, i);
+                case "reconcile" -> p.reconcilePercent = minutesOrOff(value, i);
+                case "reinforcemax" -> p.reinforceMax = minutesOrOff(value, i);
                 case "signs" -> p.signs = onOff(value, i);
                 case "meeting" -> p.meetingPoint = value.trim().toUpperCase();
                 case "lost" -> {
@@ -263,7 +239,7 @@ public class VenueProfile {
                 }
                 case "event" -> {
                     String[] f = need(fields(value, "\\|"), 4, i);
-                    if (!f[0].matches("\\d{1,2}:\\d{2}")) throw new IllegalArgumentException("Line " + (i + 1) + ": event time must be HH:MM");
+                    if (!f[0].matches("\\d{1,2}:\\d{2}")) throw bad(i, "event time must be HH:MM");
                     minutes(f[1], i);
                     p.events.addLast(new String[] { time(f[0], i), f[1], f[2], f[3] });
                 }
@@ -276,31 +252,16 @@ public class VenueProfile {
                     p.mapHeight = minutes(f[2], i);
                 }
                 case "scale" -> {
-                    try { p.scale = Double.parseDouble(value.trim()); } catch (NumberFormatException e) { p.scale = 0; }
-                    if (p.scale <= 0) throw new IllegalArgumentException("Line " + (i + 1) + ": scale must be a positive number of metres per map unit");
+                    String message = "scale must be a positive number of metres per map unit";
+                    p.scale = decimal(value.trim(), i, message);
+                    if (p.scale <= 0) throw bad(i, message);
                 }
                 case "pos" -> {
                     String[] f = need(fields(value, "\\s+"), 5, i);
                     for (int k = 1; k <= 4; k++) number(f[k], i);
                     if (p.shapeOf(f[0]) == null) p.positions.addLast(new String[] { f[0].toUpperCase(), f[1], f[2], f[3], f[4] });   // a shape: line wins
                 }
-                case "shape" -> {
-                    String[] f = fields(value, "\\s+");
-                    if (f.length < 7 || f.length % 2 == 0)
-                        throw new IllegalArgumentException("Line " + (i + 1) + ": shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...");
-                    double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
-                    StringBuilder pts = new StringBuilder();
-                    for (int k = 1; k < f.length; k += 2) {
-                        number(f[k], i); number(f[k + 1], i);
-                        double x = Double.parseDouble(f[k]), y = Double.parseDouble(f[k + 1]);
-                        x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-                        pts.append(k > 1 ? " " : "").append(f[k]).append(' ').append(f[k + 1]);
-                    }
-                    String id = f[0].toUpperCase();
-                    for (String[] old : p.positions) if (old[0].equals(id)) { p.positions.remove(old); break; }
-                    p.positions.addLast(new String[] { id, fmt(x0), fmt(y0), fmt(x1 - x0), fmt(y1 - y0) });
-                    p.shapes.addLast(new String[] { id, pts.toString() });
-                }
+                case "shape" -> shape(p, value, i);
                 case "exitflow" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
                     p.exitFlows.addLast(new String[] { f[0].toUpperCase(), String.valueOf(minutes(f[1], i)) });
@@ -315,11 +276,11 @@ public class VenueProfile {
                 }
                 case "shift" -> {
                     for (String t : fields(value, "\\s+")) {
-                        if (!t.matches("\\d{1,2}:\\d{2}")) throw new IllegalArgumentException("Line " + (i + 1) + ": shift times must be HH:MM");
+                        if (!t.matches("\\d{1,2}:\\d{2}")) throw bad(i, "shift times must be HH:MM");
                         p.shiftChanges.addLast(time(t, i));
                     }
                 }
-                default -> throw new IllegalArgumentException("Line " + (i + 1) + ": unknown keyword '" + key + "'");
+                default -> throw bad(i, "unknown keyword '" + key + "'");
             }
         }
         if (p.areas.isEmpty()) throw new IllegalArgumentException("A venue needs at least one area");
@@ -391,15 +352,80 @@ public class VenueProfile {
     private static String fmt(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
 
     /** Checks that a text is a number (used for positions), naming the line if not. */
+    /** thresholds: three whole percentages that rise, e.g. 60 80 95 (MODERATE, HIGH, CRITICAL). */
+    private static void thresholds(VenueProfile p, String value, int i) {
+        String[] t = value.split("\\s+");
+        if (t.length != 3) throw bad(i, "thresholds need 3 numbers");
+        for (int k = 0; k < 3; k++) p.thresholds[k] = whole(t[k], i, "expected a whole number, got '" + t[k] + "'");
+        // levelFor checks CRITICAL first, so thresholds out of order would make a quiet area CRITICAL
+        if (p.thresholds[0] <= 0 || p.thresholds[0] >= p.thresholds[1] || p.thresholds[1] >= p.thresholds[2])
+            throw bad(i, "thresholds must rise: MODERATE < HIGH < CRITICAL, e.g. 60 80 95");
+    }
+
+    /** density: three rising numbers of people per square metre (MODERATE, HIGH, CRITICAL). */
+    private static void density(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 3, i);
+        for (int k = 0; k < 3; k++) p.density[k] = decimal(f[k], i, "density needs three numbers (people per m2)");
+        if (!(p.density[0] > 0 && p.density[0] < p.density[1] && p.density[1] < p.density[2]))
+            throw bad(i, "density must rise: MODERATE < HIGH < CRITICAL");
+    }
+
+    /** reinforce: units sent to an area at HIGH and at CRITICAL, 0-50, the CRITICAL one not smaller. */
+    private static void reinforce(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        String message = "reinforce needs two numbers (units at HIGH and at CRITICAL)";
+        p.reinforceHigh = whole(f[0], i, message);
+        p.reinforceCritical = whole(f[1], i, message);
+        if (p.reinforceHigh < 0 || p.reinforceCritical < p.reinforceHigh || p.reinforceCritical > 50)
+            throw bad(i, "reinforce numbers must be 0-50, the CRITICAL one not smaller");
+    }
+
+    /** shape: an area's outline, AREA x1 y1 x2 y2 x3 y3 ...; its bounding box replaces any pos: line. */
+    private static void shape(VenueProfile p, String value, int i) {
+        String[] f = fields(value, "\\s+");
+        if (f.length < 7 || f.length % 2 == 0) throw bad(i, "shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...");
+        double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
+        StringBuilder pts = new StringBuilder();
+        for (int k = 1; k < f.length; k += 2) {
+            double x = number(f[k], i), y = number(f[k + 1], i);
+            x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+            pts.append(k > 1 ? " " : "").append(f[k]).append(' ').append(f[k + 1]);
+        }
+        String id = f[0].toUpperCase();
+        for (String[] old : p.positions) if (old[0].equals(id)) { p.positions.remove(old); break; }
+        p.positions.addLast(new String[] { id, fmt(x0), fmt(y0), fmt(x1 - x0), fmt(y1 - y0) });
+        p.shapes.addLast(new String[] { id, pts.toString() });
+    }
+
+    /** @return a number of minutes (or percent), or 0 for "off" */
+    private static int minutesOrOff(String value, int line) {
+        return value.trim().equalsIgnoreCase("off") ? 0 : minutes(value, line);
+    }
+
+    /** @return a whole number, or the error for this line with the given message */
+    private static int whole(String s, int line, String message) {
+        try { return Integer.parseInt(s); } catch (NumberFormatException e) { throw bad(line, message); }
+    }
+
+    /** @return a decimal number, or the error for this line with the given message */
+    private static double decimal(String s, int line, String message) {
+        try { return Double.parseDouble(s); } catch (NumberFormatException e) { throw bad(line, message); }
+    }
+
+    /** @return the error for a malformed line, numbered from 1 as an editor shows it */
+    private static IllegalArgumentException bad(int line, String message) {
+        return new IllegalArgumentException("Line " + (line + 1) + ": " + message);
+    }
+
     /** Checks a time of day (HH:MM), naming the line if it is not one, such as 12:99. */
     private static String time(String t, int line) {
         try { return time(t); }
-        catch (IllegalArgumentException e) { throw new IllegalArgumentException("Line " + (line + 1) + ": " + e.getMessage()); }
+        catch (IllegalArgumentException e) { throw bad(line, e.getMessage()); }
     }
 
     private static double number(String s, int line) {
         try { return Double.parseDouble(s); }
-        catch (NumberFormatException e) { throw new IllegalArgumentException("Line " + (line + 1) + ": expected a number, got '" + s + "'"); }
+        catch (NumberFormatException e) { throw bad(line, "expected a number, got '" + s + "'"); }
     }
 
     /** Splits a value by a separator (regular expression) and trims each field. */
@@ -419,7 +445,7 @@ public class VenueProfile {
             int v = Integer.parseInt(value.trim());
             if (v > 0) return v;
         } catch (NumberFormatException ignored) { }
-        throw new IllegalArgumentException("Line " + (line + 1) + ": expected a positive number of minutes");
+        throw bad(line, "expected a positive number of minutes");
     }
 
     /** @return true for on/yes/true, false for off/no/false; anything else is an error naming the line */
@@ -427,7 +453,7 @@ public class VenueProfile {
         String v = value.trim().toLowerCase();
         if (v.equals("on") || v.equals("yes") || v.equals("true")) return true;
         if (v.equals("off") || v.equals("no") || v.equals("false")) return false;
-        throw new IllegalArgumentException("Line " + (line + 1) + ": expected on or off");
+        throw bad(line, "expected on or off");
     }
 
     /** @return a time as HH:MM with a leading zero (7:30 -&gt; 07:30) */
@@ -444,7 +470,7 @@ public class VenueProfile {
      * @throws IllegalArgumentException naming the line number if it has fewer
      */
     private static String[] need(String[] f, int min, int line) {
-        if (f.length < min) throw new IllegalArgumentException("Line " + (line + 1) + ": expected at least " + min + " fields");
+        if (f.length < min) throw bad(line, "expected at least " + min + " fields");
         return f;
     }
 }
