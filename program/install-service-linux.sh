@@ -17,6 +17,12 @@ RUNAS="${SUDO_USER:-root}"
 JAVA="$(command -v java || true)"
 [ -n "$JAVA" ] || { echo "Java 21 or newer is needed (e.g. apt install openjdk-21-jre)"; exit 1; }
 sh ./run-service.sh --check
+# the service runs as this user and keeps its data in crowdwatch-data here, so it must be able to write both
+if [ "$RUNAS" != root ] && { ! sudo -u "$RUNAS" test -w "$DIR" ||
+    { [ -d crowdwatch-data ] && [ -n "$(find crowdwatch-data ! -user "$RUNAS" | head -n 1)" ]; }; }; then
+  echo "User $RUNAS cannot write $DIR or its crowdwatch-data folder, so the service could not keep its data."
+  echo "Give the folder to that user first:   sudo chown -R $RUNAS \"$DIR\""; exit 1
+fi
 cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=CrowdWatch crowd monitoring (server, standby or witness, see service.conf)
@@ -29,6 +35,8 @@ WorkingDirectory=$DIR
 Environment="JAVA=$JAVA"
 ExecStart=/bin/sh "$DIR/run-service.sh"
 Restart=on-failure
+# Java ends with 143 when systemd stops it (after saving): that is a normal stop
+SuccessExitStatus=143
 RestartSec=10
 TimeoutStopSec=60
 
