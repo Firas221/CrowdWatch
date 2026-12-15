@@ -183,8 +183,8 @@ public class FxApp extends Application {
     private final VBox planBox = new VBox();
     private final VBox proposalBox = new VBox(8), lostBox = new VBox(10), signsBox = new VBox(8);
     private final VBox venueMapBox = new VBox(), mapCard = new VBox(10), evacMapBox = new VBox(6);
-    private javafx.scene.image.Image mapImage;
-    private String mapImageFor;
+    // the venue drawing (see VenueMap), made when first shown
+    private VenueMap mapView;
     private String lostSig;
     private final Label evacState = new Label();
     private final VBox alertList = new VBox();
@@ -1926,151 +1926,16 @@ public class FxApp extends Application {
      * @return the map, or null if the venue has no layout
      */
     private Node venueMap(LinkedList<String[]> rows, double width) {
-        VenueProfile v = m.venue();
-        if (v == null || v.positions.isEmpty() || v.mapWidth <= 0) return null;
-        javafx.scene.layout.Pane pane = new javafx.scene.layout.Pane();
-        pane.setPrefSize(v.mapWidth, v.mapHeight);
-        if (!v.code.equals(mapImageFor)) {
-            byte[] b = v.mapBytes();
-            mapImage = b == null ? null : new javafx.scene.image.Image(new java.io.ByteArrayInputStream(b));
-            mapImageFor = v.code;
-        }
-        if (mapImage != null) {
-            javafx.scene.image.ImageView iv = new javafx.scene.image.ImageView(mapImage);
-            iv.setFitWidth(v.mapWidth);
-            iv.setFitHeight(v.mapHeight);
-            pane.getChildren().add(iv);
-        } else pane.setStyle("-fx-background-color: -cw-tint;");
-        double fs = Math.max(11, v.mapWidth / 95.0);
-        java.util.Map<String, double[]> centre = new java.util.HashMap<>();
-        java.util.Map<String, Integer> unitsAt = new java.util.HashMap<>();
-        for (Unit u : m.unitTree().inOrder())
-            if (u.status != UnitStatus.OFF_DUTY) unitsAt.merge(u.area.id, 1, Integer::sum);
-        for (String[] p : v.positions) {
-            Area a = m.findArea(p[0]);
-            if (a == null) continue;
-            double x = Double.parseDouble(p[1]),
-                    y = Double.parseDouble(p[2]),
-                    w = Double.parseDouble(p[3]),
-                    h = Double.parseDouble(p[4]);
-            centre.put(a.id, new double[] {x + w / 2, y + h / 2});
-            String lv = a.restricted || a.staleSince != null || a.suspect != null ? "GRAY" : a.level.name();
-            Color c = Vivid.color(lv);
-            boolean hot = !a.restricted && a.level.compareTo(CrowdLevel.HIGH) >= 0, exit = v.exits.contains(a.id);
-            String outline = v.shapeOf(a.id);
-            javafx.scene.shape.Shape r;
-            if (outline != null) {
-                javafx.scene.shape.Polygon poly = new javafx.scene.shape.Polygon();
-                for (String n : outline.trim().split("\\s+")) poly.getPoints().add(Double.parseDouble(n));
-                poly.setStrokeLineJoin(javafx.scene.shape.StrokeLineJoin.ROUND);
-                r = poly;
-            } else {
-                javafx.scene.shape.Rectangle rect = new javafx.scene.shape.Rectangle(x, y, w, h);
-                rect.setArcWidth(16);
-                rect.setArcHeight(16);
-                r = rect;
-            }
-            r.setFill(Color.color(c.getRed(), c.getGreen(), c.getBlue(), a.restricted ? 0.12 : hot ? 0.45 : 0.26));
-            r.setStroke(c);
-            r.setStrokeWidth(hot ? 4 : 2);
-            if (exit || a.evacuating) r.getStrokeDashArray().addAll(exit ? 10.0 : 4.0, exit ? 6.0 : 4.0);
-            if (hot) r.setEffect(Vivid.PULSE_RED);
-            javafx.scene.text.Text id = new javafx.scene.text.Text(x + 7, y + fs + 4, a.id);
-            id.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs));
-            id.setFill(Color.WHITE);
-            pane.getChildren().addAll(r, id);
-            if (!a.restricted) {
-                javafx.scene.text.Text pc = new javafx.scene.text.Text(x + 7, y + 2 * fs + 10, a.percent() + "%");
-                pc.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs * 1.25));
-                pc.setFill(c.brighter());
-                pane.getChildren().add(pc);
-            }
-            if (exit) {
-                javafx.scene.text.Text ex = new javafx.scene.text.Text(
-                        x + 7,
-                        y + h - 8,
-                        "EXIT" + (m.exitFlow(a.id) > 0 ? " " + String.format("%,d", m.exitFlow(a.id)) + "/min" : ""));
-                ex.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs));
-                ex.setFill(Color.web("#86EFAC"));
-                pane.getChildren().add(ex);
-            }
-            Integer n = unitsAt.get(a.id);
-            if (n != null) {
-                javafx.scene.shape.Circle badge =
-                        new javafx.scene.shape.Circle(x + w - fs, y + fs, fs * 0.85, Color.web("#2F7CF6"));
-                javafx.scene.text.Text t = new javafx.scene.text.Text(String.valueOf(n));
-                t.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs));
-                t.setFill(Color.WHITE);
-                t.setX(x + w - fs - t.getLayoutBounds().getWidth() / 2);
-                t.setY(y + fs * 1.35);
-                pane.getChildren().addAll(badge, t);
-            }
-            Tooltip.install(
-                    r,
-                    new Tooltip(a.name
-                            + (a.restricted ? " - staff only" : " - " + a.percent() + "% " + a.level)
-                            + (n != null ? " - " + n + " unit(s)" : "")));
-            String aid = a.id;
-            r.setOnMouseClicked(e -> {
-                show("areas");
-                chartArea = aid;
-                areaPick.setValue(aid);
-                refreshChart();
-            });
-            r.setCursor(javafx.scene.Cursor.HAND);
-        }
-        if (rows != null) {
-            java.util.Set<String> drawn = new java.util.HashSet<>();
-            for (String[] row : rows) {
-                if (!drawn.add(row[2])) continue;
-                String[] ids = row[2].replaceAll("[\\[\\]]", "").split(" -> ");
-                if (ids.length < 2) continue;
-                javafx.scene.shape.Polyline line = new javafx.scene.shape.Polyline();
-                for (String s : ids) {
-                    double[] c = centre.get(s.trim());
-                    if (c != null) line.getPoints().addAll(c[0], c[1]);
-                }
-                if (line.getPoints().size() < 4) continue;
-                int people = row[5] == null || !row[5].matches("\\d+") ? 0 : Integer.parseInt(row[5]);
-                Color col = "zone".equals(row[4]) ? Vivid.color("HIGH") : Vivid.color("LOW");
-                line.setStroke(col);
-                line.setStrokeWidth(people > 0 ? Math.max(3, Math.min(14, Math.log(people + 1) * 1.4)) : 2);
-                line.setStrokeLineCap(javafx.scene.shape.StrokeLineCap.ROUND);
-                line.setStrokeLineJoin(javafx.scene.shape.StrokeLineJoin.ROUND);
-                line.setOpacity(0.9);
-                // arrow head at the exit
-                int k = line.getPoints().size();
-                double x2 = line.getPoints().get(k - 2),
-                        y2 = line.getPoints().get(k - 1),
-                        x1 = line.getPoints().get(k - 4),
-                        y1 = line.getPoints().get(k - 3);
-                double ang = Math.atan2(y2 - y1, x2 - x1), s = 18;
-                javafx.scene.shape.Polygon head = new javafx.scene.shape.Polygon(
-                        x2,
-                        y2,
-                        x2 - s * Math.cos(ang - 0.45),
-                        y2 - s * Math.sin(ang - 0.45),
-                        x2 - s * Math.cos(ang + 0.45),
-                        y2 - s * Math.sin(ang + 0.45));
-                head.setFill(col);
-                Tooltip.install(
-                        line,
-                        new Tooltip(row[0] + " -> " + row[1]
-                                + (people > 0
-                                        ? ": " + String.format("%,d", people) + " people"
-                                                + (row[6] != null
-                                                                && row[6].matches("\\d+")
-                                                                && m.evacuationClearMinutesKnown()
-                                                        ? ", out in about " + row[6] + " min"
-                                                        : "")
-                                        : "")));
-                pane.getChildren().addAll(line, head);
-            }
-        }
-        double k = width / v.mapWidth;
-        Group g = new Group(pane);
-        g.getTransforms().add(new javafx.scene.transform.Scale(k, k));
-        return new Group(g);
+        if (mapView == null) mapView = new VenueMap(m, this::openAreaChart);
+        return mapView.draw(rows, width);
+    }
+
+    /** Opens the areas screen with the area's chart (clicking an area on the map). */
+    private void openAreaChart(String areaId) {
+        show("areas");
+        chartArea = areaId;
+        areaPick.setValue(areaId);
+        refreshChart();
     }
 
     /** Unit cards and the chosen unit's history. */

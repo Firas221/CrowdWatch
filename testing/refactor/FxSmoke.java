@@ -94,12 +94,72 @@ public class FxSmoke {
         });
         Thread.sleep(700);
         screens.append(capture(main, out, ++shot, "Incident drawer"));
+        // an evacuation: an officer checks in, then evacuates the zone the SOS screen offers
+        onFx(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".text-field"))
+                if (n instanceof javafx.scene.control.TextField t && "Officer name".equals(t.getPromptText()))
+                    t.setText("Smoke Test");
+            return null;
+        });
+        press(main, "Check in");
+        Thread.sleep(500);
+        nav(main, "SOS and evacuation");
+        Thread.sleep(500);
+        press(main, "Evacuate zone");
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Evacuation"));
+        nav(main, "Overview");
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Overview during evacuation"));
         Files.writeString(out.resolve("screens.txt"), screens.toString());
         System.out.println(errors.get() == 0
                 ? "OK: " + shot + " screens shown without an exception; see " + out
                 : "FAIL: " + errors.get() + " exception(s)");
         System.out.flush();
         Runtime.getRuntime().halt(errors.get() == 0 ? 0 : 1); // the console's own exit asks questions
+    }
+
+    /** Opens a screen from the menu. */
+    static void nav(Stage main, String title) throws Exception {
+        onFx(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".nav-button"))
+                if (((ToggleButton) n).getText().equals(title)) ((ToggleButton) n).fire();
+            return null;
+        });
+    }
+
+    /**
+     * Presses a button without waiting (it may open a dialog), then answers OK to the dialogs it opens. A dialog
+     * that does not close counts as a failure.
+     */
+    static void press(Stage main, String text) throws Exception {
+        Platform.runLater(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".button"))
+                if (n instanceof javafx.scene.control.Button b && text.equals(b.getText()) && b.isVisible()) {
+                    b.fire();
+                    return;
+                }
+            System.out.println("EXCEPTION: no button '" + text + "'");
+            errors.incrementAndGet();
+        });
+        for (int k = 0; k < 10; k++) {
+            Thread.sleep(400);
+            boolean answered = onFx(() -> {
+                for (Window w : new ArrayList<>(Window.getWindows()))
+                    if (w != main && w.isShowing() && w.getScene() != null
+                            && w.getScene().getRoot() instanceof javafx.scene.control.DialogPane d) {
+                        Node ok = d.lookupButton(javafx.scene.control.ButtonType.OK);
+                        if (ok == null) ok = d.lookupButton(javafx.scene.control.ButtonType.YES);
+                        if (ok instanceof javafx.scene.control.Button b) b.fire();
+                        else ((Stage) w).close();
+                        return true;
+                    }
+                return false;
+            });
+            if (!answered && k > 0) return;
+        }
+        System.out.println("EXCEPTION: dialogs kept opening after '" + text + "'");
+        errors.incrementAndGet();
     }
 
     /** What one screen shows, and its picture. */
@@ -126,8 +186,14 @@ public class FxSmoke {
     /** Visible nodes, with their style classes and text; numbers and times are masked (the feed is live). */
     static void dump(Node n, int depth, StringBuilder sb) {
         if (!n.isVisible()) return;
-        String text = n instanceof Labeled l ? l.getText() : n instanceof TextInputControl t ? t.getText() : null;
+        String text = n instanceof Labeled l
+                ? l.getText()
+                : n instanceof TextInputControl t
+                        ? t.getText()
+                        : n instanceof javafx.scene.text.Text t ? t.getText() : null;
         String cls = String.join(".", n.getStyleClass());
+        if (n instanceof javafx.scene.shape.Shape sh && !(n instanceof javafx.scene.text.Text))
+            cls = (cls.isEmpty() ? "" : cls + ".") + "fill-" + sh.getFill() + ".stroke-" + sh.getStroke();
         if (text != null || !cls.isEmpty()) {
             sb.append("  ".repeat(Math.min(depth, 30))).append(n.getClass().getSimpleName());
             if (!cls.isEmpty()) sb.append(" .").append(cls);
