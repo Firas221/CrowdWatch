@@ -29,6 +29,9 @@ public class MonitorCheck {
                 List<String> a = old.scenario(text, new Random(rnd.nextLong()));
                 rnd = new Random(seed * 1000 + v * 100 + round);
                 List<String> b = now.scenario(text, new Random(rnd.nextLong()));
+                long mutants = rnd.nextLong();
+                a.addAll(old.broken(text, new Random(mutants)));
+                b.addAll(now.broken(text, new Random(mutants)));
                 if (System.getenv("DUMP") != null) a.forEach(System.out::println); // what is compared
                 for (int k = 0; k < Math.max(a.size(), b.size()); k++) {
                     compared++;
@@ -147,6 +150,41 @@ public class MonitorCheck {
                 if (!java.lang.reflect.Modifier.isStatic(f.getModifiers()))
                     sb.append(f.getName()).append('=').append(f.get(o)).append(' ');
             return sb.append('}').toString();
+        }
+
+        /**
+         * Venue files with one fault each (a line deleted or doubled, an area ID misspelt): what loading them gives,
+         * the error message (the first check that fails) or the summary.
+         */
+        List<String> broken(String text, Random rnd) throws Exception {
+            List<String> out = new ArrayList<>();
+            String[] lines = text.split("\\n");
+            for (int k = 0; k < 40; k++) {
+                StringBuilder sb = new StringBuilder();
+                int target = rnd.nextInt(lines.length), kind = rnd.nextInt(3);
+                for (int i = 0; i < lines.length; i++) {
+                    String l = lines[i];
+                    if (i == target && kind == 0) continue;
+                    if (i == target && kind == 1) sb.append(l).append('\n');
+                    if (i == target && kind == 2) l = l.replaceFirst("\\b([A-Z]+-?[0-9A-Z]*)\\b(?=[^:]*$)", "$1X");
+                    sb.append(l).append('\n');
+                }
+                Object p;
+                try {
+                    p = call(profile, "parse", sb.toString());
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    out.add("broken " + k + " not parsed: " + e.getCause().getMessage());
+                    continue;
+                }
+                Object m = monitor.getConstructor(clock).newInstance(clock.getField("SYSTEM").get(null));
+                try {
+                    call(m, "loadVenue", p, true);
+                    out.add("broken " + k + " loaded: " + ((String) call(m, "summary")).replaceAll("\\d+ min", "# min"));
+                } catch (java.lang.reflect.InvocationTargetException e) {
+                    out.add("broken " + k + " refused: " + e.getCause());
+                }
+            }
+            return out;
         }
 
         /** Loads a venue, puts random crowds in, and records what the monitor answers. */
