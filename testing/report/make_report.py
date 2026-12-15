@@ -26,11 +26,18 @@ jtotal = sum(junit.values())
 
 # ---- Selenium -------------------------------------------------------------------------------
 sel = []
+name = None   # a test with a description prints its result on the next line
 for line in read("selenium.txt").split("\n"):
-    m = re.match(r"(test_\d+_\w+) \(.*\) \.\.\. (ok|FAIL|ERROR)$", line)
-    if m: sel.append((m.group(1), m.group(2)))
-    if line.endswith("... expected failure"): sel.append(("test_10_known_defect_no_favicon", "expected failure"))
+    m = re.match(r"(test_\d+_\w+) \(", line)
+    if m: name = m.group(1)
+    m = re.search(r"\.\.\. (ok|FAIL|ERROR|expected failure)$", line)
+    if m and name:
+        sel.append((name, m.group(1)))
+        name = None
 sel_ok = sum(1 for s in sel if s[1] == "ok")
+sel_known = sum(1 for s in sel if s[1] == "expected failure")
+sel_stat = f"{sel_ok} + {sel_known}" if sel_known else str(sel_ok)
+sel_label = "Selenium tests passing, plus 1 known defect recorded" if sel_known else "Selenium tests, all passing"
 
 # ---- Fuzzing --------------------------------------------------------------------------------
 def fuzz_rows(text):
@@ -129,7 +136,8 @@ sel_names = {
     "test_07_theme_switch": "Light and dark theme switch",
     "test_08_security_headers": "No framing; strict content security policy",
     "test_09_sign_out_returns_to_login": "Sign out returns to the login page",
-    "test_10_known_defect_no_favicon": "Known defect: /favicon.ico is missing (404)"}
+    "test_10_known_defect_no_favicon": "Known defect: /favicon.ico is missing (404)",
+    "test_10_favicon": "The icon is served: no 404 in the console (F4, fixed)"}
 sel_rows = "".join(f'<tr><td class="num">{n[5:7]}</td><td>{e(sel_names.get(n, n))}</td><td>{status_pill(s)}</td></tr>' for n, s in sel)
 junit_rows = "".join(f'<tr><td><b>{c}</b></td><td class="r">{n}</td><td>{d}</td></tr>' for c, n, d in [
     ("DataStructuresTest", junit["DataStructuresTest"], "AVL tree, min-heap, Dijkstra, circular buffer, queue, linked list, merge sort; parameterized balance check up to 10,000 keys"),
@@ -169,12 +177,12 @@ page = f"""<!DOCTYPE html>
 
 <div class="stats">
   <div class="stat"><div class="n">{jtotal}</div><div class="l">JUnit 5 tests, {jtotal - jfail} passing</div></div>
-  <div class="stat"><div class="n">{sel_ok} + 1</div><div class="l">Selenium tests passing, plus 1 known defect recorded</div></div>
+  <div class="stat"><div class="n">{sel_stat}</div><div class="l">{sel_label}</div></div>
   <div class="stat"><div class="n">{fz_total/1e6:.1f} M</div><div class="l">fuzzing checks against reference code, 4 seeds</div></div>
   <div class="stat"><div class="n">{pb[3]}→{pa[3]}%</div><div class="l">PIT mutants killed, before and after new tests</div></div>
 </div>
 
-<div class="verdict"><strong>Results:</strong> 5 real defects found, the 3 that matter fixed with regression tests. The data structures matched the
+<div class="verdict"><strong>Results:</strong> 5 real defects found, all 5 fixed with regression tests. The data structures matched the
 Java library on every one of {fz_total:,} fuzzing checks. The tests that already existed (189 cases) missed {m_189_missed} of {len(mut)} deliberately removed lines
 and {s_total - s_189_found} of {s_total} seeded bugs; the new JUnit tests closed most of those gaps.</div>
 
@@ -184,8 +192,8 @@ and {s_total - s_189_found} of {s_total} seeded bugs; the new JUnit tests closed
 <tr><td class="num">F1</td><td><b>Thresholds out of order are accepted.</b> With <code>thresholds: 90 50 10</code> an area at 20 % is raised as CRITICAL, which with automation on sends units and reinforcements: one typo floods the control room with false alarms.</td><td>Debugging a fuzzing lead</td><td>{pill("Medium","warn")}</td><td>{pill("Fixed","ok")}</td></tr>
 <tr><td class="num">F2</td><td><b>A bad number in <code>thresholds:</code> is refused without the line number</b> ("For input string: abc"), against the parser's own contract.</td><td>Differential fuzzing</td><td>{pill("Low","open")}</td><td>{pill("Fixed","ok")}</td></tr>
 <tr><td class="num">F3</td><td><b>An impossible time (12:99) in <code>event:</code> or <code>shift:</code> is refused without the line number.</b> The <code>shift:</code> case only showed up when fuzzing again after the first fix.</td><td>Differential fuzzing</td><td>{pill("Low","open")}</td><td>{pill("Fixed","ok")}</td></tr>
-<tr><td class="num">F4</td><td><b>No <code>/favicon.ico</code>:</b> every page load logs a 404 error in the browser console, which hides real script errors among noise.</td><td>Selenium</td><td>{pill("Cosmetic","open")}</td><td>{pill("Open","open")}</td></tr>
-<tr><td class="num">F5</td><td><b>A JSON request body gets "missing number".</b> The API takes form fields (as the guide shows), but the message doesn't say so.</td><td>Exploring the API for Selenium</td><td>{pill("Cosmetic","open")}</td><td>{pill("Open","open")}</td></tr>
+<tr><td class="num">F4</td><td><b>No <code>/favicon.ico</code>:</b> every page load logged a 404 error in the browser console, which hides real script errors among noise. Now an icon is served.</td><td>Selenium</td><td>{pill("Cosmetic","open")}</td><td>{pill("Fixed","ok")}</td></tr>
+<tr><td class="num">F5</td><td><b>A JSON request body gets "missing number".</b> The API takes form fields (as the guide shows), but the message didn't say so. Now refused with 415 and "send form fields".</td><td>Exploring the API for Selenium</td><td>{pill("Cosmetic","open")}</td><td>{pill("Fixed","ok")}</td></tr>
 </table></div>
 
 <h2><span class="k">1 · Unit testing</span>JUnit 5</h2>
@@ -289,7 +297,7 @@ if (p.thresholds[0] &lt;= 0
 <div class="card"><table>
 <tr><th>Technique</th><th>What was done</th><th>Result</th></tr>
 <tr><td><b>Unit testing</b></td><td>JUnit 5, {jtotal} tests</td><td>{pill(f"{jtotal - jfail}/{jtotal} pass", "ok")}</td></tr>
-<tr><td><b>System testing</b></td><td>Selenium on the web console</td><td>{pill(f"{sel_ok} pass + 1 known defect", "ok")}</td></tr>
+<tr><td><b>System testing</b></td><td>Selenium on the web console</td><td>{pill(f"{sel_ok} pass" + (" + 1 known defect" if sel_known else ""), "ok")}</td></tr>
 <tr><td><b>Differential fuzzing</b></td><td>Random inputs against the Java library</td><td>{pill(f"{fz_total/1e6:.1f} M checks, 0 findings", "ok")}</td></tr>
 <tr><td><b>Debugging</b></td><td>jdb, root cause of F1</td><td>{pill("F1–F3 fixed", "ok")}</td></tr>
 <tr><td><b>Mutation testing</b></td><td>PIT + lines removed by hand</td><td>{pill(f"{pb[3]}→{pa[3]}% killed", "ok")}</td></tr>
@@ -304,7 +312,7 @@ if (p.thresholds[0] &lt;= 0
 <li><b>Extend PIT to <code>crowdwatch.core</code></b>, starting with dispatch and evacuation, where a missed bug matters most.</li>
 <li><b>Fuzz the HTTP API and the sensor feeds</b> the same way as the venue parser.</li>
 <li><b>Refactor <code>ApiServer.handle</code> and <code>ApiServer.running</code> next</b>, with the same before/after behaviour check against the HTTP API.</li>
-<li><b>Fix F4 and F5</b>: serve a favicon, and say "send form fields" when a JSON body arrives.</li>
+
 </ul></div>
 
 <h2><span class="k">Reproduce</span>Run it yourself</h2>

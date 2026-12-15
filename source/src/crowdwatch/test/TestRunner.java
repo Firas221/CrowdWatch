@@ -3620,6 +3620,20 @@ public class TestRunner {
                 ksFrames.append(ksPath).append("(error) ");
             }
         }
+        String ksIcon = call(ksC, ksUrl + "/favicon.ico", null);
+        String ksJson = call(
+                ksC,
+                ksUrl + "/api/occupancy",
+                "{\"area\":\"GATE-B\",\"count\":100}",
+                "X-Api-Key",
+                "ctl-secret",
+                "Content-Type",
+                "application/json");
+        check(
+                "Browsers get an icon (no 404 in the console on every page), and a JSON body is refused with a reason that says to send form fields",
+                "icon 200 svg, JSON 415 send form fields",
+                "icon " + ksIcon.substring(0, 3) + (ksIcon.contains("<svg") ? " svg" : "") + ", JSON "
+                        + ksJson.substring(0, 3) + (ksJson.contains("send form fields") ? " send form fields" : ""));
         ksApi.stop();
         check(
                 "Framing: every page and reply tells browsers not to show it inside another site (X-Frame-Options DENY and frame-ancestors 'none'), so the console cannot be overlaid to trick an operator into clicking",

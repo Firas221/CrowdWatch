@@ -137,6 +137,8 @@ public class ApiServer {
     // pages that hold no data and may be loaded without a key
     private static final String[] PUBLIC = {
         "GET /",
+        "GET /favicon.ico",
+        "GET /favicon.svg",
         "GET /console",
         "GET /console.css",
         "GET /console.js",
@@ -642,6 +644,12 @@ public class ApiServer {
                 send(ex, 413, JSON, err("request body larger than " + limit + " bytes"));
                 return null;
             }
+            String contentType = header(ex, "Content-Type");
+            if (contentType != null
+                    && contentType.toLowerCase(java.util.Locale.ROOT).startsWith("application/json")) {
+                send(ex, 415, JSON, err("send form fields (application/x-www-form-urlencoded), not JSON"));
+                return null;
+            }
             AVLTree<String, String> form = params(new String(raw, StandardCharsets.UTF_8));
             formKey = form.search("key");
             // merge the form body into the query parameters
@@ -826,6 +834,7 @@ public class ApiServer {
     private boolean servedPage(Call c) throws IOException {
         switch (c.endpoint) {
             case "GET /", "GET /console" -> send(c.ex, 200, HTML, resource("console.html"));
+            case "GET /favicon.ico", "GET /favicon.svg" -> send(c.ex, 200, "image/svg+xml", resource("favicon.svg"));
             case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
             case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
