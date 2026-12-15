@@ -12,8 +12,6 @@ import crowdwatch.core.VenueProfile;
 
 import static crowdwatch.net.ApiServer.deviceText;
 import static crowdwatch.net.ApiServer.err;
-import static crowdwatch.net.ApiServer.list;
-import static crowdwatch.net.ApiServer.str;
 import static crowdwatch.net.ApiServer.toList;
 
 /**
@@ -32,102 +30,62 @@ final class ApiViews {
 
     /** @return JSON array of areas (busiest first) with level, trend rate and minutes to CRITICAL */
     String areas() {
-        StringBuilder sb = new StringBuilder("[");
+        Json j = new Json().array();
         for (Area a : m.areasByLoad()) {
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":")
-                    .append(str(a.id))
-                    .append(",\"name\":")
-                    .append(str(a.name))
-                    .append(",\"sector\":")
-                    .append(str(a.sector))
-                    .append(",\"type\":")
-                    .append(str(a.type))
-                    .append(",\"occupancy\":")
-                    .append(a.occupancy)
-                    .append(",\"capacity\":")
-                    .append(a.capacity)
-                    .append(",\"percent\":")
-                    .append(a.percent())
-                    .append(",\"level\":")
-                    .append(str(a.level.name()))
-                    .append(",\"ratePerMinute\":")
-                    .append(Math.round(m.ratePerMinute(a)))
-                    .append(",\"minutesToCritical\":")
-                    .append(m.minutesToCritical(a))
-                    .append(",\"restricted\":")
-                    .append(a.restricted)
-                    .append(",\"evacuating\":")
-                    .append(a.evacuating)
-                    .append(",\"stale\":")
-                    .append(a.staleSince != null)
-                    .append(",\"suspect\":")
-                    .append(str(a.suspect))
-                    .append(",\"flowHeld\":")
-                    .append(a.flowHeld)
-                    .append(",\"eventOffset\":")
-                    .append(a.thresholdOffset)
-                    .append(",\"size\":")
-                    .append(Math.round(a.sizeM2))
-                    .append(",\"density\":")
-                    .append(Math.round(a.density() * 10) / 10.0)
-                    .append(",\"densityLevel\":")
-                    .append(str(m.densityLevel(a).name()))
-                    .append(",\"camera\":")
-                    .append(str(m.venue() == null ? null : m.venue().cameraOf(a.id)))
-                    .append(",\"unitsHere\":")
-                    .append(crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id))
-                    .append(",\"unitsWanted\":")
-                    .append(crowdwatch.core.AutoRulesProbe.target(m, a.id))
-                    .append(",\"links\":[");
-            int k = 0;
+            j.object()
+                    .put("id", a.id)
+                    .put("name", a.name)
+                    .put("sector", a.sector)
+                    .put("type", a.type)
+                    .put("occupancy", a.occupancy)
+                    .put("capacity", a.capacity)
+                    .put("percent", a.percent())
+                    .put("level", a.level.name())
+                    .put("ratePerMinute", Math.round(m.ratePerMinute(a)))
+                    .put("minutesToCritical", m.minutesToCritical(a))
+                    .put("restricted", a.restricted)
+                    .put("evacuating", a.evacuating)
+                    .put("stale", a.staleSince != null)
+                    .put("suspect", a.suspect)
+                    .put("flowHeld", a.flowHeld)
+                    .put("eventOffset", a.thresholdOffset)
+                    .put("size", Math.round(a.sizeM2))
+                    .put("density", Math.round(a.density() * 10) / 10.0)
+                    .put("densityLevel", m.densityLevel(a).name())
+                    .put("camera", m.venue() == null ? null : m.venue().cameraOf(a.id))
+                    .put("unitsHere", crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id))
+                    .put("unitsWanted", crowdwatch.core.AutoRulesProbe.target(m, a.id))
+                    .array("links");
             for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id)))
-                sb.append(k++ > 0 ? "," : "").append(str(m.map().name(e.to)));
-            sb.append("]}");
+                j.value(m.map().name(e.to));
+            j.end().end();
         }
-        return sb.append(']').toString();
+        return j.end().toString();
     }
 
     /** @return JSON array of open incidents by priority */
     String incidents() {
-        StringBuilder sb = new StringBuilder("[");
-        for (Incident i : m.openIncidentsByPriority()) {
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":")
-                    .append(i.id)
-                    .append(",\"category\":")
-                    .append(str(i.category.code))
-                    .append(",\"priority\":")
-                    .append(str(i.priority.name()))
-                    .append(",\"area\":")
-                    .append(str(i.area.id))
-                    .append(",\"status\":")
-                    .append(str(i.status.name()))
-                    .append(",\"unit\":")
-                    .append(i.unitId == null ? "null" : str(i.unitId))
-                    .append(",\"minutesOpen\":")
-                    .append(i.minutesOpen(m.now()))
-                    .append(",\"label\":")
-                    .append(str(i.category.label))
-                    .append(",\"reported\":")
-                    .append(str(i.reported.format(HistoryEntry.FORMAT)))
-                    .append(",\"automatic\":")
-                    .append(i.automatic)
-                    .append(",\"review\":")
-                    .append(i.automatic && i.reviewedBy == null)
-                    .append(",\"device\":")
-                    .append(str(deviceText(i)))
-                    .append(",\"acknowledged\":")
-                    .append(i.acknowledged != null || i.status == IncidentStatus.ON_SCENE)
-                    .append(",\"reminders\":")
-                    .append(i.reminders)
-                    .append(",\"lost\":")
-                    .append(i.lostCase())
-                    .append(",\"found\":")
-                    .append(str(i.foundWhere))
-                    .append('}');
-        }
-        return sb.append(']').toString();
+        Json j = new Json().array();
+        for (Incident i : m.openIncidentsByPriority())
+            j.object()
+                    .put("id", i.id)
+                    .put("category", i.category.code)
+                    .put("priority", i.priority.name())
+                    .put("area", i.area.id)
+                    .put("status", i.status.name())
+                    .put("unit", i.unitId)
+                    .put("minutesOpen", i.minutesOpen(m.now()))
+                    .put("label", i.category.label)
+                    .put("reported", i.reported.format(HistoryEntry.FORMAT))
+                    .put("automatic", i.automatic)
+                    .put("review", i.automatic && i.reviewedBy == null)
+                    .put("device", deviceText(i))
+                    .put("acknowledged", i.acknowledged != null || i.status == IncidentStatus.ON_SCENE)
+                    .put("reminders", i.reminders)
+                    .put("lost", i.lostCase())
+                    .put("found", i.foundWhere)
+                    .end();
+        return j.end().toString();
     }
 
     /** @return true if a unit's device has been in contact within the last 30 seconds */
@@ -163,38 +121,79 @@ final class ApiViews {
         String rule = v == null || v.autoCategory == null
                 ? null
                 : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or TREND" : "");
-        return "{\"venue\":" + str(m.venueName()) + ",\"code\":" + str(v == null ? "" : v.code) + ",\"now\":"
-                + str(m.now().toLocalTime().withNano(0).toString())
-                + ",\"people\":" + people + ",\"capacity\":" + cap + ",\"areas\":"
-                + m.areaTree().size()
-                + ",\"levels\":{\"LOW\":" + lv[0] + ",\"MODERATE\":" + lv[1] + ",\"HIGH\":" + lv[2] + ",\"CRITICAL\":"
-                + lv[3] + "}"
-                + ",\"incidents\":{\"open\":" + open + ",\"CRITICAL\":" + pr[0] + ",\"HIGH\":" + pr[1] + ",\"NORMAL\":"
-                + pr[2] + ",\"LOW\":" + pr[3]
-                + ",\"waiting\":" + waiting + ",\"unacknowledged\":" + unack + "}"
-                + ",\"units\":{\"total\":" + m.unitTree().size() + ",\"AVAILABLE\":" + us[0] + ",\"BUSY\":" + us[1]
-                + ",\"OFF_DUTY\":" + us[2] + ",\"UNREACHABLE\":" + us[3] + ",\"online\":" + online + "}"
-                + ",\"review\":" + m.awaitingReview().length + ",\"automation\":" + m.automation() + ",\"autoRule\":"
-                + str(rule)
-                + ",\"officer\":" + str(m.officer()) + ",\"officerStatus\":" + str(m.officerStatus()) + ",\"overdue\":"
-                + (m.officer() == null || m.officerStatus().contains("OVERDUE"))
-                + ",\"evacuation\":" + str(m.evacuationZone()) + ",\"archived\":" + m.archivedCount()
-                + ",\"proposal\":" + proposalJson() + ",\"signs\":" + m.pendingAnnouncements().length + ",\"stale\":"
-                + staleCount()
-                + ",\"lost\":" + missingCount() + ",\"events\":" + list(m.activeEvents()) + ",\"countCheck\":"
-                + countCheckJson()
-                + ",\"drill\":" + server.drill() + ",\"heat\":" + heatJson() + ",\"sites\":"
-                + (server.dataFolder() != null
-                        && java.nio.file.Files.exists(server.dataFolder().resolve("sites.txt"))) + "}";
+        return new Json()
+                .object()
+                .put("venue", m.venueName())
+                .put("code", v == null ? "" : v.code)
+                .put("now", m.now().toLocalTime().withNano(0).toString())
+                .put("people", people)
+                .put("capacity", cap)
+                .put("areas", m.areaTree().size())
+                .object("levels")
+                .put("LOW", lv[0])
+                .put("MODERATE", lv[1])
+                .put("HIGH", lv[2])
+                .put("CRITICAL", lv[3])
+                .end()
+                .object("incidents")
+                .put("open", open)
+                .put("CRITICAL", pr[0])
+                .put("HIGH", pr[1])
+                .put("NORMAL", pr[2])
+                .put("LOW", pr[3])
+                .put("waiting", waiting)
+                .put("unacknowledged", unack)
+                .end()
+                .object("units")
+                .put("total", m.unitTree().size())
+                .put("AVAILABLE", us[0])
+                .put("BUSY", us[1])
+                .put("OFF_DUTY", us[2])
+                .put("UNREACHABLE", us[3])
+                .put("online", online)
+                .end()
+                .put("review", m.awaitingReview().length)
+                .put("automation", m.automation())
+                .put("autoRule", rule)
+                .put("officer", m.officer())
+                .put("officerStatus", m.officerStatus())
+                .put("overdue", m.officer() == null || m.officerStatus().contains("OVERDUE"))
+                .put("evacuation", m.evacuationZone())
+                .put("archived", m.archivedCount())
+                .raw("proposal", proposalJson())
+                .put("signs", m.pendingAnnouncements().length)
+                .put("stale", staleCount())
+                .put("lost", missingCount())
+                .array("events")
+                .values(m.activeEvents())
+                .end()
+                .raw("countCheck", countCheckJson())
+                .put("drill", server.drill())
+                .raw("heat", heatJson())
+                .put(
+                        "sites",
+                        server.dataFolder() != null
+                                && java.nio.file.Files.exists(
+                                        server.dataFolder().resolve("sites.txt")))
+                .end()
+                .toString();
     }
 
     /** @return the weather and heat stress as JSON, or null without a recent reading */
     private String heatJson() {
         double[] w = m.records.weatherNow(m.now());
         if (w == null) return "null";
-        return "{\"temp\":" + Math.round(w[0] * 10) / 10.0 + ",\"humidity\":" + Math.round(w[1]) + ",\"index\":"
-                + Math.round(w[2]) + ",\"band\":" + str(m.records.heatBandNow(m.now())) + ",\"outdoor\":"
-                + list(toList(m.outdoorAreas())) + "}";
+        return new Json()
+                .object()
+                .put("temp", Math.round(w[0] * 10) / 10.0)
+                .put("humidity", Math.round(w[1]))
+                .put("index", Math.round(w[2]))
+                .put("band", m.records.heatBandNow(m.now()))
+                .array("outdoor")
+                .values(toList(m.outdoorAreas()))
+                .end()
+                .end()
+                .toString();
     }
 
     /** @return the count check as JSON {expected, counted, difference, ok}, or null if gates are not counted */
@@ -202,52 +201,47 @@ final class ApiViews {
         long[] c = m.countCheck();
         if (c == null) return "null";
         long allowed = Math.max(50, Math.abs(c[0]) * Math.max(0, m.venue().reconcilePercent) / 100);
-        return "{\"expected\":" + c[0] + ",\"counted\":" + c[1] + ",\"difference\":" + c[2] + ",\"ok\":"
-                + (m.venue().reconcilePercent <= 0 || Math.abs(c[2]) <= allowed) + "}";
+        return new Json()
+                .object()
+                .put("expected", c[0])
+                .put("counted", c[1])
+                .put("difference", c[2])
+                .put("ok", m.venue().reconcilePercent <= 0 || Math.abs(c[2]) <= allowed)
+                .end()
+                .toString();
     }
 
     /** @return JSON array of units with status, current task and whether the device is online */
     String units() {
-        StringBuilder sb = new StringBuilder("[");
+        Json j = new Json().array();
         for (Unit u : m.unitsSorted()) {
-            if (sb.length() > 1) sb.append(',');
             Incident t = m.activeIncident(u.id);
-            sb.append("{\"id\":")
-                    .append(str(u.id))
-                    .append(",\"name\":")
-                    .append(str(u.name))
-                    .append(",\"area\":")
-                    .append(str(u.area.id))
-                    .append(",\"sector\":")
-                    .append(str(u.area.sector))
-                    .append(",\"status\":")
-                    .append(str(u.status.name()))
-                    .append(",\"skills\":")
-                    .append(str(u.skillList()))
-                    .append(",\"online\":")
-                    .append(online(u))
-                    .append(",\"battery\":")
-                    .append(u.battery)
-                    .append(",\"shift\":")
-                    .append(str(u.shift))
-                    .append(",\"staged\":")
-                    .append(str(u.stagedFor))
-                    .append(",\"reinforcing\":")
-                    .append(str(u.reinforcing))
-                    .append(",\"home\":")
-                    .append(str(u.home))
-                    .append(",\"lastContact\":")
-                    .append(u.lastContact == null ? "null" : str(u.lastContact.format(HistoryEntry.FORMAT)))
-                    .append(",\"task\":")
-                    .append(
-                            t == null
-                                    ? "null"
-                                    : "{\"id\":" + t.id + ",\"label\":" + str(t.category.label) + ",\"area\":"
-                                            + str(t.area.id) + ",\"priority\":" + str(t.priority.name())
-                                            + ",\"device\":" + str(deviceText(t)) + "}")
-                    .append('}');
+            j.object()
+                    .put("id", u.id)
+                    .put("name", u.name)
+                    .put("area", u.area.id)
+                    .put("sector", u.area.sector)
+                    .put("status", u.status.name())
+                    .put("skills", u.skillList())
+                    .put("online", online(u))
+                    .put("battery", u.battery)
+                    .put("shift", u.shift)
+                    .put("staged", u.stagedFor)
+                    .put("reinforcing", u.reinforcing)
+                    .put("home", u.home)
+                    .put("lastContact", u.lastContact == null ? null : u.lastContact.format(HistoryEntry.FORMAT));
+            if (t == null) j.raw("task", "null");
+            else
+                j.object("task")
+                        .put("id", t.id)
+                        .put("label", t.category.label)
+                        .put("area", t.area.id)
+                        .put("priority", t.priority.name())
+                        .put("device", deviceText(t))
+                        .end();
+            j.end();
         }
-        return sb.append(']').toString();
+        return j.end().toString();
     }
 
     /** @return one incident with its details, unit route and history; {"ok":false} if it is not in memory */
@@ -262,149 +256,164 @@ final class ApiViews {
                     ? "the unit is there"
                     : r.found() ? r.path + " (" + r.walk + " min)" : "no route - ask the control room";
         }
-        StringBuilder h = new StringBuilder("[");
+        Json j = new Json()
+                .object()
+                .put("ok", true)
+                .put("id", i.id)
+                .put("category", i.category.code)
+                .put("label", i.category.label)
+                .put("priority", i.priority.name())
+                .put("area", i.area.id)
+                .put("areaName", i.area.name)
+                .put("status", i.status.name())
+                .put("unit", i.unitId)
+                .put("reported", i.reported.format(HistoryEntry.FORMAT))
+                .put("details", i.details)
+                .put("contact", i.contact)
+                .put("language", i.language)
+                .put("automatic", i.automatic)
+                .put("reviewedBy", i.reviewedBy)
+                .put("open", i.open())
+                .put("device", deviceText(i))
+                .put("route", route)
+                .put("lost", i.lostCase())
+                .put("foundWhere", i.foundWhere)
+                .put("foundBy", i.foundBy)
+                .array("search")
+                .values(m.searchAreas(i))
+                .end()
+                .put("meeting", m.meetingFor(i.area.id))
+                .array("history");
         for (HistoryEntry e : i.history)
-            h.append(h.length() > 1 ? "," : "")
-                    .append("{\"t\":")
-                    .append(str(e.time.format(HistoryEntry.FORMAT)))
-                    .append(",\"text\":")
-                    .append(str(e.text))
-                    .append('}');
-        return "{\"ok\":true,\"id\":" + i.id + ",\"category\":" + str(i.category.code) + ",\"label\":"
-                + str(i.category.label) + ",\"priority\":" + str(i.priority.name())
-                + ",\"area\":" + str(i.area.id) + ",\"areaName\":" + str(i.area.name) + ",\"status\":"
-                + str(i.status.name()) + ",\"unit\":" + str(i.unitId)
-                + ",\"reported\":" + str(i.reported.format(HistoryEntry.FORMAT)) + ",\"details\":" + str(i.details)
-                + ",\"contact\":" + str(i.contact)
-                + ",\"language\":" + str(i.language) + ",\"automatic\":" + i.automatic + ",\"reviewedBy\":"
-                + str(i.reviewedBy) + ",\"open\":" + i.open()
-                + ",\"device\":" + str(deviceText(i)) + ",\"route\":" + str(route)
-                + ",\"lost\":" + i.lostCase() + ",\"foundWhere\":" + str(i.foundWhere) + ",\"foundBy\":"
-                + str(i.foundBy) + ",\"search\":" + list(m.searchAreas(i))
-                + ",\"meeting\":" + str(m.meetingFor(i.area.id)) + ",\"history\":" + h + "]}";
+            j.object()
+                    .put("t", e.time.format(HistoryEntry.FORMAT))
+                    .put("text", e.text)
+                    .end();
+        return j.end().end().toString();
     }
 
     /** @return the venue's settings, categories, sectors and areas (for forms and the settings view) */
     String venue() {
         VenueProfile v = m.venue();
         int[] t = m.thresholds();
-        StringBuilder cats = new StringBuilder("["),
-                sectors = new StringBuilder("["),
-                ids = new StringBuilder("["),
-                exits = new StringBuilder("[");
+        Json j = new Json()
+                .object()
+                .put("name", v.name)
+                .put("code", v.code)
+                .array("thresholds")
+                .value(t[0])
+                .value(t[1])
+                .value(t[2])
+                .end();
+        if (v.autoCategory == null) j.raw("auto", "null");
+        else
+            j.object("auto")
+                    .put("category", v.autoCategory)
+                    .put("level", v.autoLevel)
+                    .put("trend", v.autoOnTrend)
+                    .end();
+        j.put("supervisionMinutes", v.supervisionMinutes)
+                .put("ackMinutes", v.ackMinutes)
+                .put("archiveMinutes", v.archiveMinutes)
+                .put("gateway", v.gateway != null)
+                .put("automation", m.automation())
+                .array("exits")
+                .values(v.exits)
+                .end()
+                .array("categories");
         for (Category c : m.categoryTree().inOrder())
-            cats.append(cats.length() > 1 ? "," : "")
-                    .append("{\"code\":")
-                    .append(str(c.code))
-                    .append(",\"label\":")
-                    .append(str(c.label))
-                    .append(",\"priority\":")
-                    .append(str(c.priority.name()))
-                    .append(",\"skill\":")
-                    .append(str(c.skill))
-                    .append('}');
-        crowdwatch.ds.LinkedList<String> seen = new crowdwatch.ds.LinkedList<>();
+            j.object()
+                    .put("code", c.code)
+                    .put("label", c.label)
+                    .put("priority", c.priority.name())
+                    .put("skill", c.skill)
+                    .end();
+        crowdwatch.ds.LinkedList<String> sectors = new crowdwatch.ds.LinkedList<>(),
+                ids = new crowdwatch.ds.LinkedList<>();
         for (Area a : m.areaTree().inOrder()) {
-            ids.append(ids.length() > 1 ? "," : "").append(str(a.id));
-            if (!seen.contains(a.sector)) {
-                seen.addLast(a.sector);
-                sectors.append(sectors.length() > 1 ? "," : "").append(str(a.sector));
-            }
+            ids.addLast(a.id);
+            if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
         }
-        for (String e : v.exits) exits.append(exits.length() > 1 ? "," : "").append(str(e));
-        return "{\"name\":" + str(v.name) + ",\"code\":" + str(v.code) + ",\"thresholds\":[" + t[0] + "," + t[1] + ","
-                + t[2] + "]"
-                + ",\"auto\":"
-                + (v.autoCategory == null
-                        ? "null"
-                        : "{\"category\":" + str(v.autoCategory) + ",\"level\":" + str(v.autoLevel) + ",\"trend\":"
-                                + v.autoOnTrend + "}")
-                + ",\"supervisionMinutes\":" + v.supervisionMinutes + ",\"ackMinutes\":" + v.ackMinutes
-                + ",\"archiveMinutes\":" + v.archiveMinutes
-                + ",\"gateway\":" + (v.gateway != null) + ",\"automation\":" + m.automation()
-                + ",\"exits\":" + exits + "],\"categories\":" + cats + "],\"sectors\":" + sectors + "],\"areas\":" + ids
-                + "],\"fireZones\":" + fireZoneList(v)
-                + ",\"rules\":{\"stale\":" + v.staleMinutes + ",\"jump\":" + v.jumpPercent + ",\"onscene\":"
-                + v.onSceneMinutes + ",\"autoclose\":" + v.autoCloseMinutes
-                + ",\"maxwait\":" + v.maxWaitMinutes + ",\"preposition\":" + v.prepositionMinutes + ",\"holdflow\":"
-                + v.holdFlow + ",\"cover\":" + v.coverSectors
-                + ",\"propose\":" + v.proposeMinutes + ",\"signs\":" + v.signs + ",\"reinforceHigh\":" + v.reinforceHigh
-                + ",\"reinforceCritical\":" + v.reinforceCritical
-                + ",\"reinforceHold\":" + v.reinforceHold + ",\"reinforceMax\":" + v.reinforceMax
-                + ",\"reinforceSkills\":" + list(v.reinforceSkills) + ",\"meeting\":" + str(v.meetingPoint)
-                + ",\"lostRadius\":" + v.lostRadius + ",\"lostWiden\":" + v.lostWiden
-                + ",\"events\":" + eventsJson(v) + ",\"shifts\":" + list(v.shiftChanges) + "}}";
-    }
-
-    /** @return names of the venue's fire zones as a JSON array */
-    private static String fireZoneList(VenueProfile v) {
-        StringBuilder sb = new StringBuilder("[");
-        for (String[] z : v.fireZones) sb.append(sb.length() > 1 ? "," : "").append(str(z[0]));
-        return sb.append(']').toString();
-    }
-
-    /** @return the venue's scheduled events as JSON */
-    private static String eventsJson(VenueProfile v) {
-        StringBuilder sb = new StringBuilder("[");
+        j.end()
+                .array("sectors")
+                .values(sectors)
+                .end()
+                .array("areas")
+                .values(ids)
+                .end()
+                .array("fireZones");
+        for (String[] z : v.fireZones) j.value(z[0]);
+        j.end()
+                .object("rules")
+                .put("stale", v.staleMinutes)
+                .put("jump", v.jumpPercent)
+                .put("onscene", v.onSceneMinutes)
+                .put("autoclose", v.autoCloseMinutes)
+                .put("maxwait", v.maxWaitMinutes)
+                .put("preposition", v.prepositionMinutes)
+                .put("holdflow", v.holdFlow)
+                .put("cover", v.coverSectors)
+                .put("propose", v.proposeMinutes)
+                .put("signs", v.signs)
+                .put("reinforceHigh", v.reinforceHigh)
+                .put("reinforceCritical", v.reinforceCritical)
+                .put("reinforceHold", v.reinforceHold)
+                .put("reinforceMax", v.reinforceMax)
+                .array("reinforceSkills")
+                .values(v.reinforceSkills)
+                .end()
+                .put("meeting", v.meetingPoint)
+                .put("lostRadius", v.lostRadius)
+                .put("lostWiden", v.lostWiden)
+                .array("events");
         for (String[] e : v.events)
-            sb.append(sb.length() > 1 ? "," : "")
-                    .append("{\"time\":")
-                    .append(str(e[0]))
-                    .append(",\"minutes\":")
-                    .append(e[1])
-                    .append(",\"zone\":")
-                    .append(str(e[2]))
-                    .append(",\"name\":")
-                    .append(str(e[3]))
-                    .append('}');
-        return sb.append(']').toString();
+            j.object()
+                    .put("time", e[0])
+                    .raw("minutes", e[1])
+                    .put("zone", e[2])
+                    .put("name", e[3])
+                    .end();
+        return j.end().array("shifts").values(v.shiftChanges).end().end().end().toString();
     }
 
     /** @return the sampled readings of one area: seconds ago and people counted */
     String readings(String id) {
         Area a = m.findArea(id);
         if (a == null) return err("unknown area " + id);
-        StringBuilder sb = new StringBuilder(
-                "{\"ok\":true,\"area\":" + str(a.id) + ",\"capacity\":" + a.capacity + ",\"readings\":[");
+        Json j = new Json()
+                .object()
+                .put("ok", true)
+                .put("area", a.id)
+                .put("capacity", a.capacity)
+                .array("readings");
         for (int k = 0; k < a.readings.size(); k++) {
             Reading r = a.readings.get(k);
-            sb.append(k > 0 ? "," : "")
-                    .append("{\"s\":")
-                    .append(java.time.Duration.between(r.time, m.now()).getSeconds())
-                    .append(",\"n\":")
-                    .append(r.occupancy)
-                    .append('}');
+            j.object()
+                    .put("s", java.time.Duration.between(r.time, m.now()).getSeconds())
+                    .put("n", r.occupancy)
+                    .end();
         }
-        return sb.append("]}").toString();
+        return j.end().end().toString();
     }
 
     /** @return the evacuation in progress with its plan, or a preview of the plan for {@code zone} */
     String evacuation(String zone) {
-        StringBuilder sb = new StringBuilder("{\"active\":" + str(m.evacuationZone()) + ",\"zone\":"
-                + str(m.evacuationZone() != null ? m.evacuationZone() : zone) + ",\"rows\":[");
-        int k = 0;
-        for (String[] r : m.evacuationRows(zone)) {
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"from\":")
-                    .append(str(r[0]))
-                    .append(",\"exit\":")
-                    .append(str(r[1]))
-                    .append(",\"path\":")
-                    .append(str(r[2]))
-                    .append(",\"min\":")
-                    .append(str(r[3]))
-                    .append(",\"inZone\":")
-                    .append("zone".equals(r[4]))
-                    .append(",\"people\":")
-                    .append(str(r[5]))
-                    .append(",\"clear\":")
-                    .append(str(r[6]))
-                    .append('}');
-        }
-        return sb.append("],\"clearMinutes\":")
-                .append(clearAfter(zone))
-                .append('}')
-                .toString();
+        Json j = new Json()
+                .object()
+                .put("active", m.evacuationZone())
+                .put("zone", m.evacuationZone() != null ? m.evacuationZone() : zone)
+                .array("rows");
+        for (String[] r : m.evacuationRows(zone))
+            j.object()
+                    .put("from", r[0])
+                    .put("exit", r[1])
+                    .put("path", r[2])
+                    .put("min", r[3])
+                    .put("inZone", "zone".equals(r[4]))
+                    .put("people", r[5])
+                    .put("clear", r[6])
+                    .end();
+        return j.end().put("clearMinutes", clearAfter(zone)).end().toString();
     }
 
     /** @return estimated minutes to clear for the plan just listed (the live one, or the preview worked out by evacuationRows) */
@@ -423,66 +432,44 @@ final class ApiViews {
     String layout() {
         VenueProfile v = m.venue();
         if (v == null || v.positions.isEmpty()) return "{\"map\":false}";
-        StringBuilder sb = new StringBuilder("{\"map\":true,\"image\":")
-                .append(v.mapFile != null && v.mapBytes() != null)
-                .append(",\"w\":")
-                .append(v.mapWidth)
-                .append(",\"h\":")
-                .append(v.mapHeight)
-                .append(",\"scale\":")
-                .append(v.scale)
-                .append(",\"areas\":[");
-        int k = 0;
+        Json j = new Json()
+                .object()
+                .put("map", true)
+                .put("image", v.mapFile != null && v.mapBytes() != null)
+                .put("w", v.mapWidth)
+                .put("h", v.mapHeight)
+                .put("scale", v.scale)
+                .array("areas");
         for (String[] p : v.positions) {
             Area a = m.findArea(p[0]);
             if (a == null) continue;
             String shape = v.shapeOf(a.id);
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"id\":")
-                    .append(str(a.id))
-                    .append(shape == null ? "" : ",\"shape\":[" + shape.trim().replace(' ', ',') + "]")
-                    .append(",\"x\":")
-                    .append(p[1])
-                    .append(",\"y\":")
-                    .append(p[2])
-                    .append(",\"w\":")
-                    .append(p[3])
-                    .append(",\"h\":")
-                    .append(p[4])
-                    .append(",\"level\":")
-                    .append(str(a.level.name()))
-                    .append(",\"pct\":")
-                    .append(a.percent())
-                    .append(",\"restricted\":")
-                    .append(a.restricted)
-                    .append(",\"evacuating\":")
-                    .append(a.evacuating)
-                    .append(",\"exit\":")
-                    .append(v.exits.contains(a.id))
-                    .append(",\"flow\":")
-                    .append(m.exitFlow(a.id))
-                    .append(",\"zone\":")
-                    .append(str(m.fireZoneOf(a.id)))
-                    .append('}');
+            j.object().put("id", a.id);
+            if (shape != null) j.raw("shape", "[" + shape.trim().replace(' ', ',') + "]");
+            j.raw("x", p[1])
+                    .raw("y", p[2])
+                    .raw("w", p[3])
+                    .raw("h", p[4])
+                    .put("level", a.level.name())
+                    .put("pct", a.percent())
+                    .put("restricted", a.restricted)
+                    .put("evacuating", a.evacuating)
+                    .put("exit", v.exits.contains(a.id))
+                    .put("flow", m.exitFlow(a.id))
+                    .put("zone", m.fireZoneOf(a.id))
+                    .end();
         }
-        sb.append("],\"links\":[");
-        k = 0;
-        for (String[] l : v.links) {
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"a\":")
-                    .append(str(l[0].toUpperCase()))
-                    .append(",\"b\":")
-                    .append(str(l[1].toUpperCase()))
-                    .append(",\"capacity\":")
-                    .append(m.linkCapacity(l[0], l[1]))
-                    .append(",\"lift\":")
-                    .append(m.isLift(l[0], l[1]))
-                    .append('}');
-        }
-        sb.append("],\"zones\":[");
-        k = 0;
-        for (String[] z : v.fireZones) sb.append(k++ > 0 ? "," : "").append(str(z[0]));
-        return sb.append("]}").toString();
+        j.end().array("links");
+        for (String[] l : v.links)
+            j.object()
+                    .put("a", l[0].toUpperCase())
+                    .put("b", l[1].toUpperCase())
+                    .put("capacity", m.linkCapacity(l[0], l[1]))
+                    .put("lift", m.isLift(l[0], l[1]))
+                    .end();
+        j.end().array("zones");
+        for (String[] z : v.fireZones) j.value(z[0]);
+        return j.end().end().toString();
     }
 
     /**
@@ -496,87 +483,71 @@ final class ApiViews {
         Unit u = m.findUnit(id);
         if (u == null) return err("unknown unit " + id);
         m.devicePoll(u.id);
-        StringBuilder sb = new StringBuilder("{\"ok\":true,\"id\":")
-                .append(str(u.id))
-                .append(",\"name\":")
-                .append(str(u.name))
-                .append(",\"status\":")
-                .append(str(u.status.name()))
-                .append(",\"area\":")
-                .append(str(u.area.id))
-                .append(",\"task\":");
+        Json j = new Json()
+                .object()
+                .put("ok", true)
+                .put("id", u.id)
+                .put("name", u.name)
+                .put("status", u.status.name())
+                .put("area", u.area.id);
         Incident t = m.activeIncident(u.id);
-        if (t == null) sb.append("null");
+        if (t == null) j.raw("task", "null");
         else {
             CrowdMonitor.Route r = m.responderRoute(u.area.id, t.area.id);
             String way = u.area == t.area
                     ? "you are there"
                     : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
-            sb.append("{\"id\":")
-                    .append(t.id)
-                    .append(",\"category\":")
-                    .append(str(t.category.code))
-                    .append(",\"label\":")
-                    .append(str(t.category.label))
-                    .append(",\"priority\":")
-                    .append(str(t.priority.name()))
-                    .append(",\"status\":")
-                    .append(str(t.status.name()))
-                    .append(",\"area\":")
-                    .append(str(t.area.id))
-                    .append(",\"areaName\":")
-                    .append(str(t.area.name))
-                    .append(",\"details\":")
-                    .append(str(t.details))
-                    .append(",\"acknowledged\":")
-                    .append(t.acknowledged != null)
-                    .append(",\"route\":")
-                    .append(str(way))
-                    .append('}');
+            j.object("task")
+                    .put("id", t.id)
+                    .put("category", t.category.code)
+                    .put("label", t.category.label)
+                    .put("priority", t.priority.name())
+                    .put("status", t.status.name())
+                    .put("area", t.area.id)
+                    .put("areaName", t.area.name)
+                    .put("details", t.details)
+                    .put("acknowledged", t.acknowledged != null)
+                    .put("route", way)
+                    .end();
         }
-        sb.append(",\"messages\":[");
+        j.array("messages");
         for (int k = u.inbox.size() - 1; k >= 0; k--) {
             UnitMessage msg = u.inbox.get(k);
-            if (k < u.inbox.size() - 1) sb.append(',');
-            sb.append("{\"time\":")
-                    .append(str(msg.time.toString()))
-                    .append(",\"kind\":")
-                    .append(str(msg.kind.name()))
-                    .append(",\"incident\":")
-                    .append(msg.incidentId)
-                    .append(",\"text\":")
-                    .append(str(msg.text))
-                    .append('}');
+            j.object()
+                    .put("time", msg.time.toString())
+                    .put("kind", msg.kind.name())
+                    .put("incident", msg.incidentId)
+                    .put("text", msg.text)
+                    .end();
         }
-        sb.append("],\"lookouts\":[");
-        int k = 0;
+        j.end().array("lookouts");
         for (Incident l : m.lostCases()) {
             if (l.foundAt != null) continue;
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"id\":")
-                    .append(l.id)
-                    .append(",\"details\":")
-                    .append(str(l.details))
-                    .append(",\"area\":")
-                    .append(str(l.area.id))
-                    .append(",\"minutes\":")
-                    .append(l.minutesOpen(m.now()))
-                    .append('}');
+            j.object()
+                    .put("id", l.id)
+                    .put("details", l.details)
+                    .put("area", l.area.id)
+                    .put("minutes", l.minutesOpen(m.now()))
+                    .end();
         }
-        if (t != null) sb.append("],\"lostTask\":").append(t.lostCase() && t.foundAt == null);
-        else sb.append("],\"lostTask\":false");
-        return sb.append(",\"evacuation\":")
-                .append(str(m.evacuationZone()))
-                .append('}')
+        return j.end()
+                .put("lostTask", t != null && t.lostCase() && t.foundAt == null)
+                .put("evacuation", m.evacuationZone())
+                .end()
                 .toString();
     }
 
     /** @return the evacuation proposal as JSON, or null */
     private String proposalJson() {
         String[] p = m.proposal();
-        return p == null
-                ? "null"
-                : "{\"zone\":" + str(p[0]) + ",\"reason\":" + str(p[1]) + ",\"time\":" + str(p[2]) + "}";
+        if (p == null) return "null";
+        return new Json()
+                .object()
+                .put("zone", p[0])
+                .put("reason", p[1])
+                .put("time", p[2])
+                .end()
+                .toString();
     }
 
     /** @return number of areas whose sensor data is stale or suspect */
@@ -595,117 +566,88 @@ final class ApiViews {
 
     /** @return open lost-person cases with their search areas and found state */
     String lost() {
-        StringBuilder sb = new StringBuilder("[");
-        for (Incident i : m.lostCases()) {
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":")
-                    .append(i.id)
-                    .append(",\"details\":")
-                    .append(str(i.details))
-                    .append(",\"area\":")
-                    .append(str(i.area.id))
-                    .append(",\"areaName\":")
-                    .append(str(i.area.name))
-                    .append(",\"priority\":")
-                    .append(str(i.priority.name()))
-                    .append(",\"status\":")
-                    .append(str(i.status.name()))
-                    .append(",\"unit\":")
-                    .append(str(i.unitId))
-                    .append(",\"minutes\":")
-                    .append(i.minutesOpen(m.now()))
-                    .append(",\"reported\":")
-                    .append(str(i.reported.format(HistoryEntry.FORMAT)))
-                    .append(",\"contact\":")
-                    .append(str(i.contact))
-                    .append(",\"language\":")
-                    .append(str(i.language))
-                    .append(",\"found\":")
-                    .append(i.foundAt != null)
-                    .append(",\"foundWhere\":")
-                    .append(str(i.foundWhere))
-                    .append(",\"foundBy\":")
-                    .append(str(i.foundBy))
-                    .append(",\"search\":")
-                    .append(list(m.searchAreas(i)))
-                    .append(",\"radius\":")
-                    .append(i.searchMinutes)
-                    .append(",\"meeting\":")
-                    .append(str(m.meetingFor(i.area.id)))
-                    .append('}');
-        }
-        return sb.append(']').toString();
+        Json j = new Json().array();
+        for (Incident i : m.lostCases())
+            j.object()
+                    .put("id", i.id)
+                    .put("details", i.details)
+                    .put("area", i.area.id)
+                    .put("areaName", i.area.name)
+                    .put("priority", i.priority.name())
+                    .put("status", i.status.name())
+                    .put("unit", i.unitId)
+                    .put("minutes", i.minutesOpen(m.now()))
+                    .put("reported", i.reported.format(HistoryEntry.FORMAT))
+                    .put("contact", i.contact)
+                    .put("language", i.language)
+                    .put("found", i.foundAt != null)
+                    .put("foundWhere", i.foundWhere)
+                    .put("foundBy", i.foundBy)
+                    .array("search")
+                    .values(m.searchAreas(i))
+                    .end()
+                    .put("radius", i.searchMinutes)
+                    .put("meeting", m.meetingFor(i.area.id))
+                    .end();
+        return j.end().toString();
     }
 
     /** @return public messages: drafts awaiting a decision first, then the latest decided ones */
     String announcements() {
-        StringBuilder sb = new StringBuilder("[");
+        Json j = new Json().array();
         int k = 0;
         for (crowdwatch.core.AutoRules.Announcement a : m.announcements()) {
             if (k++ == 30) break;
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":")
-                    .append(a.id)
-                    .append(",\"time\":")
-                    .append(str(a.time.format(HistoryEntry.FORMAT)))
-                    .append(",\"ref\":")
-                    .append(str(a.ref))
-                    .append(",\"text\":")
-                    .append(str(a.text))
-                    .append(",\"status\":")
-                    .append(str(a.status))
-                    .append(",\"by\":")
-                    .append(str(a.decidedBy))
-                    .append('}');
+            j.object()
+                    .put("id", a.id)
+                    .put("time", a.time.format(HistoryEntry.FORMAT))
+                    .put("ref", a.ref)
+                    .put("text", a.text)
+                    .put("status", a.status)
+                    .put("by", a.decidedBy)
+                    .end();
         }
-        return sb.append(']').toString();
+        return j.end().toString();
     }
 
     /** @return JSON for the control room: automation, officer, incidents awaiting review, evacuation and its plan */
     String status() {
-        StringBuilder sb = new StringBuilder("{\"automation\":")
-                .append(m.automation())
-                .append(",\"officer\":")
-                .append(str(m.officerStatus()))
-                .append(",\"overdue\":")
-                .append(m.officerStatus().contains("OVERDUE") || m.officer() == null)
-                .append(",\"review\":[");
-        Incident[] rv = m.awaitingReview();
-        for (int k = 0; k < rv.length; k++)
-            sb.append(k > 0 ? "," : "")
-                    .append("{\"id\":")
-                    .append(rv[k].id)
-                    .append(",\"area\":")
-                    .append(str(rv[k].area.id))
-                    .append(",\"details\":")
-                    .append(str(rv[k].details))
-                    .append(",\"unit\":")
-                    .append(rv[k].unitId == null ? "null" : str(rv[k].unitId))
-                    .append('}');
-        sb.append("],\"evacuation\":").append(str(m.evacuationZone())).append(",\"plan\":[");
-        int k = 0;
-        for (String line : m.evacuationPlan()) sb.append(k++ > 0 ? "," : "").append(str(line));
-        return sb.append("]}").toString();
+        Json j = new Json()
+                .object()
+                .put("automation", m.automation())
+                .put("officer", m.officerStatus())
+                .put("overdue", m.officerStatus().contains("OVERDUE") || m.officer() == null)
+                .array("review");
+        for (Incident i : m.awaitingReview())
+            j.object()
+                    .put("id", i.id)
+                    .put("area", i.area.id)
+                    .put("details", i.details)
+                    .put("unit", i.unitId)
+                    .end();
+        return j.end()
+                .put("evacuation", m.evacuationZone())
+                .array("plan")
+                .values(m.evacuationPlan())
+                .end()
+                .end()
+                .toString();
     }
 
     /** @return JSON array of the 50 newest alerts */
     String alerts() {
-        StringBuilder sb = new StringBuilder("[");
+        Json j = new Json().array();
         int n = 0;
         for (Alert a : m.alerts()) {
             if (n++ == 50) break;
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"time\":")
-                    .append(str(a.time.toString()))
-                    .append(",\"kind\":")
-                    .append(str(a.kind.name()))
-                    .append(",\"ref\":")
-                    .append(str(a.ref))
-                    .append(",\"text\":")
-                    .append(str(a.text))
-                    .append('}');
+            j.object()
+                    .put("time", a.time.toString())
+                    .put("kind", a.kind.name())
+                    .put("ref", a.ref)
+                    .put("text", a.text)
+                    .end();
         }
-        return sb.append(']').toString();
+        return j.end().toString();
     }
 
     /**
@@ -714,13 +656,14 @@ final class ApiViews {
      */
     String route(AVLTree<String, String> q) {
         CrowdMonitor.Route r = m.route(q.search("from"), q.search("to"), !"0".equals(q.search("avoid")));
-        StringBuilder sb = new StringBuilder("{\"found\":")
-                .append(r.found())
-                .append(",\"walkMinutes\":")
-                .append(r.found() ? r.walk : -1)
-                .append(",\"path\":[");
-        int i = 0;
-        for (String s : r.path) sb.append(i++ > 0 ? "," : "").append(str(s));
-        return sb.append("]}").toString();
+        return new Json()
+                .object()
+                .put("found", r.found())
+                .put("walkMinutes", r.found() ? r.walk : -1)
+                .array("path")
+                .values(r.path)
+                .end()
+                .end()
+                .toString();
     }
 }
