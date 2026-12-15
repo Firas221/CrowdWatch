@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")"
 ROOT=..
 CP="$ROOT/source/lib/*:$ROOT/program/lib/javafx/linux/*"
-./run-junit.sh > /dev/null || { echo "JUnit failed: run ./run-junit.sh to see why"; exit 1; }
+./run-junit.sh --details=none > build/junit-output.txt 2>&1 || { grep -v "^Picked up" build/junit-output.txt | tail -60; echo "JUnit failed (above; whole output in testing/build/junit-output.txt)"; exit 1; }
 rm -rf build/coverage build/jacoco.exec build/coverage-classes
 AGENT="-javaagent:lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=build/jacoco.exec,append=true"
 # the main suite runs from program/, as build.sh runs it (it reads ../examples)

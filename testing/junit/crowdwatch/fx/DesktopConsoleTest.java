@@ -256,13 +256,20 @@ class DesktopConsoleTest {
         fail("timed out waiting for: " + what);
     }
 
-    /** Waits for a button to be on the main window; if it never comes, says what the window shows instead. */
-    private static void waitForButton(String text, java.util.function.Supplier<String> state) throws Exception {
+    /**
+     * Waits for a button to be on the main window; if it never comes, says what the window shows instead. Needed
+     * because the console rebuilds the incident panel every few seconds, and the buttons inside its scroll pane
+     * only become part of the scene once the next layout pass has run: a lookup made just after a rebuild finds the
+     * panel's heading but not yet its buttons. Firing a button from just before a rebuild is fine: its action
+     * works on the incident number, not on the old panel.
+     */
+    private static Button waitForButton(String text, java.util.function.Supplier<String> state) throws Exception {
         for (int k = 0; k < 200; k++) {
-            if (fx(() -> findButton(root(), text) != null)) return;
+            Button b = fx(() -> findButton(root(), text));
+            if (b != null) return b;
             Thread.sleep(50);
         }
-        fail("no button " + text + "; the window shows " + texts() + "; state: " + fx(state::get));
+        return fail("no button " + text + "; the window shows " + texts() + "; state: " + fx(state::get));
     }
 
     private static Parent root() {
@@ -275,16 +282,11 @@ class DesktopConsoleTest {
         return null;
     }
 
-    private static Button button(Parent in, String text) {
-        Button b = findButton(in, text);
-        if (b == null) throw new AssertionError("no button " + text);
-        return b;
-    }
-
     /** Presses a button on the main window, then lets the refreshes it queued run. */
     private static void press(String text) throws Exception {
+        Button b = waitForButton(text, () -> "");
         fx(() -> {
-            button(root(), text).fire();
+            b.fire();
             return null;
         });
         fx(() -> null);
@@ -413,7 +415,7 @@ class DesktopConsoleTest {
 
     private static void answer(String text, Consumer<DialogPane> act) throws Exception {
         // not waited for: the press only returns once the dialog is closed
-        Button b = fx(() -> button(root(), text));
+        Button b = waitForButton(text, () -> "");
         Platform.runLater(b::fire);
         DialogPane d = null;
         for (int k = 0; k < 200 && d == null; k++) {
