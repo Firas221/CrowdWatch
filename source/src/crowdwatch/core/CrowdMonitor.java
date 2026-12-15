@@ -58,10 +58,8 @@ public final class CrowdMonitor {
     private final Clock clock;
     // the loaded venue
     private VenueProfile venue;
-    // MODERATE / HIGH / CRITICAL start percentages, copied from the venue
-    private int[] thresholds = {50, 75, 90};
-    // people per m2 for MODERATE, HIGH, CRITICAL (areas with a size)
-    private double[] density = {2.0, 4.0, 5.0};
+    // occupancy thresholds and density limits, and how a count becomes a level
+    private final CrowdLevels levels = new CrowdLevels();
     // area ID -> area
     private final AVLTree<String, Area> areas = new AVLTree<>();
     // unit ID -> unit
@@ -70,35 +68,25 @@ public final class CrowdMonitor {
     private final AVLTree<Integer, Incident> incidents = new AVLTree<>();
     // category code -> category
     private final AVLTree<String, Category> categories = new AVLTree<>();
-    // areas and walking links
-    private final Graph map = new Graph();
-    // waiting incidents, one queue per priority, indexed by Priority.ordinal()
-    private final Queue<Incident>[] queues = newQueues();
+    // the walking map: areas and links, cached distances, routes
+    private final Routing routing = new Routing(areas);
     // the newest MAX_ALERTS alerts, newest first
-    private final LinkedList<Alert> alerts = new LinkedList<>();
-    private long alertNumber;
+    private final AlertLog alerts = new AlertLog();
     // registered output hooks
     private final LinkedList<MonitorListener> listeners = new LinkedList<>();
     // readers share it, writers hold it alone
     private final ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
     private final Hold readHold = new Hold(rw.readLock()), writeHold = new Hold(rw.writeLock());
-    // area ID -> Dijkstra result from that area; cleared when areas or links change; readers fill it under its own lock
-    private final AVLTree<String, Graph.Paths> distanceCache = new AVLTree<>();
     // delivers listener calls on its own thread, outside this monitor's lock
     private final EventDispatcher events = new EventDispatcher();
     // true while an onChange delivery is queued, so a burst of changes is delivered once
     private boolean changePending;
-    // distance cache statistics (shown in the GUI and checked by the tests)
-    private int cacheHits, cacheMisses;
-    // number given to the next reported incident
-    private int nextIncidentId = 1001;
     // built-in SOS category: CRITICAL, any unit may respond
     private final Category sos = new Category(SOS_CODE, "SOS - person in danger", Priority.CRITICAL, null, false);
     // automatic dispatch on crowd levels (the officer can switch it off)
     private boolean automation = true;
     // security officer: last name checked in, time of the check-in, time of the last SUPERVISION alert
-    private String officer;
-    private LocalDateTime officerCheckIn, supervisionAlerted;
+    private final Supervision supervision = new Supervision();
     // layout: "A|B" (IDs in order) -> {people per minute the link can carry (0 = no limit), 1 if it is a lift}
     private final AVLTree<String, int[]> linkInfo = new AVLTree<>();
     // layout: exit area -> people per minute it lets out
@@ -111,10 +99,10 @@ public final class CrowdMonitor {
     private final Evacuation evacuation = new Evacuation(this, linkInfo, exitFlow);
     // delivery channels for unit messages (radio gateway, console relay), and stand-by
     private final UnitDelivery delivery = new UnitDelivery(this, events);
-    // resolved incidents taken out of memory, waiting to be written to the archive table by the next save
-    private LinkedList<Incident> pendingArchive = new LinkedList<>();
-    // incidents archived since the venue was created
-    private int archivedCount;
+    // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
+    private final ArchiveQueue archive = new ArchiveQueue();
+    // incidents from report to close: numbers, queues, units, escalation
+    private final Dispatch dispatch = new Dispatch(this);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
     final AutoRules rules = new AutoRules(this);
     // when the database last saved this monitor, and the newest backup folder (set by Database)
@@ -163,14 +151,6 @@ public final class CrowdMonitor {
         return writeHold;
     }
 
-    /** Creates one empty queue for each priority level. */
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    private static Queue<Incident>[] newQueues() {
-        Queue<Incident>[] q = (Queue<Incident>[]) new Queue[Priority.values().length];
-        for (int i = 0; i < q.length; i++) q[i] = new Queue<>();
-        return q;
-    }
-
     /** @return the current time from the clock */
     public LocalDateTime now() {
         return clock.now();
@@ -185,12 +165,12 @@ public final class CrowdMonitor {
     }
     /** @return the three level thresholds in percent (MODERATE, HIGH, CRITICAL) */
     public int[] thresholds() {
-        return thresholds;
+        return levels.thresholds();
     }
 
     /** @return people per square metre at which an area with a known size becomes MODERATE, HIGH and CRITICAL */
     public double[] densityThresholds() {
-        return density;
+        return levels.density();
     }
     /** Direct access to the area tree. Hold the monitor's lock while using it. */
     public AVLTree<String, Area> areaTree() {
@@ -210,31 +190,31 @@ public final class CrowdMonitor {
     }
     /** Direct access to the area graph. Hold the monitor's lock while using it. */
     public Graph map() {
-        return map;
+        return routing.graph();
     }
     /** @return the waiting queue for one priority level */
     public Queue<Incident> queue(Priority p) {
-        return queues[p.ordinal()];
+        return dispatch.queue(p);
     }
     /** @return the newest alerts (at most {@link #MAX_ALERTS}), newest first */
     public LinkedList<Alert> alerts() {
-        return alerts;
+        return alerts.list();
     }
     /** @return the number the next incident will get */
     public int nextIncidentId() {
-        return nextIncidentId;
+        return dispatch.nextIncidentId();
     }
     /** Sets the next incident number (used when loading from the database). */
     public void setNextIncidentId(int id) {
-        nextIncidentId = id;
+        dispatch.setNextIncidentId(id);
     }
     /** @return how many distance lookups were answered from the cache */
     public int cacheHits() {
-        return cacheHits;
+        return routing.cacheHits();
     }
     /** @return how many distance lookups needed a new Dijkstra run */
     public int cacheMisses() {
-        return cacheMisses;
+        return routing.cacheMisses();
     }
 
     /**
@@ -249,17 +229,7 @@ public final class CrowdMonitor {
      */
     public Graph.Paths distancesFrom(String areaId) {
         try (Hold lockHeld = read()) {
-            synchronized (distanceCache) {
-                Graph.Paths p = distanceCache.search(areaId);
-                if (p != null) {
-                    cacheHits++;
-                    return p;
-                }
-                cacheMisses++;
-                p = map.shortestPaths(areaId);
-                distanceCache.insert(areaId, p);
-                return p;
-            }
+            return routing.distancesFrom(areaId);
         }
     }
 
@@ -296,8 +266,7 @@ public final class CrowdMonitor {
 
     /** Adds a loaded alert at the back of the list; new alerts are numbered after the highest loaded one. */
     public void restoreAlert(Alert a) {
-        alerts.addLast(a);
-        alertNumber = Math.max(alertNumber, a.number);
+        alerts.restore(a);
     }
 
     /**
@@ -307,9 +276,7 @@ public final class CrowdMonitor {
      * monitor's lock, so a slow listener cannot hold up the monitor.
      */
     void alert(AlertKind kind, String ref, String text) {
-        Alert a = new Alert(++alertNumber, now(), kind, ref, text);
-        alerts.addFirst(a);
-        if (alerts.size() > MAX_ALERTS) alerts.removeLast();
+        Alert a = alerts.add(now(), kind, ref, text);
         if (listeners.isEmpty()) return;
         MonitorListener[] ls = listeners.toArray(new MonitorListener[0]);
         events.post(() -> {
@@ -362,21 +329,16 @@ public final class CrowdMonitor {
     /** Forgets the previous venue: areas, units, incidents, alerts, queues, evacuation, gate counts, automation. */
     private void reset(VenueProfile p) {
         venue = p;
-        thresholds = p.thresholds.clone();
-        distanceCache.clear();
+        levels.setThresholds(p.thresholds);
         areas.clear();
         units.clear();
         incidents.clear();
         categories.clear();
-        map.clear();
+        routing.clear();
         alerts.clear();
-        for (Queue<Incident> q : queues) q.clear();
-        nextIncidentId = 1001;
-        archivedCount = 0;
-        pendingArchive = new LinkedList<>();
-        officer = null;
-        officerCheckIn = null;
-        supervisionAlerted = null;
+        dispatch.reset();
+        archive.reset();
+        supervision.reset();
         evacuation.reset();
         rules.reset();
         records.reset();
@@ -389,7 +351,7 @@ public final class CrowdMonitor {
             boolean restricted = a.length > 5 && a[5].equalsIgnoreCase("restricted");
             addArea(a[0], a[1], a[2], a[3], Integer.parseInt(a[4]), restricted);
         }
-        density = p.density.clone();
+        levels.setDensity(p.density);
         for (String[] sz : p.sizes) {
             Area a = findArea(sz[0]);
             if (a == null) throw new IllegalArgumentException("size: unknown area " + sz[0]);
@@ -469,8 +431,7 @@ public final class CrowdMonitor {
                     capacity,
                     restricted);
             areas.insert(a.id, a);
-            map.addNode(a.id);
-            distanceCache.clear();
+            routing.addArea(a.id);
             return a;
         }
     }
@@ -482,8 +443,7 @@ public final class CrowdMonitor {
      */
     public boolean connect(String a, String b, int walkMinutes) {
         try (Hold lockHeld = write()) {
-            distanceCache.clear();
-            return map.connect(norm(a), norm(b), walkMinutes);
+            return routing.connect(norm(a), norm(b), walkMinutes);
         }
     }
 
@@ -807,17 +767,7 @@ public final class CrowdMonitor {
      * Rising is immediate.
      */
     private CrowdLevel levelWithHysteresis(Area a) {
-        // during a scheduled event the area's thresholds are lower: the same as a higher percentage
-        int pct = a.percent() + a.thresholdOffset;
-        CrowdLevel byDensity = densityLevel(a);
-        CrowdLevel next = levelFor(pct);
-        if (byDensity.compareTo(next) > 0) next = byDensity; // the more dangerous of the two
-        if (next.compareTo(a.level) >= 0 || a.level == CrowdLevel.LOW) return next;
-        int threshold = thresholds[a.level.ordinal() - 1]; // MODERATE -> thresholds[0], HIGH -> [1], CRITICAL -> [2]
-        boolean holdByPercent = pct > threshold - HYSTERESIS_PERCENT;
-        // with a size, the level also holds while the density is within 5 % of the current level's density
-        boolean holdByDensity = a.sizeM2 > 0 && a.density() > density[a.level.ordinal() - 1] * 0.95;
-        return holdByPercent || holdByDensity ? a.level : next;
+        return levels.next(a, HYSTERESIS_PERCENT);
     }
 
     /**
@@ -827,12 +777,7 @@ public final class CrowdMonitor {
      */
     public CrowdLevel densityLevel(Area a) {
         try (Hold lockHeld = read()) {
-            double d = a.density();
-            if (a.sizeM2 <= 0) return CrowdLevel.LOW;
-            if (d >= density[2]) return CrowdLevel.CRITICAL;
-            if (d >= density[1]) return CrowdLevel.HIGH;
-            if (d >= density[0]) return CrowdLevel.MODERATE;
-            return CrowdLevel.LOW;
+            return levels.forDensity(a);
         }
     }
 
@@ -842,10 +787,7 @@ public final class CrowdMonitor {
      */
     public CrowdLevel levelFor(int percent) {
         try (Hold lockHeld = read()) {
-            if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;
-            if (percent >= thresholds[1]) return CrowdLevel.HIGH;
-            if (percent >= thresholds[0]) return CrowdLevel.MODERATE;
-            return CrowdLevel.LOW;
+            return levels.forPercent(percent);
         }
     }
 
@@ -893,7 +835,7 @@ public final class CrowdMonitor {
      */
     public int minutesToCritical(Area a) {
         try (Hold lockHeld = read()) {
-            return a.minutesTo(thresholds[2] - a.thresholdOffset, ratePerMinute(a));
+            return a.minutesTo(levels.criticalPercent(a), ratePerMinute(a));
         }
     }
 
@@ -1023,8 +965,7 @@ public final class CrowdMonitor {
 
     /** @return true if two areas have a direct walking link */
     private boolean linked(String a, String b) {
-        for (Graph.Edge e : map.neighbours(map.indexOf(a))) if (map.name(e.to).equals(b)) return true;
-        return false;
+        return routing.linked(a, b);
     }
 
     /** @return the people counted in all areas now */
@@ -1057,7 +998,7 @@ public final class CrowdMonitor {
             alert(
                     AlertKind.SENSOR,
                     "count",
-                    "Count check reset by " + officer + " at " + gates.baseline + " people on site");
+                    "Count check reset by " + supervision.officer() + " at " + gates.baseline + " people on site");
             changed();
             return Result.ok("Count check reset: " + gates.baseline + " people on site is the new starting point.");
         }
@@ -1176,21 +1117,7 @@ public final class CrowdMonitor {
      * unit that pressed SOS, or the one that just failed to answer).
      */
     Unit bestUnit(Area area, String skill, String language, Unit exclude) {
-        Graph.Paths p = distancesFrom(area.id);
-        Unit best = null;
-        long bestScore = Long.MAX_VALUE;
-        for (Unit u : units.inOrder()) {
-            if (u == exclude || u.status != UnitStatus.AVAILABLE || !u.has(skill)) continue;
-            int d = p.distanceTo(u.area.id);
-            if (d >= Graph.INF) continue;
-            // the language penalty (5) is half a minute, so a nearer unit always wins
-            long score = d * 10L + (language != null && !u.has(language) ? 5 : 0);
-            if (score < bestScore) {
-                bestScore = score;
-                best = u;
-            }
-        }
-        return best;
+        return dispatch.bestUnit(area, skill, language, exclude);
     }
 
     /**
@@ -1229,18 +1156,7 @@ public final class CrowdMonitor {
 
     /** Creates an incident, gives it the next number and stores it in the incident tree. */
     Incident create(Category c, Area a, String details, String contact, String lang) {
-        Incident i = new Incident(
-                nextIncidentId++,
-                c,
-                c.priority,
-                a,
-                details == null ? "" : details.trim(),
-                contact == null ? "" : contact.trim(),
-                lang,
-                now());
-        i.history.addLast(new HistoryEntry(now(), c.label + " reported at " + a.id + " (" + c.priority + ")"));
-        incidents.insert(i.id, i);
-        return i;
+        return dispatch.create(c, a, details, contact, lang);
     }
 
     /**
@@ -1249,40 +1165,12 @@ public final class CrowdMonitor {
      * @return the end of the result sentence: " and assigned to U at AREA." or ". No suitable unit is free, ..."
      */
     String dispatchNew(Incident i) {
-        Unit u = bestUnit(i.area, i.category.skill, i.language);
-        if (u != null) {
-            assign(i, u);
-            return " and assigned to " + u.id + " at " + u.area.id + ".";
-        }
-        queue(i.priority).enqueue(i);
-        i.history.addLast(new HistoryEntry(now(), "No suitable unit free: queued at " + i.priority));
-        alert(
-                AlertKind.NO_UNIT,
-                i.toString(),
-                i + " " + i.category.label + " at " + i.area.id + " waiting (" + i.priority + " queue, position "
-                        + queue(i.priority).size() + ")");
-        return ". No suitable unit is free, so it waits in the " + i.priority + " queue (position "
-                + queue(i.priority).size() + ").";
+        return dispatch.dispatchNew(i);
     }
 
     /** Links an incident and a unit: the incident becomes ASSIGNED and the unit BUSY. */
     void assign(Incident i, Unit u) {
-        u.stagedFor = null;
-        if (u.reinforcing != null && !u.reinforcing.equals(i.area.id)) {
-            u.reinforcing = null;
-            u.home = null;
-        } // it leaves for another task
-        i.status = IncidentStatus.ASSIGNED;
-        i.unitId = u.id;
-        u.status = UnitStatus.BUSY;
-        i.history.addLast(new HistoryEntry(now(), "Assigned to " + u.id));
-        u.history.addLast(new HistoryEntry(now(), "Assigned " + i + " " + i.category.label + " at " + i.area.id));
-        i.notified = now();
-        i.acknowledged = null;
-        i.reminders = 0;
-        notifyUnit(u, i.category == sos ? MessageKind.SOS : MessageKind.TASK, i, taskText(i, u));
-        i.history.addLast(new HistoryEntry(
-                now(), "Task sent to " + u.id + "'s device" + (delivery.hasChannels() ? " and radio" : "")));
+        dispatch.assign(i, u);
     }
 
     /**
@@ -1290,14 +1178,12 @@ public final class CrowdMonitor {
      * place, walking route from where the unit is, and details.
      */
     String taskText(Incident i, Unit u) {
-        Route r = route(u.area.id, i.area.id, false, false);
-        String way = u.area == i.area
-                ? "you are there"
-                : r.found() ? r.path + " (" + r.walk + " min)" : "no public route, ask the control room";
-        return (i.category == sos ? "SOS " : "TASK ") + i + " " + i.priority + ": " + i.category.label + " at "
-                + i.area.id + " (" + i.area.name + "). Route: " + way + "."
-                + (i.details.isEmpty() ? "" : " Details: " + i.details + ".")
-                + " Acknowledge on your device or by radio.";
+        return dispatch.taskText(i, u);
+    }
+
+    /** @return true if a radio gateway or other delivery channel is connected */
+    boolean hasChannels() {
+        return delivery.hasChannels();
     }
 
     /**
@@ -1363,39 +1249,7 @@ public final class CrowdMonitor {
      * @return the freed unit, or null if the incident had none
      */
     Unit release(Incident i, String why) {
-        if (i.unitId == null) return null;
-        Unit u = findUnit(i.unitId);
-        if (u != null) {
-            u.status = UnitStatus.AVAILABLE;
-            if (u.offAfterTask) { // the shift ended during the task
-                u.offAfterTask = false;
-                u.shiftOff = true;
-                u.status = UnitStatus.OFF_DUTY;
-                u.history.addLast(new HistoryEntry(now(), "Shift over: OFF_DUTY after " + i));
-            }
-            u.history.addLast(new HistoryEntry(now(), why + " (" + i + ")"));
-            boolean done = why.equals("Resolved");
-            notifyUnit(
-                    u,
-                    done ? MessageKind.RELEASED : MessageKind.CANCELLED,
-                    i,
-                    done
-                            ? i + " closed. You are free for the next task."
-                            : "STAND DOWN from " + i + ": " + why + ". Wait for your next task.");
-        }
-        return u;
-    }
-
-    /**
-     * Moves an incident's unit to the incident area, because that is where it now is.
-     * Without this, the unit would still be treated as standing at its old area, and later
-     * "nearest unit" decisions would use wrong walking times.
-     */
-    private void arrive(Incident i) {
-        Unit u = i.unitId == null ? null : findUnit(i.unitId);
-        if (u == null || u.area == i.area) return;
-        u.history.addLast(new HistoryEntry(now(), "Arrived at " + i.area.id + " from " + u.area.id + " for " + i));
-        u.area = i.area;
+        return dispatch.release(i, why);
     }
 
     /**
@@ -1404,19 +1258,9 @@ public final class CrowdMonitor {
      */
     public Result confirmOnScene(int id) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return Result.fail("No incident I" + id + ".");
-            if (i.status != IncidentStatus.ASSIGNED)
-                return Result.fail(i + " is " + i.status + "; only an ASSIGNED incident can be marked on scene.");
-            i.status = IncidentStatus.ON_SCENE;
-            i.onScene = now();
-            i.history.addLast(new HistoryEntry(now(), i.unitId + " on scene"));
-            if (i.acknowledged == null) i.acknowledged = now();
-            Unit su = findUnit(i.unitId);
-            if (su != null) contact(su);
-            arrive(i);
-            changed();
-            return Result.ok(i.unitId + " is on scene at " + i + ".");
+            Result r = dispatch.confirmOnScene(id);
+            if (r.ok) changed();
+            return r;
         }
     }
 
@@ -1431,28 +1275,9 @@ public final class CrowdMonitor {
      */
     public Result resolve(int id, String note) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return Result.fail("No incident I" + id + ".");
-            if (!i.open()) return Result.fail(i + " is already resolved.");
-            if (tooLong("Note", note, MAX_NOTE) != null) return tooLong("Note", note, MAX_NOTE);
-            if (i.status == IncidentStatus.WAITING) queue(i.priority).remove(i);
-            i.status = IncidentStatus.RESOLVED;
-            i.resolved = now();
-            if (i.category.personalData) {
-                i.details = Incident.ERASED;
-                i.contact = Incident.ERASED;
-            }
-            i.history.addLast(new HistoryEntry(
-                    now(),
-                    "Resolved after " + i.minutesOpen(now()) + " min"
-                            + (note == null || note.isBlank() ? "" : ": " + note.trim())
-                            + (i.category.personalData ? "; personal data erased" : "")));
-            arrive(i);
-            release(i, "Resolved");
-            String extra = dispatchWaiting();
-            changed();
-            return Result.ok(i + " resolved after " + i.minutesOpen(now()) + " min."
-                    + (i.category.personalData ? " Personal data erased." : "") + extra);
+            Result r = dispatch.resolve(id, note);
+            if (r.ok) changed();
+            return r;
         }
     }
 
@@ -1464,28 +1289,9 @@ public final class CrowdMonitor {
      */
     public Result reassign(int id, String unitId, String reason) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return Result.fail("No incident I" + id + ".");
-            if (!i.open()) return Result.fail(i + " is resolved.");
-            Unit nu = findUnit(unitId);
-            if (nu == null) return Result.fail("No unit " + unitId + ".");
-            if (tooLong("Reason", reason, MAX_NOTE) != null) return tooLong("Reason", reason, MAX_NOTE);
-            if (nu.status != UnitStatus.AVAILABLE) return Result.fail("Unit " + nu.id + " is not available.");
-            if (!nu.has(i.category.skill))
-                return Result.fail("Unit " + nu.id + " lacks the skill '" + i.category.skill + "'.");
-            String old = i.unitId;
-            if (old == null) queue(i.priority).remove(i);
-            else release(i, "Handed over");
-            i.onScene = null;
-            assign(i, nu);
-            i.history.addLast(new HistoryEntry(
-                    now(),
-                    "Reassigned " + (old == null ? "from queue" : old) + " -> " + nu.id + ": "
-                            + (reason == null || reason.isBlank() ? "no reason given" : reason.trim())));
-            String extra = dispatchWaiting();
-            changed();
-            return Result.ok(i + " reassigned " + (old == null ? "from the queue" : "from " + old) + " to " + nu.id
-                    + "." + extra);
+            Result r = dispatch.reassign(id, unitId, reason);
+            if (r.ok) changed();
+            return r;
         }
     }
 
@@ -1495,16 +1301,9 @@ public final class CrowdMonitor {
      */
     public Result escalate(int id) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return Result.fail("No incident I" + id + ".");
-            if (!i.open()) return Result.fail(i + " is resolved.");
-            if (i.priority == Priority.CRITICAL) return Result.fail(i + " is already CRITICAL.");
-            Priority from = i.priority;
-            // enum order is CRITICAL, HIGH, NORMAL, LOW, so one level up is ordinal - 1
-            Priority to = Priority.values()[from.ordinal() - 1];
-            raise(i, to, null);
-            changed();
-            return Result.ok(i + " escalated from " + from + " to " + to + ".");
+            Result r = dispatch.escalate(id);
+            if (r.ok) changed();
+            return r;
         }
     }
 
@@ -1515,22 +1314,7 @@ public final class CrowdMonitor {
      * @param why reason written to the history, or null
      */
     void raise(Incident i, Priority to, String why) {
-        Priority from = i.priority;
-        if (i.status == IncidentStatus.WAITING) {
-            queue(from).remove(i);
-            queue(to).enqueue(i);
-        }
-        i.priority = to;
-        i.history.addLast(new HistoryEntry(now(), "Escalated " + from + " -> " + to + (why == null ? "" : ": " + why)));
-        alert(AlertKind.ESCALATED, i.toString(), i + " escalated to " + to + (why == null ? "" : " (" + why + ")"));
-        Unit u = i.unitId == null ? null : findUnit(i.unitId);
-        if (u != null)
-            notifyUnit(
-                    u,
-                    MessageKind.TASK,
-                    i,
-                    "PRIORITY RAISED to " + to + " for " + i + " at " + i.area.id + (why == null ? "" : ": " + why)
-                            + ".");
+        dispatch.raise(i, to, why);
     }
 
     /**
@@ -1546,38 +1330,14 @@ public final class CrowdMonitor {
      */
     public String dispatchWaiting() {
         try (Hold lockHeld = write()) {
-            StringBuilder sb = new StringBuilder();
-            boolean progress = true;
-            while (progress) {
-                progress = false;
-                for (Queue<Incident> q : queues) {
-                    for (Incident i : q) {
-                        Unit u = bestUnit(i.area, i.category.skill, i.language);
-                        if (u == null) continue;
-                        q.remove(i);
-                        assign(i, u);
-                        sb.append(" Next from queue: ")
-                                .append(i)
-                                .append(" -> ")
-                                .append(u.id)
-                                .append('.');
-                        progress = true;
-                        // the queue was changed while iterating it, so stop and rescan from CRITICAL
-                        break;
-                    }
-                    if (progress) break;
-                }
-            }
-            return sb.toString();
+            return dispatch.dispatchWaiting();
         }
     }
 
     /** @return the total number of incidents waiting in all queues */
     public int waitingCount() {
         try (Hold lockHeld = read()) {
-            int n = 0;
-            for (Queue<Incident> q : queues) n += q.size();
-            return n;
+            return dispatch.waitingCount();
         }
     }
 
@@ -1612,12 +1372,7 @@ public final class CrowdMonitor {
      */
     public int congestionFactor(CrowdLevel level) {
         try (Hold lockHeld = read()) {
-            return switch (level) {
-                case LOW -> 1;
-                case MODERATE -> 2;
-                case HIGH -> 4;
-                case CRITICAL -> 10;
-            };
+            return Routing.congestionFactor(level);
         }
     }
 
@@ -1643,24 +1398,7 @@ public final class CrowdMonitor {
      * sent to a task inside the zone may pass through it.
      */
     Route route(String fromId, String toId, boolean avoidCrowds, boolean avoidEvacuation) {
-        Area from = findArea(fromId), to = findArea(toId);
-        if (from == null || to == null) return new Route(new LinkedList<>(), Graph.INF, Graph.INF, new LinkedList<>());
-        Graph.Paths p = map.shortestPaths(from.id, (u, v, w) -> {
-            Area next = areas.search(map.name(v));
-            if ((next.restricted || (avoidEvacuation && next.evacuating)) && next != to) return Graph.INF;
-            return avoidCrowds ? w * congestionFactor(next.level) : w;
-        });
-        LinkedList<String> path = p.pathTo(to.id);
-        int walk = 0;
-        String prev = null;
-        // add up the real walk minutes along the path (the Dijkstra cost may be weighted)
-        for (String id : path) {
-            if (prev != null)
-                for (Graph.Edge e : map.neighbours(map.indexOf(prev)))
-                    if (map.name(e.to).equals(id)) walk += e.weight;
-            prev = id;
-        }
-        return new Route(path, p.distanceTo(to.id), path.isEmpty() ? Graph.INF : walk, p.visitOrder);
+        return routing.route(findArea(fromId), findArea(toId), avoidCrowds, avoidEvacuation);
     }
 
     /** @return open incidents sorted by priority, then oldest first (merge sort, stable) */
@@ -1751,7 +1489,7 @@ public final class CrowdMonitor {
                     + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "") + ")\n"
                     + "Incidents: " + open + " open, " + done + " resolved"
                     + (done > 0 ? ", average " + total / done + " min to resolve" : "")
-                    + (archivedCount > 0 ? ", " + archivedCount + " archived" : "") + "\n"
+                    + (archive.count() > 0 ? ", " + archive.count() + " archived" : "") + "\n"
                     + "Waiting queues: " + q + "\n"
                     + "Automatic dispatch: "
                     + (venue == null || venue.autoCategory == null
@@ -1783,7 +1521,7 @@ public final class CrowdMonitor {
                         AlertKind.SYSTEM,
                         "automation",
                         "Automatic dispatch switched " + (on ? "ON" : "OFF")
-                                + (officer == null ? "" : " (" + officer + ")"));
+                                + (supervision.officer() == null ? "" : " (" + supervision.officer() + ")"));
             automation = on;
             changed();
         }
@@ -1813,12 +1551,11 @@ public final class CrowdMonitor {
         try (Hold lockHeld = write()) {
             if (name == null || name.isBlank()) return Result.fail("Officer name is required.");
             if (tooLong("Officer name", name, 40) != null) return tooLong("Officer name", name, 40);
-            officer = name.trim();
-            officerCheckIn = now();
-            supervisionAlerted = null;
+            supervision.checkIn(name.trim(), now());
             changed();
             int waiting = awaitingReview().length;
-            return Result.ok(officer + " checked in at " + officerCheckIn.format(HistoryEntry.FORMAT)
+            return Result.ok(supervision.officer() + " checked in at "
+                    + supervision.checkInTime().format(HistoryEntry.FORMAT)
                     + ". Next check-in due within " + supervisionMinutes() + " min."
                     + (waiting > 0 ? " " + waiting + " automatic incident(s) await your review." : ""));
         }
@@ -1827,16 +1564,14 @@ public final class CrowdMonitor {
     /** @return the officer's name and how long ago they checked in, or "none checked in" / "OVERDUE" */
     public String officerStatus() {
         try (Hold lockHeld = read()) {
-            if (officerCheckIn == null) return "none checked in";
-            long ago = Duration.between(officerCheckIn, now()).toMinutes();
-            return officer + ", checked in " + ago + " min ago" + (ago >= supervisionMinutes() ? " - OVERDUE" : "");
+            return supervision.status(now(), supervisionMinutes());
         }
     }
 
     /** @return name of the last officer who checked in, or null */
     public String officer() {
         try (Hold lockHeld = read()) {
-            return officer;
+            return supervision.officer();
         }
     }
 
@@ -1871,14 +1606,15 @@ public final class CrowdMonitor {
             Result in = officerCheckIn(officerName);
             if (!in.ok) return in;
             if (tooLong("Note", note, 200) != null) return tooLong("Note", note, 200);
-            i.reviewedBy = officer;
+            i.reviewedBy = supervision.officer();
             String extra = note == null || note.isBlank() ? "" : ": " + note.trim();
             i.history.addLast(new HistoryEntry(
                     now(),
-                    "Reviewed by " + officer + " - " + (confirmed ? "dispatch confirmed" : "false alarm") + extra));
-            if (!confirmed) return resolve(id, "False alarm (" + officer + ")" + extra);
+                    "Reviewed by " + supervision.officer() + " - " + (confirmed ? "dispatch confirmed" : "false alarm")
+                            + extra));
+            if (!confirmed) return resolve(id, "False alarm (" + supervision.officer() + ")" + extra);
             changed();
-            return Result.ok(i + " confirmed by " + officer + ".");
+            return Result.ok(i + " confirmed by " + supervision.officer() + ".");
         }
     }
 
@@ -1961,20 +1697,16 @@ public final class CrowdMonitor {
 
     /** A SUPERVISION alert when no officer has checked in for the supervision time (once per period). */
     private void checkSupervision(LocalDateTime t, StringBuilder done) {
-        int sup = supervisionMinutes();
-        boolean overdue =
-                officerCheckIn == null || Duration.between(officerCheckIn, t).toMinutes() >= sup;
-        if (overdue
-                && (supervisionAlerted == null
-                        || Duration.between(supervisionAlerted, t).toMinutes() >= sup)) {
-            supervisionAlerted = t;
+        if (supervision.alertDue(t, supervisionMinutes())) {
+            LocalDateTime officerCheckIn = supervision.checkInTime();
             int waiting = awaitingReview().length;
             alert(
                     AlertKind.SUPERVISION,
                     "officer",
                     (officerCheckIn == null
                                     ? "No security officer has checked in"
-                                    : "The security officer on watch (" + officer + ") has not checked in for "
+                                    : "The security officer on watch (" + supervision.officer()
+                                            + ") has not checked in for "
                                             + Duration.between(officerCheckIn, t)
                                                     .toMinutes() + " min")
                             + (waiting > 0 ? "; " + waiting + " automatic incident(s) await review" : "")
@@ -2041,11 +1773,10 @@ public final class CrowdMonitor {
                     || i.resolved == null
                     || Duration.between(i.resolved, t).getSeconds() < archiveSeconds) continue;
             incidents.delete(i.id);
-            pendingArchive.addLast(i);
-            archivedCount++;
+            archive.add(i);
             moved++;
         }
-        while (pendingArchive.size() > MAX_PENDING_ARCHIVE) pendingArchive.remove(pendingArchive.getFirst());
+        archive.trim();
         if (moved > 0) done.append("ARCHIVED ").append(moved).append(' ');
     }
 
@@ -2055,33 +1786,28 @@ public final class CrowdMonitor {
      */
     public LinkedList<Incident> takeArchive() {
         try (Hold lockHeld = write()) {
-            LinkedList<Incident> out = pendingArchive;
-            pendingArchive = new LinkedList<>();
-            return out;
+            return archive.take();
         }
     }
 
     /** Puts incidents back in the archive queue after a failed save, so they are written next time. */
     public void returnArchive(LinkedList<Incident> list) {
         try (Hold lockHeld = write()) {
-            LinkedList<Incident> merged = new LinkedList<>();
-            for (Incident i : list) merged.addLast(i);
-            for (Incident i : pendingArchive) merged.addLast(i);
-            pendingArchive = merged;
+            archive.giveBack(list);
         }
     }
 
     /** @return number of incidents archived since the venue was created */
     public int archivedCount() {
         try (Hold lockHeld = read()) {
-            return archivedCount;
+            return archive.count();
         }
     }
 
     /** Sets the archived count (used when loading from the database). */
     public void setArchivedCount(int n) {
         try (Hold lockHeld = write()) {
-            archivedCount = n;
+            archive.setCount(n);
         }
     }
 
@@ -2151,15 +1877,7 @@ public final class CrowdMonitor {
 
     /** @return real walking minutes along a path of area IDs */
     int walkMinutes(LinkedList<String> path) {
-        int walk = 0;
-        String prev = null;
-        for (String id : path) {
-            if (prev != null)
-                for (Graph.Edge e : map.neighbours(map.indexOf(prev)))
-                    if (map.name(e.to).equals(id)) walk += e.weight;
-            prev = id;
-        }
-        return walk;
+        return routing.walkMinutes(path);
     }
 
     /**
@@ -2175,7 +1893,7 @@ public final class CrowdMonitor {
     /** @return when the officer last checked in, or null */
     public LocalDateTime officerCheckInTime() {
         try (Hold lockHeld = read()) {
-            return officerCheckIn;
+            return supervision.checkInTime();
         }
     }
 
@@ -2199,8 +1917,7 @@ public final class CrowdMonitor {
      */
     public void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) {
         try (Hold lockHeld = write()) {
-            officer = officerName;
-            officerCheckIn = checkIn;
+            supervision.restore(officerName, checkIn);
             evacuation.restore(zone, by, started);
             changed();
         }
@@ -2237,10 +1954,14 @@ public final class CrowdMonitor {
             int n = 0;
             for (Unit u : units.inOrder())
                 if (u.status != UnitStatus.OFF_DUTY) {
-                    notifyUnit(u, MessageKind.BROADCAST, null, "FROM CONTROL (" + officer + "): " + text.trim());
+                    notifyUnit(
+                            u,
+                            MessageKind.BROADCAST,
+                            null,
+                            "FROM CONTROL (" + supervision.officer() + "): " + text.trim());
                     n++;
                 }
-            alert(AlertKind.BROADCAST, "all", officer + " to all units: " + text.trim());
+            alert(AlertKind.BROADCAST, "all", supervision.officer() + " to all units: " + text.trim());
             changed();
             return Result.ok("Message sent to " + n + " unit(s).");
         }
