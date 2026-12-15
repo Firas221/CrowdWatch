@@ -20,7 +20,8 @@ import crowdwatch.model.Enums.*;
  * Parts A to AC, each a method named for what it tests (the part letter is in its comment and printed heading): data
  * structures, the venues, the network API, the database, robustness, automation, the web console, logins and roles,
  * two-step sign-in, reports, the standby server and witness, backup and restore, keys, the audit log and the service
- * roles. Within a part, later cases build on what the earlier ones did.
+ * roles. Within a part, later cases build on what the earlier ones did; each part sets up what it needs, so it runs
+ * on its own as well ({@code TestRunner <part>}), with the same results as in the whole run (SuiteTest checks this).
  */
 public class TestRunner {
     // counts of passed and failed cases, and the number of the last case
@@ -117,6 +118,21 @@ public class TestRunner {
     }
 
     /** Moves the fixed clock forward. */
+    /** Runs a part without printing or counting its cases: for what another part needs from it. */
+    private static <T> T quietly(java.util.concurrent.Callable<T> part) throws Exception {
+        java.io.PrintStream out = System.out;
+        int p = passed, f = failed, k = n;
+        System.setOut(new java.io.PrintStream(java.io.OutputStream.nullOutputStream()));
+        try {
+            return part.call();
+        } finally {
+            System.setOut(out);
+            passed = p;
+            failed = f;
+            n = k;
+        }
+    }
+
     private static void later(int minutes) {
         time = time.plusMinutes(minutes);
     }
@@ -137,38 +153,66 @@ public class TestRunner {
             .proxy(java.net.http.HttpClient.Builder.NO_PROXY)
             .build();
 
-    /** Runs every test case in order and prints the totals. */
+    /** A part of the suite: one method, its cases printed under its heading. */
+    private interface Part {
+        void run() throws Exception;
+    }
+
+    /** The parts in their order. Each can also run on its own: see {@link #main}. */
+    private static final java.util.LinkedHashMap<String, Part> PARTS = new java.util.LinkedHashMap<>();
+
+    // the airport of Part B; Part E saves it, or a fresh one when it runs without Part B
+    private static CrowdMonitor airport;
+
+    static {
+        PARTS.put("dataStructures", TestRunner::dataStructures);
+        PARTS.put("airportProfile", () -> airport = airportProfile());
+        PARTS.put("otherVenues", TestRunner::otherVenues);
+        PARTS.put("networkApi", TestRunner::networkApi);
+        PARTS.put(
+                "databaseSaveAndLoad",
+                () -> databaseSaveAndLoad(airport != null ? airport : quietly(TestRunner::airportProfile)));
+        PARTS.put("realWorldRobustness", TestRunner::realWorldRobustness);
+        PARTS.put("automationScoutsSosAndEvacuation", TestRunner::automationScoutsSosAndEvacuation);
+        PARTS.put("hardeningFromStressTest", TestRunner::hardeningFromStressTest);
+        PARTS.put("personalLoginsAndRoles", TestRunner::personalLoginsAndRoles);
+        PARTS.put("twoStepSessionsAndEncryption", TestRunner::twoStepSessionsAndEncryption);
+        PARTS.put("densityReportsAndServerExtras", TestRunner::densityReportsAndServerExtras);
+        PARTS.put("standbyServer", TestRunner::standbyServer);
+        PARTS.put("backupAndRestore", TestRunner::backupAndRestore);
+        PARTS.put("standbyCopiesWitnessAndHandBack", TestRunner::standbyCopiesWitnessAndHandBack);
+        PARTS.put("keysAndFraming", TestRunner::keysAndFraming);
+        PARTS.put("twoStepRequiredForOfficers", TestRunner::twoStepRequiredForOfficers);
+        PARTS.put("quietWhenNotInCharge", TestRunner::quietWhenNotInCharge);
+        PARTS.put("consoleHardening", TestRunner::consoleHardening);
+        PARTS.put("linkedAuditLog", TestRunner::linkedAuditLog);
+        PARTS.put("databaseEngineVersion", TestRunner::databaseEngineVersion);
+        PARTS.put("savesWriteOnlyChanges", TestRunner::savesWriteOnlyChanges);
+        PARTS.put("standbyChangeStream", TestRunner::standbyChangeStream);
+        PARTS.put("readsSideBySide", TestRunner::readsSideBySide);
+        PARTS.put("rolesFromDirectoryGroups", TestRunner::rolesFromDirectoryGroups);
+        PARTS.put("serviceRoles", TestRunner::serviceRoles);
+    }
+
+    /**
+     * Runs every part in order and prints the totals. With part names as arguments, runs only those (each part
+     * sets up what it needs, so any part runs on its own); {@code --list} prints the names.
+     */
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("--list")) {
+            PARTS.keySet().forEach(System.out::println);
+            return;
+        }
         crowdwatch.gui.App.requireJava();
         System.out.println("CROWDWATCH - TEST EVIDENCE AND TRACES");
         System.out.println("=====================================\n");
         // the parts before Part T sign officers and administrators in with a password only; Part T tests the default
         System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "none");
-        dataStructures();
-        CrowdMonitor airport = airportProfile();
-        otherVenues();
-        networkApi();
-        databaseSaveAndLoad(airport);
-        realWorldRobustness();
-        automationScoutsSosAndEvacuation();
-        hardeningFromStressTest();
-        personalLoginsAndRoles();
-        twoStepSessionsAndEncryption();
-        densityReportsAndServerExtras();
-        standbyServer();
-        backupAndRestore();
-        standbyCopiesWitnessAndHandBack();
-        keysAndFraming();
-        twoStepRequiredForOfficers();
-        quietWhenNotInCharge();
-        consoleHardening();
-        linkedAuditLog();
-        databaseEngineVersion();
-        savesWriteOnlyChanges();
-        standbyChangeStream();
-        readsSideBySide();
-        rolesFromDirectoryGroups();
-        serviceRoles();
+        for (String name : args.length == 0 ? PARTS.keySet().toArray(new String[0]) : args) {
+            Part part = PARTS.get(name);
+            if (part == null) throw new IllegalArgumentException("no part " + name + "; --list lists them");
+            part.run();
+        }
 
         if (Database.driverAvailable()) Database.shutdown();
 
@@ -2726,6 +2770,7 @@ public class TestRunner {
     private static void densityReportsAndServerExtras() throws Exception {
         System.out.println(
                 "PART O - DENSITY, REPORTS, REPLAY, MESSAGES, HEAT, ALERTS TO PHONES, DRILLS, SITES, PRIVACY, HELP PAGE, QR\n");
+        time = LocalDateTime.of(2026, 12, 1, 9, 0); // its own start, not the time the part before it left
         density();
         minuteFramesAndReport();
         serverExtras();
