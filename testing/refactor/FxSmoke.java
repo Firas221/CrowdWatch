@@ -32,6 +32,7 @@ import javafx.stage.Window;
 public class FxSmoke {
     static final AtomicInteger errors = new AtomicInteger();
 
+    @SuppressWarnings("unchecked")
     public static void main(String[] args) throws Exception {
         Path out = Path.of(args[1]);
         Files.createDirectories(out);
@@ -111,6 +112,29 @@ public class FxSmoke {
         nav(main, "Overview");
         Thread.sleep(700);
         screens.append(capture(main, out, ++shot, "Overview during evacuation"));
+        // a lost child reported, the first public message approved, the case found
+        nav(main, "SOS and evacuation");
+        Thread.sleep(500);
+        onFx(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".combo-box"))
+                if (n instanceof javafx.scene.control.ComboBox<?> c && "Last seen at".equals(c.getPromptText()))
+                    ((javafx.scene.control.ComboBox<String>) c).setValue("GATE-A");
+            for (Node n : main.getScene().getRoot().lookupAll(".text-area"))
+                if (n instanceof javafx.scene.control.TextArea t && t.getPromptText() != null
+                        && t.getPromptText().startsWith("Description"))
+                    t.setText("Boy, about 8, red cap, speaks Arabic");
+            return null;
+        });
+        press(main, "Send lookout");
+        press(main, "Approve and send");
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Lost child and approved message"));
+        press(main, "Mark found");
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Child found"));
+        nav(main, "Incidents");
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Incidents at the end"));
         Files.writeString(out.resolve("screens.txt"), screens.toString());
         System.out.println(errors.get() == 0
                 ? "OK: " + shot + " screens shown without an exception; see " + out
