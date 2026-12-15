@@ -316,17 +316,7 @@ public class App {
                     + " - nothing is saved and the real venue is not touched.");
         // with a standby set up, nothing leaves this server until it knows it is in charge
         if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
-        m.addListener(new MonitorListener() {
-            public void onAlert(crowdwatch.model.Alert a) {
-                System.out.println(a);
-            }
-        });
-        // radio relay: messages for units without an online device are printed for a radio operator
-        m.addChannel(new ConsoleRelay(System.out, Clock.SYSTEM));
-        if (p.gateway != null) {
-            m.addChannel(new crowdwatch.net.HttpGatewayChannel(p.gateway));
-            System.out.println("Unit messages are also sent to the radio gateway " + p.gateway);
-        }
+        printAlertsAndMessages(m, p);
         // listeners and channels are connected before loading, so alerts and tasks from the sample data are printed too
         try {
             System.out.println(loadOrSeed(m, db, p));
@@ -384,70 +374,15 @@ public class App {
         watchdog.start();
         crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds =
                 crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
-        if (p.notifyUrl != null) {
-            new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
-            System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to "
-                    + java.net.URI.create(p.notifyUrl).getHost());
-        }
-        if (drillScript != null) {
-            crowdwatch.feed.DrillScript ds = crowdwatch.feed.DrillScript.read(Path.of(drillScript));
-            ds.start(m);
-            System.out.println("Drill script started: " + ds.name());
-        }
-        if (accounts.hasUsers())
-            System.out.println("Personal logins are on: " + accounts.users().length
-                    + " user(s). Every change is written to the audit log.");
-        else if (args.length < 4 || args[3].isBlank())
-            System.out.println(
-                    "WARNING: no users and no control key - anyone on the network can read and change everything. Add users with: java -jar CrowdWatch.jar --user <name> <ROLE>");
+        startNotifierAndDrill(m, p, drillScript);
+        printWhoCanSignIn(accounts, args);
         int bound = api.start(port, https ? tls() : null);
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
                 + "://localhost:" + bound + "/  (Ctrl+C to stop)");
-        if (db != null && Database.backupCopyFolder() != null)
-            System.out.println("Daily backups are also copied to "
-                    + Database.backupCopyFolder().getAbsolutePath());
-        if (db != null)
-            System.out.println("Saved every " + AUTOSAVE_SECONDS + " s; personal fields are encrypted with "
-                    + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
-                            ? crowdwatch.db.FieldCipher.KEY_VARIABLE
-                            : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
-        java.util.concurrent.ScheduledExecutorService saver =
-                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-        if (db != null)
-            saver.scheduleAtFixedRate(
-                    () -> {
-                        try {
-                            db.save(m);
-                        } catch (Exception e) {
-                            System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e));
-                        }
-                    },
-                    AUTOSAVE_SECONDS,
-                    AUTOSAVE_SECONDS,
-                    java.util.concurrent.TimeUnit.SECONDS);
+        if (db != null) printStorage(db);
+        java.util.concurrent.ScheduledExecutorService saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
-        Runnable stop = () -> {
-            if (fo != null) fo.stop();
-            api.stop();
-            crowdwatch.feed.Feeds.stopAll(feeds);
-            watchdog.stop();
-            saver.shutdown();
-            try {
-                saver.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-            }
-            m.awaitListeners(2000);
-            if (db == null) {
-                System.out.println("Stopped (memory only, nothing saved).");
-                return;
-            }
-            try {
-                db.save(m);
-                System.out.println("Saved and stopped.");
-            } catch (Exception e) {
-                System.out.println("FINAL SAVE FAILED: " + Database.explain(e));
-            }
-        };
+        Runnable stop = stopAction(fo, api, feeds, watchdog, saver, m, db);
         STOP.set(stop);
         if (!hooked) {
             hooked = true;
@@ -476,6 +411,107 @@ public class App {
             System.exit(1);
         }
         return fo.peer();
+    }
+
+    /** Alerts are printed; messages for units without an online device are printed for a radio operator. */
+    private static void printAlertsAndMessages(CrowdMonitor m, VenueProfile p) {
+        m.addListener(new MonitorListener() {
+            public void onAlert(crowdwatch.model.Alert a) {
+                System.out.println(a);
+            }
+        });
+        m.addChannel(new ConsoleRelay(System.out, Clock.SYSTEM));
+        if (p.gateway != null) {
+            m.addChannel(new crowdwatch.net.HttpGatewayChannel(p.gateway));
+            System.out.println("Unit messages are also sent to the radio gateway " + p.gateway);
+        }
+    }
+
+    /** Sends urgent alerts nobody deals with to the venue's notify address, and starts a drill script. */
+    private static void startNotifierAndDrill(CrowdMonitor m, VenueProfile p, String drillScript) throws Exception {
+        if (p.notifyUrl != null) {
+            new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
+            System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to "
+                    + java.net.URI.create(p.notifyUrl).getHost());
+        }
+        if (drillScript != null) {
+            crowdwatch.feed.DrillScript ds = crowdwatch.feed.DrillScript.read(Path.of(drillScript));
+            ds.start(m);
+            System.out.println("Drill script started: " + ds.name());
+        }
+    }
+
+    /** Says whether personal logins are on, and warns when nobody needs to sign in at all. */
+    private static void printWhoCanSignIn(crowdwatch.net.Accounts accounts, String[] args) {
+        if (accounts.hasUsers())
+            System.out.println("Personal logins are on: " + accounts.users().length
+                    + " user(s). Every change is written to the audit log.");
+        else if (args.length < 4 || args[3].isBlank())
+            System.out.println(
+                    "WARNING: no users and no control key - anyone on the network can read and change everything. Add users with: java -jar CrowdWatch.jar --user <name> <ROLE>");
+    }
+
+    /** Where backups are copied and how personal fields are encrypted. */
+    private static void printStorage(Database db) {
+        if (Database.backupCopyFolder() != null)
+            System.out.println("Daily backups are also copied to "
+                    + Database.backupCopyFolder().getAbsolutePath());
+        System.out.println("Saved every " + AUTOSAVE_SECONDS + " s; personal fields are encrypted with "
+                + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
+                        ? crowdwatch.db.FieldCipher.KEY_VARIABLE
+                        : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
+    }
+
+    /** Saves every {@link #AUTOSAVE_SECONDS} seconds (nothing in a drill, which has no database). */
+    private static java.util.concurrent.ScheduledExecutorService startAutosave(Database db, CrowdMonitor m) {
+        java.util.concurrent.ScheduledExecutorService saver =
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        if (db != null)
+            saver.scheduleAtFixedRate(
+                    () -> {
+                        try {
+                            db.save(m);
+                        } catch (Exception e) {
+                            System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e));
+                        }
+                    },
+                    AUTOSAVE_SECONDS,
+                    AUTOSAVE_SECONDS,
+                    java.util.concurrent.TimeUnit.SECONDS);
+        return saver;
+    }
+
+    /** Stops everything in order and saves a last time (on Ctrl+C, or when this server steps down). */
+    private static Runnable stopAction(
+            crowdwatch.net.Failover fo,
+            crowdwatch.net.ApiServer api,
+            crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds,
+            Watchdog watchdog,
+            java.util.concurrent.ScheduledExecutorService saver,
+            CrowdMonitor m,
+            Database db) {
+        return () -> {
+            if (fo != null) fo.stop();
+            api.stop();
+            crowdwatch.feed.Feeds.stopAll(feeds);
+            watchdog.stop();
+            saver.shutdown();
+            try {
+                saver.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
+            m.awaitListeners(2000);
+            if (db == null) {
+                System.out.println("Stopped (memory only, nothing saved).");
+                return;
+            }
+            try {
+                db.save(m);
+                System.out.println("Saved and stopped.");
+            } catch (Exception e) {
+                System.out.println("FINAL SAVE FAILED: " + Database.explain(e));
+            }
+        };
     }
 
     /** Seconds between automatic saves (property crowdwatch.autosave, at least 10; default 60). */

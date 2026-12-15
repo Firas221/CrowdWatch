@@ -2365,84 +2365,109 @@ public class CrowdMonitor {
         AVLTree<String, Integer> exitLoad = new AVLTree<>(), linkLoad = new AVLTree<>();
         // area ID -> its rows (a large crowd may be split over several exits)
         AVLTree<String, LinkedList<String[]>> rows = new AVLTree<>();
-        // only areas connected to the zone are planned: a separate site (Madinah when Makkah is evacuated) is not
-        // affected
+        AVLTree<String, Boolean> connected = connectedToZone();
+        for (Area a : order) {
+            if (a.restricted) continue;
+            if (!connected.isEmpty() && connected.search(a.id) == null) continue;
+            rows.insert(a.id, planArea(a, capacityAware, exitLoad, linkLoad));
+        }
+        addClearTimes(rows, exitLoad, linkLoad);
+        if (!capacityAware) evacuationClear = 0;
+    }
+
+    /**
+     * @return the areas connected to the zone: only these are planned, so a separate site (Madinah when
+     *     Makkah is evacuated) is not affected
+     */
+    private AVLTree<String, Boolean> connectedToZone() {
         AVLTree<String, Boolean> connected = new AVLTree<>();
         for (Area z : areas.inOrder()) {
             if (!z.evacuating) continue;
             Graph.Paths zp = distancesFrom(z.id);
             for (Area b : areas.inOrder()) if (zp.distanceTo(b.id) < Graph.INF) connected.insert(b.id, true);
         }
-        for (Area a : order) {
-            if (a.restricted) continue;
-            if (!connected.isEmpty() && connected.search(a.id) == null) continue;
-            boolean inside = a.evacuating;
-            Graph.Paths p = map.shortestPaths(a.id, (u, v, w) -> {
-                Area next = areas.search(map.name(v));
-                if (next.restricted) return Graph.INF;
-                if (next.evacuating && !inside) return Graph.INF;
-                int[] li = linkInfo.search(linkKey(map.name(u), map.name(v)));
-                if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
-                return w * congestionFactor(next.level);
-            });
-            // with capacities known, a big crowd is planned in up to SPLIT_PARTS groups that may take different exits
-            int parts = capacityAware
-                    ? Math.max(1, Math.min(SPLIT_PARTS, (a.occupancy + SPLIT_PEOPLE - 1) / SPLIT_PEOPLE))
-                    : 1;
-            LinkedList<String[]> mine = new LinkedList<>();
-            int left = a.occupancy;
-            for (int part = 0; part < parts; part++) {
-                int group = part == parts - 1 ? left : a.occupancy / parts;
-                left -= group;
-                String[] best = null;
-                LinkedList<String> bestPath = null;
-                for (int pass = 0; pass < 2 && best == null; pass++) {
-                    double bestScore = Double.MAX_VALUE;
-                    for (String e : venue.exits) {
-                        Area ex = findArea(e);
-                        if (ex == null || (pass == 0 && ex.evacuating)) continue;
-                        int cost = p.distanceTo(ex.id);
-                        if (cost >= Graph.INF) continue;
-                        LinkedList<String> path = p.pathTo(ex.id);
-                        double score =
-                                capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
-                        if (score < bestScore) {
-                            bestScore = score;
-                            bestPath = path;
-                            best = new String[] {
-                                a.id, ex.id, path.toString(), String.valueOf(walkMinutes(path)), "0", ""
-                            };
-                        }
+        return connected;
+    }
+
+    /**
+     * Plans the way out for one area's crowd and adds its people to the loads of the exits and links it
+     * uses. With capacities known, a big crowd is planned in up to {@link #SPLIT_PARTS} groups that may
+     * take different exits.
+     *
+     * @return the area's rows {area, exit, path, walk minutes, people, ""}, the biggest group first
+     */
+    private LinkedList<String[]> planArea(
+            Area a, boolean capacityAware, AVLTree<String, Integer> exitLoad, AVLTree<String, Integer> linkLoad) {
+        boolean inside = a.evacuating;
+        Graph.Paths p = map.shortestPaths(a.id, (u, v, w) -> {
+            Area next = areas.search(map.name(v));
+            if (next.restricted) return Graph.INF;
+            if (next.evacuating && !inside) return Graph.INF;
+            int[] li = linkInfo.search(linkKey(map.name(u), map.name(v)));
+            if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
+            return w * congestionFactor(next.level);
+        });
+        int parts =
+                capacityAware ? Math.max(1, Math.min(SPLIT_PARTS, (a.occupancy + SPLIT_PEOPLE - 1) / SPLIT_PEOPLE)) : 1;
+        LinkedList<String[]> mine = new LinkedList<>();
+        int left = a.occupancy;
+        for (int part = 0; part < parts; part++) {
+            int group = part == parts - 1 ? left : a.occupancy / parts;
+            left -= group;
+            String[] best = null;
+            LinkedList<String> bestPath = null;
+            for (int pass = 0; pass < 2 && best == null; pass++) {
+                double bestScore = Double.MAX_VALUE;
+                for (String e : venue.exits) {
+                    Area ex = findArea(e);
+                    if (ex == null || (pass == 0 && ex.evacuating)) continue;
+                    int cost = p.distanceTo(ex.id);
+                    if (cost >= Graph.INF) continue;
+                    LinkedList<String> path = p.pathTo(ex.id);
+                    double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
+                    if (score < bestScore) {
+                        bestScore = score;
+                        bestPath = path;
+                        best = new String[] {a.id, ex.id, path.toString(), String.valueOf(walkMinutes(path)), "0", ""};
                     }
                 }
-                if (best == null) {
-                    mine.addLast(
-                            new String[] {a.id, "-", "no route to an exit: send staff", "-", String.valueOf(group), "-"
-                            });
-                    continue;
-                }
-                add(exitLoad, best[1], group);
-                String prev = null;
-                for (String id : bestPath) {
-                    if (prev != null) add(linkLoad, linkKey(prev, id), group);
-                    prev = id;
-                }
-                String[] same = null;
-                for (String[] r : mine) if (r[1].equals(best[1]) && r[2].equals(best[2])) same = r;
-                if (same != null) same[4] = String.valueOf(Integer.parseInt(same[4]) + group);
-                else {
-                    best[4] = String.valueOf(group);
-                    mine.addLast(best);
-                }
             }
-            // the biggest group first, so the main exit of an area is its first row
-            String[][] sorted = mine.toArray(new String[0][]);
-            MergeSort.sort(sorted, (x, y) -> Integer.compare(Integer.parseInt(y[4]), Integer.parseInt(x[4])));
-            LinkedList<String[]> list = new LinkedList<>();
-            for (String[] r : sorted) list.addLast(r);
-            rows.insert(a.id, list);
+            if (best == null) {
+                mine.addLast(
+                        new String[] {a.id, "-", "no route to an exit: send staff", "-", String.valueOf(group), "-"});
+                continue;
+            }
+            add(exitLoad, best[1], group);
+            String prev = null;
+            for (String id : bestPath) {
+                if (prev != null) add(linkLoad, linkKey(prev, id), group);
+                prev = id;
+            }
+            String[] same = null;
+            for (String[] r : mine) if (r[1].equals(best[1]) && r[2].equals(best[2])) same = r;
+            if (same != null) same[4] = String.valueOf(Integer.parseInt(same[4]) + group);
+            else {
+                best[4] = String.valueOf(group);
+                mine.addLast(best);
+            }
         }
-        // time until each group's last person is out, with everyone's loads known
+        // the biggest group first, so the main exit of an area is its first row
+        String[][] sorted = mine.toArray(new String[0][]);
+        MergeSort.sort(sorted, (x, y) -> Integer.compare(Integer.parseInt(y[4]), Integer.parseInt(x[4])));
+        LinkedList<String[]> list = new LinkedList<>();
+        for (String[] r : sorted) list.addLast(r);
+        return list;
+    }
+
+    /**
+     * With everyone's loads known, works out the time until each group's last person is out, and puts the
+     * rows into the plan in area order. The time to clear is for the zone being evacuated; other areas
+     * only get their way out.
+     */
+    private void addClearTimes(
+            AVLTree<String, LinkedList<String[]>> rows,
+            AVLTree<String, Integer> exitLoad,
+            AVLTree<String, Integer> linkLoad) {
         for (Area a : areas.inOrder()) {
             LinkedList<String[]> list = rows.search(a.id);
             if (list == null) continue;
@@ -2454,13 +2479,11 @@ public class CrowdMonitor {
                     int clear =
                             (int) Math.ceil(Integer.parseInt(r[3]) + queueMinutes(path, r[1], 0, exitLoad, linkLoad));
                     r[5] = String.valueOf(clear);
-                    // the time to clear is for the zone being evacuated; other areas only get their way out
                     if (a.evacuating) evacuationClear = Math.max(evacuationClear, clear);
                 }
                 evacuationPlan.addLast(r);
             }
         }
-        if (!capacityAware) evacuationClear = 0;
     }
 
     /**

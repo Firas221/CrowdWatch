@@ -1093,154 +1093,182 @@ public class Database {
     public synchronized boolean load(CrowdMonitor m) throws SQLException {
         try (Connection c = open()) {
             schema(c);
-            String profile;
-            try (Statement s = c.createStatement();
-                    ResultSet rs = s.executeQuery("SELECT profile FROM venue")) {
-                if (!rs.next()) return false;
-                profile = rs.getString(1);
-            }
+            String[] profile = new String[1];
+            boolean[] saved = {false};
+            eachRow(c, "SELECT profile FROM venue", rs -> {
+                if (saved[0]) return;
+                saved[0] = true;
+                profile[0] = rs.getString(1);
+            });
+            if (!saved[0]) return false;
             try (var lockHeld = m.write()) {
-                m.loadVenue(VenueProfile.parse(profile), false);
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM area_state")) {
-                    while (rs.next()) {
-                        Area a = m.findArea(rs.getString("id"));
-                        if (a == null) continue;
-                        a.occupancy = rs.getInt("occupancy");
-                        a.level = CrowdLevel.valueOf(rs.getString("level"));
-                        String src = rs.getString("source");
-                        a.source = src == null ? null : Source.valueOf(src);
-                        a.updated = dt(rs.getTimestamp("updated"));
-                        a.autoIncident = rs.getInt("auto_incident");
-                    }
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM units")) {
-                    while (rs.next()) {
-                        Unit u = new Unit(rs.getString("id"), rs.getString("name"), m.findArea(rs.getString("area")));
-                        u.status = UnitStatus.valueOf(rs.getString("status"));
-                        m.unitTree().insert(u.id, u);
-                    }
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM unit_skills ORDER BY unit_id, seq")) {
-                    while (rs.next()) {
-                        Unit u = m.findUnit(rs.getString("unit_id"));
-                        if (u != null) u.skills.addLast(rs.getString("skill"));
-                    }
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM incidents ORDER BY queue_pos, reported")) {
-                    while (rs.next()) {
-                        Incident i = new Incident(
-                                rs.getInt("id"),
-                                m.findCategory(rs.getString("category")),
-                                Priority.valueOf(rs.getString("priority")),
-                                m.findArea(rs.getString("area")),
-                                cipher().decrypt(rs.getString("details")),
-                                cipher().decrypt(rs.getString("contact")),
-                                rs.getString("language"),
-                                dt(rs.getTimestamp("reported")));
-                        i.status = IncidentStatus.valueOf(rs.getString("status"));
-                        i.unitId = rs.getString("unit_id");
-                        i.onScene = dt(rs.getTimestamp("on_scene"));
-                        i.resolved = dt(rs.getTimestamp("resolved"));
-                        i.automatic = rs.getInt("automatic") == 1;
-                        i.reviewedBy = rs.getString("reviewed_by");
-                        i.notified = dt(rs.getTimestamp("notified"));
-                        i.acknowledged = dt(rs.getTimestamp("acknowledged"));
-                        i.reminders = rs.getInt("reminders");
-                        i.foundAt = dt(rs.getTimestamp("found_at"));
-                        i.foundWhere = rs.getString("found_where");
-                        i.foundBy = rs.getString("found_by");
-                        i.searchMinutes = rs.getInt("search_min");
-                        i.lostSteps = rs.getInt("lost_steps");
-                        i.followUps = rs.getInt("follow_ups");
-                        i.waitHandled = rs.getInt("wait_handled") == 1;
-                        m.incidentTree().insert(i.id, i);
-                        if (i.status == IncidentStatus.WAITING)
-                            m.queue(i.priority).enqueue(i);
-                    }
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM history ORDER BY owner_type, owner_id, seq")) {
-                    while (rs.next()) {
-                        HistoryEntry e = new HistoryEntry(dt(rs.getTimestamp("happened_at")), rs.getString("text"));
-                        String id = rs.getString("owner_id");
-                        if (rs.getString("owner_type").equals("U")) {
-                            Unit u = m.findUnit(id);
-                            if (u != null) u.history.addLast(e);
-                        } else {
-                            Incident i = m.findIncident(Integer.parseInt(id));
-                            if (i != null) i.history.addLast(e);
-                        }
-                    }
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM alerts ORDER BY seq")) {
-                    LinkedList<Object[]> rows = new LinkedList<>();
-                    while (rs.next())
-                        rows.addLast(new Object[] {
-                            dt(rs.getTimestamp("happened_at")),
-                            AlertKind.valueOf(rs.getString("kind")),
-                            rs.getString("ref"),
-                            rs.getString("text")
-                        });
-                    long n = rows.size();
-                    for (Object[] r : rows)
-                        m.restoreAlert(
-                                new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT value FROM counters WHERE name = 'incident'")) {
-                    if (rs.next()) m.setNextIncidentId(rs.getInt(1));
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM messages ORDER BY id")) {
-                    while (rs.next())
-                        m.records.restoreMessage(new crowdwatch.core.Records.Message(
-                                rs.getInt("id"),
-                                dt(rs.getTimestamp("sent")),
-                                rs.getString("unit"),
-                                rs.getInt("from_unit") == 1,
-                                rs.getString("by_name"),
-                                rs.getInt("incident"),
-                                cipher().decrypt(rs.getString("text")),
-                                rs.getString("photo")));
-                }
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT value FROM counters WHERE name = 'archived'")) {
-                    if (rs.next()) m.setArchivedCount(rs.getInt(1));
-                }
-                String zone = null, by = null, officer = null;
-                LocalDateTime started = null, checkIn = null;
-                try (Statement s = c.createStatement();
-                        ResultSet rs = s.executeQuery("SELECT * FROM state")) {
-                    while (rs.next()) {
-                        switch (rs.getString("name")) {
-                            case "automation" -> m.restoreAutomation(!"OFF".equals(rs.getString("text")));
-                            case "officer" -> {
-                                officer = rs.getString("text");
-                                checkIn = dt(rs.getTimestamp("stamp"));
-                            }
-                            case "evacuation" -> {
-                                zone = rs.getString("text");
-                                started = dt(rs.getTimestamp("stamp"));
-                            }
-                            case "evacuation_by" -> by = rs.getString("text");
-                            case "gates" -> {
-                                String[] g = rs.getString("text").split(",");
-                                m.restoreGateCounts(
-                                        Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
-                            }
-                            default -> {}
-                        }
-                    }
-                }
-                m.restoreState(officer, checkIn, zone, by, started);
+                m.loadVenue(VenueProfile.parse(profile[0]), false);
+                loadAreas(c, m);
+                loadUnits(c, m);
+                loadIncidents(c, m);
+                loadHistory(c, m);
+                loadAlerts(c, m);
+                eachRow(
+                        c,
+                        "SELECT value FROM counters WHERE name = 'incident'",
+                        rs -> m.setNextIncidentId(rs.getInt(1)));
+                loadMessages(c, m);
+                eachRow(
+                        c,
+                        "SELECT value FROM counters WHERE name = 'archived'",
+                        rs -> m.setArchivedCount(rs.getInt(1)));
+                loadState(c, m);
             }
             return true;
         }
+    }
+
+    /** What to do with one row of a query. */
+    private interface Row {
+        void read(ResultSet rs) throws SQLException;
+    }
+
+    /** Runs a query and hands each row, in order, to {@code row}. */
+    private static void eachRow(Connection c, String sql, Row row) throws SQLException {
+        try (Statement s = c.createStatement();
+                ResultSet rs = s.executeQuery(sql)) {
+            while (rs.next()) row.read(rs);
+        }
+    }
+
+    private static void loadAreas(Connection c, CrowdMonitor m) throws SQLException {
+        eachRow(c, "SELECT * FROM area_state", rs -> {
+            Area a = m.findArea(rs.getString("id"));
+            if (a == null) return;
+            a.occupancy = rs.getInt("occupancy");
+            a.level = CrowdLevel.valueOf(rs.getString("level"));
+            String src = rs.getString("source");
+            a.source = src == null ? null : Source.valueOf(src);
+            a.updated = dt(rs.getTimestamp("updated"));
+            a.autoIncident = rs.getInt("auto_incident");
+        });
+    }
+
+    private static void loadUnits(Connection c, CrowdMonitor m) throws SQLException {
+        eachRow(c, "SELECT * FROM units", rs -> {
+            Unit u = new Unit(rs.getString("id"), rs.getString("name"), m.findArea(rs.getString("area")));
+            u.status = UnitStatus.valueOf(rs.getString("status"));
+            m.unitTree().insert(u.id, u);
+        });
+        eachRow(c, "SELECT * FROM unit_skills ORDER BY unit_id, seq", rs -> {
+            Unit u = m.findUnit(rs.getString("unit_id"));
+            if (u != null) u.skills.addLast(rs.getString("skill"));
+        });
+    }
+
+    /** Incidents in order of their saved queue position, so the FIFO order of every queue is kept. */
+    private void loadIncidents(Connection c, CrowdMonitor m) throws SQLException {
+        eachRow(c, "SELECT * FROM incidents ORDER BY queue_pos, reported", rs -> {
+            Incident i = incident(rs, m);
+            m.incidentTree().insert(i.id, i);
+            if (i.status == IncidentStatus.WAITING) m.queue(i.priority).enqueue(i);
+        });
+    }
+
+    private Incident incident(ResultSet rs, CrowdMonitor m) throws SQLException {
+        Incident i = new Incident(
+                rs.getInt("id"),
+                m.findCategory(rs.getString("category")),
+                Priority.valueOf(rs.getString("priority")),
+                m.findArea(rs.getString("area")),
+                cipher().decrypt(rs.getString("details")),
+                cipher().decrypt(rs.getString("contact")),
+                rs.getString("language"),
+                dt(rs.getTimestamp("reported")));
+        i.status = IncidentStatus.valueOf(rs.getString("status"));
+        i.unitId = rs.getString("unit_id");
+        i.onScene = dt(rs.getTimestamp("on_scene"));
+        i.resolved = dt(rs.getTimestamp("resolved"));
+        i.automatic = rs.getInt("automatic") == 1;
+        i.reviewedBy = rs.getString("reviewed_by");
+        i.notified = dt(rs.getTimestamp("notified"));
+        i.acknowledged = dt(rs.getTimestamp("acknowledged"));
+        i.reminders = rs.getInt("reminders");
+        i.foundAt = dt(rs.getTimestamp("found_at"));
+        i.foundWhere = rs.getString("found_where");
+        i.foundBy = rs.getString("found_by");
+        i.searchMinutes = rs.getInt("search_min");
+        i.lostSteps = rs.getInt("lost_steps");
+        i.followUps = rs.getInt("follow_ups");
+        i.waitHandled = rs.getInt("wait_handled") == 1;
+        return i;
+    }
+
+    private static void loadHistory(Connection c, CrowdMonitor m) throws SQLException {
+        eachRow(c, "SELECT * FROM history ORDER BY owner_type, owner_id, seq", rs -> {
+            HistoryEntry e = new HistoryEntry(dt(rs.getTimestamp("happened_at")), rs.getString("text"));
+            String id = rs.getString("owner_id");
+            if (rs.getString("owner_type").equals("U")) {
+                Unit u = m.findUnit(id);
+                if (u != null) u.history.addLast(e);
+            } else {
+                Incident i = m.findIncident(Integer.parseInt(id));
+                if (i != null) i.history.addLast(e);
+            }
+        });
+    }
+
+    /** Alerts are numbered again from the newest down, as the monitor numbers them. */
+    private static void loadAlerts(Connection c, CrowdMonitor m) throws SQLException {
+        LinkedList<Object[]> rows = new LinkedList<>();
+        eachRow(
+                c,
+                "SELECT * FROM alerts ORDER BY seq",
+                rs -> rows.addLast(new Object[] {
+                    dt(rs.getTimestamp("happened_at")),
+                    AlertKind.valueOf(rs.getString("kind")),
+                    rs.getString("ref"),
+                    rs.getString("text")
+                }));
+        long n = rows.size();
+        for (Object[] r : rows)
+            m.restoreAlert(new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
+    }
+
+    private void loadMessages(Connection c, CrowdMonitor m) throws SQLException {
+        eachRow(
+                c,
+                "SELECT * FROM messages ORDER BY id",
+                rs -> m.records.restoreMessage(new crowdwatch.core.Records.Message(
+                        rs.getInt("id"),
+                        dt(rs.getTimestamp("sent")),
+                        rs.getString("unit"),
+                        rs.getInt("from_unit") == 1,
+                        rs.getString("by_name"),
+                        rs.getInt("incident"),
+                        cipher().decrypt(rs.getString("text")),
+                        rs.getString("photo"))));
+    }
+
+    /** Automation on or off, the officer on duty, a running evacuation and the gate counters. */
+    private static void loadState(Connection c, CrowdMonitor m) throws SQLException {
+        String[] text = new String[3]; // officer, evacuation zone, evacuation started by
+        LocalDateTime[] stamp = new LocalDateTime[2]; // officer check-in, evacuation start
+        eachRow(c, "SELECT * FROM state", rs -> {
+            switch (rs.getString("name")) {
+                case "automation" -> m.restoreAutomation(!"OFF".equals(rs.getString("text")));
+                case "officer" -> {
+                    text[0] = rs.getString("text");
+                    stamp[0] = dt(rs.getTimestamp("stamp"));
+                }
+                case "evacuation" -> {
+                    text[1] = rs.getString("text");
+                    stamp[1] = dt(rs.getTimestamp("stamp"));
+                }
+                case "evacuation_by" -> text[2] = rs.getString("text");
+                case "gates" -> {
+                    String[] g = rs.getString("text").split(",");
+                    m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
+                }
+                default -> {}
+            }
+        });
+        m.restoreState(text[0], stamp[0], text[1], text[2], stamp[1]);
     }
 
     /** Shuts down the Derby engine cleanly (call once before the program exits). */
