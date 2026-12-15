@@ -5,7 +5,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 
 | Technique | What it does here | Run (Linux or macOS, JDK 21+) |
 |---|---|---|
-| Unit testing (JUnit 5) | 269 tests: the data structures, crowd levels, dispatch, routes, the venue parser, the JSON writer, the desktop console used as an operator uses it (buttons, fields and dialogs; needs a display, so `xvfb-run -a ./run-junit.sh` on a Linux server), and each of the 190 cases of the main suite (`SuiteTest` runs it in the program folder) | `./run-junit.sh` |
+| Unit testing (JUnit 5) | 312 tests: the data structures, crowd levels, dispatch, unit reports, routes, the venue parser, the JSON writer, the sensor feeds; the command line run as a separate program (real servers, a standby taking over); the desktop console used as an operator uses it (buttons, fields and dialogs; with or without a display, using JavaFX's headless platform when there is none); each of the 190 cases of the main suite, and each of its 25 parts run on its own to prove they are independent (`SuiteTest`) | `./run-junit.sh` |
 | End-to-end testing (Selenium) | Drives the real web console in Chrome: sign in, every view, report an incident, live counts, Arabic, sign out | `python3 selenium/test_web_console.py` |
 | Differential fuzzing | Random inputs to CrowdWatch's structures and to the Java library's, answers compared; mutated venue files checked against the parser's contract | `java -cp "build/main:build/fuzz:../source/lib/*" DiffFuzz [seed] [rounds]` |
 | Mutation testing | PIT changes the compiled code automatically; `line_mutants.py` deletes chosen lines by hand. A good test suite fails for each change | `./run-pit.sh` and `python3 mutation/line_mutants.py` |

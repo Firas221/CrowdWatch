@@ -1,16 +1,49 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in four rounds (7.5, 8, 8.5, then 9). The figures come from the code itself
-(about 27,900 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
+`claude/ecstatic-planck-6r4y3j` in five rounds (7.5, 8, 8.5, 9, then 9.5). The figures come from the code itself
+(about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
-## Rating: 9 out of 10 (was 6.5, then 7.5, 8 and 8.5)
+## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5 and 9)
+
+### Round 5
+
+| Area | Round 4 | Now | What changed |
+|---|---|---|---|
+| Correctness and tests | 9.5 | **10** | The one flaky test is understood and fixed (below). Every part of the evidence suite is proven independent: `SuiteTest` runs each of the 25 parts on its own in a fresh copy of the program folder and compares every case with the whole run. Coverage **85.9% of lines, 70.5% of branches** (was 82.5 and 66.8). JUnit **312 tests** (was 269). |
+| Structure | 8.5 | **9** | Two more owners out of `CrowdMonitor`: `Occupancy` (counts, levels, trend, automatic incidents) and `UnitReports` (messages, position, duty, battery, status). 2,243 → **2,024** lines. |
+| Test set-up | needs a display | **runs anywhere** | The desktop console tests run without a display on JavaFX's headless platform (Monocle). CI runs everything without one, and the console tests once more on a virtual display. |
+
+**The flaky console test.** It failed three times (twice in CI, once in a local coverage run), never on
+its own, with "no button Escalate" or "no button Resolve...". The cause: the console rebuilds the
+incident panel every few seconds, and the buttons inside its scroll pane only join the scene at the
+next layout pass. A probe confirmed it: straight after a rebuild the panel's heading is found and its
+buttons are not; one pass later they are. The console was right; the test looked too early. It now
+waits for a button before pressing it. The test has passed every run since, including 25 runs in a row
+on one CPU (15 without a display, 10 with one).
+
+**The launcher.** Round 4 called the `gui` package "the old Swing console". That was wrong: it is the
+command line (`crowdwatch.gui.App`: server, drill, standby, witness, hand-back, restore, users, sites,
+audit check). `LauncherTest` now runs it as a separate program in its own data folder, as an
+administrator would, and checks its output, exit codes and files. The servers are real: one answers
+HTTP, saves when stopped and loads what it saved; a standby with a witness takes over when the main
+server stops. Coverage of `gui`: 7% → **67%**. `FeedsTest` covers the sensor feeds: `feed` 66% → **83%**.
+
+**Independent parts.** Run alone, 24 of the 25 parts already gave the same results. Part O did not:
+it used whatever time the part before it had left on the test clock. It now sets its own start time,
+and the whole run's 190 results are unchanged.
+
+**Checked as before.** Each move out of `CrowdMonitor` was compared with the jar from before it
+(MonitorCheck, the API and accounts checkers): **0 differences**. A planted fault in the trend warning
+gave MonitorCheck 110 differences. A planted fault in the battery warning (15% made 14%) was found by
+neither checker, so `UnitReportsTest` pins those rules at their edges, and it finds it.
+
 
 ### Round 4
 
-| Area | Round 3 | Now | What changed |
+| Area | Round 3 | Round 4 | What changed |
 |---|---|---|---|
 | Correctness and tests | 9.5 | **9.5** | Coverage is measured now (`testing/run-coverage.sh`, JaCoCo): **82.5% of lines, 66.8% of branches** (core 92%, net 89%, desktop console 71%). JUnit grew from 59 to **269 tests**: each of the 190 suite cases is now its own JUnit test (`SuiteTest`), and CI runs the whole JUnit set, console tests included, under a virtual display and keeps the coverage report. |
 | Structure | 8 | **8.5** | `CrowdMonitor`'s state now has six owners: `Routing`, `CrowdLevels`, `AlertLog`, `ArchiveQueue`, `Supervision` and `Dispatch` (queues, assignment, escalation). 2,522 → 2,243 lines. |
@@ -94,20 +127,16 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 4:
+Honestly, after round 5:
 
-1. **`CrowdMonitor` is still a 2,243-line facade with one lock.** Its state lives in its own classes
-   now, but every public method still goes through it, and it still holds areas, units and incidents
-   themselves. The one lock is a deliberate choice (screens and API never see half an update) and
-   stays. `ApiServer` (1,585 lines) and `AutoRules` (1,530) are the next largest.
-2. **The suite's cases still depend on each other.** JUnit now reports each of the 190 cases by name,
-   but within a part a case builds on what the cases before it did, so one failure can drag others
-   down. Rewriting them as independent tests is the remaining work.
-3. **Coverage has gaps:** `gui` (the old Swing console) is at 7% and `feed` at 66%. Branch coverage
-   overall is 67%.
-4. **The console tests need a display** (`xvfb-run` on a Linux server). Without one they skip, unless
-   `CROWDWATCH_FX_TESTS=required`, which CI sets. One of them failed once in CI while it waited for a
-   dialog (`Resolve...`); it now waits with a time limit and says what it saw, and it has passed since.
+1. **Large classes remain.** `CrowdMonitor` is a 2,024-line facade: every public method takes the one
+   lock and hands over to the class that owns that state, and it still holds the venue's areas, units
+   and incidents. The one lock is a deliberate choice (screens and API never see half an update).
+   `ApiServer` (1,585 lines) and `AutoRules` (1,530) are the next largest; neither has been split.
+2. **The cases within a part are scenarios.** The parts are proven independent, but inside a part a case
+   builds on the ones before it, so one failure can take the rest of its part with it.
+3. **Branch coverage is 70.5%.** Lines are at 85.9%, but the desktop console (71% of lines) and the
+   database layer (83%) have untested branches, mostly error handling.
 
-None of these is a bug. Items 1 and 2 are the big ones; the checkers in `testing/refactor` are what
-make them safe to do.
+None of these is a bug. The checkers in `testing/refactor` and the per-part proof in `SuiteTest` are
+what make further work on them safe.
