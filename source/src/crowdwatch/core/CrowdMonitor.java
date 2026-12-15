@@ -2339,190 +2339,20 @@ public class CrowdMonitor {
     }
 
     /**
-     * Works out the evacuation plan: an exit for every public area, by a route that never enters the
-     * zone (people inside it may cross it on the way out), never uses a lift and avoids crowded areas.
-     * <p>
-     * Without layout data each area goes to its nearest exit. When the venue gives exit flows
-     * ({@code exitflow:}) or link capacities, the plan also spreads people over the exits: areas are
-     * planned largest crowd first, and each takes the exit where its people would be out soonest -
-     * walking time plus the time to queue through the exit and through every narrow link on the way,
-     * given everyone already sent there. A crowd of more than {@link #SPLIT_PEOPLE} people is planned
-     * in groups (at most {@link #SPLIT_PARTS}), so a large courtyard can empty through several exits
-     * at once; its rows are listed biggest group first. The plan then estimates, for every area, how long until its
-     * last person is out, and the longest of these is the time to clear the venue.
-     * One Dijkstra run per area, O(V (V+E) log V) in total, which is small for a venue.
-     * If every exit is inside the zone, exits in the zone are used as a last resort.
+     * Works out the evacuation plan for the areas marked as evacuating (see {@link EvacuationPlanner}) and
+     * keeps it, with the estimated minutes until the zone is clear.
      */
     private void buildEvacuationPlan() {
+        EvacuationPlanner planner = new EvacuationPlanner(this, areas, map, linkInfo, exitFlow, venue.exits).plan();
         evacuationPlan.clear();
-        evacuationClear = 0;
-        boolean capacityAware = !exitFlow.isEmpty() || linkInfo.size() > 0;
-        Area[] order = areas.inOrder().toArray(new Area[0]);
-        MergeSort.sort(
-                order,
-                (x, y) ->
-                        x.occupancy != y.occupancy ? Integer.compare(y.occupancy, x.occupancy) : x.id.compareTo(y.id));
-        AVLTree<String, Integer> exitLoad = new AVLTree<>(), linkLoad = new AVLTree<>();
-        // area ID -> its rows (a large crowd may be split over several exits)
-        AVLTree<String, LinkedList<String[]>> rows = new AVLTree<>();
-        AVLTree<String, Boolean> connected = connectedToZone();
-        for (Area a : order) {
-            if (a.restricted) continue;
-            if (!connected.isEmpty() && connected.search(a.id) == null) continue;
-            rows.insert(a.id, planArea(a, capacityAware, exitLoad, linkLoad));
-        }
-        addClearTimes(rows, exitLoad, linkLoad);
-        if (!capacityAware) evacuationClear = 0;
-    }
-
-    /**
-     * @return the areas connected to the zone: only these are planned, so a separate site (Madinah when
-     *     Makkah is evacuated) is not affected
-     */
-    private AVLTree<String, Boolean> connectedToZone() {
-        AVLTree<String, Boolean> connected = new AVLTree<>();
-        for (Area z : areas.inOrder()) {
-            if (!z.evacuating) continue;
-            Graph.Paths zp = distancesFrom(z.id);
-            for (Area b : areas.inOrder()) if (zp.distanceTo(b.id) < Graph.INF) connected.insert(b.id, true);
-        }
-        return connected;
-    }
-
-    /**
-     * Plans the way out for one area's crowd and adds its people to the loads of the exits and links it
-     * uses. With capacities known, a big crowd is planned in up to {@link #SPLIT_PARTS} groups that may
-     * take different exits.
-     *
-     * @return the area's rows {area, exit, path, walk minutes, people, ""}, the biggest group first
-     */
-    private LinkedList<String[]> planArea(
-            Area a, boolean capacityAware, AVLTree<String, Integer> exitLoad, AVLTree<String, Integer> linkLoad) {
-        boolean inside = a.evacuating;
-        Graph.Paths p = map.shortestPaths(a.id, (u, v, w) -> {
-            Area next = areas.search(map.name(v));
-            if (next.restricted) return Graph.INF;
-            if (next.evacuating && !inside) return Graph.INF;
-            int[] li = linkInfo.search(linkKey(map.name(u), map.name(v)));
-            if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
-            return w * congestionFactor(next.level);
-        });
-        int parts =
-                capacityAware ? Math.max(1, Math.min(SPLIT_PARTS, (a.occupancy + SPLIT_PEOPLE - 1) / SPLIT_PEOPLE)) : 1;
-        LinkedList<String[]> mine = new LinkedList<>();
-        int left = a.occupancy;
-        for (int part = 0; part < parts; part++) {
-            int group = part == parts - 1 ? left : a.occupancy / parts;
-            left -= group;
-            String[] best = null;
-            LinkedList<String> bestPath = null;
-            for (int pass = 0; pass < 2 && best == null; pass++) {
-                double bestScore = Double.MAX_VALUE;
-                for (String e : venue.exits) {
-                    Area ex = findArea(e);
-                    if (ex == null || (pass == 0 && ex.evacuating)) continue;
-                    int cost = p.distanceTo(ex.id);
-                    if (cost >= Graph.INF) continue;
-                    LinkedList<String> path = p.pathTo(ex.id);
-                    double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestPath = path;
-                        best = new String[] {a.id, ex.id, path.toString(), String.valueOf(walkMinutes(path)), "0", ""};
-                    }
-                }
-            }
-            if (best == null) {
-                mine.addLast(
-                        new String[] {a.id, "-", "no route to an exit: send staff", "-", String.valueOf(group), "-"});
-                continue;
-            }
-            add(exitLoad, best[1], group);
-            String prev = null;
-            for (String id : bestPath) {
-                if (prev != null) add(linkLoad, linkKey(prev, id), group);
-                prev = id;
-            }
-            String[] same = null;
-            for (String[] r : mine) if (r[1].equals(best[1]) && r[2].equals(best[2])) same = r;
-            if (same != null) same[4] = String.valueOf(Integer.parseInt(same[4]) + group);
-            else {
-                best[4] = String.valueOf(group);
-                mine.addLast(best);
-            }
-        }
-        // the biggest group first, so the main exit of an area is its first row
-        String[][] sorted = mine.toArray(new String[0][]);
-        MergeSort.sort(sorted, (x, y) -> Integer.compare(Integer.parseInt(y[4]), Integer.parseInt(x[4])));
-        LinkedList<String[]> list = new LinkedList<>();
-        for (String[] r : sorted) list.addLast(r);
-        return list;
-    }
-
-    /**
-     * With everyone's loads known, works out the time until each group's last person is out, and puts the
-     * rows into the plan in area order. The time to clear is for the zone being evacuated; other areas
-     * only get their way out.
-     */
-    private void addClearTimes(
-            AVLTree<String, LinkedList<String[]>> rows,
-            AVLTree<String, Integer> exitLoad,
-            AVLTree<String, Integer> linkLoad) {
-        for (Area a : areas.inOrder()) {
-            LinkedList<String[]> list = rows.search(a.id);
-            if (list == null) continue;
-            for (String[] r : list) {
-                if (!r[1].equals("-")) {
-                    LinkedList<String> path = new LinkedList<>();
-                    for (String id : r[2].replaceAll("[\\[\\]]", "").split(" -> "))
-                        if (!id.isBlank()) path.addLast(id.trim());
-                    int clear =
-                            (int) Math.ceil(Integer.parseInt(r[3]) + queueMinutes(path, r[1], 0, exitLoad, linkLoad));
-                    r[5] = String.valueOf(clear);
-                    if (a.evacuating) evacuationClear = Math.max(evacuationClear, clear);
-                }
-                evacuationPlan.addLast(r);
-            }
-        }
-    }
-
-    /**
-     * Minutes spent queueing on the way out: the slowest of the exit and every link with a known
-     * capacity on the path, given the people already sent that way plus {@code extra} more.
-     */
-    private double queueMinutes(
-            LinkedList<String> path,
-            String exit,
-            int extra,
-            AVLTree<String, Integer> exitLoad,
-            AVLTree<String, Integer> linkLoad) {
-        double worst = 0;
-        Integer flow = exitFlow.search(exit), load = exitLoad.search(exit);
-        if (flow != null && flow > 0) worst = ((load == null ? 0 : load) + extra) / (double) flow;
-        String prev = null;
-        for (String id : path) {
-            if (prev != null) {
-                String key = linkKey(prev, id);
-                int[] li = linkInfo.search(key);
-                if (li != null && li[0] > 0) {
-                    Integer l = linkLoad.search(key);
-                    worst = Math.max(worst, ((l == null ? 0 : l) + extra) / (double) li[0]);
-                }
-            }
-            prev = id;
-        }
-        return worst;
+        for (String[] r : planner.rows()) evacuationPlan.addLast(r);
+        evacuationClear = planner.clearMinutes();
     }
 
     /** A crowd is split for the evacuation plan in groups of about this many people ... */
     public static final int SPLIT_PEOPLE = 5000;
     /** ... into at most this many groups, each of which may use a different exit. */
     public static final int SPLIT_PARTS = 4;
-
-    private static void add(AVLTree<String, Integer> t, String key, int n) {
-        Integer v = t.search(key);
-        t.insert(key, (v == null ? 0 : v) + n);
-    }
 
     /**
      * The evacuation plan as rows {area, exit, path, walk minutes, "zone" or ""}: the current plan
@@ -2577,7 +2407,7 @@ public class CrowdMonitor {
     }
 
     /** @return real walking minutes along a path of area IDs */
-    private int walkMinutes(LinkedList<String> path) {
+    int walkMinutes(LinkedList<String> path) {
         int walk = 0;
         String prev = null;
         for (String id : path) {
@@ -2736,7 +2566,7 @@ public class CrowdMonitor {
     }
 
     /** @return the key of a link in {@link #linkInfo}: the two IDs in alphabetical order */
-    private static String linkKey(String a, String b) {
+    static String linkKey(String a, String b) {
         String x = norm(a), y = norm(b);
         return x.compareTo(y) <= 0 ? x + "|" + y : y + "|" + x;
     }
