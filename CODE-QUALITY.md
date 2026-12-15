@@ -1,12 +1,32 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in three rounds (7.5, 8, then 8.5). The figures come from the code itself
-(about 27,400 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
+`claude/ecstatic-planck-6r4y3j` in four rounds (7.5, 8, 8.5, then 9). The figures come from the code itself
+(about 27,900 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
-## Rating: 8.5 out of 10 (was 6.5, then 7.5, then 8)
+## Rating: 9 out of 10 (was 6.5, then 7.5, 8 and 8.5)
+
+### Round 4
+
+| Area | Round 3 | Now | What changed |
+|---|---|---|---|
+| Correctness and tests | 9.5 | **9.5** | Coverage is measured now (`testing/run-coverage.sh`, JaCoCo): **82.5% of lines, 66.8% of branches** (core 92%, net 89%, desktop console 71%). JUnit grew from 59 to **269 tests**: each of the 190 suite cases is now its own JUnit test (`SuiteTest`), and CI runs the whole JUnit set, console tests included, under a virtual display and keeps the coverage report. |
+| Structure | 8 | **8.5** | `CrowdMonitor`'s state now has six owners: `Routing`, `CrowdLevels`, `AlertLog`, `ArchiveQueue`, `Supervision` and `Dispatch` (queues, assignment, escalation). 2,522 → 2,243 lines. |
+| Duplication | 8 | **9.5** | Hand-written JSON: 28 → **0**. One writer, `util.Json`, for the API, the gateway, the witness, the notifier and the reports. |
+| Desktop console | smoke test only | **behaviour tests** | `DesktopConsoleTest` uses the console as an operator does (buttons, fields, dialogs): report an incident, escalate and resolve it, start and end an evacuation, cancel a confirmation, put out and close a lost-person lookout, plan a route, filter alerts. It found a deliberate fault (Escalate wired to the wrong action) that FxSmoke cannot. |
+
+The data folder can be set (`-Dcrowdwatch.data=...`, `App.DATA_DIR`), so the tests never touch a real
+`crowdwatch-data` folder. Reports' JSON now escapes control characters, as the API does, instead of
+dropping them; this is the only change in output, and it was decided, not slipped in.
+
+Checked as before: every change compared with the jar from before it (MonitorCheck, the API and
+accounts checkers, start-up, FxSmoke): **0 differences**. A planted fault in `Dispatch` (a unit that
+stays busy) gave MonitorCheck 2,596 differences. Another one (the language penalty 5 → 15) was **not**
+found by MonitorCheck, so `DispatchTest` was written, and it finds it.
+
+### Round 3
 
 | Area | On main | Round 1 | Round 2 | Now | What changed in round 3 |
 |---|---|---|---|---|---|
@@ -74,24 +94,20 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, these are the gaps. None is a bug; each is work with a real risk of changing behaviour, which
-is why it was not rushed.
+Honestly, after round 4:
 
-1. **`CrowdMonitor` is still the centre of everything (2,522 lines).** Its methods are short and the
-   heavy parts live in their own classes now, but every kind of state (areas, units, incidents, queues,
-   alerts) still sits behind its one lock. One lock is a deliberate choice (the screens and the API never
-   see half an update), but a 10 would split the state itself into areas, units and incidents, each
-   with its own small interface. `ApiServer` (1,578 lines) and `AutoRules` (1,530) are the next largest.
-2. **The main test suite is a home-made runner.** `TestRunner` (4,900 lines) prints evidence for a
-   reader, which is why it exists, but its scenario methods are long (up to 311 lines) and one check
-   depends on the state the checks before it left. Only 59 tests are in JUnit. A 10 would move the
-   scenarios to JUnit, keep the printed trace as a report, and measure coverage (it is not measured
-   today).
-3. **28 pieces of JSON are still written by hand**, and `Reports.json` quotes text its own way (it drops
-   control characters where the API escapes them). Moving it to `Json` changes its output slightly, so it
-   is a decision to make, not a refactor.
-4. **The desktop console is checked by a smoke test, not by tests of its behaviour.** FxSmoke proves the
-   screens are the same as before; it does not say they are right.
+1. **`CrowdMonitor` is still a 2,243-line facade with one lock.** Its state lives in its own classes
+   now, but every public method still goes through it, and it still holds areas, units and incidents
+   themselves. The one lock is a deliberate choice (screens and API never see half an update) and
+   stays. `ApiServer` (1,585 lines) and `AutoRules` (1,530) are the next largest.
+2. **The suite's cases still depend on each other.** JUnit now reports each of the 190 cases by name,
+   but within a part a case builds on what the cases before it did, so one failure can drag others
+   down. Rewriting them as independent tests is the remaining work.
+3. **Coverage has gaps:** `gui` (the old Swing console) is at 7% and `feed` at 66%. Branch coverage
+   overall is 67%.
+4. **The console tests need a display** (`xvfb-run` on a Linux server). Without one they skip, unless
+   `CROWDWATCH_FX_TESTS=required`, which CI sets. One of them failed once in CI while it waited for a
+   dialog (`Resolve...`); it now waits with a time limit and says what it saw, and it has passed since.
 
-Items 1 and 2 are each several days of careful work. The checkers in `testing/refactor` are what would
-make them safe.
+None of these is a bug. Items 1 and 2 are the big ones; the checkers in `testing/refactor` are what
+make them safe to do.
