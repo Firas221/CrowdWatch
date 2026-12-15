@@ -874,7 +874,7 @@ public class ApiServer {
             type = "text/plain";
         } else if (r != null) {
             code = r.ok ? 200 : 422;
-            body = "{\"ok\":" + r.ok + ",\"message\":" + str(r.message) + "}";
+            body = answer(r.ok, r.message);
         }
         if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body);
         if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
@@ -1492,7 +1492,12 @@ public class ApiServer {
 
     /** @return a JSON error object */
     static String err(String msg) {
-        return "{\"ok\":false,\"message\":" + str(msg) + "}";
+        return answer(false, msg);
+    }
+
+    /** @return the JSON answer to a command: {"ok":..., "message":...} */
+    static String answer(boolean ok, String message) {
+        return "{\"ok\":" + ok + ",\"message\":" + str(message) + "}";
     }
 
     /**

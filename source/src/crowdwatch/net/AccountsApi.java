@@ -1,7 +1,6 @@
 package crowdwatch.net;
 
 import static crowdwatch.net.ApiServer.err;
-import static crowdwatch.net.ApiServer.str;
 
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.AVLTree;
@@ -52,28 +51,20 @@ final class AccountsApi {
     private String[] change(Call c, String done) {
         boolean ok = done.startsWith("OK");
         server.audit(c.who, c.endpoint, c.q, ok, done);
-        return new String[] {
-            ok ? "200" : "422", "{\"ok\":" + ok + ",\"message\":" + str(ok ? done.substring(4) : done) + "}"
-        };
+        return new String[] {ok ? "200" : "422", ApiServer.answer(ok, ok ? done.substring(4) : done)};
     }
 
     private static String users(Accounts acc) {
-        StringBuilder sb = new StringBuilder("[");
-        for (Accounts.User u : acc.users()) {
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"name\":")
-                    .append(str(u.name))
-                    .append(",\"role\":")
-                    .append(str(u.role.name()))
-                    .append(",\"active\":")
-                    .append(u.active)
-                    .append(",\"twoStep\":")
-                    .append(u.twoStep())
-                    .append(",\"directory\":")
-                    .append(acc.isDirectoryUser(u.name))
-                    .append('}');
-        }
-        return sb.append(']').toString();
+        Json j = new Json().array();
+        for (Accounts.User u : acc.users())
+            j.object()
+                    .put("name", u.name)
+                    .put("role", u.role.name())
+                    .put("active", u.active)
+                    .put("twoStep", u.twoStep())
+                    .put("directory", acc.isDirectoryUser(u.name))
+                    .end();
+        return j.end().toString();
     }
 
     /** Adds or changes a user: role, password or directory sign-in, two-step off, switched on or off. */
@@ -108,8 +99,14 @@ final class AccountsApi {
         if (unit == null) return change(c, "unknown unit " + c.q.search("unit"));
         String code = c.acc.issueDevice(unit);
         server.audit(c.who, c.endpoint, c.q, true, "new device code issued for " + unit);
-        return ok("{\"ok\":true,\"unit\":" + str(unit) + ",\"code\":" + str(code) + ",\"message\":"
-                + str("Device code for " + unit + ": " + code + " (the unit's earlier code no longer works)") + "}");
+        return ok(new Json()
+                .object()
+                .put("ok", true)
+                .put("unit", unit)
+                .put("code", code)
+                .put("message", "Device code for " + unit + ": " + code + " (the unit's earlier code no longer works)")
+                .end()
+                .toString());
     }
 
     private static String revokeDevice(Accounts acc, String unit) {
@@ -122,9 +119,14 @@ final class AccountsApi {
     private static String[] startTwoStep(Accounts acc, Accounts.Who who) {
         String secret = acc.startTwoStep(who.name);
         if (secret == null) return new String[] {"422", err("two-step sign-in is for personal users only")};
-        return ok("{\"ok\":true,\"secret\":" + str(secret) + ",\"link\":"
-                + str(Accounts.twoStepLink(who.name, secret)) + ",\"message\":"
-                + str("Add CrowdWatch to your authenticator app with this key, then enter the code it shows") + "}");
+        return ok(new Json()
+                .object()
+                .put("ok", true)
+                .put("secret", secret)
+                .put("link", Accounts.twoStepLink(who.name, secret))
+                .put("message", "Add CrowdWatch to your authenticator app with this key, then enter the code it shows")
+                .end()
+                .toString());
     }
 
     private String confirmTwoStep(Accounts acc, Accounts.Who who, String code) {
@@ -152,49 +154,50 @@ final class AccountsApi {
         String code = c.acc.issueReset(name, m.now());
         if (code == null) return change(c, "no such user, or the user signs in with the company directory");
         server.audit(c.who, c.endpoint, c.q, true, "reset code issued for " + name);
-        return ok("{\"ok\":true,\"code\":" + str(code) + ",\"minutes\":" + Accounts.RESET_MINUTES + ",\"message\":"
-                + str(
+        return ok(new Json()
+                .object()
+                .put("ok", true)
+                .put("code", code)
+                .put("minutes", Accounts.RESET_MINUTES)
+                .put(
+                        "message",
                         "Reset code for " + name + ": " + code + " - valid " + Accounts.RESET_MINUTES
                                 + " minutes. Give it to the user in person or by phone; they choose a new password with it on the sign-in page.")
-                + "}");
+                .end()
+                .toString());
     }
 
     /** Checks the links between audit entries, so an edited or removed entry shows. */
     private static String auditCheck(Accounts acc) {
         AuditChain.Result r = acc.checkAudit();
-        StringBuilder sb = new StringBuilder("{\"intact\":" + r.intact() + ",\"checked\":" + r.checked + ",\"message\":"
-                + str(
+        return new Json()
+                .object()
+                .put("intact", r.intact())
+                .put("checked", r.checked)
+                .put(
+                        "message",
                         r.intact()
                                 ? "Intact: " + r.checked + " linked entries checked."
                                 : r.problems.size() + " problem(s) found")
-                + ",\"problems\":[");
-        int n = 0;
-        for (String p : r.problems) {
-            if (n++ > 0) sb.append(',');
-            sb.append(str(p));
-        }
-        return sb.append("]}").toString();
+                .array("problems")
+                .values(r.problems)
+                .end()
+                .end()
+                .toString();
     }
 
     /** The latest 200 audit entries. */
     private static String audit(Accounts acc) {
-        StringBuilder sb = new StringBuilder("[");
-        for (Accounts.Entry e : acc.recentAudit(200)) {
-            if (sb.length() > 1) sb.append(',');
-            sb.append("{\"time\":")
-                    .append(str(e.at.withNano(0).toString()))
-                    .append(",\"user\":")
-                    .append(str(e.user))
-                    .append(",\"role\":")
-                    .append(str(e.role))
-                    .append(",\"action\":")
-                    .append(str(e.action))
-                    .append(",\"summary\":")
-                    .append(str(e.summary))
-                    .append(",\"ok\":")
-                    .append(e.ok)
-                    .append('}');
-        }
-        return sb.append(']').toString();
+        Json j = new Json().array();
+        for (Accounts.Entry e : acc.recentAudit(200))
+            j.object()
+                    .put("time", e.at.withNano(0).toString())
+                    .put("user", e.user)
+                    .put("role", e.role)
+                    .put("action", e.action)
+                    .put("summary", e.summary)
+                    .put("ok", e.ok)
+                    .end();
+        return j.end().toString();
     }
 }
