@@ -132,6 +132,11 @@ public class TestRunner {
                 : s.substring(k + 12).split(" ")[0];
     }
 
+    /** The HTTP client of the network tests: straight to the local test servers, never through a proxy. */
+    private static final java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
+            .proxy(java.net.http.HttpClient.Builder.NO_PROXY)
+            .build();
+
     /** Runs every test case in order and prints the totals. */
     public static void main(String[] args) throws Exception {
         crowdwatch.gui.App.requireJava();
@@ -139,6 +144,39 @@ public class TestRunner {
         System.out.println("=====================================\n");
         // the parts before Part T sign officers and administrators in with a password only; Part T tests the default
         System.setProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES, "none");
+        partA();
+        CrowdMonitor airport = partB();
+        partC();
+        partD();
+        partE(airport);
+        partF();
+        partG();
+        partH();
+        partM();
+        partP();
+        partQ();
+        partR();
+        partS();
+        partT();
+        partU();
+        partV();
+        partW();
+        partX();
+        partY();
+        partZ();
+        partAA();
+        partAB();
+        partAC();
+
+        if (Database.driverAvailable()) Database.shutdown();
+
+        System.out.println("=====================================");
+        System.out.println("TOTAL: " + passed + " passed, " + failed + " failed");
+        if (failed > 0) System.exit(1);
+    }
+
+    /** Part A: Data structures. */
+    private static void partA() throws Exception {
         System.out.println("PART A - DATA STRUCTURES\n");
 
         AVLTree<String, String> bst = new AVLTree<>();
@@ -212,7 +250,14 @@ public class TestRunner {
                 "Dijkstra finds the cheaper two-hop path",
                 "[S -> B -> T] cost 4",
                 gp.pathTo("T") + " cost " + gp.distanceTo("T"));
+    }
 
+    /**
+     * Part B: Airport profile.
+     *
+     * @return the airport monitor, which part E saves and loads again
+     */
+    private static CrowdMonitor partB() throws Exception {
         System.out.println("PART B - AIRPORT PROFILE\n");
         CrowdMonitor m = venue("airport");
         check(
@@ -367,7 +412,11 @@ public class TestRunner {
         dc.connect("TRAIN", "GATE-C", 6);
         dc.reportIncident("INFO", "TRAIN", "after new link", "", null);
         check("Cache is rebuilt when the layout changes", "2", dc.cacheMisses());
+        return m;
+    }
 
+    /** Part C: Same code, other venues. */
+    private static void partC() throws Exception {
         System.out.println("PART C - SAME CODE, OTHER VENUES\n");
         CrowdMonitor st = venue("stadium");
         check(
@@ -397,14 +446,14 @@ public class TestRunner {
                 "A new venue defined only by a text profile works with no code change",
                 "HIGH, G1",
                 mall.findArea("FOOD").level + ", " + assigned(mall.reportIncident("LOST", "FOOD", "Boy", "", null)));
+    }
 
+    /** Part D: Network api (multi-terminal). */
+    private static void partD() throws Exception {
         System.out.println("PART D - NETWORK API (MULTI-TERMINAL)\n");
         CrowdMonitor srv = venue("airport");
         crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(srv, "secret");
         int port = api.start(0);
-        java.net.http.HttpClient http = java.net.http.HttpClient.newBuilder()
-                .proxy(java.net.http.HttpClient.Builder.NO_PROXY)
-                .build();
         java.util.function.BiFunction<String, String, String> post = (path, body) -> {
             try {
                 java.net.http.HttpRequest rq = java.net.http.HttpRequest.newBuilder(
@@ -448,7 +497,10 @@ public class TestRunner {
                 areasJson.startsWith("[{")
                         && areasJson.contains("\"id\":\"GATE-B\"")
                         && areasJson.contains("minutesToCritical"));
+    }
 
+    /** Part E: Database (bonus). */
+    private static void partE(CrowdMonitor m) throws Exception {
         System.out.println("PART E - DATABASE (BONUS)\n");
         if (Database.driverAvailable()) {
             java.io.File dir = new java.io.File("build/test-db");
@@ -543,7 +595,10 @@ public class TestRunner {
         } else {
             System.out.println("Derby driver not on the classpath - database tests skipped.\n");
         }
+    }
 
+    /** Part F: Real-world robustness. */
+    private static void partF() throws Exception {
         System.out.println("PART F - REAL-WORLD ROBUSTNESS\n");
         CrowdMonitor tt = venue("airport");
         Area gateA = tt.findArea("GATE-A");
@@ -623,7 +678,10 @@ public class TestRunner {
                 .statusCode();
         api2.stop();
         check("The API refuses request bodies over 64 KB", "413", big413);
+    }
 
+    /** Part G: Automation, scout devices, sos and evacuation. */
+    private static void partG() throws Exception {
         System.out.println("PART G - AUTOMATION, SCOUT DEVICES, SOS AND EVACUATION\n");
         // automatic dispatch: the airport's sample counts already put SEC-1 at 88% (HIGH)
         CrowdMonitor au = autoVenue("airport");
@@ -948,7 +1006,10 @@ public class TestRunner {
                                     + ", saved again"
                             : oldLoad);
         }
+    }
 
+    /** Part H: Hardening from the stress test. */
+    private static void partH() throws Exception {
         System.out.println("PART H - HARDENING FROM THE STRESS TEST\n");
         // TREND cool-down
         CrowdMonitor cd = venue("airport");
@@ -1977,7 +2038,10 @@ public class TestRunner {
                                 ? "alert after 5 min (300 too many)"
                                 : "no alert: " + t3)
                         + ", " + (rs2.ok && cc2 != null && cc2[2] == 0 ? "reset to difference 0" : rs2.message));
+    }
 
+    /** Part M: Personal logins, roles, device codes, audit log, https and arabic. */
+    private static void partM() throws Exception {
         System.out.println("PART M - PERSONAL LOGINS, ROLES, DEVICE CODES, AUDIT LOG, HTTPS AND ARABIC\n");
         java.nio.file.Path accFile = java.nio.file.Path.of("build", "test-accounts", "accounts.txt");
         deleteTree(accFile.getParent().toFile());
@@ -2943,7 +3007,10 @@ public class TestRunner {
                 "SEC-1 camera http://cctv.local/view?camera=sec1, weather line applied, outdoor CURB-1 CURB-2",
                 "SEC-1 camera " + cm.venue().cameraOf("SEC-1") + ", weather line " + (wl == null ? "applied" : wl)
                         + ", outdoor " + String.join(" ", cm.outdoorAreas()));
+    }
 
+    /** Part P: Standby server. */
+    private static void partP() throws Exception {
         System.out.println("PART P - STANDBY SERVER\n");
         if (Database.driverAvailable()) {
             java.nio.file.Path sbRoot = java.nio.file.Path.of("build", "test-db", "standby");
@@ -3073,7 +3140,10 @@ public class TestRunner {
                             + (sbG3 != null && sbG3.contains("data key differs") ? "other data key refused" : sbG3)
                             + ", " + (sbSame ? "good copy unchanged" : "good copy replaced"));
         }
+    }
 
+    /** Part Q: Backup and restore. */
+    private static void partQ() throws Exception {
         System.out.println("PART Q - BACKUP AND RESTORE\n");
         if (Database.driverAvailable()) {
             java.io.File rData = new java.io.File("build/test-db/restore");
@@ -3164,7 +3234,10 @@ public class TestRunner {
                             + (qAside2 != null && qAside2.length == 1 ? "nothing moved" : "moved again"));
             System.clearProperty(Database.COPY_PROPERTY);
         }
+    }
 
+    /** Part R: Standby: copies on change, witness, terms and handing back. */
+    private static void partR() throws Exception {
         System.out.println("PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK\n");
         if (Database.driverAvailable()) {
             java.nio.file.Path frRoot = java.nio.file.Path.of("build", "test-db", "failover");
@@ -3378,7 +3451,10 @@ public class TestRunner {
                             + ", handed back: " + (frH8.startsWith("changes paused") ? "" : frH8 + " ") + frH9 + ", "
                             + frH10 + ", term " + frBack.newTerm());
         }
+    }
 
+    /** Part S: Keys and framing. */
+    private static void partS() throws Exception {
         System.out.println("PART S - KEYS AND FRAMING\n");
         CrowdMonitor ksM = venue("airport");
         java.nio.file.Path ksDir = java.nio.file.Path.of("build", "test-db", "keys");
@@ -3458,7 +3534,10 @@ public class TestRunner {
                 "no plain code in the file, works, old code works, old code hashed",
                 (ksPlain ? "plain code in the file" : "no plain code in the file") + ", " + ksWorks + ", " + ksOldWorks
                         + ", " + (ksOldPlain ? "old code still plain" : "old code hashed"));
+    }
 
+    /** Part T: Two-step sign-in required for officers and administrators. */
+    private static void partT() throws Exception {
         System.out.println("PART T - TWO-STEP SIGN-IN REQUIRED FOR OFFICERS AND ADMINISTRATORS\n");
         System.clearProperty(crowdwatch.net.Accounts.TWO_STEP_ROLES);
         java.nio.file.Path tsDir = java.nio.file.Path.of("build", "test-db", "twostep");
@@ -3570,7 +3649,10 @@ public class TestRunner {
                         + (tsNone.login("admin", "Admin-pass-1", null, tsT).setUpOnly ? "set-up only" : "full")
                         + ", all roles: operator "
                         + (tsAll.login("omar", "Omar-pass-1", null, tsT).setUpOnly ? "set-up only" : "full"));
+    }
 
+    /** Part U: A server that is not in charge stays quiet. */
+    private static void partU() throws Exception {
         System.out.println("PART U - A SERVER THAT IS NOT IN CHARGE STAYS QUIET\n");
         CrowdMonitor sq = venue("airport");
         LinkedList<String> sqGot = new LinkedList<>();
@@ -3686,7 +3768,10 @@ public class TestRunner {
                                 ? "refused"
                                 : "starts: " + wNone)
                         + ", with witness: " + (wSet == null ? "starts" : "refused: " + wSet));
+    }
 
+    /** Part V: Console hardening: content security policy and idle sign-out. */
+    private static void partV() throws Exception {
         System.out.println("PART V - CONSOLE HARDENING: CONTENT SECURITY POLICY AND IDLE SIGN-OUT\n");
         CrowdMonitor cs = venue("airport");
         crowdwatch.net.ApiServer csApi = new crowdwatch.net.ApiServer(cs, "ctl-c", "scout-c", 0);
@@ -3788,7 +3873,10 @@ public class TestRunner {
                 "idle " + (isLogin.contains("\"idleMinutes\":30") ? "30" : isLogin) + ", used at 20 min: "
                         + code(isActive) + ", background at 45 min: " + code(isBg) + ", background at 55 min: "
                         + code(isBg2));
+    }
 
+    /** Part W: Audit log: entries linked so edits show. */
+    private static void partW() throws Exception {
         System.out.println("PART W - AUDIT LOG: ENTRIES LINKED SO EDITS SHOW\n");
         if (Database.driverAvailable()) {
             deleteTree(new java.io.File("build/test-db/chain"));
@@ -3945,7 +4033,10 @@ public class TestRunner {
                 "officer 200 intact, operator 403",
                 "officer " + code(acOk) + (acOk.contains("\"intact\":true") ? " intact" : " " + acOk) + ", operator "
                         + code(acOp));
+    }
 
+    /** Part X: Database engine version. */
+    private static void partX() throws Exception {
         System.out.println("PART X - DATABASE ENGINE VERSION\n");
         if (Database.driverAvailable()) {
             String derbyVer;
@@ -3963,7 +4054,10 @@ public class TestRunner {
                     "Derby fixed: " + (derbyFixed ? "yes" : "no (" + derbyVer + ")") + ", Java 21 or later: "
                             + (Runtime.version().feature() >= 21 ? "yes" : "no"));
         }
+    }
 
+    /** Part Y: Saves write only what changed. */
+    private static void partY() throws Exception {
         System.out.println("PART Y - SAVES WRITE ONLY WHAT CHANGED\n");
         if (Database.driverAvailable()) {
             deleteTree(new java.io.File("build/test-db/diff"));
@@ -4060,7 +4154,10 @@ public class TestRunner {
                     "archived " + dArchived + ", current rows " + dRows + (dArch > 0 ? "" : " (nothing written)")
                             + ", next save " + (ydb.lastFull() ? "full" : "not full"));
         }
+    }
 
+    /** Part Z: Standby: each change sent as it happens. */
+    private static void partZ() throws Exception {
         System.out.println("PART Z - STANDBY: EACH CHANGE SENT AS IT HAPPENS\n");
         if (Database.driverAvailable()) {
             java.nio.file.Path zRoot = java.nio.file.Path.of("build", "test-db", "stream");
@@ -4180,7 +4277,10 @@ public class TestRunner {
                     "copied, after the restart: watching, copied, then streamed",
                     zR1 + ", after the restart: " + zR2 + ", " + zR3 + ", then " + zR4);
         }
+    }
 
+    /** Part AA: Reads side by side. */
+    private static void partAA() throws Exception {
         System.out.println("PART AA - READS SIDE BY SIDE\n");
         CrowdMonitor la2 = venue("airport");
         java.util.concurrent.CountDownLatch aaHeld = new java.util.concurrent.CountDownLatch(1),
@@ -4371,7 +4471,10 @@ public class TestRunner {
                 "Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it",
                 "0 failed, 4 of 4 areas on their last count",
                 lcFailed.get() + " failed, " + lcMatch + " of " + lcAreas.length + " areas on their last count");
+    }
 
+    /** Part AB: Roles from directory groups. */
+    private static void partAB() throws Exception {
         System.out.println("PART AB - ROLES FROM DIRECTORY GROUPS\n");
         String[] abProps = {
             "crowdwatch.ldapUrl",
@@ -4538,7 +4641,10 @@ public class TestRunner {
                 "640 of 640 finished, chain intact",
                 ablDone.get() + " of 640 finished" + (ablStuck ? " (threads stuck)" : "") + ", chain "
                         + (ablChain.intact() ? "intact" : "broken: " + ablChain));
+    }
 
+    /** Part AC: Service: server, standby or witness. */
+    private static void partAC() throws Exception {
         System.out.println("PART AC - SERVICE: SERVER, STANDBY OR WITNESS\n");
         String acShipped = serviceCheck(java.nio.file.Files.readAllLines(java.nio.file.Path.of("service.conf"))
                 .toArray(new String[0]));
@@ -4594,12 +4700,6 @@ public class TestRunner {
         String acOther = serviceCheck("ROLE=mirror");
         trace("unknown role", acOther);
         check("An unknown ROLE is refused", "exit 1: service.conf: ROLE must be server, standby or witness", acOther);
-
-        if (Database.driverAvailable()) Database.shutdown();
-
-        System.out.println("=====================================");
-        System.out.println("TOTAL: " + passed + " passed, " + failed + " failed");
-        if (failed > 0) System.exit(1);
     }
 
     /** Sends a GET (body null) or a form POST with optional header name/value pairs. @return "status body" */
