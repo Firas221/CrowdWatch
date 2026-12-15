@@ -325,37 +325,14 @@ public class App {
             System.out.println("Server not started.");
             System.exit(1);
         }
-        crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(
-                m,
-                args.length > 3 ? args[3] : null,
-                args.length > 4 ? args[4] : null,
-                crowdwatch.net.ApiServer.RATE_LIMIT);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
-        api.setAccounts(accounts);
-        api.setDatabase(db);
-        api.setDataFolder(Path.of("crowdwatch-data"));
-        api.setDrill(drill);
+        crowdwatch.net.ApiServer api = newApi(m, args, accounts, db, drill);
         crowdwatch.net.Failover failover = null;
         if (db != null && crowdwatch.net.Standby.key() != null) {
             Path data = Path.of("crowdwatch-data");
             long term = crowdwatch.net.Standby.term(data, p.code);
-            api.setStandby(crowdwatch.net.Standby.key(), ACCOUNTS_FILE, term);
             String witness = crowdwatch.net.Standby.witness();
-            failover = new crowdwatch.net.Failover(
-                    api,
-                    crowdwatch.net.Standby.key(),
-                    p.code,
-                    witness,
-                    crowdwatch.net.Standby.holder(data, p.code),
-                    peer,
-                    crowdwatch.net.Standby.CHECK_SECONDS * 1000L,
-                    crowdwatch.net.Standby.MISSES,
-                    System.out::println);
-            if (witness == null) {
-                System.out.println("WARNING: no witness is set (" + crowdwatch.net.Standby.WITNESS_VARIABLE
-                        + "), so a standby will not start for this venue.");
-                api.pause("checking who is in charge");
-            }
+            failover = newFailover(api, p, peer, data, term, witness);
             if (failover.step().equals("stepped down")) {
                 System.out.println("Another server is in charge of " + p.name + "; this one starts as its standby.");
                 db.close();
@@ -384,18 +361,33 @@ public class App {
         crowdwatch.net.Failover fo = failover;
         Runnable stop = stopAction(fo, api, feeds, watchdog, saver, m, db);
         STOP.set(stop);
-        if (!hooked) {
-            hooked = true;
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-                Runnable r = STOP.get();
-                if (r != null) r.run();
-                Database.shutdown();
-            }));
-        }
+        hookShutdown();
         if (fo == null) {
             Thread.currentThread().join();
             return null;
         }
+        return runUntilStepDown(fo, stop, db, out, err);
+    }
+
+    /** Once per program: Ctrl+C stops whichever server is running and shuts the database down. */
+    private static void hookShutdown() {
+        if (hooked) return;
+        hooked = true;
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            Runnable r = STOP.get();
+            if (r != null) r.run();
+            Database.shutdown();
+        }));
+    }
+
+    /**
+     * Runs as the server in charge until the failover steps it down, then stops it.
+     *
+     * @return the address of the server now in charge (this program goes on as its standby)
+     */
+    private static String runUntilStepDown(
+            crowdwatch.net.Failover fo, Runnable stop, Database db, java.io.PrintStream out, java.io.PrintStream err)
+            throws InterruptedException {
         fo.start();
         fo.awaitStepDown();
         STOP.set(null);
@@ -411,6 +403,46 @@ public class App {
             System.exit(1);
         }
         return fo.peer();
+    }
+
+    /** The API server for the venue, with its accounts, database and drill setting. */
+    private static crowdwatch.net.ApiServer newApi(
+            CrowdMonitor m, String[] args, crowdwatch.net.Accounts accounts, Database db, boolean drill) {
+        crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(
+                m,
+                args.length > 3 ? args[3] : null,
+                args.length > 4 ? args[4] : null,
+                crowdwatch.net.ApiServer.RATE_LIMIT);
+        api.setAccounts(accounts);
+        api.setDatabase(db);
+        api.setDataFolder(Path.of("crowdwatch-data"));
+        api.setDrill(drill);
+        return api;
+    }
+
+    /**
+     * Sets the API up to be followed by a standby and makes the failover that decides, with the witness, which
+     * server is in charge. Without a witness the API is paused until the first check.
+     */
+    private static crowdwatch.net.Failover newFailover(
+            crowdwatch.net.ApiServer api, VenueProfile p, String peer, Path data, long term, String witness) {
+        api.setStandby(crowdwatch.net.Standby.key(), ACCOUNTS_FILE, term);
+        crowdwatch.net.Failover failover = new crowdwatch.net.Failover(
+                api,
+                crowdwatch.net.Standby.key(),
+                p.code,
+                witness,
+                crowdwatch.net.Standby.holder(data, p.code),
+                peer,
+                crowdwatch.net.Standby.CHECK_SECONDS * 1000L,
+                crowdwatch.net.Standby.MISSES,
+                System.out::println);
+        if (witness == null) {
+            System.out.println("WARNING: no witness is set (" + crowdwatch.net.Standby.WITNESS_VARIABLE
+                    + "), so a standby will not start for this venue.");
+            api.pause("checking who is in charge");
+        }
+        return failover;
     }
 
     /** Alerts are printed; messages for units without an online device are printed for a radio operator. */

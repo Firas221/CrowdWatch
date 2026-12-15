@@ -1,0 +1,169 @@
+import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import javafx.application.Platform;
+import javafx.scene.Node;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Labeled;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextInputControl;
+import javafx.scene.control.ToggleButton;
+import javafx.stage.Stage;
+import javafx.stage.Window;
+
+/**
+ * Smoke test for the desktop console (FxApp): starts it on a venue in the current folder (run it in an empty
+ * folder, so the venue's sample data is used), opens each of the ten screens in turn, then the first open
+ * incident, and writes for each screen what it shows (the scene graph with numbers masked) to OUT/screens.txt
+ * and a picture to OUT/NN-screen.png. Any exception on the JavaFX thread fails the test.
+ *
+ * <pre>
+ * xvfb-run -a java -cp CrowdWatch.jar:javafx/*:out FxSmoke airport OUT
+ * </pre>
+ *
+ * Run it on the jar before and after a change and compare the two screens.txt files.
+ */
+public class FxSmoke {
+    static final AtomicInteger errors = new AtomicInteger();
+
+    public static void main(String[] args) throws Exception {
+        Path out = Path.of(args[1]);
+        Files.createDirectories(out);
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            errors.incrementAndGet();
+            System.out.println("EXCEPTION on " + t.getName() + ": " + e);
+            e.printStackTrace(System.out);
+        });
+        Thread app = new Thread(() -> crowdwatch.fx.FxLauncher.main(new String[] {args[0]}), "fx-launcher");
+        app.setDaemon(true);
+        app.start();
+        Stage stage = null;
+        for (int k = 0; k < 600 && stage == null; k++) {
+            Thread.sleep(100);
+            stage = onFx(() -> {
+                for (Window w : Window.getWindows())
+                    if (w instanceof Stage s && s.isShowing() && s.getScene() != null
+                            && !s.getScene().getRoot().lookupAll(".nav-button").isEmpty())
+                        return s;
+                return null;
+            });
+        }
+        if (stage == null) {
+            System.out.println("FAIL: the main window did not open in 60 s");
+            System.exit(1);
+        }
+        Stage main = stage;
+        Thread.sleep(1500); // first refresh
+        StringBuilder screens = new StringBuilder();
+        List<String> titles = onFx(() -> {
+            List<String> t = new ArrayList<>();
+            for (Node n : main.getScene().getRoot().lookupAll(".nav-button")) t.add(((ToggleButton) n).getText());
+            return t;
+        });
+        int shot = 0;
+        for (String title : titles) {
+            onFx(() -> {
+                for (Node n : main.getScene().getRoot().lookupAll(".nav-button"))
+                    if (((ToggleButton) n).getText().equals(title)) ((ToggleButton) n).fire();
+                return null;
+            });
+            Thread.sleep(700);
+            shot++;
+            screens.append(capture(main, out, shot, title));
+        }
+        // the incident drawer: the incidents screen, then the first row
+        onFx(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".nav-button"))
+                if (((ToggleButton) n).getText().equals("Incidents")) ((ToggleButton) n).fire();
+            return null;
+        });
+        Thread.sleep(500);
+        onFx(() -> {
+            for (Node n : main.getScene().getRoot().lookupAll(".table-view"))
+                if (n instanceof TableView<?> t && t.isVisible() && !t.getItems().isEmpty()) {
+                    t.getSelectionModel().select(0);
+                    break;
+                }
+            return null;
+        });
+        Thread.sleep(700);
+        screens.append(capture(main, out, ++shot, "Incident drawer"));
+        Files.writeString(out.resolve("screens.txt"), screens.toString());
+        System.out.println(errors.get() == 0
+                ? "OK: " + shot + " screens shown without an exception; see " + out
+                : "FAIL: " + errors.get() + " exception(s)");
+        System.out.flush();
+        Runtime.getRuntime().halt(errors.get() == 0 ? 0 : 1); // the console's own exit asks questions
+    }
+
+    /** What one screen shows, and its picture. */
+    static String capture(Stage main, Path out, int n, String title) throws Exception {
+        return onFx(() -> {
+            Scene s = main.getScene();
+            StringBuilder sb = new StringBuilder("=== " + title + "\n");
+            dump(s.getRoot(), 0, sb);
+            File f = out.resolve(String.format("%02d-%s.png", n, title.replaceAll("\\W+", "-"))).toFile();
+            javax.imageio.ImageIO.write(png(s.snapshot(null)), "png", f);
+            return sb.toString();
+        });
+    }
+
+    /** The snapshot as a picture ImageIO can write. */
+    static java.awt.image.BufferedImage png(javafx.scene.image.WritableImage img) {
+        int w = (int) img.getWidth(), h = (int) img.getHeight();
+        java.awt.image.BufferedImage b = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        javafx.scene.image.PixelReader r = img.getPixelReader();
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) b.setRGB(x, y, r.getArgb(x, y));
+        return b;
+    }
+
+    /** Visible nodes, with their style classes and text; numbers and times are masked (the feed is live). */
+    static void dump(Node n, int depth, StringBuilder sb) {
+        if (!n.isVisible()) return;
+        String text = n instanceof Labeled l ? l.getText() : n instanceof TextInputControl t ? t.getText() : null;
+        String cls = String.join(".", n.getStyleClass());
+        if (text != null || !cls.isEmpty()) {
+            sb.append("  ".repeat(Math.min(depth, 30))).append(n.getClass().getSimpleName());
+            if (!cls.isEmpty()) sb.append(" .").append(cls);
+            if (text != null && !text.isEmpty()) sb.append(" \"").append(mask(text)).append('"');
+            if (n instanceof TableView<?> t) sb.append(" rows=").append(t.getItems().isEmpty() ? "0" : "some");
+            sb.append('\n');
+        }
+        if (n instanceof TableView<?>) return; // cells are recycled as rows change
+        if (n instanceof Parent p) for (Node c : p.getChildrenUnmodifiable()) dump(c, depth + 1, sb);
+    }
+
+    static String mask(String s) {
+        return s.replaceAll("\\d+", "#").replaceAll("\\s+", " ");
+    }
+
+    interface FxCall<T> {
+        T call() throws Exception;
+    }
+
+    /** Runs on the JavaFX thread and waits for the answer. */
+    static <T> T onFx(FxCall<T> c) throws Exception {
+        Object[] r = new Object[2];
+        CountDownLatch done = new CountDownLatch(1);
+        Platform.runLater(() -> {
+            try {
+                r[0] = c.call();
+            } catch (Throwable e) {
+                r[1] = e;
+            } finally {
+                done.countDown();
+            }
+        });
+        if (!done.await(20, TimeUnit.SECONDS)) throw new IllegalStateException("JavaFX thread did not answer");
+        if (r[1] != null) throw new IllegalStateException((Throwable) r[1]);
+        @SuppressWarnings("unchecked")
+        T t = (T) r[0];
+        return t;
+    }
+}

@@ -29,6 +29,7 @@ public class MonitorCheck {
                 List<String> a = old.scenario(text, new Random(rnd.nextLong()));
                 rnd = new Random(seed * 1000 + v * 100 + round);
                 List<String> b = now.scenario(text, new Random(rnd.nextLong()));
+                if (System.getenv("DUMP") != null) a.forEach(System.out::println); // what is compared
                 for (int k = 0; k < Math.max(a.size(), b.size()); k++) {
                     compared++;
                     String x = k < a.size() ? a.get(k) : "(missing)", y = k < b.size() ? b.get(k) : "(missing)";
@@ -68,6 +69,74 @@ public class MonitorCheck {
             throw new NoSuchMethodException(name);
         }
 
+        /**
+         * Two hours of random events (counts, reports, acknowledgements, arrivals, SOS calls, closures), with the
+         * automation running after each: reminders, backup, automatic closing and long waits all come up.
+         */
+        void simulate(Object m, List<String> ids, java.time.LocalDateTime[] time, Random rnd, List<String> out)
+                throws Exception {
+            List<String> units = new ArrayList<>(), categories = new ArrayList<>();
+            for (Object u : (Iterable<?>) call(call(m, "unitTree"), "inOrder"))
+                units.add((String) u.getClass().getField("id").get(u));
+            for (Object c : (Iterable<?>) call(call(m, "categoryTree"), "inOrder"))
+                categories.add((String) c.getClass().getField("code").get(c));
+            if (units.isEmpty() || categories.isEmpty()) return;
+            Object sensor = source.getField("SENSOR").get(null);
+            int next = (Integer) call(m, "nextIncidentId");
+            for (int step = 0; step < 120; step++) {
+                time[0] = time[0].plusSeconds(30 + rnd.nextInt(150));
+                String area = ids.get(rnd.nextInt(ids.size())), unit = units.get(rnd.nextInt(units.size()));
+                int incident = 1000 + rnd.nextInt(Math.max(1, next + 10 - 1000));
+                Object r = switch (rnd.nextInt(9)) {
+                    case 0, 1 -> call(m, "updateOccupancy", area, rnd.nextInt(2500), sensor);
+                    case 2 -> call(m, "reportIncident", categories.get(rnd.nextInt(categories.size())), area,
+                            "check " + step, null, null);
+                    case 3, 4 -> call(m, "acknowledge", unit);
+                    case 5 -> call(m, "confirmOnScene", incident);
+                    case 6 -> call(m, "resolve", incident, "done " + step);
+                    case 7 -> rnd.nextInt(4) == 0 ? call(m, "sos", area, unit, "help " + step) : "nothing";
+                    default -> "nothing";
+                };
+                out.add("step " + step + " " + describe(r));
+                out.add("tick " + call(m, "tick"));
+            }
+        }
+
+        /** A report over two days of random minute frames and the monitor's incidents and alerts. */
+        String report(Object m, List<String> ids, Random rnd) throws Exception {
+            Class<?> frame = cl.loadClass("crowdwatch.core.Records$Frame"), list = cl.loadClass("crowdwatch.ds.LinkedList");
+            java.lang.reflect.Constructor<?> fc = frame.getDeclaredConstructors()[0];
+            fc.setAccessible(true);
+            Object frames = list.getConstructor().newInstance(), incidents = list.getConstructor().newInstance();
+            java.time.LocalDateTime t0 = java.time.LocalDateTime.of(2026, 5, 1, 0, 0);
+            String[] idArr = ids.toArray(new String[0]);
+            for (int k = 0; k < 2 * 24 * 60; k += 7) {
+                int[] occ = new int[idArr.length];
+                for (int a = 0; a < occ.length; a++) occ[a] = rnd.nextInt(3000);
+                call(frames, "addLast", fc.newInstance(t0.plusMinutes(k), idArr, occ, new String[idArr.length]));
+            }
+            Class<?> reports = cl.loadClass("crowdwatch.core.Reports");
+            for (Object i : (Iterable<?>) call(call(m, "incidentTree"), "inOrder")) {
+                Object[] times = (Object[]) call(reports, "times", i);
+                times[3] = t0.plusMinutes(rnd.nextInt(3 * 24 * 60)); // reported: some outside the period
+                times[4] = rnd.nextBoolean() ? null : ((java.time.LocalDateTime) times[3]).plusMinutes(rnd.nextInt(20));
+                times[5] = rnd.nextBoolean() ? null : ((java.time.LocalDateTime) times[3]).plusMinutes(rnd.nextInt(40));
+                call(incidents, "addLast", (Object) times);
+            }
+            Object r = call(reports, "build", m, t0.toLocalDate(), t0.toLocalDate().plusDays(1), frames, incidents,
+                    call(m, "alerts"));
+            StringBuilder sb = new StringBuilder();
+            for (java.lang.reflect.Field f : r.getClass().getFields()) {
+                Object v = f.get(r);
+                sb.append(f.getName()).append('=');
+                if (v instanceof double[] d) sb.append(Arrays.toString(d));
+                else if (v instanceof Iterable<?> it) for (Object x : it) sb.append(Arrays.deepToString((Object[]) x));
+                else sb.append(v);
+                sb.append(' ');
+            }
+            return sb.toString();
+        }
+
         /** Public fields of an answer, or its text when it has none (an enum, a string). */
         static String describe(Object o) throws Exception {
             if (o == null) return "null";
@@ -83,8 +152,17 @@ public class MonitorCheck {
         /** Loads a venue, puts random crowds in, and records what the monitor answers. */
         List<String> scenario(String venueText, Random rnd) throws Exception {
             Object p = call(profile, "parse", venueText);
-            Object m = monitor.getConstructor(clock).newInstance(clock.getField("SYSTEM").get(null));
-            call(m, "loadVenue", p, false);
+            // a clock the check moves forward, so both versions see the same times
+            java.time.LocalDateTime[] time = {java.time.LocalDateTime.of(2026, 5, 1, 8, 0)};
+            Object fixed = java.lang.reflect.Proxy.newProxyInstance(
+                    cl, new Class<?>[] {clock}, (proxy, method, a) -> switch (method.getName()) {
+                        case "now" -> time[0];
+                        case "hashCode" -> 0;
+                        case "equals" -> proxy == a[0];
+                        default -> "clock";
+                    });
+            Object m = monitor.getConstructor(clock).newInstance(fixed);
+            call(m, "loadVenue", p, true); // with the sample units and incidents
             List<String> ids = new ArrayList<>();
             for (Object a : (Iterable<?>) call(call(m, "areaTree"), "inOrder"))
                 ids.add((String) a.getClass().getField("id").get(a));
@@ -122,7 +200,11 @@ public class MonitorCheck {
                 }
                 out.add("end " + describe(call(m, "endEvacuation", "check")));
             }
+            simulate(m, ids, time, rnd, out);
             out.add("summary " + call(m, "summary"));
+            // times of day are masked: the report is written at the time of the run
+            out.add("handover " + ((String) call(m, "handoverReport")).replaceAll("\\d\\d:\\d\\d(:\\d\\d)?", "hh:mm"));
+            out.add("report " + report(m, ids, rnd));
             return out;
         }
     }

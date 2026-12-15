@@ -186,60 +186,76 @@ public final class AutoRules {
 
     /** Unit acknowledged but did not arrive; automatic crowd incidents that can close; long waits. */
     private void followThrough(LocalDateTime t, StringBuilder done) {
+        chaseArrivals(t, done);
+        closeCalmedIncidents(t, done);
+        handleLongWaits(t, done);
+    }
+
+    /** Units that acknowledged but are not on scene: a reminder first, then backup and a higher priority. */
+    private void chaseArrivals(LocalDateTime t, StringBuilder done) {
         long arrive = v().onSceneMinutes * 60L;
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged == null || i.followUps >= 2) continue;
             if (Duration.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
-            if (i.followUps == 0) {
-                i.followUps = 1;
-                m.notifyUnit(
-                        u,
-                        MessageKind.REMINDER,
-                        i,
-                        "Not on scene yet for " + i + " at " + i.area.id
-                                + ": tell the control room where you are, or press On scene when you arrive.");
-                i.history.addLast(new HistoryEntry(
-                        t, u.id + " not on scene " + v().onSceneMinutes + " min after acknowledging: reminder sent"));
-                m.alert(
-                        AlertKind.FOLLOW_UP,
-                        i.toString(),
-                        u.id + " acknowledged " + i + " but is not on scene after " + v().onSceneMinutes
-                                + " min - reminder sent");
-                done.append("NOT_ARRIVED ").append(i).append(' ');
-            } else {
-                i.followUps = 2;
-                if (i.priority != Priority.CRITICAL)
-                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], u.id + " still not on scene");
-                Unit b = m.bestUnit(i.area, i.category.skill, i.language, u);
-                if (b == null) b = m.bestUnit(i.area, null, i.language, u);
-                String extra;
-                if (b != null) {
-                    CrowdMonitor.Route r = m.route(b.area.id, i.area.id, false, false);
-                    m.notifyUnit(
-                            b,
-                            MessageKind.BACKUP,
-                            i,
-                            "BACKUP for " + i + " " + i.category.label + " at " + i.area.id + ": " + u.id
-                                    + " has not arrived. Route: "
-                                    + (b.area == i.area
-                                            ? "you are there"
-                                            : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room")
-                                    + ". Tell the control room when you are there.");
-                    b.history.addLast(new HistoryEntry(t, "Sent as backup for " + i));
-                    extra = "; " + b.id + " sent as backup";
-                } else extra = "; no unit free for backup";
-                i.history.addLast(new HistoryEntry(t, u.id + " still not on scene: escalated" + extra));
-                m.alert(
-                        AlertKind.FOLLOW_UP,
-                        i.toString(),
-                        u.id + " still not on scene at " + i + " after " + 2 * v().onSceneMinutes + " min: escalated"
-                                + extra);
-                done.append("BACKUP ").append(i).append(' ');
-            }
+            if (i.followUps == 0) remindNotArrived(i, u, t, done);
+            else sendBackup(i, u, t, done);
         }
-        // automatic crowd incidents whose area has calmed down
+    }
+
+    /** First follow-up: reminds the unit that it is not on scene yet. */
+    private void remindNotArrived(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
+        i.followUps = 1;
+        m.notifyUnit(
+                u,
+                MessageKind.REMINDER,
+                i,
+                "Not on scene yet for " + i + " at " + i.area.id
+                        + ": tell the control room where you are, or press On scene when you arrive.");
+        i.history.addLast(new HistoryEntry(
+                t, u.id + " not on scene " + v().onSceneMinutes + " min after acknowledging: reminder sent"));
+        m.alert(
+                AlertKind.FOLLOW_UP,
+                i.toString(),
+                u.id + " acknowledged " + i + " but is not on scene after " + v().onSceneMinutes
+                        + " min - reminder sent");
+        done.append("NOT_ARRIVED ").append(i).append(' ');
+    }
+
+    /** Second follow-up: raises the priority and sends the best free unit as backup. */
+    private void sendBackup(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
+        i.followUps = 2;
+        if (i.priority != Priority.CRITICAL)
+            m.raise(i, Priority.values()[i.priority.ordinal() - 1], u.id + " still not on scene");
+        Unit b = m.bestUnit(i.area, i.category.skill, i.language, u);
+        if (b == null) b = m.bestUnit(i.area, null, i.language, u);
+        String extra;
+        if (b != null) {
+            CrowdMonitor.Route r = m.route(b.area.id, i.area.id, false, false);
+            m.notifyUnit(
+                    b,
+                    MessageKind.BACKUP,
+                    i,
+                    "BACKUP for " + i + " " + i.category.label + " at " + i.area.id + ": " + u.id
+                            + " has not arrived. Route: "
+                            + (b.area == i.area
+                                    ? "you are there"
+                                    : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room")
+                            + ". Tell the control room when you are there.");
+            b.history.addLast(new HistoryEntry(t, "Sent as backup for " + i));
+            extra = "; " + b.id + " sent as backup";
+        } else extra = "; no unit free for backup";
+        i.history.addLast(new HistoryEntry(t, u.id + " still not on scene: escalated" + extra));
+        m.alert(
+                AlertKind.FOLLOW_UP,
+                i.toString(),
+                u.id + " still not on scene at " + i + " after " + 2 * v().onSceneMinutes + " min: escalated" + extra);
+        done.append("BACKUP ").append(i).append(' ');
+    }
+
+    /** Closes automatic crowd incidents whose area has stayed below HIGH long enough. */
+    private void closeCalmedIncidents(LocalDateTime t, StringBuilder done) {
         for (Area a : m.areaTree().inOrder()) {
             if (a.autoIncident == 0 || a.belowHighSince == null) continue;
             Incident i = m.findIncident(a.autoIncident);
@@ -257,7 +273,10 @@ public final class AutoRules {
                     i + " closed automatically: " + a.id + " has been below HIGH for " + min + " min");
             done.append("AUTOCLOSED ").append(i).append(' ');
         }
-        // incidents that waited too long for a qualified unit
+    }
+
+    /** Incidents that waited too long for a qualified unit: a stand-in, or a higher priority. */
+    private void handleLongWaits(LocalDateTime t, StringBuilder done) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.WAITING || i.waitHandled) continue;
             if (Duration.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
@@ -1195,6 +1214,19 @@ public final class AutoRules {
                 .append(t.toLocalTime().withNano(0))
                 .append("\n\n");
         sb.append(m.summary()).append("\n\n");
+        reportHotAreas(sb);
+        reportCountCheck(sb);
+        reportSensors(sb);
+        reportOpenIncidents(sb, t);
+        reportLostPersons(sb, t);
+        reportUnits(sb);
+        reportAwaitingDecisions(sb);
+        reportAlertCounts(sb);
+        return sb.toString();
+    }
+
+    /** Handover report section: areas at HIGH or CRITICAL, with held flows. */
+    private void reportHotAreas(StringBuilder sb) {
         sb.append("AREAS AT HIGH OR CRITICAL\n");
         int hot = 0;
         for (Area a : m.areasByLoad()) {
@@ -1210,6 +1242,10 @@ public final class AutoRules {
                     .append('\n');
         }
         if (hot == 0) sb.append("  none\n");
+    }
+
+    /** Handover report section: the gate count check, if gates are counted. */
+    private void reportCountCheck(StringBuilder sb) {
         long[] cc = m.countCheck();
         if (cc != null)
             sb.append("\nCOUNT CHECK: areas ")
@@ -1219,6 +1255,10 @@ public final class AutoRules {
                     .append(", difference ")
                     .append(cc[2])
                     .append('\n');
+    }
+
+    /** Handover report section: sensors that are silent or suspect. */
+    private void reportSensors(StringBuilder sb) {
         sb.append("\nSENSORS\n");
         int bad = 0;
         for (Area a : m.areaTree().inOrder()) {
@@ -1235,6 +1275,10 @@ public final class AutoRules {
                     .append('\n');
         }
         if (bad == 0) sb.append("  all reporting\n");
+    }
+
+    /** Handover report section: open incidents, most urgent first. */
+    private void reportOpenIncidents(StringBuilder sb, LocalDateTime t) {
         sb.append("\nOPEN INCIDENTS (most urgent first)\n");
         Incident[] open = m.openIncidentsByPriority();
         for (Incident i : open)
@@ -1255,6 +1299,10 @@ public final class AutoRules {
                     .append(i.automatic && i.reviewedBy == null ? "  NEEDS REVIEW" : "")
                     .append('\n');
         if (open.length == 0) sb.append("  none\n");
+    }
+
+    /** Handover report section: lost persons, missing or found. */
+    private void reportLostPersons(StringBuilder sb, LocalDateTime t) {
         sb.append("\nLOST PERSONS\n");
         Incident[] lost = lostCases();
         for (Incident i : lost)
@@ -1267,6 +1315,10 @@ public final class AutoRules {
                                     : "MISSING " + i.minutesOpen(t) + " min, last seen " + i.area.id)
                     .append('\n');
         if (lost.length == 0) sb.append("  none\n");
+    }
+
+    /** Handover report section: every unit, its status and task. */
+    private void reportUnits(StringBuilder sb) {
         sb.append("\nUNITS\n");
         for (Unit u : m.unitsSorted()) {
             Incident task = m.activeIncident(u.id);
@@ -1280,6 +1332,10 @@ public final class AutoRules {
                     .append(task != null ? "  on " + task : "")
                     .append('\n');
         }
+    }
+
+    /** Handover report section: a proposed evacuation, messages awaiting approval and scheduled peaks. */
+    private void reportAwaitingDecisions(StringBuilder sb) {
         if (proposedZone != null)
             sb.append("\nEVACUATION PROPOSED for ")
                     .append(proposedZone)
@@ -1294,6 +1350,10 @@ public final class AutoRules {
         }
         LinkedList<String> ev = activeEvents();
         if (!ev.isEmpty()) sb.append("\nSCHEDULED PEAKS NOW: ").append(join(ev)).append('\n');
+    }
+
+    /** Handover report section: alerts since the last handover, counted by kind. */
+    private void reportAlertCounts(StringBuilder sb) {
         AVLTree<String, Integer> kinds = new AVLTree<>();
         int total = 0;
         for (Alert a : m.alerts()) {
@@ -1312,7 +1372,6 @@ public final class AutoRules {
         for (String k : kinds.keysInOrder())
             sb.append("  ").append(k).append(' ').append(kinds.search(k));
         sb.append('\n');
-        return sb.toString();
     }
 
     /** @return handover reports written at shift changes, newest first */

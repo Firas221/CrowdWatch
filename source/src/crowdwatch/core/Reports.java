@@ -63,7 +63,15 @@ public final class Reports {
         r.to = to;
         r.venue = m.venueName();
         LocalDateTime start = from.atStartOfDay(), end = to.plusDays(1).atStartOfDay();
-        // areas: peaks and busiest hour
+        addCrowdFigures(r, m, frames, start, end);
+        addIncidentFigures(r, incidents, start, end);
+        countAlerts(r, alerts, start, end);
+        return r;
+    }
+
+    /** Peaks and busiest hour of each public area, and the venue's average per hour, from the minute frames. */
+    private static void addCrowdFigures(
+            Report r, CrowdMonitor m, LinkedList<Records.Frame> frames, LocalDateTime start, LocalDateTime end) {
         AVLTree<String, double[]> peak = new AVLTree<>(); // id -> {people, pct, minute as epoch}
         AVLTree<String, double[]> hourSum = new AVLTree<>(); // id -> 24 sums of %, then 24 counts
         double[] venueHour = new double[24];
@@ -113,7 +121,11 @@ public final class Reports {
         MergeSort.sort(arr, (x, y) -> Integer.compare((Integer) y[3], (Integer) x[3]));
         r.areas.clear();
         for (Object[] x : arr) r.areas.addLast(x);
-        // incidents
+    }
+
+    /** Incidents per day and per category, and the times to acknowledge and to be on scene. */
+    private static void addIncidentFigures(
+            Report r, LinkedList<Object[]> incidents, LocalDateTime start, LocalDateTime end) {
         AVLTree<String, int[]> perDay = new AVLTree<>();
         AVLTree<String, LinkedList<Double>> perCat = new AVLTree<>();
         LinkedList<Double> ack = new LinkedList<>(), scene = new LinkedList<>();
@@ -157,13 +169,16 @@ public final class Reports {
             r.sceneMedian = pct(scene, 50);
             r.sceneP90 = pct(scene, 90);
         }
+    }
+
+    /** Counts overdue check-ins, unanswered tasks and SOS calls in the period. */
+    private static void countAlerts(Report r, LinkedList<Alert> alerts, LocalDateTime start, LocalDateTime end) {
         for (Alert a : alerts) {
             if (a.time.isBefore(start) || !a.time.isBefore(end)) continue;
             if (a.kind == AlertKind.SUPERVISION) r.overdue++;
             else if (a.kind == AlertKind.NO_ACK) r.noAnswer++;
             else if (a.kind == AlertKind.SOS) r.sos++;
         }
-        return r;
     }
 
     private static double avg(double[] hs, int h) {

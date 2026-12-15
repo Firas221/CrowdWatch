@@ -167,146 +167,196 @@ public class VenueProfile {
             int colon = line.indexOf(':');
             if (colon < 0) throw bad(i, "expected 'keyword: value'");
             String key = line.substring(0, colon).trim().toLowerCase();
-            String value = line.substring(colon + 1).trim();
-            switch (key) {
-                case "venue" -> p.name = value;
-                case "code" -> p.code = value.toLowerCase();
-                case "thresholds" -> thresholds(p, value, i);
-                case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
-                case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
-                case "category" -> p.categories.addLast(need(fields(value, "\\|"), 3, i));
-                case "unit" -> p.units.addLast(need(fields(value, "\\|"), 3, i));
-                case "occupancy" -> p.occupancy.addLast(need(fields(value, "\\s+"), 2, i));
-                case "auto" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    p.autoCategory = f[0].toUpperCase();
-                    p.autoLevel = f[1].toUpperCase();
-                    if (!p.autoLevel.equals("HIGH") && !p.autoLevel.equals("CRITICAL"))
-                        throw bad(i, "auto level must be HIGH or CRITICAL");
-                    p.autoOnTrend = f.length > 2 && f[2].equalsIgnoreCase("trend");
-                }
-                case "exit" -> {
-                    for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase());
-                }
-                case "supervision" -> p.supervisionMinutes = minutes(value, i);
-                case "ack" -> p.ackMinutes = minutes(value, i);
-                case "archive" -> {
-                    String v = value.trim().toLowerCase();
-                    int f = v.endsWith("m") ? 1 : 60;
-                    p.archiveMinutes = minutes(v.replaceAll("[hm]$", ""), i) * f;
-                }
-                case "feed" -> {
-                    String[] f = value.trim().split("\\s+");
-                    if (f.length < 2
-                            || !(f[0].equalsIgnoreCase("folder")
-                                    || f[0].equalsIgnoreCase("poll")
-                                    || f[0].equalsIgnoreCase("tcp")))
-                        throw bad(
-                                i,
-                                "feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
-                    p.feeds.addLast(value.trim());
-                }
-                case "density" -> density(p, value, i);
-                case "outdoor" -> {
-                    for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase());
-                }
-                case "notify" -> {
-                    String[] f = fields(value, "\\s+");
-                    if (f.length == 0 || !f[0].matches("(?i)https?://\\S+"))
-                        throw bad(
-                                i,
-                                "notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
-                    p.notifyUrl = f[0];
-                    if (f.length > 1) p.notifyMinutes = Math.max(1, minutes(f[1], i));
-                }
-                case "camera" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    if (!f[1].matches("(?i)https?://\\S+"))
-                        throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
-                    p.cameras.addLast(new String[] {f[0].toUpperCase(), f[1]});
-                }
-                case "size" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    if (number(f[1], i) <= 0) throw bad(i, "size must be a positive number of square metres");
-                    p.sizes.addLast(new String[] {f[0].toUpperCase(), f[1]});
-                }
-                case "retention" ->
-                    p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
-                case "gateway" -> p.gateway = value;
-                case "stale" -> p.staleMinutes = minutes(value, i);
-                case "jump" -> p.jumpPercent = minutes(value, i);
-                case "onscene" -> p.onSceneMinutes = minutes(value, i);
-                case "autoclose" -> p.autoCloseMinutes = minutes(value, i);
-                case "maxwait" -> p.maxWaitMinutes = minutes(value, i);
-                case "preposition" -> p.prepositionMinutes = minutesOrOff(value, i);
-                case "holdflow" -> p.holdFlow = onOff(value, i);
-                case "cover" -> p.coverSectors = onOff(value, i);
-                case "propose" -> p.proposeMinutes = minutes(value, i);
-                case "reinforce" -> reinforce(p, value, i);
-                case "reinforceskills" -> {
-                    p.reinforceSkills.clear();
-                    for (String s : fields(value, "[\\s,]+")) if (!s.isEmpty()) p.reinforceSkills.addLast(s);
-                }
-                case "reinforcehold" -> p.reinforceHold = minutes(value, i);
-                case "reconcile" -> p.reconcilePercent = minutesOrOff(value, i);
-                case "reinforcemax" -> p.reinforceMax = minutesOrOff(value, i);
-                case "signs" -> p.signs = onOff(value, i);
-                case "meeting" -> p.meetingPoint = value.trim().toUpperCase();
-                case "lost" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    p.lostRadius = minutes(f[0], i);
-                    p.lostWiden = minutes(f[1], i);
-                }
-                case "event" -> {
-                    String[] f = need(fields(value, "\\|"), 4, i);
-                    if (!f[0].matches("\\d{1,2}:\\d{2}")) throw bad(i, "event time must be HH:MM");
-                    minutes(f[1], i);
-                    p.events.addLast(new String[] {time(f[0], i), f[1], f[2], f[3]});
-                }
-                case "eventlead" -> p.eventLead = minutes(value, i);
-                case "eventoffset" -> p.eventOffset = minutes(value, i);
-                case "map" -> {
-                    String[] f = need(fields(value, "\\s+"), 3, i);
-                    p.mapFile = f[0];
-                    p.mapWidth = minutes(f[1], i);
-                    p.mapHeight = minutes(f[2], i);
-                }
-                case "scale" -> {
-                    String message = "scale must be a positive number of metres per map unit";
-                    p.scale = decimal(value.trim(), i, message);
-                    if (p.scale <= 0) throw bad(i, message);
-                }
-                case "pos" -> {
-                    String[] f = need(fields(value, "\\s+"), 5, i);
-                    for (int k = 1; k <= 4; k++) number(f[k], i);
-                    if (p.shapeOf(f[0]) == null)
-                        p.positions.addLast(
-                                new String[] {f[0].toUpperCase(), f[1], f[2], f[3], f[4]}); // a shape: line wins
-                }
-                case "shape" -> shape(p, value, i);
-                case "exitflow" -> {
-                    String[] f = need(fields(value, "\\s+"), 2, i);
-                    p.exitFlows.addLast(new String[] {f[0].toUpperCase(), String.valueOf(minutes(f[1], i))});
-                }
-                case "zone" -> {
-                    String[] f = need(fields(value, "\\|"), 2, i);
-                    String[] areas = fields(f[1], "\\s+");
-                    String[] z = new String[areas.length + 1];
-                    z[0] = f[0];
-                    for (int k = 0; k < areas.length; k++) z[k + 1] = areas[k].toUpperCase();
-                    p.fireZones.addLast(z);
-                }
-                case "shift" -> {
-                    for (String t : fields(value, "\\s+")) {
-                        if (!t.matches("\\d{1,2}:\\d{2}")) throw bad(i, "shift times must be HH:MM");
-                        p.shiftChanges.addLast(time(t, i));
-                    }
-                }
-                default -> throw bad(i, "unknown keyword '" + key + "'");
-            }
+            keyword(p, key, line.substring(colon + 1).trim(), i);
         }
         if (p.areas.isEmpty()) throw new IllegalArgumentException("A venue needs at least one area");
         return p;
+    }
+
+    /** Applies one {@code keyword: value} line (line number i, counted from 0) to the profile. */
+    private static void keyword(VenueProfile p, String key, String value, int i) {
+        switch (key) {
+            case "venue" -> p.name = value;
+            case "code" -> p.code = value.toLowerCase();
+            case "thresholds" -> thresholds(p, value, i);
+            case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
+            case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
+            case "category" -> p.categories.addLast(need(fields(value, "\\|"), 3, i));
+            case "unit" -> p.units.addLast(need(fields(value, "\\|"), 3, i));
+            case "occupancy" -> p.occupancy.addLast(need(fields(value, "\\s+"), 2, i));
+            case "auto" -> auto(p, value, i);
+            case "exit" -> exits(p, value, i);
+            case "supervision" -> p.supervisionMinutes = minutes(value, i);
+            case "ack" -> p.ackMinutes = minutes(value, i);
+            case "archive" -> archive(p, value, i);
+            case "feed" -> feed(p, value, i);
+            case "density" -> density(p, value, i);
+            case "outdoor" -> outdoor(p, value, i);
+            case "notify" -> notifyGateway(p, value, i);
+            case "camera" -> camera(p, value, i);
+            case "size" -> areaSize(p, value, i);
+            case "retention" ->
+                p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
+            case "gateway" -> p.gateway = value;
+            case "stale" -> p.staleMinutes = minutes(value, i);
+            case "jump" -> p.jumpPercent = minutes(value, i);
+            case "onscene" -> p.onSceneMinutes = minutes(value, i);
+            case "autoclose" -> p.autoCloseMinutes = minutes(value, i);
+            case "maxwait" -> p.maxWaitMinutes = minutes(value, i);
+            case "preposition" -> p.prepositionMinutes = minutesOrOff(value, i);
+            case "holdflow" -> p.holdFlow = onOff(value, i);
+            case "cover" -> p.coverSectors = onOff(value, i);
+            case "propose" -> p.proposeMinutes = minutes(value, i);
+            case "reinforce" -> reinforce(p, value, i);
+            case "reinforceskills" -> reinforceSkills(p, value, i);
+            case "reinforcehold" -> p.reinforceHold = minutes(value, i);
+            case "reconcile" -> p.reconcilePercent = minutesOrOff(value, i);
+            case "reinforcemax" -> p.reinforceMax = minutesOrOff(value, i);
+            case "signs" -> p.signs = onOff(value, i);
+            case "meeting" -> p.meetingPoint = value.trim().toUpperCase();
+            case "lost" -> lost(p, value, i);
+            case "event" -> event(p, value, i);
+            case "eventlead" -> p.eventLead = minutes(value, i);
+            case "eventoffset" -> p.eventOffset = minutes(value, i);
+            case "map" -> mapImage(p, value, i);
+            case "scale" -> scale(p, value, i);
+            case "pos" -> position(p, value, i);
+            case "shape" -> shape(p, value, i);
+            case "exitflow" -> exitFlow(p, value, i);
+            case "zone" -> zone(p, value, i);
+            case "shift" -> shifts(p, value, i);
+            default -> throw bad(i, "unknown keyword '" + key + "'");
+        }
+    }
+
+    /** Reads an {@code auto:} line. */
+    private static void auto(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        p.autoCategory = f[0].toUpperCase();
+        p.autoLevel = f[1].toUpperCase();
+        if (!p.autoLevel.equals("HIGH") && !p.autoLevel.equals("CRITICAL"))
+            throw bad(i, "auto level must be HIGH or CRITICAL");
+        p.autoOnTrend = f.length > 2 && f[2].equalsIgnoreCase("trend");
+    }
+
+    /** Reads an {@code exit:} line. */
+    private static void exits(VenueProfile p, String value, int i) {
+        for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase());
+    }
+
+    /** Reads a {@code archive:} line. */
+    private static void archive(VenueProfile p, String value, int i) {
+        String v = value.trim().toLowerCase();
+        int f = v.endsWith("m") ? 1 : 60;
+        p.archiveMinutes = minutes(v.replaceAll("[hm]$", ""), i) * f;
+    }
+
+    /** Reads a {@code feed:} line. */
+    private static void feed(VenueProfile p, String value, int i) {
+        String[] f = value.trim().split("\\s+");
+        if (f.length < 2
+                || !(f[0].equalsIgnoreCase("folder") || f[0].equalsIgnoreCase("poll") || f[0].equalsIgnoreCase("tcp")))
+            throw bad(
+                    i,
+                    "feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
+        p.feeds.addLast(value.trim());
+    }
+
+    /** Reads an {@code outdoor:} line. */
+    private static void outdoor(VenueProfile p, String value, int i) {
+        for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase());
+    }
+
+    /** Reads a {@code notify:} line. */
+    private static void notifyGateway(VenueProfile p, String value, int i) {
+        String[] f = fields(value, "\\s+");
+        if (f.length == 0 || !f[0].matches("(?i)https?://\\S+"))
+            throw bad(i, "notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
+        p.notifyUrl = f[0];
+        if (f.length > 1) p.notifyMinutes = Math.max(1, minutes(f[1], i));
+    }
+
+    /** Reads a {@code camera:} line. */
+    private static void camera(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        if (!f[1].matches("(?i)https?://\\S+"))
+            throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
+        p.cameras.addLast(new String[] {f[0].toUpperCase(), f[1]});
+    }
+
+    /** Reads a {@code size:} line. */
+    private static void areaSize(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        if (number(f[1], i) <= 0) throw bad(i, "size must be a positive number of square metres");
+        p.sizes.addLast(new String[] {f[0].toUpperCase(), f[1]});
+    }
+
+    /** Reads a {@code reinforceskills:} line. */
+    private static void reinforceSkills(VenueProfile p, String value, int i) {
+        p.reinforceSkills.clear();
+        for (String s : fields(value, "[\\s,]+")) if (!s.isEmpty()) p.reinforceSkills.addLast(s);
+    }
+
+    /** Reads a {@code lost:} line. */
+    private static void lost(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        p.lostRadius = minutes(f[0], i);
+        p.lostWiden = minutes(f[1], i);
+    }
+
+    /** Reads an {@code event:} line. */
+    private static void event(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\|"), 4, i);
+        if (!f[0].matches("\\d{1,2}:\\d{2}")) throw bad(i, "event time must be HH:MM");
+        minutes(f[1], i);
+        p.events.addLast(new String[] {time(f[0], i), f[1], f[2], f[3]});
+    }
+
+    /** Reads a {@code map:} line. */
+    private static void mapImage(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 3, i);
+        p.mapFile = f[0];
+        p.mapWidth = minutes(f[1], i);
+        p.mapHeight = minutes(f[2], i);
+    }
+
+    /** Reads a {@code scale:} line. */
+    private static void scale(VenueProfile p, String value, int i) {
+        String message = "scale must be a positive number of metres per map unit";
+        p.scale = decimal(value.trim(), i, message);
+        if (p.scale <= 0) throw bad(i, message);
+    }
+
+    /** Reads a {@code pos:} line. */
+    private static void position(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 5, i);
+        for (int k = 1; k <= 4; k++) number(f[k], i);
+        if (p.shapeOf(f[0]) == null)
+            p.positions.addLast(new String[] {f[0].toUpperCase(), f[1], f[2], f[3], f[4]}); // a shape: line wins
+    }
+
+    /** Reads an {@code exitflow:} line. */
+    private static void exitFlow(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\s+"), 2, i);
+        p.exitFlows.addLast(new String[] {f[0].toUpperCase(), String.valueOf(minutes(f[1], i))});
+    }
+
+    /** Reads a {@code zone:} line. */
+    private static void zone(VenueProfile p, String value, int i) {
+        String[] f = need(fields(value, "\\|"), 2, i);
+        String[] areas = fields(f[1], "\\s+");
+        String[] z = new String[areas.length + 1];
+        z[0] = f[0];
+        for (int k = 0; k < areas.length; k++) z[k + 1] = areas[k].toUpperCase();
+        p.fireZones.addLast(z);
+    }
+
+    /** Reads a {@code shift:} line. */
+    private static void shifts(VenueProfile p, String value, int i) {
+        for (String t : fields(value, "\\s+")) {
+            if (!t.matches("\\d{1,2}:\\d{2}")) throw bad(i, "shift times must be HH:MM");
+            p.shiftChanges.addLast(time(t, i));
+        }
     }
 
     /**
