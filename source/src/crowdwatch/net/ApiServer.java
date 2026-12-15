@@ -347,6 +347,40 @@ public class ApiServer {
     /** @return true while the server is listening */
     public boolean running() { return server != null; }
 
+    private static final String JSON = "application/json";
+    private static final String HTML = "text/html; charset=utf-8";
+    private static final String TEXT = "text/plain; charset=utf-8";
+    private static final String SCRIPT = "application/javascript; charset=utf-8";
+
+    /** One request as {@link #handle} sees it, built up step by step. */
+    private static final class Call {
+        final HttpExchange ex;
+        final String path, method, endpoint;
+        final AVLTree<String, String> q;
+        String given;           // the key the caller sent, in the header or the form body
+        Accounts acc;
+        boolean control;        // the caller holds the control key, or the server is open
+        Accounts.Who who;
+
+        Call(HttpExchange ex, AVLTree<String, String> q) {
+            this.ex = ex;
+            this.path = ex.getRequestURI().getPath();
+            this.method = ex.getRequestMethod();
+            this.endpoint = method + " " + path;
+            this.q = q;
+        }
+
+        boolean post() { return method.equals("POST"); }
+
+        String address() { return ex.getRemoteAddress().getAddress().getHostAddress(); }
+    }
+
+    /** The answer of the monitor to a call: a status, a type and a body, or the result of a change. */
+    private record Answer(int code, String type, String body, Result result) {
+        static Answer of(String body) { return new Answer(200, JSON, body, null); }
+        static Answer text(String body) { return new Answer(200, TEXT, body, null); }
+    }
+
     /**
      * Handles one request: reads the parameters (query string and, for POST, the form body),
      * checks the API key for POST requests, and dispatches on method and path.
@@ -355,177 +389,301 @@ public class ApiServer {
      * the dashboard with the result message. Other POST callers get JSON:
      * 200 if the operation succeeded, 422 if a rule refused it. Bad input gives 400 and an
      * unknown path 404, and a body over {@link #MAX_BODY} 413.
+     * <p>
+     * Each step either answers the request itself (and returns true) or passes it on to the next.
      */
     private void handle(HttpExchange ex) throws IOException {
-        int code;
-        String type = "application/json", body;
         try {
-            String path = ex.getRequestURI().getPath();
-            String method = ex.getRequestMethod();
             ex.getResponseHeaders().set("X-Frame-Options", "DENY");
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
-            AVLTree<String, String> q = params(ex.getRequestURI().getRawQuery());
-            if (q.contains("key")) { send(ex, 400, type, err("send the key in the X-Api-Key header, not in the address: addresses are kept in logs and browser history")); return; }
-            String formKey = null;
-            if (method.equals("POST")) {
-                int limit = path.equals("/api/message") ? ApiExtras.MAX_MESSAGE_BODY : MAX_BODY;
-                byte[] raw = ex.getRequestBody().readNBytes(limit + 1);
-                if (raw.length > limit) { send(ex, 413, type, err("request body larger than " + limit + " bytes")); return; }
-                AVLTree<String, String> form = params(new String(raw, StandardCharsets.UTF_8));
-                formKey = form.search("key");
-                // merge the form body into the query parameters
-                for (String k : form.keysInOrder()) q.insert(k, form.search(k));
-            }
-            String endpoint = method + " " + path;
-            String given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : formKey;
-            Accounts acc = accounts;
-            boolean open = apiKey == null && (acc == null || !acc.hasUsers());
-            boolean control = open || (apiKey != null && sameKey(apiKey, given));
-            if (!control && limiter.tooMany(ex.getRemoteAddress().getAddress().getHostAddress())) { send(ex, 429, type, err("too many requests, slow down")); return; }
-            if (path.startsWith("/api/standby/")) { standbyEndpoint(ex, endpoint, q); return; }
-            if (method.equals("POST") && paused() && !in(endpoint, WHILE_PAUSED)) {
-                String to = standbyPeer;
-                send(ex, 503, type, err("this server is not taking changes (" + role() + (pausedBy != null && !handingOver ? ": " + pausedBy : "") + ")" + (steppedDown && to != null ? "; use " + to : "")));
-                return;
-            }
-            Accounts.Who who = control ? SYSTEM : identify(acc, ex, given);
+            Call c = readRequest(ex);
+            if (c == null || refusedBeforeSignIn(c)) return;
+            c.who = c.control ? SYSTEM : identify(c.acc, ex, c.given);
             extras.requests.incrementAndGet();
-            if (endpoint.equals("GET /metrics")) {
-                String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
-                boolean ok = control || (mk != null && !mk.isBlank() && sameKey(mk, bearer(ex)));
-                if (!ok) { send(ex, 401, type, err("metrics need the control key or the metrics key (bearer)")); return; }
-            }
-            if (endpoint.equals("POST /api/login")) { login(ex, acc, q); return; }
-            if (endpoint.equals("GET /api/me")) { send(ex, 200, type, me(who, acc)); return; }
-            if (who == null && !in(endpoint, PUBLIC)) { send(ex, 401, type, err(acc != null && acc.hasUsers() ? "please sign in" : "missing or wrong API key")); return; }
-            if (who != null && !in(endpoint, PUBLIC)) {
-                String refused = permit(who, endpoint, q);
-                if (refused != null) {
-                    if (method.equals("POST")) audit(who, endpoint, q, false, refused);
-                    send(ex, 403, type, err(refused));
-                    return;
-                }
-            }
-            if (endpoint.equals("POST /api/logout")) { if (acc != null) acc.logout(bearer(ex)); send(ex, 200, type, "{\"ok\":true,\"message\":\"signed out\"}"); return; }
-            if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) { classicSign(ex, acc, endpoint, q); return; }
-            if (endpoint.equals("GET /classic") && (who == null || who.setUpOnly) && acc != null && acc.hasUsers()) { send(ex, 200, "text/html; charset=utf-8", Dashboard.loginPage(who == null ? q.search("msg") : SET_UP_FIRST + " (in the web console)")); return; }
-            if (ApiExtras.handles(endpoint)) {
-                ApiExtras.Reply rp = extras.handle(endpoint, q, who, header(ex, "Host"), ex instanceof com.sun.net.httpserver.HttpsExchange, ex.getRemoteAddress().getAddress().getHostAddress());
-                if (method.equals("POST") && !endpoint.equals("POST /api/public/report") && !endpoint.equals("POST /api/password/reset"))
-                    audit(who, endpoint, q, rp.code < 300, new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1"));
-                if (endpoint.equals("POST /api/public/report")) audit(new Accounts.Who("visitor " + ex.getRemoteAddress().getAddress().getHostAddress(), null, null), endpoint, q, rp.code < 300, "visitor report");
-                if (rp.file != null) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
-                if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
-                sendBytes(ex, rp.code, rp.type, rp.body);
-                return;
-            }
-            if (path.startsWith("/api/users") || path.startsWith("/api/devices") || path.startsWith("/api/twostep") || endpoint.startsWith("GET /api/audit")) {
-                if (acc == null) { send(ex, 404, type, err("personal logins are not switched on for this server")); return; }
-                String[] reply = accountsEndpoint(acc, who, endpoint, q);
-                send(ex, Integer.parseInt(reply[0]), type, reply[1]);
-                return;
-            }
-            if (endpoint.equals("GET /api/map")) {
-                byte[] img;
-                String imgType;
-                try (var lockHeld = m.read()) { img = m.venue() == null ? null : m.venue().mapBytes(); imgType = m.venue() == null ? "" : m.venue().mapType(); }
-                if (img == null) { send(ex, 404, type, err("this venue has no map drawing")); return; }
-                ex.getResponseHeaders().set("Content-Type", imgType);
-                ex.getResponseHeaders().set("Cache-Control", "private, max-age=300");
-                ex.sendResponseHeaders(200, img.length);
-                try (OutputStream o = ex.getResponseBody()) { o.write(img); }
-                ex.close();
-                return;
-            }
-            String cacheKey = endpoint + "?" + ex.getRequestURI().getRawQuery();
-            if (in(endpoint, CACHED)) {
-                String[] hit = cache.get(cacheKey);
-                if (hit != null) { send(ex, 200, hit[0], hit[1]); return; }
-            }
-            if (method.equals("POST")) cache.clear();
-            Result r = null;
-            switch (endpoint) {
-                case "GET /", "GET /console" -> { send(ex, 200, "text/html; charset=utf-8", resource("console.html")); return; }
-                case "GET /console.css" -> { send(ex, 200, "text/css; charset=utf-8", resource("console.css")); return; }
-                case "GET /console.js" -> { send(ex, 200, "application/javascript; charset=utf-8", resource("console.js")); return; }
-                case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" -> { send(ex, 200, "application/javascript; charset=utf-8", resource(path.substring(1))); return; }
-                case "GET /scout" -> { send(ex, 200, "text/html; charset=utf-8", ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers()))); return; }
-                default -> { }
-            }
-            // build the reply while holding the monitor's lock (shared for reads, alone for changes); send it
-            // after releasing the lock, so a slow or stalled client never holds up the monitor
-            boolean reading = in(endpoint, READS) && !(endpoint.equals("GET /api/unit") && q.search("battery") != null);
-            turns.acquireUninterruptibly();
-            try { try (var lockHeld = reading ? m.read() : m.write()) {
-                switch (method + " " + path) {
-                    case "GET /classic" -> { code = 200; type = "text/html; charset=utf-8"; body = Dashboard.page(m, apiKey != null && (who == null || who == SYSTEM), who != null && who != SYSTEM); }
-                    case "GET /api/overview" -> { code = 200; body = overview(); }
-                    case "GET /api/units" -> { code = 200; body = units(); }
-                    case "GET /api/incident" -> { code = 200; body = incident(num(q.search("id"))); }
-                    case "GET /api/venue" -> { code = 200; body = venue(); }
-                    case "GET /api/readings" -> { code = 200; body = readings(q.search("area")); }
-                    case "GET /api/evacuation" -> { code = 200; body = evacuation(q.search("zone")); }
-                    case "POST /api/reassign" -> { code = 0; body = null; r = m.reassign(num(q.search("id")), q.search("unit"), q.search("reason")); }
-                    case "POST /api/escalate" -> { code = 0; body = null; r = m.escalate(num(q.search("id"))); }
-                    case "GET /health" -> { body = health(); code = body.contains("\"status\":\"fail\"") ? 503 : 200; }
-                    case "GET /api/lost" -> { code = 200; body = lost(); }
-                    case "GET /api/layout" -> { code = 200; body = layout(); }
-                    case "GET /api/announcements" -> { code = 200; body = announcements(); }
-                    case "GET /api/handover" -> { code = 200; type = "text/plain; charset=utf-8"; body = m.handoverReport(); }
-                    case "POST /api/found" -> { code = 0; body = null; r = m.found(num(q.search("id")), q.search("area"), by(q)); }
-                    case "POST /api/foundperson" -> { code = 0; body = null; r = m.foundPerson(q.search("area"), q.search("details"), q.search("contact"), by(q)); }
-                    case "POST /api/move" -> { code = 0; body = null; r = m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q)); }
-                    case "POST /api/countcheck/reset" -> { code = 0; body = null; r = m.resetCountCheck(q.search("officer")); }
-                    case "POST /api/alarm" -> { code = 0; body = null; r = m.alarm(q.search("area"), q.search("text")); }
-                    case "POST /api/proposal" -> { code = 0; body = null; r = m.decideProposal("start".equals(q.search("decision")), q.search("officer")); }
-                    case "POST /api/announcement" -> { code = 0; body = null; r = m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer")); }
-                    case "POST /api/announce" -> { code = 0; body = null; r = m.announce(q.search("text"), q.search("officer")); }
-                    case "GET /api/summary" -> { code = 200; type = "text/plain; charset=utf-8"; body = m.summary(); }
-                    case "GET /api/areas" -> { code = 200; body = areas(); }
-                    case "GET /api/incidents" -> { code = 200; body = incidents(); }
-                    case "GET /api/alerts" -> { code = 200; body = alerts(); }
-                    case "GET /api/route" -> { code = 200; body = route(q); }
-                    case "POST /api/occupancy" -> { code = 0; body = null; r = q.search("delta") != null
-                        ? m.adjustOccupancy(q.search("area"), num(q.search("delta")), source(q))
-                        : m.updateOccupancy(q.search("area"), num(q.search("count")), source(q)); }
-                    case "POST /api/incidents" -> { code = 0; body = null; r = m.reportIncident(q.search("category"), q.search("area"), q.search("details"), q.search("contact"), q.search("language")); }
-                    case "POST /api/resolve" -> { code = 0; body = null; r = m.resolve(num(q.search("id")), q.search("note")); }
-                    case "POST /api/onscene" -> { code = 0; body = null; r = m.confirmOnScene(num(q.search("id"))); }
-                    case "GET /api/unit" -> {
-                        code = 200;
-                        if (q.search("battery") != null && q.search("battery").matches("\\d{1,3}")) m.battery(q.search("id"), Integer.parseInt(q.search("battery")));
-                        body = unit(q.search("id"));
-                    }
-                    case "GET /api/status" -> { code = 200; body = status(); }
-                    case "POST /api/ack" -> { code = 0; body = null; r = m.acknowledge(q.search("unit")); }
-                    case "POST /api/sos" -> { code = 0; body = null; r = m.sos(q.search("area"), q.search("unit"), q.search("text")); }
-                    case "POST /api/checkin" -> { code = 0; body = null; r = m.officerCheckIn(q.search("officer")); }
-                    case "POST /api/review" -> { code = 0; body = null; r = m.review(num(q.search("id")), q.search("officer"), !"false".equals(q.search("decision")), q.search("note")); }
-                    case "POST /api/evacuate" -> { code = 0; body = null; r = m.evacuate(q.search("zone"), q.search("officer")); }
-                    case "POST /api/evacuate/end" -> { code = 0; body = null; r = m.endEvacuation(q.search("officer")); }
-                    case "POST /api/broadcast" -> { code = 0; body = null; r = m.broadcast(q.search("text"), q.search("officer")); }
-                    case "POST /api/automation" -> { code = 0; body = null; r = automation(q); }
-                    default -> { code = 404; body = err("unknown endpoint " + method + " " + path); }
-                }
-            } } finally { turns.release(); }
-            if (r != null && q.search("back") != null) {
-                ex.getResponseHeaders().add("Location", "/classic?msg=" + java.net.URLEncoder.encode((r.ok ? "OK: " : "REFUSED: ") + r.message, StandardCharsets.UTF_8));
-                code = 303;
-                body = "";
-                type = "text/plain";
-            } else if (r != null) {
-                code = r.ok ? 200 : 422;
-            }
-            if (r == null && code == 200 && in(endpoint, CACHED)) cache.put(cacheKey, type, body);
-            if (r != null && code != 303) {
-                body = "{\"ok\":" + r.ok + ",\"message\":" + str(r.message) + "}";
-            }
-            if (r != null) audit(who, endpoint, q, r.ok, r.message);
+            if (refusedAccess(c) || servedOutsideMonitor(c)) return;
+            answerFromMonitor(c);
         } catch (RuntimeException e) {
-            code = 400;
-            body = err(String.valueOf(e.getMessage()));
+            send(ex, 400, JSON, err(String.valueOf(e.getMessage())));
         }
-        send(ex, code, type, body);
+    }
+
+    /** Reads the parameters and the form body; answers 400 or 413 itself and returns null. */
+    private Call readRequest(HttpExchange ex) throws IOException {
+        Call c = new Call(ex, params(ex.getRequestURI().getRawQuery()));
+        if (c.q.contains("key")) {
+            send(ex, 400, JSON, err("send the key in the X-Api-Key header, not in the address: "
+                + "addresses are kept in logs and browser history"));
+            return null;
+        }
+        String formKey = null;
+        if (c.post()) {
+            int limit = c.path.equals("/api/message") ? ApiExtras.MAX_MESSAGE_BODY : MAX_BODY;
+            byte[] raw = ex.getRequestBody().readNBytes(limit + 1);
+            if (raw.length > limit) {
+                send(ex, 413, JSON, err("request body larger than " + limit + " bytes"));
+                return null;
+            }
+            AVLTree<String, String> form = params(new String(raw, StandardCharsets.UTF_8));
+            formKey = form.search("key");
+            // merge the form body into the query parameters
+            for (String k : form.keysInOrder()) c.q.insert(k, form.search(k));
+        }
+        c.given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : formKey;
+        c.acc = accounts;
+        boolean open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
+        c.control = open || (apiKey != null && sameKey(apiKey, c.given));
+        return c;
+    }
+
+    /** Rate limit, the standby's own endpoints, and changes while this server is paused. */
+    private boolean refusedBeforeSignIn(Call c) throws IOException {
+        if (!c.control && limiter.tooMany(c.address())) {
+            send(c.ex, 429, JSON, err("too many requests, slow down"));
+            return true;
+        }
+        if (c.path.startsWith("/api/standby/")) {
+            standbyEndpoint(c.ex, c.endpoint, c.q);
+            return true;
+        }
+        if (c.post() && paused() && !in(c.endpoint, WHILE_PAUSED)) {
+            String to = standbyPeer;
+            String why = role() + (pausedBy != null && !handingOver ? ": " + pausedBy : "");
+            send(c.ex, 503, JSON, err("this server is not taking changes (" + why + ")"
+                + (steppedDown && to != null ? "; use " + to : "")));
+            return true;
+        }
+        return false;
+    }
+
+    /** The metrics key, signing in, and whether this person may call this endpoint at all. */
+    private boolean refusedAccess(Call c) throws IOException {
+        if (c.endpoint.equals("GET /metrics")) {
+            String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
+            boolean ok = c.control || (mk != null && !mk.isBlank() && sameKey(mk, bearer(c.ex)));
+            if (!ok) {
+                send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
+                return true;
+            }
+        }
+        if (c.endpoint.equals("POST /api/login")) {
+            login(c.ex, c.acc, c.q);
+            return true;
+        }
+        if (c.endpoint.equals("GET /api/me")) {
+            send(c.ex, 200, JSON, me(c.who, c.acc));
+            return true;
+        }
+        if (in(c.endpoint, PUBLIC)) return false;
+        if (c.who == null) {
+            send(c.ex, 401, JSON, err(c.acc != null && c.acc.hasUsers() ? "please sign in" : "missing or wrong API key"));
+            return true;
+        }
+        String refused = permit(c.who, c.endpoint, c.q);
+        if (refused == null) return false;
+        if (c.post()) audit(c.who, c.endpoint, c.q, false, refused);
+        send(c.ex, 403, JSON, err(refused));
+        return true;
+    }
+
+    /** Everything answered without the monitor's lock: sign-out, the extras, accounts, the map, pages, the cache. */
+    private boolean servedOutsideMonitor(Call c) throws IOException {
+        HttpExchange ex = c.ex;
+        String endpoint = c.endpoint;
+        if (endpoint.equals("POST /api/logout")) {
+            if (c.acc != null) c.acc.logout(bearer(ex));
+            send(ex, 200, JSON, "{\"ok\":true,\"message\":\"signed out\"}");
+            return true;
+        }
+        if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) {
+            classicSign(ex, c.acc, endpoint, c.q);
+            return true;
+        }
+        if (endpoint.equals("GET /classic") && (c.who == null || c.who.setUpOnly) && c.acc != null && c.acc.hasUsers()) {
+            send(ex, 200, HTML, Dashboard.loginPage(c.who == null ? c.q.search("msg") : SET_UP_FIRST + " (in the web console)"));
+            return true;
+        }
+        if (ApiExtras.handles(endpoint)) {
+            serveExtra(c);
+            return true;
+        }
+        if (c.path.startsWith("/api/users") || c.path.startsWith("/api/devices") || c.path.startsWith("/api/twostep")
+                || endpoint.startsWith("GET /api/audit")) {
+            if (c.acc == null) {
+                send(ex, 404, JSON, err("personal logins are not switched on for this server"));
+                return true;
+            }
+            String[] reply = accountsEndpoint(c.acc, c.who, endpoint, c.q);
+            send(ex, Integer.parseInt(reply[0]), JSON, reply[1]);
+            return true;
+        }
+        if (endpoint.equals("GET /api/map")) {
+            sendMap(ex);
+            return true;
+        }
+        if (in(endpoint, CACHED)) {
+            String[] hit = cache.get(cacheKey(c));
+            if (hit != null) {
+                send(ex, 200, hit[0], hit[1]);
+                return true;
+            }
+        }
+        if (c.post()) cache.clear();
+        return servedPage(c);
+    }
+
+    private static String cacheKey(Call c) { return c.endpoint + "?" + c.ex.getRequestURI().getRawQuery(); }
+
+    /** Endpoints of {@link ApiExtras}, with their audit entries and download headers. */
+    private void serveExtra(Call c) throws IOException {
+        HttpExchange ex = c.ex;
+        String endpoint = c.endpoint;
+        ApiExtras.Reply rp = extras.handle(endpoint, c.q, c.who, header(ex, "Host"),
+            ex instanceof com.sun.net.httpserver.HttpsExchange, c.address());
+        boolean visitor = endpoint.equals("POST /api/public/report");
+        if (c.post() && !visitor && !endpoint.equals("POST /api/password/reset")) {
+            String message = new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1");
+            audit(c.who, endpoint, c.q, rp.code < 300, message);
+        }
+        if (visitor) audit(new Accounts.Who("visitor " + c.address(), null, null), endpoint, c.q, rp.code < 300, "visitor report");
+        if (rp.file != null) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
+        if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
+        sendBytes(ex, rp.code, rp.type, rp.body);
+    }
+
+    /** The venue's map drawing, as the image it was loaded from. */
+    private void sendMap(HttpExchange ex) throws IOException {
+        byte[] img;
+        String imgType;
+        try (var lockHeld = m.read()) {
+            img = m.venue() == null ? null : m.venue().mapBytes();
+            imgType = m.venue() == null ? "" : m.venue().mapType();
+        }
+        if (img == null) {
+            send(ex, 404, JSON, err("this venue has no map drawing"));
+            return;
+        }
+        ex.getResponseHeaders().set("Content-Type", imgType);
+        ex.getResponseHeaders().set("Cache-Control", "private, max-age=300");
+        ex.sendResponseHeaders(200, img.length);
+        try (OutputStream o = ex.getResponseBody()) { o.write(img); }
+        ex.close();
+    }
+
+    /** The web console's own files and the scout page. */
+    private boolean servedPage(Call c) throws IOException {
+        switch (c.endpoint) {
+            case "GET /", "GET /console" -> send(c.ex, 200, HTML, resource("console.html"));
+            case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
+            case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
+            case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
+                send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
+            case "GET /scout" -> send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
+            default -> { return false; }
+        }
+        return true;
+    }
+
+    /**
+     * Builds the answer while holding the monitor's lock (shared for reads, alone for changes), then
+     * sends it after releasing the lock, so a slow or stalled client never holds up the monitor.
+     */
+    private void answerFromMonitor(Call c) throws IOException {
+        boolean reading = in(c.endpoint, READS) && !(c.endpoint.equals("GET /api/unit") && c.q.search("battery") != null);
+        Answer a;
+        turns.acquireUninterruptibly();
+        try (var lockHeld = reading ? m.read() : m.write()) {
+            a = callMonitor(c);
+        } finally {
+            turns.release();
+        }
+        int code = a.code;
+        String type = a.type, body = a.body;
+        Result r = a.result;
+        if (r != null && c.q.search("back") != null) {
+            String message = (r.ok ? "OK: " : "REFUSED: ") + r.message;
+            c.ex.getResponseHeaders().add("Location", "/classic?msg=" + java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
+            code = 303;
+            body = "";
+            type = "text/plain";
+        } else if (r != null) {
+            code = r.ok ? 200 : 422;
+            body = "{\"ok\":" + r.ok + ",\"message\":" + str(r.message) + "}";
+        }
+        if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body);
+        if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
+        send(c.ex, code, type, body);
+    }
+
+    /** One call to the monitor; the caller holds its lock. */
+    private Answer callMonitor(Call c) {
+        Result r = change(c);
+        if (r != null) return new Answer(0, JSON, null, r);
+        AVLTree<String, String> q = c.q;
+        return switch (c.endpoint) {
+            case "GET /classic" -> new Answer(200, HTML,
+                Dashboard.page(m, apiKey != null && (c.who == null || c.who == SYSTEM), c.who != null && c.who != SYSTEM), null);
+            case "GET /api/overview" -> Answer.of(overview());
+            case "GET /api/units" -> Answer.of(units());
+            case "GET /api/incident" -> Answer.of(incident(num(q.search("id"))));
+            case "GET /api/venue" -> Answer.of(venue());
+            case "GET /api/readings" -> Answer.of(readings(q.search("area")));
+            case "GET /api/evacuation" -> Answer.of(evacuation(q.search("zone")));
+            case "GET /health" -> {
+                String body = health();
+                yield new Answer(body.contains("\"status\":\"fail\"") ? 503 : 200, JSON, body, null);
+            }
+            case "GET /api/lost" -> Answer.of(lost());
+            case "GET /api/layout" -> Answer.of(layout());
+            case "GET /api/announcements" -> Answer.of(announcements());
+            case "GET /api/handover" -> Answer.text(m.handoverReport());
+            case "GET /api/summary" -> Answer.text(m.summary());
+            case "GET /api/areas" -> Answer.of(areas());
+            case "GET /api/incidents" -> Answer.of(incidents());
+            case "GET /api/alerts" -> Answer.of(alerts());
+            case "GET /api/route" -> Answer.of(route(q));
+            case "GET /api/unit" -> {
+                String battery = q.search("battery");
+                if (battery != null && battery.matches("\\d{1,3}")) m.battery(q.search("id"), Integer.parseInt(battery));
+                yield Answer.of(unit(q.search("id")));
+            }
+            case "GET /api/status" -> Answer.of(status());
+            default -> new Answer(404, JSON, err("unknown endpoint " + c.method + " " + c.path), null);
+        };
+    }
+
+    /** @return the result of a change to the monitor, or null if the endpoint is not a change */
+    private Result change(Call c) {
+        AVLTree<String, String> q = c.q;
+        return switch (c.endpoint) {
+            case "POST /api/reassign" -> m.reassign(num(q.search("id")), q.search("unit"), q.search("reason"));
+            case "POST /api/escalate" -> m.escalate(num(q.search("id")));
+            case "POST /api/found" -> m.found(num(q.search("id")), q.search("area"), by(q));
+            case "POST /api/foundperson" -> m.foundPerson(q.search("area"), q.search("details"), q.search("contact"), by(q));
+            case "POST /api/move" -> m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q));
+            case "POST /api/countcheck/reset" -> m.resetCountCheck(q.search("officer"));
+            case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
+            case "POST /api/proposal" -> m.decideProposal("start".equals(q.search("decision")), q.search("officer"));
+            case "POST /api/announcement" ->
+                m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer"));
+            case "POST /api/announce" -> m.announce(q.search("text"), q.search("officer"));
+            case "POST /api/occupancy" -> q.search("delta") != null
+                ? m.adjustOccupancy(q.search("area"), num(q.search("delta")), source(q))
+                : m.updateOccupancy(q.search("area"), num(q.search("count")), source(q));
+            case "POST /api/incidents" ->
+                m.reportIncident(q.search("category"), q.search("area"), q.search("details"), q.search("contact"), q.search("language"));
+            case "POST /api/resolve" -> m.resolve(num(q.search("id")), q.search("note"));
+            case "POST /api/onscene" -> m.confirmOnScene(num(q.search("id")));
+            case "POST /api/ack" -> m.acknowledge(q.search("unit"));
+            case "POST /api/sos" -> m.sos(q.search("area"), q.search("unit"), q.search("text"));
+            case "POST /api/checkin" -> m.officerCheckIn(q.search("officer"));
+            case "POST /api/review" ->
+                m.review(num(q.search("id")), q.search("officer"), !"false".equals(q.search("decision")), q.search("note"));
+            case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"));
+            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"));
+            case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
+            case "POST /api/automation" -> automation(q);
+            default -> null;
+        };
     }
 
     /** @return JSON array of areas (busiest first) with level, trend rate and minutes to CRITICAL */
