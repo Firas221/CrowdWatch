@@ -34,14 +34,17 @@ jobs:
         if: runner.os != 'Windows'
         run: ./build.sh
       # JUnit (with the desktop console tests on a virtual display) and the coverage report
-      - name: JUnit and coverage (Linux)
+      - name: JUnit and coverage (Linux, no display)
         if: runner.os != 'Windows'
-        env:
-          CROWDWATCH_FX_TESTS: required
+        run: |
+          ./testing/run-junit.sh --disable-ansi-colors
+          ./testing/run-coverage.sh
+      - name: Desktop console tests on a real (virtual) display
+        if: runner.os != 'Windows'
         run: |
           command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
-          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-junit.sh --disable-ansi-colors
-          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-coverage.sh
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-junit.sh --disable-ansi-colors \
+            --include-classname 'crowdwatch.fx.*'
       - name: Build and test (Windows)
         if: runner.os == 'Windows'
         shell: cmd

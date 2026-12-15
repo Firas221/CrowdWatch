@@ -17,7 +17,7 @@ cp $ROOT/source/src/crowdwatch/fx/*.css $OUT/crowdwatch/fx/
 find junit -name '*.java' > build/test-sources.txt
 javac -nowarn --release 21 -encoding UTF-8 -cp "$OUT:lib/*:$CP" -d $TOUT @build/test-sources.txt
 # the launcher's own -cp does not expand "*" as java's does: list the jars (Derby, JavaFX) one by one
-JARS=$(ls $ROOT/source/lib/*.jar $ROOT/program/lib/javafx/linux/*.jar 2>/dev/null | tr '\n' ':')
+JARS=$(ls $ROOT/source/lib/*.jar $ROOT/program/lib/javafx/linux/*.jar lib/openjfx-monocle-*.jar 2>/dev/null | tr '\n' ':')
 # the tests get their own data folder (the desktop console tests open a venue database there)
 rm -rf build/junit-data
 java -Dcrowdwatch.data=build/junit-data -jar lib/junit-platform-console-standalone-1.11.3.jar execute \

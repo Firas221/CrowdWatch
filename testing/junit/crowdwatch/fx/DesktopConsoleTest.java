@@ -23,7 +23,6 @@ import javafx.scene.control.*;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -32,8 +31,8 @@ import org.junit.jupiter.api.Test;
  * its dialogs, then check both what the monitor did and what the screen shows. One console, on the airport
  * venue with its sample data, in a fresh data folder.
  *
- * <p>Needs a display: on Linux without one the tests are skipped, unless CROWDWATCH_FX_TESTS=required (as in CI,
- * which runs them under Xvfb), when they fail instead.
+ * <p>Runs with or without a display. Without one (or with CROWDWATCH_FX_HEADLESS=1) JavaFX's headless platform,
+ * Monocle, draws the console in memory; its jar is in testing/lib.
  */
 class DesktopConsoleTest {
     private static FxApp app;
@@ -41,10 +40,8 @@ class DesktopConsoleTest {
 
     @BeforeAll
     static void start() throws Exception {
-        boolean required = "required".equals(System.getenv("CROWDWATCH_FX_TESTS"));
         boolean display = !System.getProperty("os.name").startsWith("Linux") || System.getenv("DISPLAY") != null;
-        if (!display && required) fail("CROWDWATCH_FX_TESTS=required but there is no display (run under xvfb-run)");
-        Assumptions.assumeTrue(display, "no display: the desktop console tests are skipped");
+        if (!display || "1".equals(System.getenv("CROWDWATCH_FX_HEADLESS"))) headless();
         assertNotEquals(
                 "crowdwatch-data",
                 App.DATA_DIR,
@@ -62,6 +59,15 @@ class DesktopConsoleTest {
         });
         waitFor(() -> stage.isShowing(), "the main window opens");
         typeInto("Officer name", "Test Officer");
+    }
+
+    /** JavaFX's headless platform: the same controls, layout and events, drawn into memory. */
+    private static void headless() {
+        System.setProperty("glass.platform", "Monocle");
+        System.setProperty("monocle.platform", "Headless");
+        System.setProperty("headless.geometry", "1920x1200-32"); // larger than the console window
+        System.setProperty("testfx.headless", "true");
+        System.setProperty("java.awt.headless", "true");
     }
 
     @AfterAll
