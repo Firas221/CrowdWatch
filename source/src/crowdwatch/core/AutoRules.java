@@ -441,54 +441,17 @@ public final class AutoRules {
         if (want <= have) return "";
         boolean critical = a.level == CrowdLevel.CRITICAL;
         LinkedList<String> sent = new LinkedList<>();
-        boolean tooFar = false;
+        boolean[] tooFar = {false};
         for (int k = have; k < want; k++) {
-            Unit best = null;
-            long bestScore = Long.MAX_VALUE;
-            for (Unit u : m.unitTree().inOrder()) {
-                if (u.status != UnitStatus.AVAILABLE || u.reinforcing != null || u.stagedFor != null || u.area == a)
-                    continue;
-                if (u.area.evacuating) continue;
-                boolean skilled = reinforcer(u);
-                if (!skilled && !critical) continue;
-                if (!skilled && u.has("first-aid")) continue; // medical units stay free for injuries
-                if (!critical && !u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
-                // walking minutes on the route the unit is actually given (never through staff-only areas)
-                CrowdMonitor.Route way = m.route(u.area.id, a.id, false, false);
-                if (!way.found()) continue;
-                int d = way.walk;
-                // at HIGH a unit further away would arrive after the peak and leave its own area uncovered
-                if (!critical && v().reinforceMax > 0 && d > v().reinforceMax) {
-                    tooFar = true;
-                    continue;
-                }
-                long score = d * 10L + (skilled ? 0 : 1000);
-                if (score < bestScore) {
-                    bestScore = score;
-                    best = u;
-                }
-            }
+            Unit best = nearestReinforcement(a, critical, tooFar);
             if (best == null) break;
-            CrowdMonitor.Route r = m.route(best.area.id, a.id, false, false);
-            m.notifyUnit(
-                    best,
-                    MessageKind.MOVE,
-                    null,
-                    "REINFORCE " + a.id + " (" + a.name + ", " + a.percent() + "% " + a.level + "): go there now"
-                            + (r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
-                            + ". Help keep people moving and safe; report to the unit in charge there. You will be told when to return to "
-                            + best.area.id + ".");
-            best.history.addLast(new HistoryEntry(
-                    now(), "Sent as reinforcement " + best.area.id + " -> " + a.id + " (" + a.level + ")"));
-            if (best.home == null) best.home = best.area.id;
-            best.area = a;
-            best.reinforcing = a.id;
+            sendReinforcement(best, a);
             sent.addLast(best.id);
         }
         int now = unitsAt(a);
         String shortBy = now >= want
                 ? ""
-                : tooFar
+                : tooFar[0]
                         ? "; no other suitable unit within " + v().reinforceMax
                                 + " min walk - send one from further away if needed, or call units back on duty"
                         : "; no more free units: call units back on duty";
@@ -512,6 +475,57 @@ public final class AutoRules {
                         + now + " of " + want + " units there" + shortBy);
         m.changed();
         return " REINFORCE: " + join(sent) + " sent to " + a.id + " (" + now + " of " + want + ").";
+    }
+
+    /**
+     * @return the free unit that should reinforce the area: the nearest one with a preferred skill (others only at
+     *         CRITICAL), or null if none can be sent; sets tooFar[0] if one was left out for being too far at HIGH
+     */
+    private Unit nearestReinforcement(Area a, boolean critical, boolean[] tooFar) {
+        Unit best = null;
+        long bestScore = Long.MAX_VALUE;
+        for (Unit u : m.unitTree().inOrder()) {
+            if (u.status != UnitStatus.AVAILABLE || u.reinforcing != null || u.stagedFor != null || u.area == a)
+                continue;
+            if (u.area.evacuating) continue;
+            boolean skilled = reinforcer(u);
+            if (!skilled && !critical) continue;
+            if (!skilled && u.has("first-aid")) continue; // medical units stay free for injuries
+            if (!critical && !u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
+            // walking minutes on the route the unit is actually given (never through staff-only areas)
+            CrowdMonitor.Route way = m.route(u.area.id, a.id, false, false);
+            if (!way.found()) continue;
+            int d = way.walk;
+            // at HIGH a unit further away would arrive after the peak and leave its own area uncovered
+            if (!critical && v().reinforceMax > 0 && d > v().reinforceMax) {
+                tooFar[0] = true;
+                continue;
+            }
+            long score = d * 10L + (skilled ? 0 : 1000);
+            if (score < bestScore) {
+                bestScore = score;
+                best = u;
+            }
+        }
+        return best;
+    }
+
+    // tells the unit to go, and moves it there; it remembers its own post to return to
+    private void sendReinforcement(Unit best, Area a) {
+        CrowdMonitor.Route r = m.route(best.area.id, a.id, false, false);
+        m.notifyUnit(
+                best,
+                MessageKind.MOVE,
+                null,
+                "REINFORCE " + a.id + " (" + a.name + ", " + a.percent() + "% " + a.level + "): go there now"
+                        + (r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
+                        + ". Help keep people moving and safe; report to the unit in charge there. You will be told when to return to "
+                        + best.area.id + ".");
+        best.history.addLast(new HistoryEntry(
+                now(), "Sent as reinforcement " + best.area.id + " -> " + a.id + " (" + a.level + ")"));
+        if (best.home == null) best.home = best.area.id;
+        best.area = a;
+        best.reinforcing = a.id;
     }
 
     /** Sends reinforcements back to their own posts once their area has stayed below HIGH long enough. */
@@ -951,6 +965,48 @@ public final class AutoRules {
         }
     }
 
+    /**
+     * @return the unit that stays with a found person: the finder if on duty, else the unit on the case; if nobody
+     *         was on the case yet, the finder (when free) or the nearest free unit takes it
+     */
+    private Unit escortFor(Incident i, Area a, Unit finder) {
+        Unit escort = finder != null && finder.status != UnitStatus.OFF_DUTY
+                ? finder
+                : i.unitId != null ? m.findUnit(i.unitId) : null;
+        if (i.unitId == null) {
+            Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
+                    ? finder
+                    : m.bestUnit(a, null, i.language, null);
+            if (u != null) {
+                if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
+                m.assign(i, u);
+                escort = u;
+            }
+        }
+        return escort;
+    }
+
+    // the unit on the case goes to the meeting point; the escort brings the person there
+    private void tellCaseUnits(Incident i, Area a, String meet, Unit escort) {
+        Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
+        if (onCase != null && onCase != escort)
+            m.notifyUnit(
+                    onCase,
+                    MessageKind.TASK,
+                    i,
+                    i + " FOUND at " + a.id + " by " + i.foundBy + ": go to " + meet
+                            + " to reunite the person with the reporter, then resolve.");
+        if (escort == null) return;
+        CrowdMonitor.Route r = m.route(a.id, meet, false, false);
+        m.notifyUnit(
+                escort,
+                MessageKind.TASK,
+                i,
+                "FOUND " + i + " at " + a.id + ": stay with the person and bring them to " + meet
+                        + (a.id.equals(meet) ? "" : r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
+                        + ". Check who they are with the reporter, then resolve.");
+    }
+
     /** Records that a lost person was found; tells every unit and brings the person to the meeting point. */
     Result found(int id, String areaId, String by) {
         Incident i = m.findIncident(id);
@@ -973,38 +1029,8 @@ public final class AutoRules {
             if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
                 m.notifyUnit(
                         u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
-        Unit escort = finder != null && finder.status != UnitStatus.OFF_DUTY
-                ? finder
-                : i.unitId != null ? m.findUnit(i.unitId) : null;
-        if (i.unitId == null) {
-            // nobody was on the case yet: the finder (or the nearest free unit) takes it
-            Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
-                    ? finder
-                    : m.bestUnit(a, null, i.language, null);
-            if (u != null) {
-                if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
-                m.assign(i, u);
-                escort = u;
-            }
-        }
-        Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
-        if (onCase != null && onCase != escort)
-            m.notifyUnit(
-                    onCase,
-                    MessageKind.TASK,
-                    i,
-                    i + " FOUND at " + a.id + " by " + i.foundBy + ": go to " + meet
-                            + " to reunite the person with the reporter, then resolve.");
-        if (escort != null) {
-            CrowdMonitor.Route r = m.route(a.id, meet, false, false);
-            m.notifyUnit(
-                    escort,
-                    MessageKind.TASK,
-                    i,
-                    "FOUND " + i + " at " + a.id + ": stay with the person and bring them to " + meet
-                            + (a.id.equals(meet) ? "" : r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
-                            + ". Check who they are with the reporter, then resolve.");
-        }
+        Unit escort = escortFor(i, a, finder);
+        tellCaseUnits(i, a, meet, escort);
         for (Announcement an : announcements)
             if (an.status.equals("PROPOSED") && i.toString().equals(an.ref)) {
                 an.status = "EXPIRED";

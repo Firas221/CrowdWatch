@@ -101,58 +101,19 @@ final class ApiViews {
      * dispatches awaiting review, evacuation and the archive count.
      */
     String overview() {
-        int people = 0, cap = 0, open = 0, waiting = m.waitingCount(), unack = 0, online = 0;
-        int[] lv = new int[4], pr = new int[4], us = new int[4];
-        for (Area a : m.areaTree().inOrder()) {
-            people += a.occupancy;
-            cap += a.capacity;
-            lv[a.level.ordinal()]++;
-        }
-        for (Incident i : m.openIncidentsByPriority()) {
-            open++;
-            pr[i.priority.ordinal()]++;
-            if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
-        }
-        for (Unit u : m.unitTree().inOrder()) {
-            us[u.status.ordinal()]++;
-            if (online(u)) online++;
-        }
         VenueProfile v = m.venue();
         String rule = v == null || v.autoCategory == null
                 ? null
                 : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or TREND" : "");
-        return new Json()
+        Json j = new Json()
                 .object()
                 .put("venue", m.venueName())
                 .put("code", v == null ? "" : v.code)
-                .put("now", m.now().toLocalTime().withNano(0).toString())
-                .put("people", people)
-                .put("capacity", cap)
-                .put("areas", m.areaTree().size())
-                .object("levels")
-                .put("LOW", lv[0])
-                .put("MODERATE", lv[1])
-                .put("HIGH", lv[2])
-                .put("CRITICAL", lv[3])
-                .end()
-                .object("incidents")
-                .put("open", open)
-                .put("CRITICAL", pr[0])
-                .put("HIGH", pr[1])
-                .put("NORMAL", pr[2])
-                .put("LOW", pr[3])
-                .put("waiting", waiting)
-                .put("unacknowledged", unack)
-                .end()
-                .object("units")
-                .put("total", m.unitTree().size())
-                .put("AVAILABLE", us[0])
-                .put("BUSY", us[1])
-                .put("OFF_DUTY", us[2])
-                .put("UNREACHABLE", us[3])
-                .put("online", online)
-                .end()
-                .put("review", m.awaitingReview().length)
+                .put("now", m.now().toLocalTime().withNano(0).toString());
+        areaCounts(j);
+        incidentCounts(j);
+        unitCounts(j);
+        return j.put("review", m.awaitingReview().length)
                 .put("automation", m.automation())
                 .put("autoRule", rule)
                 .put("officer", m.officer())
@@ -292,6 +253,64 @@ final class ApiViews {
         return j.end().end().toString();
     }
 
+    // overview: people, capacity, and areas per level
+    private void areaCounts(Json j) {
+        int people = 0, cap = 0;
+        int[] lv = new int[4];
+        for (Area a : m.areaTree().inOrder()) {
+            people += a.occupancy;
+            cap += a.capacity;
+            lv[a.level.ordinal()]++;
+        }
+        j.put("people", people)
+                .put("capacity", cap)
+                .put("areas", m.areaTree().size())
+                .object("levels")
+                .put("LOW", lv[0])
+                .put("MODERATE", lv[1])
+                .put("HIGH", lv[2])
+                .put("CRITICAL", lv[3])
+                .end();
+    }
+
+    // overview: open incidents per priority, waiting and not acknowledged
+    private void incidentCounts(Json j) {
+        int open = 0, unack = 0;
+        int[] pr = new int[4];
+        for (Incident i : m.openIncidentsByPriority()) {
+            open++;
+            pr[i.priority.ordinal()]++;
+            if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
+        }
+        j.object("incidents")
+                .put("open", open)
+                .put("CRITICAL", pr[0])
+                .put("HIGH", pr[1])
+                .put("NORMAL", pr[2])
+                .put("LOW", pr[3])
+                .put("waiting", m.waitingCount())
+                .put("unacknowledged", unack)
+                .end();
+    }
+
+    // overview: units per status and devices online
+    private void unitCounts(Json j) {
+        int online = 0;
+        int[] us = new int[4];
+        for (Unit u : m.unitTree().inOrder()) {
+            us[u.status.ordinal()]++;
+            if (online(u)) online++;
+        }
+        j.object("units")
+                .put("total", m.unitTree().size())
+                .put("AVAILABLE", us[0])
+                .put("BUSY", us[1])
+                .put("OFF_DUTY", us[2])
+                .put("UNREACHABLE", us[3])
+                .put("online", online)
+                .end();
+    }
+
     /** @return the venue's settings, categories, sectors and areas (for forms and the settings view) */
     String venue() {
         VenueProfile v = m.venue();
@@ -319,8 +338,15 @@ final class ApiViews {
                 .put("automation", m.automation())
                 .array("exits")
                 .values(v.exits)
-                .end()
-                .array("categories");
+                .end();
+        layout(j, v);
+        rules(j, v);
+        return j.end().toString();
+    }
+
+    // venue: categories, sectors, areas and fire zones
+    private void layout(Json j, VenueProfile v) {
+        j.array("categories");
         for (Category c : m.categoryTree().inOrder())
             j.object()
                     .put("code", c.code)
@@ -343,8 +369,12 @@ final class ApiViews {
                 .end()
                 .array("fireZones");
         for (String[] z : v.fireZones) j.value(z[0]);
-        j.end()
-                .object("rules")
+        j.end();
+    }
+
+    // venue: the automatic rules' settings, the scheduled events and the shift changes
+    private void rules(Json j, VenueProfile v) {
+        j.object("rules")
                 .put("stale", v.staleMinutes)
                 .put("jump", v.jumpPercent)
                 .put("onscene", v.onSceneMinutes)
@@ -373,7 +403,7 @@ final class ApiViews {
                     .put("zone", e[2])
                     .put("name", e[3])
                     .end();
-        return j.end().array("shifts").values(v.shiftChanges).end().end().end().toString();
+        j.end().array("shifts").values(v.shiftChanges).end().end();
     }
 
     /** @return the sampled readings of one area: seconds ago and people counted */

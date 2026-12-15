@@ -99,21 +99,18 @@ public class CrowdMonitor {
     // security officer: last name checked in, time of the check-in, time of the last SUPERVISION alert
     private String officer;
     private LocalDateTime officerCheckIn, supervisionAlerted;
-    // evacuation in progress: zone (area ID or sector), who ordered it and when; null when none
-    private String evacuationZone, evacuationBy;
-    private LocalDateTime evacuationStarted;
-    // evacuation plan, one row per area: {area, exit, path, walk minutes, people, minutes to clear}
-    private final LinkedList<String[]> evacuationPlan = new LinkedList<>();
-    // estimated minutes until the last person is out, for the current plan (0 if not known)
-    private int evacuationClear;
     // layout: "A|B" (IDs in order) -> {people per minute the link can carry (0 = no limit), 1 if it is a lift}
     private final AVLTree<String, int[]> linkInfo = new AVLTree<>();
     // layout: exit area -> people per minute it lets out
     private final AVLTree<String, Integer> exitFlow = new AVLTree<>();
-    // delivery channels for unit messages (radio gateway, console relay)
-    private final LinkedList<UnitChannel> channels = new LinkedList<>();
-    // why this monitor is standing by (another server may be in charge), or null while it is in charge
-    private volatile String standingBy;
+    // people in and out through the gates, for the count check
+    private final GateCounts gates = new GateCounts(this);
+    // answers SOS calls
+    private final SosResponse sosResponse = new SosResponse(this);
+    // the evacuation in progress, if any, and its plan
+    private final Evacuation evacuation = new Evacuation(this, linkInfo, exitFlow);
+    // delivery channels for unit messages (radio gateway, console relay), and stand-by
+    private final UnitDelivery delivery = new UnitDelivery(this, events);
     // resolved incidents taken out of memory, waiting to be written to the archive table by the next save
     private LinkedList<Incident> pendingArchive = new LinkedList<>();
     // incidents archived since the venue was created
@@ -380,18 +377,10 @@ public class CrowdMonitor {
         officer = null;
         officerCheckIn = null;
         supervisionAlerted = null;
-        evacuationZone = null;
-        evacuationBy = null;
-        evacuationStarted = null;
-        evacuationPlan.clear();
+        evacuation.reset();
         rules.reset();
         records.reset();
-        gateBaseline = 0;
-        gateIn = 0;
-        gateOut = 0;
-        gateCounting = false;
-        countMismatchSince = null;
-        countMismatchAlerted = false;
+        gates.reset();
     }
 
     /** The venue's areas, density thresholds and floor sizes; drawing positions must name areas. */
@@ -985,13 +974,6 @@ public class CrowdMonitor {
     /** Name used for "outside the venue" in {@link #movePeople}: a gate counter at the venue boundary. */
     public static final String OUTSIDE = "OUTSIDE";
 
-    // gate counting: total in the areas when the count was last checked by hand, and people in and out since
-    private long gateBaseline, gateIn, gateOut;
-    private boolean gateCounting;
-    // when the areas' total and the gate counts started to disagree (null while they agree)
-    private LocalDateTime countMismatchSince;
-    private boolean countMismatchAlerted;
-
     /**
      * People counted walking from one area to another, for example by a door counter between two
      * zones. Both areas change together, so a person is never counted in both (or in neither), as can
@@ -1023,24 +1005,15 @@ public class CrowdMonitor {
                         + " is not an exit: people can only enter or leave the venue through an exit area.");
             String note = "";
             // the first gate count starts the check from the people already counted inside
-            if ((fromOut || toOut) && !gateCounting) {
-                gateBaseline = peopleCounted();
-                gateCounting = true;
-            }
+            if (fromOut || toOut) gates.startIfNeeded();
             if (from != null) {
                 if (from.occupancy < people)
                     note = " " + from.id + " had only " + from.occupancy
                             + " counted, so its count was too low: recount it.";
                 updateOccupancy(from.id, Math.max(0, from.occupancy - people), source);
-            } else {
-                gateIn += people;
-                gateCounting = true;
-            }
+            } else gates.entered(people);
             if (to != null) updateOccupancy(to.id, to.occupancy + people, source);
-            else {
-                gateOut += people;
-                gateCounting = true;
-            }
+            else gates.left(people);
             changed();
             return Result.ok(people + " moved "
                     + (fromOut ? "in through " + to.id : toOut ? "out through " + from.id : from.id + " -> " + to.id)
@@ -1071,9 +1044,7 @@ public class CrowdMonitor {
      */
     public long[] countCheck() {
         try (Hold lockHeld = read()) {
-            if (!gateCounting) return null;
-            long expected = gateBaseline + gateIn - gateOut, counted = peopleCounted();
-            return new long[] {expected, counted, counted - expected};
+            return gates.check();
         }
     }
 
@@ -1082,34 +1053,30 @@ public class CrowdMonitor {
         try (Hold lockHeld = write()) {
             Result in = officerCheckIn(by);
             if (!in.ok) return in;
-            gateBaseline = peopleCounted();
-            gateIn = 0;
-            gateOut = 0;
-            countMismatchSince = null;
-            countMismatchAlerted = false;
+            gates.restart();
             alert(
                     AlertKind.SENSOR,
                     "count",
-                    "Count check reset by " + officer + " at " + gateBaseline + " people on site");
+                    "Count check reset by " + officer + " at " + gates.baseline + " people on site");
             changed();
-            return Result.ok("Count check reset: " + gateBaseline + " people on site is the new starting point.");
+            return Result.ok("Count check reset: " + gates.baseline + " people on site is the new starting point.");
         }
     }
 
     /** @return {baseline, in, out, 1 if gate counting is in use} (saved with the database) */
     public long[] gateCounts() {
         try (Hold lockHeld = read()) {
-            return new long[] {gateBaseline, gateIn, gateOut, gateCounting ? 1 : 0};
+            return new long[] {gates.baseline, gates.in, gates.out, gates.counting ? 1 : 0};
         }
     }
 
     /** Restores the gate counts after loading from the database. */
     public void restoreGateCounts(long baseline, long in, long out, boolean counting) {
         try (Hold lockHeld = write()) {
-            gateBaseline = baseline;
-            gateIn = in;
-            gateOut = out;
-            gateCounting = counting;
+            gates.baseline = baseline;
+            gates.in = in;
+            gates.out = out;
+            gates.counting = counting;
         }
     }
 
@@ -1119,30 +1086,7 @@ public class CrowdMonitor {
      * {@link #COUNT_MISMATCH_MINUTES} minutes, and one more when they agree again.
      */
     String checkCounts(LocalDateTime t) {
-        long[] c = countCheck();
-        if (c == null || venue.reconcilePercent <= 0) return "";
-        long allowed = Math.max(50, Math.abs(c[0]) * venue.reconcilePercent / 100);
-        if (Math.abs(c[2]) <= allowed) {
-            if (countMismatchAlerted)
-                alert(AlertKind.SENSOR, "count", "Counts agree again: " + c[1] + " in the areas, gates say " + c[0]);
-            countMismatchSince = null;
-            countMismatchAlerted = false;
-            return "";
-        }
-        if (countMismatchSince == null) countMismatchSince = t;
-        if (countMismatchAlerted || Duration.between(countMismatchSince, t).toMinutes() < COUNT_MISMATCH_MINUTES)
-            return "";
-        countMismatchAlerted = true;
-        alert(
-                AlertKind.SENSOR,
-                "count",
-                "Counts do not add up: " + c[1] + " people in the areas, but the gates say " + c[0] + " are inside ("
-                        + (c[2] > 0
-                                ? c[2]
-                                        + " too many: someone is counted twice, for example overlapping cameras or a counter that only adds"
-                                : -c[2] + " missing: an area is not counted or a counter is lost")
-                        + "). Recount, then reset the count check.");
-        return "COUNT_MISMATCH ";
+        return gates.watch(t, venue.reconcilePercent);
     }
 
     /** Minutes the counts must disagree before the control room is told (short spikes while people walk between counters are normal). */
@@ -1338,7 +1282,7 @@ public class CrowdMonitor {
         i.reminders = 0;
         notifyUnit(u, i.category == sos ? MessageKind.SOS : MessageKind.TASK, i, taskText(i, u));
         i.history.addLast(new HistoryEntry(
-                now(), "Task sent to " + u.id + "'s device" + (channels.isEmpty() ? "" : " and radio")));
+                now(), "Task sent to " + u.id + "'s device" + (delivery.hasChannels() ? " and radio" : "")));
     }
 
     /**
@@ -1364,29 +1308,7 @@ public class CrowdMonitor {
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text) {
         UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
         u.inbox.add(msg);
-        if (channels.isEmpty() || standingBy != null) return;
-        UnitChannel[] cs = channels.toArray(new UnitChannel[0]);
-        events.post(() -> {
-            for (UnitChannel c : cs) {
-                try {
-                    c.deliver(u, msg);
-                } catch (Exception e) {
-                    deliveryFailed(c, u, msg, e);
-                }
-            }
-        });
-    }
-
-    /** Called on the event thread when a channel could not deliver: tells the control room. */
-    private void deliveryFailed(UnitChannel c, Unit u, UnitMessage msg, Exception e) {
-        try (Hold lockHeld = write()) {
-            alert(
-                    AlertKind.DELIVERY,
-                    u.id,
-                    msg.kind + " for " + u.id + " not delivered via " + c.name() + " (" + e.getMessage()
-                            + "): reach the unit another way");
-            changed();
-        }
+        delivery.send(u, msg);
     }
 
     /**
@@ -1396,28 +1318,7 @@ public class CrowdMonitor {
      */
     public void addChannel(UnitChannel c) {
         try (Hold lockHeld = write()) {
-            channels.addLast(c);
-            if (standingBy == null) resendOpenTasks(new UnitChannel[] {c});
-        }
-    }
-
-    // sends every open task that has not been acknowledged yet to the given channels
-    private void resendOpenTasks(UnitChannel[] cs) {
-        for (Incident i : incidents.inOrder()) {
-            if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null) continue;
-            Unit u = findUnit(i.unitId);
-            if (u == null) continue;
-            UnitMessage msg = new UnitMessage(
-                    now(), i.category == sos ? MessageKind.SOS : MessageKind.TASK, i.id, taskText(i, u));
-            events.post(() -> {
-                for (UnitChannel c : cs) {
-                    try {
-                        c.deliver(u, msg);
-                    } catch (Exception e) {
-                        deliveryFailed(c, u, msg, e);
-                    }
-                }
-            });
+            delivery.add(c);
         }
     }
 
@@ -1429,48 +1330,30 @@ public class CrowdMonitor {
      * @param why shown to feeds whose readings are dropped
      */
     public void standBy(String why) {
-        standingBy = why == null ? "standing by" : why;
+        delivery.standBy(why);
     }
 
     /** Takes charge again after {@link #standBy}: every open task not yet acknowledged is sent to the channels again. */
     public void takeCharge() {
         try (Hold lockHeld = write()) {
-            if (standingBy == null) return;
-            standingBy = null;
-            if (!channels.isEmpty()) resendOpenTasks(channels.toArray(new UnitChannel[0]));
+            delivery.takeCharge();
         }
     }
 
     /** @return why this monitor is standing by, or null while it is in charge */
     public String standingBy() {
-        return standingBy;
+        return delivery.standingBy();
     }
 
     /** Hands a public message (signs, PA) to every delivery channel, on the event thread. */
     void announceToChannels(String text) {
-        if (channels.isEmpty() || standingBy != null) return;
-        UnitChannel[] cs = channels.toArray(new UnitChannel[0]);
-        events.post(() -> {
-            for (UnitChannel c : cs) {
-                try {
-                    c.announce(text);
-                } catch (Exception e) {
-                    try (Hold lockHeld = write()) {
-                        alert(
-                                AlertKind.DELIVERY,
-                                "signs",
-                                "Public message not delivered via " + c.name() + " (" + e.getMessage() + ")");
-                        changed();
-                    }
-                }
-            }
-        });
+        delivery.announce(text);
     }
 
     /** Unregisters a delivery channel. */
     public void removeChannel(UnitChannel c) {
         try (Hold lockHeld = write()) {
-            channels.remove(c);
+            delivery.remove(c);
         }
     }
 
@@ -1880,10 +1763,10 @@ public class CrowdMonitor {
                     + "\n"
                     + "Security officer: " + officerStatus() + "; automatic incidents awaiting review: "
                     + awaitingReview().length
-                    + (evacuationZone == null
+                    + (evacuation.zone == null
                             ? ""
-                            : "\nEVACUATION IN PROGRESS: " + evacuationZone + " (ordered by " + evacuationBy + " at "
-                                    + evacuationStarted.format(HistoryEntry.FORMAT) + ")");
+                            : "\nEVACUATION IN PROGRESS: " + evacuation.zone + " (ordered by " + evacuation.by + " at "
+                                    + evacuation.started.format(HistoryEntry.FORMAT) + ")");
         }
     }
 
@@ -2036,7 +1919,7 @@ public class CrowdMonitor {
      * A person on the unit answered (acknowledge, on scene, SOS). An UNREACHABLE unit becomes
      * AVAILABLE again and can take waiting incidents.
      */
-    private void contact(Unit u) {
+    void contact(Unit u) {
         u.lastContact = now();
         if (u.status == UnitStatus.UNREACHABLE) {
             u.status = UnitStatus.AVAILABLE;
@@ -2062,7 +1945,7 @@ public class CrowdMonitor {
      */
     public String tick() {
         try (Hold lockHeld = write()) {
-            if (venue == null || standingBy != null) return "";
+            if (venue == null || delivery.standingBy() != null) return "";
             LocalDateTime t = now();
             records.sample(t);
             StringBuilder done = new StringBuilder();
@@ -2218,87 +2101,8 @@ public class CrowdMonitor {
      */
     public Result sos(String areaId, String fromUnit, String text) {
         try (Hold lockHeld = write()) {
-            Unit reporter = null;
-            if (fromUnit != null && !fromUnit.isBlank()) {
-                reporter = findUnit(fromUnit);
-                if (reporter == null) return Result.fail("No unit " + fromUnit + ".");
-                contact(reporter);
-            }
-            Area a = (areaId == null || areaId.isBlank()) && reporter != null ? reporter.area : findArea(areaId);
-            if (a == null) return Result.fail("The SOS location is required.");
-            if (tooLong("SOS text", text, 300) != null) return tooLong("SOS text", text, 300);
-            String what = "SOS" + (reporter != null ? " from unit " + reporter.id : "")
-                    + (text == null || text.isBlank() ? "" : ": " + text.trim());
-            Incident i = create(sos, a, what, "", null);
-            Unit u = bestUnit(a, null, null, reporter);
-            String how = "";
-            if (u == null) {
-                u = preempt(a, reporter, i);
-                if (u != null) how = " (taken from a lower-priority task)";
-            }
-            String outcome;
-            if (u != null) {
-                assign(i, u);
-                outcome = "assigned to " + u.id + how;
-            } else {
-                queue(Priority.CRITICAL).enqueue(i);
-                i.history.addLast(new HistoryEntry(now(), "No unit could be sent: first in the CRITICAL queue"));
-                outcome = "NO UNIT AVAILABLE - waiting in the CRITICAL queue";
-            }
-            Graph.Paths p = distancesFrom(a.id);
-            int nearby = 0;
-            for (Unit o : units.inOrder()) {
-                if (o == u || o == reporter || o.status == UnitStatus.OFF_DUTY) continue;
-                int d = p.distanceTo(o.area.id);
-                if (d > SOS_NEARBY_MINUTES) continue;
-                notifyUnit(
-                        o,
-                        MessageKind.SOS_NEARBY,
-                        i,
-                        "SOS NEARBY at " + a.id + " (" + a.name + "), " + d + " min from you: " + what
-                                + ". Assist if you can and tell the control room.");
-                nearby++;
-            }
-            alert(
-                    AlertKind.SOS,
-                    i.toString(),
-                    what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted");
-            changed();
-            return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted.");
+            return sosResponse.raise(areaId, fromUnit, text);
         }
-    }
-
-    /**
-     * Frees the nearest unit that is busy with a NORMAL or LOW incident so it can answer an SOS.
-     * That incident goes back to the rear of its own queue, and the unit is told to stand down.
-     *
-     * @return the freed unit, or null if none could be taken
-     */
-    private Unit preempt(Area a, Unit exclude, Incident sosIncident) {
-        Graph.Paths p = distancesFrom(a.id);
-        Unit best = null;
-        Incident bestTask = null;
-        int bestD = Graph.INF;
-        for (Unit u : units.inOrder()) {
-            if (u == exclude || u.status != UnitStatus.BUSY) continue;
-            Incident task = activeIncident(u.id);
-            if (task == null || task.priority.compareTo(Priority.NORMAL) < 0) continue;
-            int d = p.distanceTo(u.area.id);
-            if (d < bestD) {
-                bestD = d;
-                best = u;
-                bestTask = task;
-            }
-        }
-        if (best == null) return null;
-        release(bestTask, "Pulled away for SOS " + sosIncident);
-        bestTask.unitId = null;
-        bestTask.onScene = null;
-        bestTask.status = IncidentStatus.WAITING;
-        queue(bestTask.priority).enqueue(bestTask);
-        bestTask.history.addLast(
-                new HistoryEntry(now(), best.id + " was pulled away for SOS " + sosIncident + "; waiting again"));
-        return best;
     }
 
     /**
@@ -2315,78 +2119,15 @@ public class CrowdMonitor {
      */
     public Result evacuate(String zone, String orderedBy) {
         try (Hold lockHeld = write()) {
-            if (venue == null || venue.exits.isEmpty())
-                return Result.fail("No exits are defined: add an 'exit:' line to the venue file.");
-            if (evacuationZone != null)
-                return Result.fail("An evacuation of " + evacuationZone + " is already in progress. End it first.");
-            if (zone == null || zone.isBlank()) return Result.fail("Choose the area or sector to evacuate.");
-            LinkedList<Area> inZone = zoneAreas(zone);
-            if (inZone.isEmpty()) return Result.fail("No area, sector or fire zone called " + zone + ".");
-            Result in = officerCheckIn(orderedBy);
-            if (!in.ok) return in;
-            for (Area a : inZone) a.evacuating = true;
-            evacuationZone = zone.trim();
-            evacuationBy = officer;
-            evacuationStarted = now();
-            buildEvacuationPlan();
-            int told = 0;
-            for (Unit u : units.inOrder()) {
-                if (u.status == UnitStatus.OFF_DUTY) continue;
-                String[] row = planFor(u.area.id);
-                String text = u.area.evacuating && row != null
-                        ? "EVACUATE " + evacuationZone + ": guide everyone from " + u.area.id + " to exit " + row[1]
-                                + " via " + row[2] + " (" + row[3] + " min). Then report at " + row[1] + "."
-                        : "EVACUATION of " + evacuationZone + " in progress: keep exits " + exitList()
-                                + " clear and do not enter the zone unless sent.";
-                notifyUnit(u, MessageKind.EVACUATE, null, text);
-                told++;
-            }
-            alert(
-                    AlertKind.EVACUATION,
-                    evacuationZone,
-                    "EVACUATION of " + evacuationZone + " (" + inZone.size() + " area(s)) ordered by " + officer
-                            + ". Plan sent to " + told + " unit(s).");
-            rules.onEvacuation(evacuationZone);
-            changed();
-            return Result.ok("Evacuation of " + evacuationZone + " started: " + inZone.size()
-                    + " area(s), plan sent to " + told + " unit(s).");
+            return evacuation.start(zone, orderedBy);
         }
     }
 
     /** Ends the evacuation: areas are open again and every unit is told. */
     public Result endEvacuation(String by) {
         try (Hold lockHeld = write()) {
-            if (evacuationZone == null) return Result.fail("No evacuation is in progress.");
-            Result in = officerCheckIn(by);
-            if (!in.ok) return in;
-            for (Area a : areas.inOrder()) a.evacuating = false;
-            String zone = evacuationZone;
-            evacuationZone = null;
-            evacuationBy = null;
-            evacuationStarted = null;
-            evacuationPlan.clear();
-            for (Unit u : units.inOrder())
-                if (u.status != UnitStatus.OFF_DUTY)
-                    notifyUnit(
-                            u,
-                            MessageKind.BROADCAST,
-                            null,
-                            "Evacuation of " + zone + " ENDED by " + officer + ". Resume normal duties.");
-            alert(AlertKind.EVACUATION, zone, "Evacuation of " + zone + " ended by " + officer);
-            changed();
-            return Result.ok("Evacuation of " + zone + " ended.");
+            return evacuation.end(by);
         }
-    }
-
-    /**
-     * Works out the evacuation plan for the areas marked as evacuating (see {@link EvacuationPlanner}) and
-     * keeps it, with the estimated minutes until the zone is clear.
-     */
-    private void buildEvacuationPlan() {
-        EvacuationPlanner planner = new EvacuationPlanner(this, areas, map, linkInfo, exitFlow, venue.exits).plan();
-        evacuationPlan.clear();
-        for (String[] r : planner.rows()) evacuationPlan.addLast(r);
-        evacuationClear = planner.clearMinutes();
     }
 
     /** A crowd is split for the evacuation plan in groups of about this many people ... */
@@ -2404,46 +2145,8 @@ public class CrowdMonitor {
      */
     public LinkedList<String[]> evacuationRows(String zone) {
         try (Hold lockHeld = write()) {
-            LinkedList<String[]> out = new LinkedList<>();
-            if (venue == null || venue.exits.isEmpty()) return out;
-            LinkedList<String[]> saved = new LinkedList<>();
-            for (String[] r : evacuationPlan) saved.addLast(r);
-            int savedClear = evacuationClear;
-            LinkedList<Area> marked = new LinkedList<>();
-            if (evacuationZone == null) {
-                if (zone == null || zone.isBlank()) return out;
-                for (Area a : zoneAreas(zone)) {
-                    a.evacuating = true;
-                    marked.addLast(a);
-                }
-                if (marked.isEmpty()) return out;
-                buildEvacuationPlan();
-            }
-            for (String[] r : evacuationPlan) {
-                Area a = findArea(r[0]);
-                out.addLast(new String[] {r[0], r[1], r[2], r[3], a != null && a.evacuating ? "zone" : "", r[4], r[5]});
-            }
-            if (evacuationZone == null) {
-                for (Area a : marked) a.evacuating = false;
-                evacuationPlan.clear();
-                for (String[] r : saved) evacuationPlan.addLast(r);
-                evacuationClear = savedClear;
-            }
-            return out;
+            return evacuation.rows(zone);
         }
-    }
-
-    /** @return the plan row for an area, or null */
-    private String[] planFor(String areaId) {
-        for (String[] r : evacuationPlan) if (r[0].equals(areaId)) return r;
-        return null;
-    }
-
-    /** @return the venue's exits separated by commas */
-    private String exitList() {
-        StringBuilder sb = new StringBuilder();
-        for (String e : venue.exits) sb.append(sb.length() == 0 ? "" : ", ").append(e);
-        return sb.toString();
     }
 
     /** @return real walking minutes along a path of area IDs */
@@ -2479,14 +2182,14 @@ public class CrowdMonitor {
     /** @return who ordered the current evacuation, or null */
     public String evacuationBy() {
         try (Hold lockHeld = read()) {
-            return evacuationBy;
+            return evacuation.by;
         }
     }
 
     /** @return when the current evacuation started, or null */
     public LocalDateTime evacuationStarted() {
         try (Hold lockHeld = read()) {
-            return evacuationStarted;
+            return evacuation.started;
         }
     }
 
@@ -2498,14 +2201,7 @@ public class CrowdMonitor {
         try (Hold lockHeld = write()) {
             officer = officerName;
             officerCheckIn = checkIn;
-            evacuationZone = zone;
-            evacuationBy = by;
-            evacuationStarted = started;
-            if (zone != null) {
-                LinkedList<Area> z = zoneAreas(zone);
-                for (Area a : areas.inOrder()) a.evacuating = z.contains(a);
-                buildEvacuationPlan();
-            }
+            evacuation.restore(zone, by, started);
             changed();
         }
     }
@@ -2513,7 +2209,7 @@ public class CrowdMonitor {
     /** @return the zone being evacuated, or null if none */
     public String evacuationZone() {
         try (Hold lockHeld = read()) {
-            return evacuationZone;
+            return evacuation.zone;
         }
     }
 
@@ -2523,18 +2219,7 @@ public class CrowdMonitor {
      */
     public LinkedList<String> evacuationPlan() {
         try (Hold lockHeld = read()) {
-            LinkedList<String> out = new LinkedList<>();
-            for (String[] r : evacuationPlan)
-                out.addLast(
-                        r[0].equals(r[1])
-                                ? r[0] + " is an exit: keep it clear"
-                                : r[0] + (findArea(r[0]).evacuating ? " (zone)" : "") + " -> " + r[1] + " via " + r[2]
-                                        + " (" + r[3] + " min"
-                                        + (evacuationClear > 0 && !r[5].equals("-")
-                                                ? ", " + r[4] + " people out in about " + r[5] + " min"
-                                                : "")
-                                        + ")");
-            return out;
+            return evacuation.lines();
         }
     }
 
@@ -2638,7 +2323,7 @@ public class CrowdMonitor {
     /** @return estimated minutes until everyone is out, for the current evacuation plan (0 if not known) */
     public int evacuationClearMinutes() {
         try (Hold lockHeld = read()) {
-            return evacuationClear;
+            return evacuation.clear;
         }
     }
 
@@ -2688,7 +2373,7 @@ public class CrowdMonitor {
 
     /** @return the venue's exits separated by commas (package use) */
     String exits() {
-        return exitList();
+        return evacuation.exitList();
     }
 
     /** Records a successful save and the newest backup folder (called by the database). */

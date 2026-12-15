@@ -146,19 +146,10 @@ final class ApiExtras {
                 return privacy(q, true);
             case "POST /api/privacy/erase":
                 return erase(q, who);
-            case "POST /api/password": {
-                Accounts acc = server.accounts();
-                if (acc == null || who.role == null || acc.user(who.name) == null)
-                    return Reply.json(422, err("only a personal user can change a password"));
-                String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now());
-                return Reply.ok(r == null ? Result.ok("Password changed.") : Result.fail(r));
-            }
-            case "POST /api/password/reset": {
-                Accounts acc = server.accounts();
-                if (acc == null) return Reply.json(404, err("personal logins are not switched on"));
-                String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
-                return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
-            }
+            case "POST /api/password":
+                return changePassword(q, who);
+            case "POST /api/password/reset":
+                return resetPassword(q);
             case "GET /api/venuefile":
                 try (var lockHeld = m.write()) {
                     return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null);
@@ -179,6 +170,23 @@ final class ApiExtras {
             default:
                 return Reply.json(404, "{\"ok\":false}");
         }
+    }
+
+    // a signed-in personal user changes their own password
+    private Reply changePassword(AVLTree<String, String> q, Accounts.Who who) {
+        Accounts acc = server.accounts();
+        if (acc == null || who.role == null || acc.user(who.name) == null)
+            return Reply.json(422, err("only a personal user can change a password"));
+        String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now());
+        return Reply.ok(r == null ? Result.ok("Password changed.") : Result.fail(r));
+    }
+
+    // a new password with the one-time code an ADMIN gave
+    private Reply resetPassword(AVLTree<String, String> q) {
+        Accounts acc = server.accounts();
+        if (acc == null) return Reply.json(404, err("personal logins are not switched on"));
+        String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
+        return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
     }
 
     // ------------------------------------------------------------------ reports and replay
@@ -639,83 +647,68 @@ final class ApiExtras {
     private String metrics() {
         StringBuilder sb = new StringBuilder();
         try (var lockHeld = m.write()) {
-            int people = 0;
-            sb.append(
-                    "# HELP crowdwatch_area_people People counted in an area now\n# TYPE crowdwatch_area_people gauge\n");
-            for (Area a : m.areaTree().inOrder()) {
-                people += a.occupancy;
-                sb.append("crowdwatch_area_people{area=\"")
-                        .append(a.id)
-                        .append("\"} ")
-                        .append(a.occupancy)
-                        .append('\n');
-            }
-            sb.append(
-                    "# HELP crowdwatch_area_percent Load of an area in percent of its capacity\n# TYPE crowdwatch_area_percent gauge\n");
-            for (Area a : m.areaTree().inOrder())
-                sb.append("crowdwatch_area_percent{area=\"")
-                        .append(a.id)
-                        .append("\"} ")
-                        .append(a.percent())
-                        .append('\n');
-            sb.append(
-                    "# HELP crowdwatch_area_level Crowd level: 0 LOW, 1 MODERATE, 2 HIGH, 3 CRITICAL\n# TYPE crowdwatch_area_level gauge\n");
-            for (Area a : m.areaTree().inOrder())
-                sb.append("crowdwatch_area_level{area=\"")
-                        .append(a.id)
-                        .append("\"} ")
-                        .append(a.level.ordinal())
-                        .append('\n');
-            sb.append(
-                            "# HELP crowdwatch_people_on_site People on site\n# TYPE crowdwatch_people_on_site gauge\ncrowdwatch_people_on_site ")
-                    .append(people)
-                    .append('\n');
+            areaMetrics(sb);
             int[] pr = new int[4];
-            int open = 0;
-            for (Incident i : m.openIncidentsByPriority()) {
-                pr[i.priority.ordinal()]++;
-                open++;
-            }
-            sb.append(
-                    "# HELP crowdwatch_incidents_open Open incidents by priority\n# TYPE crowdwatch_incidents_open gauge\n");
+            for (Incident i : m.openIncidentsByPriority()) pr[i.priority.ordinal()]++;
+            help(sb, "crowdwatch_incidents_open", "Open incidents by priority", "gauge");
             String[] names = {"CRITICAL", "HIGH", "NORMAL", "LOW"};
-            for (int k = 0; k < 4; k++)
-                sb.append("crowdwatch_incidents_open{priority=\"")
-                        .append(names[k])
-                        .append("\"} ")
-                        .append(pr[k])
-                        .append('\n');
+            for (int k = 0; k < 4; k++) sample(sb, "crowdwatch_incidents_open{priority=\"" + names[k] + "\"}", pr[k]);
             int[] us = new int[4];
             for (Unit u : m.unitTree().inOrder()) us[u.status.ordinal()]++;
-            sb.append("# HELP crowdwatch_units Units by status\n# TYPE crowdwatch_units gauge\n");
+            help(sb, "crowdwatch_units", "Units by status", "gauge");
             String[] st = {"AVAILABLE", "BUSY", "OFF_DUTY", "UNREACHABLE"};
-            for (int k = 0; k < 4; k++)
-                sb.append("crowdwatch_units{status=\"")
-                        .append(st[k])
-                        .append("\"} ")
-                        .append(us[k])
-                        .append('\n');
-            sb.append(
-                            "# HELP crowdwatch_alerts_kept Alerts held in memory\n# TYPE crowdwatch_alerts_kept gauge\ncrowdwatch_alerts_kept ")
-                    .append(m.alerts().size())
-                    .append('\n');
-            sb.append(
-                            "# HELP crowdwatch_officer_overdue 1 if the officer's check-in is overdue\n# TYPE crowdwatch_officer_overdue gauge\ncrowdwatch_officer_overdue ")
-                    .append(m.officer() == null || m.officerStatus().contains("OVERDUE") ? 1 : 0)
-                    .append('\n');
+            for (int k = 0; k < 4; k++) sample(sb, "crowdwatch_units{status=\"" + st[k] + "\"}", us[k]);
+            help(sb, "crowdwatch_alerts_kept", "Alerts held in memory", "gauge");
+            sample(sb, "crowdwatch_alerts_kept", m.alerts().size());
+            help(sb, "crowdwatch_officer_overdue", "1 if the officer's check-in is overdue", "gauge");
+            sample(
+                    sb,
+                    "crowdwatch_officer_overdue",
+                    m.officer() == null || m.officerStatus().contains("OVERDUE") ? 1 : 0);
             LocalDateTime saved = m.lastSaved();
-            sb.append(
-                            "# HELP crowdwatch_seconds_since_save Seconds since the last save (-1 never)\n# TYPE crowdwatch_seconds_since_save gauge\ncrowdwatch_seconds_since_save ")
-                    .append(
-                            saved == null
-                                    ? -1
-                                    : Duration.between(saved, m.now()).getSeconds())
-                    .append('\n');
+            help(sb, "crowdwatch_seconds_since_save", "Seconds since the last save (-1 never)", "gauge");
+            sample(
+                    sb,
+                    "crowdwatch_seconds_since_save",
+                    saved == null ? -1 : Duration.between(saved, m.now()).getSeconds());
         }
-        sb.append(
-                        "# HELP crowdwatch_requests_total Requests answered by the server\n# TYPE crowdwatch_requests_total counter\ncrowdwatch_requests_total ")
-                .append(requests.get())
-                .append('\n');
+        help(sb, "crowdwatch_requests_total", "Requests answered by the server", "counter");
+        sample(sb, "crowdwatch_requests_total", requests.get());
         return sb.toString();
+    }
+
+    // people, load and level of every area, and the people on site
+    private void areaMetrics(StringBuilder sb) {
+        int people = 0;
+        help(sb, "crowdwatch_area_people", "People counted in an area now", "gauge");
+        for (Area a : m.areaTree().inOrder()) {
+            people += a.occupancy;
+            sample(sb, "crowdwatch_area_people{area=\"" + a.id + "\"}", a.occupancy);
+        }
+        help(sb, "crowdwatch_area_percent", "Load of an area in percent of its capacity", "gauge");
+        for (Area a : m.areaTree().inOrder()) sample(sb, "crowdwatch_area_percent{area=\"" + a.id + "\"}", a.percent());
+        help(sb, "crowdwatch_area_level", "Crowd level: 0 LOW, 1 MODERATE, 2 HIGH, 3 CRITICAL", "gauge");
+        for (Area a : m.areaTree().inOrder())
+            sample(sb, "crowdwatch_area_level{area=\"" + a.id + "\"}", a.level.ordinal());
+        help(sb, "crowdwatch_people_on_site", "People on site", "gauge");
+        sample(sb, "crowdwatch_people_on_site", people);
+    }
+
+    // the HELP and TYPE lines of a metric
+    private static void help(StringBuilder sb, String name, String help, String type) {
+        sb.append("# HELP ")
+                .append(name)
+                .append(' ')
+                .append(help)
+                .append("\n# TYPE ")
+                .append(name)
+                .append(' ')
+                .append(type)
+                .append('\n');
+    }
+
+    // one sample line: the metric (with its labels) and the value
+    private static void sample(StringBuilder sb, String metric, Object value) {
+        sb.append(metric).append(' ').append(value).append('\n');
     }
 }

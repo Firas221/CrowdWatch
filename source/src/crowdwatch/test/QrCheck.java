@@ -17,7 +17,29 @@ final class QrCheck {
     /** @return the decoded text, or a message starting with "ERROR" */
     static String decode(QrCode q) {
         int size = q.size, ver = (size - 17) / 4;
-        // format bits, first copy
+        int data = formatData(q);
+        if (data < 0) return "ERROR format BCH";
+        if ((data >>> 3) != 0) return "ERROR level is not M";
+        boolean[][] fn = functionModules(size, ver);
+        byte[] cw = codewords(q, fn, data & 7);
+        StringBuilder dataBits = new StringBuilder();
+        for (byte[] bl : blocks(cw, BLOCKS[ver], ECC[ver])) {
+            int bad = syndrome(bl, ECC[ver]);
+            if (bad >= 0) return "ERROR Reed-Solomon syndrome " + bad;
+            for (int d = 0; d < bl.length - ECC[ver]; d++)
+                dataBits.append(String.format("%8s", Integer.toBinaryString(bl[d] & 0xFF))
+                        .replace(' ', '0'));
+        }
+        if (!dataBits.substring(0, 4).equals("0100")) return "ERROR not byte mode";
+        int cbits = ver <= 9 ? 8 : 16, count = Integer.parseInt(dataBits.substring(4, 4 + cbits), 2);
+        byte[] out = new byte[count];
+        for (int c = 0; c < count; c++)
+            out[c] = (byte) Integer.parseInt(dataBits.substring(4 + cbits + c * 8, 12 + cbits + c * 8), 2);
+        return new String(out, StandardCharsets.UTF_8);
+    }
+
+    /** @return the 5 data bits of the format information (first copy), or -1 if its BCH check fails */
+    private static int formatData(QrCode q) {
         int bits = 0;
         int[][] at = {
             {8, 0}, {8, 1}, {8, 2}, {8, 3}, {8, 4}, {8, 5}, {8, 7}, {8, 8}, {7, 8}, {5, 8}, {4, 8}, {3, 8}, {2, 8},
@@ -27,10 +49,11 @@ final class QrCheck {
         bits ^= 0x5412;
         int data = bits >>> 10, rem = data;
         for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
-        if ((data << 10 | (rem & 0x3FF)) != bits) return "ERROR format BCH";
-        if ((data >>> 3) != 0) return "ERROR level is not M";
-        int mask = data & 7;
-        // which modules are function patterns
+        return (data << 10 | (rem & 0x3FF)) == bits ? data : -1;
+    }
+
+    /** @return which modules belong to function patterns (finders, timing, alignment, version) */
+    private static boolean[][] functionModules(int size, int ver) {
         boolean[][] fn = new boolean[size][size];
         for (int i = 0; i < size; i++) {
             fn[6][i] = true;
@@ -56,8 +79,12 @@ final class QrCheck {
                 fn[i / 3][size - 11 + i % 3] = true;
                 fn[size - 11 + i % 3][i / 3] = true;
             }
-        // read the codewords
-        int raw = 0;
+        return fn;
+    }
+
+    /** @return the codewords read in zig-zag order, with the mask removed */
+    private static byte[] codewords(QrCode q, boolean[][] fn, int mask) {
+        int size = q.size, raw = 0;
         for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) if (!fn[y][x]) raw++;
         byte[] cw = new byte[raw / 8];
         int i = 0;
@@ -72,8 +99,12 @@ final class QrCheck {
                     i++;
                 }
         }
-        // de-interleave the blocks and check them
-        int nb = BLOCKS[ver], ecc = ECC[ver], total = cw.length, shortLen = total / nb, numShort = nb - total % nb;
+        return cw;
+    }
+
+    /** @return the codewords de-interleaved into their blocks (data, then error correction) */
+    private static byte[][] blocks(byte[] cw, int nb, int ecc) {
+        int total = cw.length, shortLen = total / nb, numShort = nb - total % nb;
         byte[][] blocks = new byte[nb][];
         for (int b = 0; b < nb; b++) blocks[b] = new byte[shortLen + (b < numShort ? 0 : 1)];
         int k = 0;
@@ -83,23 +114,17 @@ final class QrCheck {
                 if (c < dataLen) blocks[b][c] = cw[k++];
             }
         for (int c = 0; c < ecc; c++) for (int b = 0; b < nb; b++) blocks[b][blocks[b].length - ecc + c] = cw[k++];
-        StringBuilder dataBits = new StringBuilder();
-        for (byte[] bl : blocks) {
-            for (int s = 0; s < ecc; s++) {
-                int alpha = pow(s), acc = 0;
-                for (byte v : bl) acc = mul(acc, alpha) ^ (v & 0xFF);
-                if (acc != 0) return "ERROR Reed-Solomon syndrome " + s;
-            }
-            for (int d = 0; d < bl.length - ecc; d++)
-                dataBits.append(String.format("%8s", Integer.toBinaryString(bl[d] & 0xFF))
-                        .replace(' ', '0'));
+        return blocks;
+    }
+
+    /** @return the first Reed-Solomon syndrome of a block that is not zero, or -1 if the block is intact */
+    private static int syndrome(byte[] block, int ecc) {
+        for (int s = 0; s < ecc; s++) {
+            int alpha = pow(s), acc = 0;
+            for (byte v : block) acc = mul(acc, alpha) ^ (v & 0xFF);
+            if (acc != 0) return s;
         }
-        if (!dataBits.substring(0, 4).equals("0100")) return "ERROR not byte mode";
-        int cbits = ver <= 9 ? 8 : 16, count = Integer.parseInt(dataBits.substring(4, 4 + cbits), 2);
-        byte[] out = new byte[count];
-        for (int c = 0; c < count; c++)
-            out[c] = (byte) Integer.parseInt(dataBits.substring(4 + cbits + c * 8, 12 + cbits + c * 8), 2);
-        return new String(out, StandardCharsets.UTF_8);
+        return -1;
     }
 
     /** @return the format bits for level M and mask 0 as the standard's table gives them */

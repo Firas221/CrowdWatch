@@ -135,6 +135,35 @@ public class FxSmoke {
         nav(main, "Incidents");
         Thread.sleep(700);
         screens.append(capture(main, out, ++shot, "Incidents at the end"));
+        // every report and data-structure button, and the text it shows (numbers masked: times and live rates)
+        String[][] pages = {
+            {"Reports", "Open incidents by priority", "Areas by crowd load", "Units", "Incident log", "Handover report"},
+            {"Data structures", "AVL trees", "Distance cache and trends", "Queues", "Area graph", "Min-heap demo",
+                "Merge-sort trace"}
+        };
+        for (String[] page : pages) {
+            nav(main, page[0]);
+            Thread.sleep(500);
+            for (int k = 1; k < page.length; k++) {
+                press(main, page[k]);
+                String shown = onFx(() -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Node n : main.getScene().getRoot().lookupAll(".text-area"))
+                        if (n instanceof javafx.scene.control.TextArea t && t.isVisible() && n.getScene() != null
+                                && n.localToScreen(0, 0) != null)
+                            sb.append(t.getText());
+                    return sb.toString();
+                });
+                screens.append("== ").append(page[0]).append(": ").append(page[k]).append('\n')
+                        .append(shown.replaceAll("\\d+", "#")).append('\n');
+            }
+        }
+        // the account dialogs open and close (the toast says what happened)
+        nav(main, "Venue and server");
+        Thread.sleep(500);
+        for (String b : new String[] {"Users and roles...", "Scout device codes...", "Audit log..."}) press(main, b);
+        Thread.sleep(300);
+        screens.append(capture(main, out, ++shot, "After the account dialogs"));
         Files.writeString(out.resolve("screens.txt"), screens.toString());
         System.out.println(errors.get() == 0
                 ? "OK: " + shot + " screens shown without an exception; see " + out

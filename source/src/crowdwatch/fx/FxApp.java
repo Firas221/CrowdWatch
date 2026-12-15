@@ -27,8 +27,6 @@ import javafx.util.Duration;
 import crowdwatch.core.*;
 import crowdwatch.db.Database;
 import crowdwatch.ds.LinkedList;
-import crowdwatch.ds.MergeSort;
-import crowdwatch.ds.MinHeap;
 import crowdwatch.feed.CsvFeed;
 import crowdwatch.feed.SimulatedFeed;
 import crowdwatch.gui.App;
@@ -95,6 +93,8 @@ public class FxApp extends Application {
     private crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds;
     // sends urgent alerts nobody dealt with to the duty officer's phone (notify: line), or null
     private crowdwatch.core.Notifier notifier;
+    // sign-in, users, device codes and audit log dialogs
+    private final AccountDialogs accountDialogs = new AccountDialogs(this);
     private Stage stage;
     private Scene scene;
     private final SimulatedFeed sim = new SimulatedFeed(1500, 7);
@@ -234,7 +234,7 @@ public class FxApp extends Application {
         }
         openAccounts();
         if (accounts != null && accounts.hasUsers()) {
-            me = signIn("CrowdWatch - sign in", "desktop sign-in");
+            me = accountDialogs.signIn("CrowdWatch - sign in", "desktop sign-in");
             if (me == null) {
                 Platform.exit();
                 System.exit(0);
@@ -956,57 +956,19 @@ public class FxApp extends Application {
         Button a = button(
                 "Open incidents by priority",
                 "btn",
-                e -> report("OPEN INCIDENTS - priority, then longest waiting first", () -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Incident i : m.openIncidentsByPriority())
-                        sb.append(String.format(
-                                "%-6s %-9s %-34s %-12s %-9s %-6s %4d min%n",
-                                i,
-                                i.priority,
-                                i.category.label,
-                                i.area.id,
-                                i.status,
-                                i.unitId == null ? "-" : i.unitId,
-                                i.minutesOpen(m.now())));
-                    return sb.toString();
-                }));
+                e -> report(
+                        "OPEN INCIDENTS - priority, then longest waiting first", () -> ScreenTexts.openIncidents(m)));
         Button b = button(
                 "Areas by crowd load",
                 "btn",
-                e -> report("AREAS - highest level and occupancy first", () -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Area x : m.areasByLoad())
-                        sb.append(String.format(
-                                "%-12s %-34s %-9s %6d / %-6d %4d%%%n",
-                                x.id, x.name, x.level, x.occupancy, x.capacity, x.percent()));
-                    return sb.toString();
-                }));
-        Button c = button(
-                "Units",
-                "btn",
-                e -> report("UNITS - status, sector, ID", () -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Unit u : m.unitsSorted())
-                        sb.append(String.format(
-                                "%-6s %-24s %-12s %-12s %s%n", u.id, u.name, u.status, u.area.id, u.skillList()));
-                    return sb.toString();
-                }));
+                e -> report("AREAS - highest level and occupancy first", () -> ScreenTexts.areasByLoad(m)));
+        Button c = button("Units", "btn", e -> report("UNITS - status, sector, ID", () -> ScreenTexts.units(m)));
         Button d = button(
                 "Incident log",
                 "btn",
-                e -> report("INCIDENT LOG - by time reported (last 24 hours; older ones are archived)", () -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Incident i : m.incidentsByTime())
-                        sb.append(String.format(
-                                "%-6s %s  %-34s %-12s %-9s %s%n",
-                                i,
-                                i.reported.format(HistoryEntry.FORMAT),
-                                i.category.label,
-                                i.area.id,
-                                i.status,
-                                i.details));
-                    return sb.toString();
-                }));
+                e -> report(
+                        "INCIDENT LOG - by time reported (last 24 hours; older ones are archived)",
+                        () -> ScreenTexts.incidentLog(m)));
         Button x = button("Export to text file...", "btn-primary", e -> {
             FileChooser fc = new FileChooser();
             fc.setInitialFileName(m.venue().code + "-report.txt");
@@ -1037,80 +999,12 @@ public class FxApp extends Application {
         dsOut.setEditable(false);
         dsOut.getStyleClass().add("mono");
         dsOut.setPrefRowCount(26);
-        Button avl = button(
-                "AVL trees",
-                "btn",
-                e -> ds(() -> "Unit AVL tree (size " + m.unitTree().size() + ", height "
-                        + m.unitTree().height() + ", rotations " + m.unitTree().rotations() + ")\n"
-                        + m.unitTree().shape()
-                        + "\nArea AVL tree (size " + m.areaTree().size() + ", height "
-                        + m.areaTree().height() + ")\n" + m.areaTree().shape()
-                        + "\nIncident AVL tree (size " + m.incidentTree().size() + ", height "
-                        + m.incidentTree().height() + ", rotations "
-                        + m.incidentTree().rotations() + ")\n"
-                        + m.incidentTree().shape()));
-        Button cache = button(
-                "Distance cache and trends",
-                "btn",
-                e -> ds(() -> {
-                    StringBuilder sb = new StringBuilder("Distance cache (AVL tree of Dijkstra results): hits "
-                            + m.cacheHits() + ", misses " + m.cacheMisses() + "\n\n");
-                    sb.append("Sampled readings per area (circular buffer, 60 slots, about one per 10 s)\n");
-                    for (Area a : m.areaTree().inOrder())
-                        sb.append(String.format(
-                                "  %-12s rate %5d/min  critical in %-7s %s%n",
-                                a.id, Math.round(m.ratePerMinute(a)), eta(m.minutesToCritical(a)), a.readings));
-                    return sb.toString();
-                }));
-        Button queues = button(
-                "Queues",
-                "btn",
-                e -> ds(() -> {
-                    StringBuilder sb = new StringBuilder();
-                    for (Priority p : Priority.values()) sb.append(String.format("%-9s %s%n", p, m.queue(p)));
-                    return sb + "\nDispatch serves CRITICAL first; inside each level, first in first out.";
-                }));
-        Button graph = button(
-                "Area graph",
-                "btn",
-                e -> ds(() -> "Adjacency lists (walk minutes)\n" + m.map().adjacencyText()));
-        Button heap = button(
-                "Min-heap demo",
-                "btn",
-                e -> ds(() -> {
-                    MinHeap<Area> h = new MinHeap<>((a, b) -> Integer.compare(b.percent(), a.percent()));
-                    StringBuilder sb = new StringBuilder(
-                            "Insert every area into a heap ordered by occupancy % (largest on top):\n");
-                    for (Area a : m.areaTree().inOrder()) {
-                        h.insert(a);
-                        sb.append("  insert ")
-                                .append(a.id)
-                                .append(" -> ")
-                                .append(h)
-                                .append('\n');
-                    }
-                    sb.append("\nPoll order:\n");
-                    while (!h.isEmpty()) {
-                        Area a = h.poll();
-                        sb.append("  ")
-                                .append(a.id)
-                                .append(' ')
-                                .append(a.percent())
-                                .append("%\n");
-                    }
-                    return sb.toString();
-                }));
-        Button merge = button(
-                "Merge-sort trace",
-                "btn",
-                e -> ds(() -> {
-                    Area[] a = m.areaTree().inOrder().toArray(new Area[0]);
-                    LinkedList<String> trace = new LinkedList<>();
-                    MergeSort.sort(a, (x, y) -> Integer.compare(y.percent(), x.percent()), trace);
-                    StringBuilder sb = new StringBuilder("Sorting areas by occupancy % (descending):\n");
-                    for (String s : trace) sb.append(s).append('\n');
-                    return sb.toString();
-                }));
+        Button avl = button("AVL trees", "btn", e -> ds(() -> ScreenTexts.avlTrees(m)));
+        Button cache = button("Distance cache and trends", "btn", e -> ds(() -> ScreenTexts.cacheAndTrends(m)));
+        Button queues = button("Queues", "btn", e -> ds(() -> ScreenTexts.queues(m)));
+        Button graph = button("Area graph", "btn", e -> ds(() -> ScreenTexts.graph(m)));
+        Button heap = button("Min-heap demo", "btn", e -> ds(() -> ScreenTexts.heapDemo(m)));
+        Button merge = button("Merge-sort trace", "btn", e -> ds(() -> ScreenTexts.mergeTrace(m)));
         return card(
                 "Data structures at work (live data)",
                 new FlowPane(8, 8, avl, cache, queues, graph, heap, merge),
@@ -1175,9 +1069,9 @@ public class FxApp extends Application {
         g.addRow(1, new Label("Keys"), new HBox(6, ctl, scout));
         g.addRow(2, new Label(""), https);
         g.addRow(3, new Label(""), new HBox(6, start, stop));
-        Button users = button("Users and roles...", "btn", e -> usersDialog());
-        Button devices = button("Scout device codes...", "btn", e -> deviceDialog());
-        Button audit = button("Audit log...", "btn", e -> auditDialog());
+        Button users = button("Users and roles...", "btn", e -> accountDialogs.usersDialog());
+        Button devices = button("Scout device codes...", "btn", e -> accountDialogs.deviceDialog());
+        Button audit = button("Audit log...", "btn", e -> accountDialogs.auditDialog());
         Label accNote = new Label(
                 "Personal logins: each person signs in with a name and password and gets a role (OPERATOR, OFFICER or ADMIN). "
                         + "Each scout phone can get its own code that only works for its unit. Every change, here or on the network, is written to the audit log.");
@@ -1190,116 +1084,8 @@ public class FxApp extends Application {
                 card("Users, scout devices and audit log", accNote, new HBox(6, users, devices, audit)));
     }
 
-    /** Users and roles: lists the users and adds or changes one. */
-    private void usersDialog() {
-        if (!allowed(crowdwatch.net.Accounts.Role.ADMIN)) return;
-        if (accounts == null) {
-            say("The accounts file cannot be read: " + App.ACCOUNTS_FILE.toAbsolutePath());
-            return;
-        }
-        StringBuilder list = new StringBuilder();
-        for (crowdwatch.net.Accounts.User u : accounts.users())
-            list.append(u.name)
-                    .append("  ")
-                    .append(u.role)
-                    .append(u.active ? "" : "  (switched off)")
-                    .append('\n');
-        TextArea current =
-                new TextArea(list.length() == 0 ? "No users yet: the first one should be an ADMIN." : list.toString());
-        current.setEditable(false);
-        current.setPrefRowCount(6);
-        TextField name = new TextField();
-        ComboBox<crowdwatch.net.Accounts.Role> role =
-                new ComboBox<>(FXCollections.observableArrayList(crowdwatch.net.Accounts.Role.values()));
-        role.setValue(crowdwatch.net.Accounts.Role.OPERATOR);
-        PasswordField pw = new PasswordField(), pw2 = new PasswordField();
-        pw.setPromptText("empty keeps the current password");
-        CheckBox active = new CheckBox("Can sign in");
-        active.setSelected(true);
-        GridPane g = grid();
-        g.addRow(0, new Label("User name"), name);
-        g.addRow(1, new Label("Role"), role);
-        g.addRow(2, new Label("Password"), pw);
-        g.addRow(3, new Label("Again"), pw2);
-        g.addRow(4, new Label(""), active);
-        if (!dialog("Users and roles", new VBox(10, current, g))) return;
-        if (!pw.getText().equals(pw2.getText())) {
-            act(Result.fail("The two passwords differ - nothing changed."));
-            return;
-        }
-        String done =
-                accounts.setUser(name.getText(), role.getValue(), pw.getText().isEmpty() ? null : pw.getText());
-        if (done == null) done = accounts.setActive(name.getText(), active.isSelected());
-        act(
-                done == null
-                        ? Result.ok("User " + name.getText().trim() + " saved as " + role.getValue()
-                                + (active.isSelected() ? "." : " (switched off)."))
-                        : Result.fail(done));
-    }
-
-    /** Scout device codes: issues or cancels the code of one unit's phone. */
-    private void deviceDialog() {
-        if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
-        if (accounts == null) {
-            say("The accounts file cannot be read.");
-            return;
-        }
-        ComboBox<String> unit = new ComboBox<>();
-        try (var lockHeld = m.write()) {
-            unit.getItems().setAll(m.unitTree().keysInOrder().toArray(new String[0]));
-        }
-        if (!unit.getItems().isEmpty()) unit.setValue(unit.getItems().get(0));
-        CheckBox cancel = new CheckBox("Cancel the unit's code instead of issuing a new one");
-        if (!dialog("Scout device codes", new VBox(10, new Label("Unit"), unit, cancel)) || unit.getValue() == null)
-            return;
-        String u = unit.getValue();
-        if (cancel.isSelected()) {
-            act(
-                    accounts.revokeDevice(u)
-                            ? Result.ok("Device code of " + u + " cancelled.")
-                            : Result.fail(u + " has no device code."));
-            return;
-        }
-        String code = accounts.issueDevice(u);
-        act(Result.ok("New device code issued for " + u + "."));
-        TextField shown = new TextField(code);
-        shown.setEditable(false);
-        shown.setStyle("-fx-font-size: 22px; -fx-font-family: monospace;");
-        dialog(
-                "Device code for " + u,
-                new VBox(
-                        10,
-                        new Label(
-                                "Type this code on the scout phone of " + u + ". It replaces the unit's earlier code."),
-                        shown));
-    }
-
-    /** Audit log: the newest entries from the venue's database (or from memory). */
-    private void auditDialog() {
-        if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
-        String[] lines = null;
-        Database d = db;
-        if (d != null)
-            try {
-                lines = d.readAudit(300);
-            } catch (Exception ignored) {
-            }
-        if (lines == null && accounts != null) {
-            crowdwatch.net.Accounts.Entry[] e = accounts.recentAudit(300);
-            lines = new String[e.length];
-            for (int k = 0; k < e.length; k++) lines[k] = e[k].toString();
-        }
-        String check = accounts == null ? "" : accounts.checkAudit() + "\n\n";
-        TextArea t = new TextArea(
-                check + (lines == null || lines.length == 0 ? "No entries yet." : String.join("\n", lines)));
-        t.setEditable(false);
-        t.setPrefSize(900, 500);
-        t.setStyle("-fx-font-family: monospace;");
-        dialog("Audit log (newest first)", t);
-    }
-
     /** Shows content in an OK / Cancel dialog. @return true for OK */
-    private boolean dialog(String title, Node content) {
+    boolean dialog(String title, Node content) {
         Dialog<ButtonType> d = new Dialog<>();
         d.setTitle(title);
         d.getDialogPane().setContent(content);
@@ -2351,6 +2137,21 @@ public class FxApp extends Application {
 
     // ================================================================ actions and helpers
 
+    /** @return the monitor of the venue on screen */
+    CrowdMonitor monitor() {
+        return m;
+    }
+
+    /** @return the venue's database, or null when running in memory only */
+    Database database() {
+        return db;
+    }
+
+    /** @return the accounts and audit log, or null if the accounts file cannot be read */
+    crowdwatch.net.Accounts accounts() {
+        return accounts;
+    }
+
     /** Opens the accounts and the audit log for the current venue (again after a venue switch). */
     private void openAccounts() {
         try {
@@ -2362,7 +2163,7 @@ public class FxApp extends Application {
     }
 
     /** @return true if the signed-in user has the role (always true without users); says why not otherwise */
-    private boolean allowed(crowdwatch.net.Accounts.Role r) {
+    boolean allowed(crowdwatch.net.Accounts.Role r) {
         if (me == null || me.atLeast(r)) return true;
         say("Needs " + (r == crowdwatch.net.Accounts.Role.ADMIN ? "an ADMIN" : "an OFFICER")
                 + " sign-in: you are signed in as " + me.name + " (" + me.role + ").");
@@ -2376,101 +2177,11 @@ public class FxApp extends Application {
         return decision.get();
     }
 
-    /**
-     * Asks for a user name, password and (when needed) the authenticator code until they are right.
-     *
-     * @return the user, or null if cancelled
-     */
-    private crowdwatch.net.Accounts.Who signIn(String title, String action) {
-        TextField user = new TextField();
-        PasswordField pw = new PasswordField();
-        TextField code = new TextField();
-        Label codeLabel = new Label("Code from the authenticator app");
-        Label msg = new Label("");
-        msg.setStyle("-fx-text-fill: #FF4D5E;");
-        codeLabel.setVisible(false);
-        codeLabel.setManaged(false);
-        code.setVisible(false);
-        code.setManaged(false);
-        while (true) {
-            GridPane g = new GridPane();
-            g.setHgap(8);
-            g.setVgap(8);
-            g.addRow(0, new Label("User name"), user);
-            g.addRow(1, new Label("Password"), pw);
-            g.addRow(2, codeLabel, code);
-            Dialog<ButtonType> d = new Dialog<>();
-            d.setTitle(title);
-            d.getDialogPane().setContent(new VBox(10, g, msg));
-            d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            Platform.runLater(user.getText().isEmpty() ? user::requestFocus : pw::requestFocus);
-            if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
-            crowdwatch.net.Accounts.Who w = accounts.verify(
-                    user.getText().trim(),
-                    pw.getText(),
-                    code.isVisible() ? code.getText().trim() : null,
-                    m.now(),
-                    action);
-            if (w != null && w.setUpOnly) {
-                String confirmed = setUpTwoStep(w.name);
-                return confirmed == null ? null : accounts.verify(w.name, pw.getText(), confirmed, m.now(), action);
-            }
-            if (w != null) return w;
-            crowdwatch.net.Accounts.User u = accounts.user(user.getText().trim());
-            if (u != null && u.twoStep() && !code.isVisible()) {
-                codeLabel.setVisible(true);
-                codeLabel.setManaged(true);
-                code.setVisible(true);
-                code.setManaged(true);
-                msg.setText("Enter the code from your authenticator app.");
-            } else msg.setText("Wrong user name, password or code, or the account is locked.");
-            pw.clear();
-        }
-    }
-
-    /**
-     * Sets up the two-step sign-in that the user's role requires: shows the key for the
-     * authenticator app and asks for the code it shows.
-     *
-     * @return the code that switched it on, or null if cancelled
-     */
-    private String setUpTwoStep(String name) {
-        String secret = accounts.startTwoStep(name);
-        TextField key = new TextField(secret);
-        key.setEditable(false);
-        TextField link = new TextField(crowdwatch.net.Accounts.twoStepLink(name, secret));
-        link.setEditable(false);
-        TextField code = new TextField();
-        Label msg = new Label(
-                "Your role needs two-step sign-in. Add CrowdWatch to an authenticator app with this key, then enter the code it shows.");
-        msg.setWrapText(true);
-        msg.setMaxWidth(420);
-        while (true) {
-            GridPane g = new GridPane();
-            g.setHgap(8);
-            g.setVgap(8);
-            g.addRow(0, new Label("Key"), key);
-            g.addRow(1, new Label("Link"), link);
-            g.addRow(2, new Label("Code from the app"), code);
-            Dialog<ButtonType> d = new Dialog<>();
-            d.setTitle("Set up two-step sign-in for " + name);
-            d.getDialogPane().setContent(new VBox(10, msg, g));
-            d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            Platform.runLater(code::requestFocus);
-            if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
-            String c = code.getText().trim();
-            String r = accounts.confirmTwoStep(name, c, m.now());
-            if (r == null) return c;
-            msg.setText(r);
-            code.clear();
-        }
-    }
-
     /** Who approves entering a restricted area: the signed-in officer, or an officer signing in at this desk. */
     private String approver() {
         if (accounts == null || !accounts.hasUsers() || me == null) return "supervisor";
         if (me.atLeast(crowdwatch.net.Accounts.Role.OFFICER)) return me.name;
-        crowdwatch.net.Accounts.Who w = signIn("Officer approval for a restricted area", "approval");
+        crowdwatch.net.Accounts.Who w = accountDialogs.signIn("Officer approval for a restricted area", "approval");
         if (w == null) return null;
         if (!w.atLeast(crowdwatch.net.Accounts.Role.OFFICER)) {
             say(w.name + " is not an officer: approval refused.");
@@ -2480,7 +2191,7 @@ public class FxApp extends Application {
     }
 
     /** Shows the result of an action, writes it to the audit log (role DESKTOP) and refreshes. */
-    private void act(Result r) {
+    void act(Result r) {
         if (accounts != null) {
             String who = me != null
                     ? me.name
@@ -2494,7 +2205,7 @@ public class FxApp extends Application {
     }
 
     /** Shows a short message at the bottom of the window for a few seconds. */
-    private void say(String text) {
+    void say(String text) {
         toastText.setText(text);
         toast.setVisible(true);
         toastTimer.playFromStart();
@@ -2780,7 +2491,7 @@ public class FxApp extends Application {
     }
 
     /** @return a two-column form grid */
-    private static GridPane grid() {
+    static GridPane grid() {
         GridPane g = new GridPane();
         g.setHgap(10);
         g.setVgap(8);
@@ -2809,10 +2520,5 @@ public class FxApp extends Application {
         } catch (Exception e) {
             return -1;
         }
-    }
-
-    /** @return "-" if not rising, "now" if already CRITICAL, otherwise "N min" */
-    private static String eta(int min) {
-        return min < 0 ? "-" : min == 0 ? "now" : min + " min";
     }
 }

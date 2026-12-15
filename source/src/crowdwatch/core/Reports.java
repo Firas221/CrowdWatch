@@ -211,79 +211,77 @@ public final class Reports {
 
     /** @return the report as JSON */
     public static String json(Report r) {
-        StringBuilder sb = new StringBuilder("{\"venue\":")
-                .append(q(r.venue))
-                .append(",\"from\":")
-                .append(q(r.from))
-                .append(",\"to\":")
-                .append(q(r.to))
-                .append(",\"frames\":")
-                .append(r.frames)
+        StringBuilder sb = new StringBuilder("{");
+        pairs(sb, "venue", q(r.venue), "from", q(r.from), "to", q(r.to), "frames", r.frames)
                 .append(",\"areas\":[");
         int k = 0;
         for (Object[] a : r.areas)
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"id\":")
-                    .append(q(a[0]))
-                    .append(",\"name\":")
-                    .append(q(a[1]))
-                    .append(",\"peak\":")
-                    .append(a[2])
-                    .append(",\"peakPct\":")
-                    .append(a[3])
-                    .append(",\"peakAt\":")
-                    .append(q(a[4].toString().replace('T', ' ')))
-                    .append(",\"busiestHour\":")
-                    .append(q(a[5]))
-                    .append(",\"busiestPct\":")
-                    .append(a[6])
+            pairs(
+                            sb.append(k++ > 0 ? ",{" : "{"),
+                            "id",
+                            q(a[0]),
+                            "name",
+                            q(a[1]),
+                            "peak",
+                            a[2],
+                            "peakPct",
+                            a[3],
+                            "peakAt",
+                            q(a[4].toString().replace('T', ' ')),
+                            "busiestHour",
+                            q(a[5]),
+                            "busiestPct",
+                            a[6])
                     .append('}');
         sb.append("],\"hourly\":[");
         for (int h = 0; h < 24; h++) sb.append(h > 0 ? "," : "").append((long) r.hourly[h]);
         sb.append("],\"days\":[");
         k = 0;
         for (Object[] d : r.days)
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"day\":")
-                    .append(q(d[0]))
-                    .append(",\"incidents\":")
-                    .append(d[1])
+            pairs(sb.append(k++ > 0 ? ",{" : "{"), "day", q(d[0]), "incidents", d[1])
                     .append('}');
         sb.append("],\"categories\":[");
         k = 0;
         for (Object[] c : r.categories)
-            sb.append(k++ > 0 ? "," : "")
-                    .append("{\"category\":")
-                    .append(q(c[0]))
-                    .append(",\"incidents\":")
-                    .append(c[1])
-                    .append(",\"sceneMedian\":")
-                    .append(c[2])
+            pairs(sb.append(k++ > 0 ? ",{" : "{"), "category", q(c[0]), "incidents", c[1], "sceneMedian", c[2])
                     .append('}');
-        return sb.append("],\"incidents\":")
-                .append(r.incidents)
-                .append(",\"automatic\":")
-                .append(r.automatic)
-                .append(",\"acknowledged\":")
-                .append(r.acknowledged)
-                .append(",\"onScene\":")
-                .append(r.onScene)
-                .append(",\"ackMedian\":")
-                .append(r.ackMedian)
-                .append(",\"ackP90\":")
-                .append(r.ackP90)
-                .append(",\"sceneMedian\":")
-                .append(r.sceneMedian)
-                .append(",\"sceneP90\":")
-                .append(r.sceneP90)
-                .append(",\"overdue\":")
-                .append(r.overdue)
-                .append(",\"noAnswer\":")
-                .append(r.noAnswer)
-                .append(",\"sos\":")
-                .append(r.sos)
+        sb.append("],");
+        return pairs(
+                        sb,
+                        "incidents",
+                        r.incidents,
+                        "automatic",
+                        r.automatic,
+                        "acknowledged",
+                        r.acknowledged,
+                        "onScene",
+                        r.onScene,
+                        "ackMedian",
+                        r.ackMedian,
+                        "ackP90",
+                        r.ackP90,
+                        "sceneMedian",
+                        r.sceneMedian,
+                        "sceneP90",
+                        r.sceneP90,
+                        "overdue",
+                        r.overdue,
+                        "noAnswer",
+                        r.noAnswer,
+                        "sos",
+                        r.sos)
                 .append('}')
                 .toString();
+    }
+
+    // writes "key":value pairs separated by commas; the values are already JSON (quoted with q where text)
+    private static StringBuilder pairs(StringBuilder sb, Object... keysAndValues) {
+        for (int k = 0; k < keysAndValues.length; k += 2)
+            sb.append(k > 0 ? ",\"" : "\"")
+                    .append(keysAndValues[k])
+                    .append("\":")
+                    .append(keysAndValues[k + 1]);
+        return sb;
     }
 
     private static String c(Object o) {
@@ -296,74 +294,32 @@ public final class Reports {
     /** @return the report as CSV (sections separated by a blank line), opens in Excel */
     public static String csv(Report r) {
         StringBuilder sb = new StringBuilder();
-        sb.append("CrowdWatch report,")
-                .append(c(r.venue))
-                .append(',')
-                .append(r.from)
-                .append(',')
-                .append(r.to)
-                .append("\n\n");
-        sb.append("Area,Name,Peak people,Peak %,Peak at,Busiest hour,Average % in that hour\n");
+        row(sb, "CrowdWatch report", c(r.venue), r.from, r.to).append('\n');
+        row(sb, "Area,Name,Peak people,Peak %,Peak at,Busiest hour,Average % in that hour");
         for (Object[] a : r.areas)
-            sb.append(c(a[0]))
-                    .append(',')
-                    .append(c(a[1]))
-                    .append(',')
-                    .append(a[2])
-                    .append(',')
-                    .append(a[3])
-                    .append(',')
-                    .append(a[4].toString().replace('T', ' '))
-                    .append(',')
-                    .append(a[5])
-                    .append(',')
-                    .append(a[6])
-                    .append('\n');
-        sb.append("\nHour,Average people on site\n");
-        for (int h = 0; h < 24; h++)
-            sb.append(String.format("%02d:00", h))
-                    .append(',')
-                    .append((long) r.hourly[h])
-                    .append('\n');
-        sb.append("\nDay,Incidents\n");
-        for (Object[] d : r.days) sb.append(d[0]).append(',').append(d[1]).append('\n');
-        sb.append("\nCategory,Incidents,Median minutes to on scene\n");
-        for (Object[] x : r.categories)
-            sb.append(c(x[0]))
-                    .append(',')
-                    .append(x[1])
-                    .append(',')
-                    .append((Double) x[2] < 0 ? "" : x[2])
-                    .append('\n');
-        sb.append("\nMeasure,Value\n");
-        sb.append("Incidents,")
-                .append(r.incidents)
-                .append('\n')
-                .append("Automatic incidents,")
-                .append(r.automatic)
-                .append('\n')
-                .append("Median minutes to acknowledge,")
-                .append(r.ackMedian < 0 ? "" : r.ackMedian)
-                .append('\n')
-                .append("90% acknowledged within (min),")
-                .append(r.ackP90 < 0 ? "" : r.ackP90)
-                .append('\n')
-                .append("Median minutes to on scene,")
-                .append(r.sceneMedian < 0 ? "" : r.sceneMedian)
-                .append('\n')
-                .append("90% on scene within (min),")
-                .append(r.sceneP90 < 0 ? "" : r.sceneP90)
-                .append('\n')
-                .append("Officer check-in overdue,")
-                .append(r.overdue)
-                .append('\n')
-                .append("Units that did not answer a task,")
-                .append(r.noAnswer)
-                .append('\n')
-                .append("SOS,")
-                .append(r.sos)
-                .append('\n');
-        return sb.toString();
+            row(sb, c(a[0]), c(a[1]), a[2], a[3], a[4].toString().replace('T', ' '), a[5], a[6]);
+        row(sb.append('\n'), "Hour,Average people on site");
+        for (int h = 0; h < 24; h++) row(sb, String.format("%02d:00", h), (long) r.hourly[h]);
+        row(sb.append('\n'), "Day,Incidents");
+        for (Object[] d : r.days) row(sb, d[0], d[1]);
+        row(sb.append('\n'), "Category,Incidents,Median minutes to on scene");
+        for (Object[] x : r.categories) row(sb, c(x[0]), x[1], (Double) x[2] < 0 ? "" : x[2]);
+        row(sb.append('\n'), "Measure,Value");
+        row(sb, "Incidents", r.incidents);
+        row(sb, "Automatic incidents", r.automatic);
+        row(sb, "Median minutes to acknowledge", r.ackMedian < 0 ? "" : r.ackMedian);
+        row(sb, "90% acknowledged within (min)", r.ackP90 < 0 ? "" : r.ackP90);
+        row(sb, "Median minutes to on scene", r.sceneMedian < 0 ? "" : r.sceneMedian);
+        row(sb, "90% on scene within (min)", r.sceneP90 < 0 ? "" : r.sceneP90);
+        row(sb, "Officer check-in overdue", r.overdue);
+        row(sb, "Units that did not answer a task", r.noAnswer);
+        return row(sb, "SOS", r.sos).toString();
+    }
+
+    // writes one CSV line: the cells (already quoted with c where text) separated by commas
+    private static StringBuilder row(StringBuilder sb, Object... cells) {
+        for (int k = 0; k < cells.length; k++) sb.append(k > 0 ? "," : "").append(cells[k]);
+        return sb.append('\n');
     }
 
     private static String h(Object o) {
@@ -375,16 +331,7 @@ public final class Reports {
 
     /** @return the report as a page to print or save as PDF from the browser */
     public static String html(Report r) {
-        StringBuilder sb = new StringBuilder(
-                        "<!DOCTYPE html><html><head><meta charset='utf-8'><title>CrowdWatch report - ")
-                .append(h(r.venue))
-                .append("</title><style>")
-                .append(
-                        "body{font-family:system-ui,Arial,sans-serif;margin:24px;color:#0F1B33}h1{margin:0 0 4px}h2{margin:22px 0 8px;font-size:16px}table{border-collapse:collapse;width:100%;font-size:13px}")
-                .append(
-                        "th,td{border-bottom:1px solid #D9E0EC;padding:5px 8px;text-align:left}th{background:#EEF2F8}.bar{display:inline-block;height:10px;background:#2F7CF6;border-radius:3px}")
-                .append(
-                        ".k{display:inline-block;margin:0 18px 8px 0}.k b{font-size:20px;display:block}button{margin:10px 0;padding:8px 14px}@media print{button{display:none}}</style></head><body>")
+        StringBuilder sb = new StringBuilder(HTML_HEAD.replace("$VENUE", h(r.venue)))
                 .append("<h1>")
                 .append(h(r.venue))
                 .append("</h1><div>Report ")
@@ -393,10 +340,8 @@ public final class Reports {
                 .append(r.to)
                 .append(" - ")
                 .append(r.frames)
-                .append(" minutes recorded</div>")
-                .append("<button data-print>Print / save as PDF</button>");
-        sb.append("<h2>Response</h2>");
-        sb.append(kpi("Incidents", r.incidents))
+                .append(" minutes recorded</div><button data-print>Print / save as PDF</button><h2>Response</h2>")
+                .append(kpi("Incidents", r.incidents))
                 .append(kpi("Automatic", r.automatic))
                 .append(kpi("Median to acknowledge (min)", r.ackMedian < 0 ? "-" : r.ackMedian))
                 .append(kpi("90% acknowledged within", r.ackP90 < 0 ? "-" : r.ackP90 + " min"))
@@ -405,24 +350,15 @@ public final class Reports {
                 .append(kpi("Check-in overdue", r.overdue))
                 .append(kpi("Unit did not answer", r.noAnswer))
                 .append(kpi("SOS", r.sos));
-        sb.append(
-                "<h2>Busiest areas</h2><table><tr><th>Area</th><th>Peak</th><th>When</th><th>Busiest hour (average)</th></tr>");
+        sb.append("<h2>Busiest areas</h2><table><tr><th>Area</th><th>Peak</th><th>When</th>")
+                .append("<th>Busiest hour (average)</th></tr>");
         for (Object[] a : r.areas)
-            sb.append("<tr><td><b>")
-                    .append(h(a[0]))
-                    .append("</b> ")
-                    .append(h(a[1]))
-                    .append("</td><td>")
-                    .append(a[2])
-                    .append(" (")
-                    .append(a[3])
-                    .append("%)</td><td>")
-                    .append(h(a[4].toString().replace('T', ' ')))
-                    .append("</td><td>")
-                    .append(a[5])
-                    .append(" (")
-                    .append(a[6])
-                    .append("%)</td></tr>");
+            tr(
+                    sb,
+                    "<b>" + h(a[0]) + "</b> " + h(a[1]),
+                    a[2] + " (" + a[3] + "%)",
+                    h(a[4].toString().replace('T', ' ')),
+                    a[5] + " (" + a[6] + "%)");
         sb.append("</table><h2>People on site by hour (average)</h2><table>");
         double max = 1;
         for (double x : r.hourly) max = Math.max(max, x);
@@ -436,19 +372,28 @@ public final class Reports {
                         .append((long) r.hourly[hr])
                         .append("</td></tr>");
         sb.append("</table><h2>Incidents per day</h2><table><tr><th>Day</th><th>Incidents</th></tr>");
-        for (Object[] d : r.days)
-            sb.append("<tr><td>").append(d[0]).append("</td><td>").append(d[1]).append("</td></tr>");
-        sb.append(
-                "</table><h2>By category</h2><table><tr><th>Category</th><th>Incidents</th><th>Median to on scene</th></tr>");
-        for (Object[] x : r.categories)
-            sb.append("<tr><td>")
-                    .append(h(x[0]))
-                    .append("</td><td>")
-                    .append(x[1])
-                    .append("</td><td>")
-                    .append((Double) x[2] < 0 ? "-" : x[2] + " min")
-                    .append("</td></tr>");
+        for (Object[] d : r.days) tr(sb, d[0], d[1]);
+        sb.append("</table><h2>By category</h2><table><tr><th>Category</th><th>Incidents</th>")
+                .append("<th>Median to on scene</th></tr>");
+        for (Object[] x : r.categories) tr(sb, h(x[0]), x[1], (Double) x[2] < 0 ? "-" : x[2] + " min");
         return sb.append("</table></body></html>").toString();
+    }
+
+    // the page's head and style; $VENUE is replaced by the venue's name
+    private static final String HTML_HEAD = "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+            + "<title>CrowdWatch report - $VENUE</title><style>"
+            + "body{font-family:system-ui,Arial,sans-serif;margin:24px;color:#0F1B33}h1{margin:0 0 4px}"
+            + "h2{margin:22px 0 8px;font-size:16px}table{border-collapse:collapse;width:100%;font-size:13px}"
+            + "th,td{border-bottom:1px solid #D9E0EC;padding:5px 8px;text-align:left}th{background:#EEF2F8}"
+            + ".bar{display:inline-block;height:10px;background:#2F7CF6;border-radius:3px}"
+            + ".k{display:inline-block;margin:0 18px 8px 0}.k b{font-size:20px;display:block}"
+            + "button{margin:10px 0;padding:8px 14px}@media print{button{display:none}}</style></head><body>";
+
+    // writes one table row; the cells are already escaped where they hold text
+    private static void tr(StringBuilder sb, Object... cells) {
+        sb.append("<tr>");
+        for (Object c : cells) sb.append("<td>").append(c).append("</td>");
+        sb.append("</tr>");
     }
 
     private static String kpi(String label, Object v) {

@@ -84,13 +84,17 @@ public class MonitorCheck {
             for (Object c : (Iterable<?>) call(call(m, "categoryTree"), "inOrder"))
                 categories.add((String) c.getClass().getField("code").get(c));
             if (units.isEmpty() || categories.isEmpty()) return;
+            List<String> exits = new ArrayList<>();
+            Object venue = call(m, "venue");
+            for (Object e : (Iterable<?>) venue.getClass().getField("exits").get(venue)) exits.add((String) e);
             Object sensor = source.getField("SENSOR").get(null);
             int next = (Integer) call(m, "nextIncidentId");
             for (int step = 0; step < 120; step++) {
                 time[0] = time[0].plusSeconds(30 + rnd.nextInt(150));
                 String area = ids.get(rnd.nextInt(ids.size())), unit = units.get(rnd.nextInt(units.size()));
                 int incident = 1000 + rnd.nextInt(Math.max(1, next + 10 - 1000));
-                Object r = switch (rnd.nextInt(9)) {
+                String other = ids.get(rnd.nextInt(ids.size()));
+                Object r = switch (rnd.nextInt(14)) {
                     case 0, 1 -> call(m, "updateOccupancy", area, rnd.nextInt(2500), sensor);
                     case 2 -> call(m, "reportIncident", categories.get(rnd.nextInt(categories.size())), area,
                             "check " + step, null, null);
@@ -98,10 +102,39 @@ public class MonitorCheck {
                     case 5 -> call(m, "confirmOnScene", incident);
                     case 6 -> call(m, "resolve", incident, "done " + step);
                     case 7 -> rnd.nextInt(4) == 0 ? call(m, "sos", area, unit, "help " + step) : "nothing";
+                    // gate counts: people in and out through OUTSIDE, or between two areas
+                    case 9 -> {
+                        String exit = exits.isEmpty() ? area : exits.get(rnd.nextInt(exits.size()));
+                        yield switch (rnd.nextInt(4)) {
+                            case 0 -> call(m, "movePeople", "OUTSIDE", exit, 1 + rnd.nextInt(400), sensor);
+                            case 1 -> call(m, "movePeople", exit, "OUTSIDE", 1 + rnd.nextInt(400), sensor);
+                            default -> call(m, "movePeople", area, other, 1 + rnd.nextInt(400), sensor);
+                        };
+                    }
+                    case 10 -> Arrays.toString((long[]) call(m, "countCheck"))
+                            + " " + Arrays.toString((long[]) call(m, "gateCounts"))
+                            + (rnd.nextInt(5) == 0 ? " " + describe(call(m, "resetCountCheck", "check")) : "");
+                    // stand by and take charge: nothing goes to the channels in between
+                    case 11 -> {
+                        if (rnd.nextBoolean()) call(m, "standBy", rnd.nextBoolean() ? null : "other server");
+                        else call(m, "takeCharge");
+                        yield call(m, "standingBy");
+                    }
+                    case 12 -> call(m, "announce", "Notice " + step, "check");
+                    // a lost person found (by a unit, in an area, or the control room), or a person found first
+                    case 13 -> {
+                        Object[] lost = (Object[]) call(m, "lostCases");
+                        if (lost.length == 0 || rnd.nextInt(4) == 0)
+                            yield call(m, "foundPerson", area, "child " + step, "", rnd.nextBoolean() ? unit : null);
+                        Object c = lost[rnd.nextInt(lost.length)];
+                        yield call(m, "found", c.getClass().getField("id").getInt(c), rnd.nextBoolean() ? area : "",
+                                rnd.nextBoolean() ? unit : null);
+                    }
                     default -> "nothing";
                 };
                 out.add("step " + step + " " + describe(r));
                 out.add("tick " + call(m, "tick"));
+                call(m, "awaitListeners", 5000L); // channel deliveries and their failures, in a fixed order
             }
         }
 
@@ -137,6 +170,10 @@ public class MonitorCheck {
                 else sb.append(v);
                 sb.append(' ');
             }
+            // the three ways the report is written out (times of day masked: html and csv carry the time written)
+            for (String format : new String[] {"json", "csv", "html"})
+                sb.append("\n").append(format).append(' ')
+                        .append(((String) call(reports, format, r)).replaceAll("\\d\\d:\\d\\d(:\\d\\d)?", "hh:mm"));
             return sb.toString();
         }
 
@@ -238,7 +275,35 @@ public class MonitorCheck {
                 }
                 out.add("end " + describe(call(m, "endEvacuation", "check")));
             }
+            // a radio channel that records what it is given and fails every seventh delivery
+            List<String> radio = java.util.Collections.synchronizedList(new ArrayList<>());
+            int[] sent = {0};
+            Class<?> channel = cl.loadClass("crowdwatch.core.UnitChannel");
+            Object recorder = java.lang.reflect.Proxy.newProxyInstance(
+                    cl, new Class<?>[] {channel}, (proxy, method, a) -> switch (method.getName()) {
+                        case "name" -> "radio";
+                        case "hashCode" -> 1;
+                        case "equals" -> proxy == a[0];
+                        case "toString" -> "radio";
+                        default -> {
+                            if (++sent[0] % 7 == 0) throw new java.io.IOException("radio down");
+                            radio.add(method.getName() + " " + (a.length > 1
+                                    ? a[0].getClass().getField("id").get(a[0]) + " " + describe(a[1])
+                                    : a[0]));
+                            yield null;
+                        }
+                    });
+            call(m, "addChannel", recorder);
+            call(m, "awaitListeners", 5000L);
             simulate(m, ids, time, rnd, out);
+            call(m, "removeChannel", recorder);
+            out.add("radio " + radio);
+            // delivery failures are alerted from the event thread, so where they fall in the list (and the
+            // numbers after them) varies from run to run: the alerts are compared as a sorted list without numbers
+            List<String> alerts = new ArrayList<>();
+            for (Object al : (Iterable<?>) call(m, "alerts")) alerts.add(describe(al).replaceFirst("number=\\d+ ", ""));
+            java.util.Collections.sort(alerts);
+            out.add("alerts " + alerts);
             out.add("summary " + call(m, "summary"));
             // times of day are masked: the report is written at the time of the run
             out.add("handover " + ((String) call(m, "handoverReport")).replaceAll("\\d\\d:\\d\\d(:\\d\\d)?", "hh:mm"));
