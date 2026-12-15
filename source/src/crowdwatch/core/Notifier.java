@@ -120,9 +120,16 @@ public final class Notifier implements MonitorListener {
     }
 
     private boolean post(Alert a, LocalDateTime now) {
-        String json = "{\"venue\":" + q(m.venueName()) + ",\"kind\":" + q(a.kind.name()) + ",\"ref\":" + q(a.ref)
-                + ",\"text\":" + q(a.text) + ",\"time\":" + q(a.time.withNano(0).toString()) + ",\"minutes\":"
-                + Duration.between(a.time, now).toMinutes() + "}";
+        String json = new crowdwatch.util.Json()
+                .object()
+                .put("venue", m.venueName())
+                .put("kind", a.kind.name())
+                .put("ref", a.ref)
+                .put("text", a.text)
+                .put("time", a.time.withNano(0).toString())
+                .put("minutes", Duration.between(a.time, now).toMinutes())
+                .end()
+                .toString();
         try {
             HttpRequest.Builder b = HttpRequest.newBuilder(url)
                     .timeout(Duration.ofSeconds(10))
@@ -138,17 +145,6 @@ public final class Notifier implements MonitorListener {
             Thread.currentThread().interrupt();
             return false;
         }
-    }
-
-    private static String q(String s) {
-        if (s == null) return "null";
-        StringBuilder sb = new StringBuilder("\"");
-        for (char c : s.toCharArray()) {
-            if (c == '"' || c == '\\') sb.append('\\').append(c);
-            else if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-            else sb.append(c);
-        }
-        return sb.append('"').toString();
     }
 
     /** @return {sent, failed} so far */

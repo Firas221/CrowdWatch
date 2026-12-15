@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Json;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;

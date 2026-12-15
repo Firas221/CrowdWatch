@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Json;
 import static crowdwatch.net.ApiServer.err;
 
 import crowdwatch.core.CrowdMonitor;

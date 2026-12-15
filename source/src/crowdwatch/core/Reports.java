@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import crowdwatch.ds.AVLTree;
+import crowdwatch.util.Json;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.ds.MergeSort;
 import crowdwatch.model.Alert;
@@ -197,96 +198,54 @@ public final class Reports {
         return Math.round(a[Math.max(0, Math.min(a.length - 1, k))] * 10) / 10.0;
     }
 
-    private static String q(Object o) {
-        if (o == null) return "null";
-        if (o instanceof Number || o instanceof Boolean) return String.valueOf(o);
-        String s = String.valueOf(o);
-        StringBuilder sb = new StringBuilder("\"");
-        for (char c : s.toCharArray()) {
-            if (c == '"' || c == '\\') sb.append('\\');
-            if (c >= 0x20) sb.append(c);
-        }
-        return sb.append('"').toString();
-    }
-
-    /** @return the report as JSON */
+    /**
+     * @return the report as JSON. Text is escaped as everywhere else ({@link Json#str}); before, control characters
+     *     in names were dropped.
+     */
     public static String json(Report r) {
-        StringBuilder sb = new StringBuilder("{");
-        pairs(sb, "venue", q(r.venue), "from", q(r.from), "to", q(r.to), "frames", r.frames)
-                .append(",\"areas\":[");
-        jsonAreas(sb, r);
-        sb.append("],\"hourly\":[");
-        for (int h = 0; h < 24; h++) sb.append(h > 0 ? "," : "").append((long) r.hourly[h]);
-        sb.append("],\"days\":[");
-        int k = 0;
-        for (Object[] d : r.days)
-            pairs(sb.append(k++ > 0 ? ",{" : "{"), "day", q(d[0]), "incidents", d[1])
-                    .append('}');
-        sb.append("],\"categories\":[");
-        k = 0;
-        for (Object[] c : r.categories)
-            pairs(sb.append(k++ > 0 ? ",{" : "{"), "category", q(c[0]), "incidents", c[1], "sceneMedian", c[2])
-                    .append('}');
-        sb.append("],");
-        return pairs(
-                        sb,
-                        "incidents",
-                        r.incidents,
-                        "automatic",
-                        r.automatic,
-                        "acknowledged",
-                        r.acknowledged,
-                        "onScene",
-                        r.onScene,
-                        "ackMedian",
-                        r.ackMedian,
-                        "ackP90",
-                        r.ackP90,
-                        "sceneMedian",
-                        r.sceneMedian,
-                        "sceneP90",
-                        r.sceneP90,
-                        "overdue",
-                        r.overdue,
-                        "noAnswer",
-                        r.noAnswer,
-                        "sos",
-                        r.sos)
-                .append('}')
-                .toString();
-    }
-
-    // the areas' peaks and busiest hours, as JSON objects separated by commas
-    private static void jsonAreas(StringBuilder sb, Report r) {
-        int k = 0;
+        Json j = new Json()
+                .object()
+                .put("venue", r.venue)
+                .put("from", String.valueOf(r.from))
+                .put("to", String.valueOf(r.to))
+                .put("frames", r.frames)
+                .array("areas");
         for (Object[] a : r.areas)
-            pairs(
-                            sb.append(k++ > 0 ? ",{" : "{"),
-                            "id",
-                            q(a[0]),
-                            "name",
-                            q(a[1]),
-                            "peak",
-                            a[2],
-                            "peakPct",
-                            a[3],
-                            "peakAt",
-                            q(a[4].toString().replace('T', ' ')),
-                            "busiestHour",
-                            q(a[5]),
-                            "busiestPct",
-                            a[6])
-                    .append('}');
-    }
-
-    // writes "key":value pairs separated by commas; the values are already JSON (quoted with q where text)
-    private static StringBuilder pairs(StringBuilder sb, Object... keysAndValues) {
-        for (int k = 0; k < keysAndValues.length; k += 2)
-            sb.append(k > 0 ? ",\"" : "\"")
-                    .append(keysAndValues[k])
-                    .append("\":")
-                    .append(keysAndValues[k + 1]);
-        return sb;
+            j.object()
+                    .put("id", (String) a[0])
+                    .put("name", (String) a[1])
+                    .put("peak", (Number) a[2])
+                    .put("peakPct", (Number) a[3])
+                    .put("peakAt", a[4].toString().replace('T', ' '))
+                    .put("busiestHour", (String) a[5])
+                    .put("busiestPct", (Number) a[6])
+                    .end();
+        j.end().array("hourly");
+        for (int h = 0; h < 24; h++) j.value((long) r.hourly[h]);
+        j.end().array("days");
+        for (Object[] d : r.days)
+            j.object().put("day", (String) d[0]).put("incidents", (Number) d[1]).end();
+        j.end().array("categories");
+        for (Object[] c : r.categories)
+            j.object()
+                    .put("category", (String) c[0])
+                    .put("incidents", (Number) c[1])
+                    .put("sceneMedian", (Number) c[2])
+                    .end();
+        return j.end()
+                .put("incidents", r.incidents)
+                .put("automatic", r.automatic)
+                .put("acknowledged", r.acknowledged)
+                .put("onScene", r.onScene)
+                .put("ackMedian", r.ackMedian)
+                .put("ackP90", r.ackP90)
+                .put("sceneMedian", r.sceneMedian)
+                .put("sceneP90", r.sceneP90)
+                .put("overdue", r.overdue)
+                .put("noAnswer", r.noAnswer)
+                .put("sos", r.sos)
+                .end()
+                .toString();
     }
 
     private static String c(Object o) {

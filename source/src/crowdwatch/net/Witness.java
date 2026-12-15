@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Json;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -117,21 +118,30 @@ public final class Witness {
                 leases.insert(venue, new Lease(holder, term, 0));
                 save();
             }
-            return new String[] {
-                "200", "{\"ok\":true,\"term\":" + (cur == null ? term : cur.term) + ",\"message\":\"released\"}"
-            };
+            return new String[] {"200", answer(true, cur == null ? term : cur.term, "released")};
         }
         if (cur != null && (term < cur.term || (!mine && now < cur.until)))
             return new String[] {
                 "409",
-                "{\"ok\":false,\"term\":" + cur.term + ",\"message\":"
-                        + ApiServer.str(
-                                term < cur.term ? "a higher term was granted" : "another server holds the venue")
-                        + "}"
+                answer(
+                        false,
+                        cur.term,
+                        term < cur.term ? "a higher term was granted" : "another server holds the venue")
             };
         leases.insert(venue, new Lease(holder, term, now + millis));
         save();
-        return new String[] {"200", "{\"ok\":true,\"term\":" + term + ",\"message\":\"granted\"}"};
+        return new String[] {"200", answer(true, term, "granted")};
+    }
+
+    /** @return the witness's answer: {"ok":..., "term":..., "message":...} */
+    private static String answer(boolean ok, long term, String message) {
+        return new Json()
+                .object()
+                .put("ok", ok)
+                .put("term", term)
+                .put("message", message)
+                .end()
+                .toString();
     }
 
     private void save() throws IOException {

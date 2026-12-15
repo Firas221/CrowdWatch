@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Json;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -45,9 +46,16 @@ public class HttpGatewayChannel implements UnitChannel {
      * @throws IOException if the gateway cannot be reached or does not answer 2xx
      */
     public void deliver(Unit unit, UnitMessage message) throws Exception {
-        String json = "{\"unit\":" + ApiServer.str(unit.id) + ",\"name\":" + ApiServer.str(unit.name) + ",\"kind\":"
-                + ApiServer.str(message.kind.name()) + ",\"incident\":" + message.incidentId + ",\"time\":"
-                + ApiServer.str(message.time.toString()) + ",\"text\":" + ApiServer.str(message.text) + "}";
+        String json = new Json()
+                .object()
+                .put("unit", unit.id)
+                .put("name", unit.name)
+                .put("kind", message.kind.name())
+                .put("incident", message.incidentId)
+                .put("time", message.time.toString())
+                .put("text", message.text)
+                .end()
+                .toString();
         HttpRequest rq = HttpRequest.newBuilder(url)
                 .timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json")
@@ -60,9 +68,15 @@ public class HttpGatewayChannel implements UnitChannel {
     /** Posts an approved public message with unit "PUBLIC" and kind "ANNOUNCE", for screens and the PA. */
     @Override
     public void announce(String text) throws Exception {
-        String json =
-                "{\"unit\":\"PUBLIC\",\"name\":\"Public signs and PA\",\"kind\":\"ANNOUNCE\",\"incident\":0,\"text\":"
-                        + ApiServer.str(text) + "}";
+        String json = new Json()
+                .object()
+                .put("unit", "PUBLIC")
+                .put("name", "Public signs and PA")
+                .put("kind", "ANNOUNCE")
+                .put("incident", 0)
+                .put("text", text)
+                .end()
+                .toString();
         HttpRequest rq = HttpRequest.newBuilder(url)
                 .timeout(Duration.ofSeconds(5))
                 .header("Content-Type", "application/json")

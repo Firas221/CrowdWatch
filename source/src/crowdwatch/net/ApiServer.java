@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Json;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -1011,9 +1012,7 @@ public final class ApiServer {
 
     /** @return a JSON array of strings */
     static String list(crowdwatch.ds.LinkedList<String> l) {
-        StringBuilder sb = new StringBuilder("[");
-        for (String s : l) sb.append(sb.length() > 1 ? "," : "").append(str(s));
-        return sb.append(']').toString();
+        return Json.list(l);
     }
 
     /**
@@ -1076,34 +1075,28 @@ public final class ApiServer {
                     break;
                 }
         }
-        StringBuilder sb = new StringBuilder("{\"changes\":")
-                .append(changes.get())
-                .append(",\"term\":")
-                .append(term)
-                .append(",\"role\":")
-                .append(str(role()))
-                .append(",\"handover\":")
-                .append(handingOver);
-        if (j != null) sb.append(",\"epoch\":").append(str(j.epoch));
-        if (follows) appendEntries(sb, j.from(epoch, from, ENTRY_CHARS));
-        send(ex, 200, JSON, sb.append('}').toString());
+        Json out = new Json()
+                .object()
+                .put("changes", changes.get())
+                .put("term", term)
+                .put("role", role())
+                .put("handover", handingOver);
+        if (j != null) out.put("epoch", j.epoch);
+        if (follows) putEntries(out, j.from(epoch, from, ENTRY_CHARS));
+        send(ex, 200, JSON, out.end().toString());
     }
 
     /** Adds journal entries (Base64) to a changes answer, or "gone" when they are no longer kept. */
-    private static void appendEntries(StringBuilder sb, crowdwatch.ds.LinkedList<crowdwatch.db.Journal.Entry> es) {
+    private static void putEntries(Json out, crowdwatch.ds.LinkedList<crowdwatch.db.Journal.Entry> es) {
         if (es == null) {
-            sb.append(",\"gone\":true");
+            out.put("gone", true);
             return;
         }
         if (es.isEmpty()) return;
-        sb.append(",\"next\":").append(es.getFirst().seq()).append(",\"entries\":[");
-        int n = 0;
+        out.put("next", es.getFirst().seq()).array("entries");
         for (crowdwatch.db.Journal.Entry e : es)
-            sb.append(n++ > 0 ? ",\"" : "\"")
-                    .append(java.util.Base64.getEncoder()
-                            .encodeToString(e.text().getBytes(StandardCharsets.UTF_8)))
-                    .append('"');
-        sb.append(']');
+            out.value(java.util.Base64.getEncoder().encodeToString(e.text().getBytes(StandardCharsets.UTF_8)));
+        out.end();
     }
 
     /** Hands over to the connected standby: pauses changes and saves, so the standby has everything. */
@@ -1131,9 +1124,7 @@ public final class ApiServer {
                 ex,
                 200,
                 JSON,
-                "{\"ok\":true,\"message\":"
-                        + str("changes paused; the standby at " + standbyPeer + " takes over with term " + (term + 1))
-                        + "}");
+                answer(true, "changes paused; the standby at " + standbyPeer + " takes over with term " + (term + 1)));
     }
 
     /** A server with a higher term is in charge: this one steps down and remembers where that server is. */
@@ -1408,12 +1399,17 @@ public final class ApiServer {
                     ex,
                     401,
                     type,
-                    "{\"ok\":false,\"needCode\":true,\"message\":"
-                            + str(
+                    new Json()
+                            .object()
+                            .put("ok", false)
+                            .put("needCode", true)
+                            .put(
+                                    "message",
                                     q.search("code") == null
                                             ? "enter the 6-digit code from your authenticator app"
                                             : "wrong code from the authenticator app")
-                            + "}");
+                            .end()
+                            .toString());
             return;
         }
         String token = in.token;
@@ -1426,25 +1422,48 @@ public final class ApiServer {
                 ex,
                 200,
                 type,
-                "{\"ok\":true,\"token\":" + str(token) + ",\"name\":" + str(w.name) + ",\"role\":" + str(w.role.name())
-                        + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"idleMinutes\":" + acc.idleMinutes()
-                        + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
+                new Json()
+                        .object()
+                        .put("ok", true)
+                        .put("token", token)
+                        .put("name", w.name)
+                        .put("role", w.role.name())
+                        .put("hours", Accounts.SESSION_HOURS)
+                        .put("idleMinutes", acc.idleMinutes())
+                        .put("twoStepSetUp", in.setUpOnly)
+                        .end()
+                        .toString());
     }
 
     /** GET /api/me: who the caller is, and whether the server asks for a login. */
     private String me(Accounts.Who who, Accounts acc) {
         boolean logins = acc != null && acc.hasUsers();
         if (who == null)
-            return "{\"signedIn\":false,\"logins\":" + logins + ",\"keyRequired\":" + (apiKey != null) + "}";
+            return new Json()
+                    .object()
+                    .put("signedIn", false)
+                    .put("logins", logins)
+                    .put("keyRequired", apiKey != null)
+                    .end()
+                    .toString();
         String role = who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
-        return "{\"signedIn\":true,\"logins\":" + logins + ",\"name\":" + str(who.name) + ",\"role\":" + str(role)
-                + ",\"unit\":" + str(who.unit)
-                + ",\"system\":" + (who == SYSTEM) + ",\"twoStep\":"
-                + (acc != null
-                        && acc.user(who.name) != null
-                        && acc.user(who.name).twoStep())
-                + ",\"twoStepRequired\":" + (acc != null && acc.twoStepRequired(who.name)) + ",\"twoStepSetUp\":"
-                + who.setUpOnly + "}";
+        return new Json()
+                .object()
+                .put("signedIn", true)
+                .put("logins", logins)
+                .put("name", who.name)
+                .put("role", role)
+                .put("unit", who.unit)
+                .put("system", who == SYSTEM)
+                .put(
+                        "twoStep",
+                        acc != null
+                                && acc.user(who.name) != null
+                                && acc.user(who.name).twoStep())
+                .put("twoStepRequired", acc != null && acc.twoStepRequired(who.name))
+                .put("twoStepSetUp", who.setUpOnly)
+                .end()
+                .toString();
     }
 
     /** @return the first value of a request header, or null */
@@ -1467,27 +1486,9 @@ public final class ApiServer {
         return p;
     }
 
-    /**
-     * Writes a string as a JSON string literal, escaping quotes, backslashes and control characters.
-     * @return the quoted string, or null (unquoted) for a null value
-     */
+    /** @return the string as a JSON string (see {@link Json#str}) */
     static String str(String s) {
-        if (s == null) return "null";
-        StringBuilder sb = new StringBuilder("\"");
-        for (char c : s.toCharArray()) {
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
-                    else sb.append(c);
-                }
-            }
-        }
-        return sb.append('"').toString();
+        return Json.str(s);
     }
 
     /** @return a JSON error object */
@@ -1497,7 +1498,7 @@ public final class ApiServer {
 
     /** @return the JSON answer to a command: {"ok":..., "message":...} */
     static String answer(boolean ok, String message) {
-        return "{\"ok\":" + ok + ",\"message\":" + str(message) + "}";
+        return new Json().object().put("ok", ok).put("message", message).end().toString();
     }
 
     /**
@@ -1561,18 +1562,24 @@ public final class ApiServer {
                 problems.addLast("standby has no recent copy");
             if (paused()) problems.addLast(role() + (pausedBy != null && !handingOver ? ": " + pausedBy : ""));
         }
-        return "{\"status\":" + str(fail ? "fail" : problems.isEmpty() ? "ok" : "degraded") + ",\"problems\":"
-                + list(problems)
-                + ",\"time\":" + str(m.now().withNano(0).toString()) + ",\"lastSaved\":"
-                + str(m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString())
-                + (standbyKey == null
-                        ? ""
-                        : ",\"standbyCopied\":"
-                                + str(
-                                        standbyCopied == null
-                                                ? null
-                                                : standbyCopied.withNano(0).toString()) + ",\"role\":" + str(role())
-                                + ",\"term\":" + term)
-                + "}";
+        Json out = new Json()
+                .object()
+                .put("status", fail ? "fail" : problems.isEmpty() ? "ok" : "degraded")
+                .array("problems")
+                .values(problems)
+                .end()
+                .put("time", m.now().withNano(0).toString())
+                .put(
+                        "lastSaved",
+                        m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString());
+        if (standbyKey != null)
+            out.put(
+                            "standbyCopied",
+                            standbyCopied == null
+                                    ? null
+                                    : standbyCopied.withNano(0).toString())
+                    .put("role", role())
+                    .put("term", term);
+        return out.end().toString();
     }
 }
