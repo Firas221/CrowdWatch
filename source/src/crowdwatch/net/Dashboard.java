@@ -21,42 +21,66 @@ final class Dashboard {
      * @param needsKey true to add an API key field to the forms
      * @return the complete HTML page
      */
-    static String page(CrowdMonitor m, boolean needsKey) { return page(m, needsKey, false); }
+    static String page(CrowdMonitor m, boolean needsKey) {
+        return page(m, needsKey, false);
+    }
 
     /**
      * @param signedIn true if the viewer signed in with a user name (a Sign out button is added)
      */
     static String page(CrowdMonitor m, boolean needsKey, boolean signedIn) {
-        return page0(m, needsKey).replace("<body>", "<body>" + (signedIn
-            ? "<form method='post' action='/classic/logout' style='position:fixed;top:8px;right:12px;margin:0'><button>Sign out</button></form>" : ""));
+        return page0(m, needsKey)
+                .replace(
+                        "<body>",
+                        "<body>"
+                                + (signedIn
+                                        ? "<form method='post' action='/classic/logout' style='position:fixed;top:8px;right:12px;margin:0'><button>Sign out</button></form>"
+                                        : ""));
     }
 
     /** @return the sign-in page of the plain dashboard (works without JavaScript) */
     static String loginPage(String msg) {
         return "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>CrowdWatch - sign in</title>"
-            + "<style>body{font-family:system-ui,Arial,sans-serif;background:#eef2f7;display:grid;place-items:center;min-height:100vh;margin:0}"
-            + "form{background:#fff;padding:24px;border-radius:10px;display:grid;gap:10px;width:300px;box-shadow:0 4px 20px #0002}"
-            + "input,button{font:inherit;padding:9px;border:1px solid #c5cfdc;border-radius:6px}button{background:#1B3A5C;color:#fff;border:0}"
-            + "p{color:#b00020;margin:0}</style></head><body><form method='post' action='/classic/login'><b>CrowdWatch - plain dashboard</b>"
-            + (msg == null ? "" : "<p>" + esc(msg) + "</p>")
-            + "<label>User name<br><input name='user' autocomplete='username' required></label>"
-            + "<label>Password<br><input name='password' type='password' autocomplete='current-password' required></label>"
-            + "<label>Code from the authenticator app (if you use two-step sign-in)<br><input name='code' inputmode='numeric' autocomplete='one-time-code'></label>"
-            + "<button>Sign in</button></form></body></html>";
+                + "<style>body{font-family:system-ui,Arial,sans-serif;background:#eef2f7;display:grid;place-items:center;min-height:100vh;margin:0}"
+                + "form{background:#fff;padding:24px;border-radius:10px;display:grid;gap:10px;width:300px;box-shadow:0 4px 20px #0002}"
+                + "input,button{font:inherit;padding:9px;border:1px solid #c5cfdc;border-radius:6px}button{background:#1B3A5C;color:#fff;border:0}"
+                + "p{color:#b00020;margin:0}</style></head><body><form method='post' action='/classic/login'><b>CrowdWatch - plain dashboard</b>"
+                + (msg == null ? "" : "<p>" + esc(msg) + "</p>")
+                + "<label>User name<br><input name='user' autocomplete='username' required></label>"
+                + "<label>Password<br><input name='password' type='password' autocomplete='current-password' required></label>"
+                + "<label>Code from the authenticator app (if you use two-step sign-in)<br><input name='code' inputmode='numeric' autocomplete='one-time-code'></label>"
+                + "<button>Sign in</button></form></body></html>";
     }
 
     // the page itself
     private static String page0(CrowdMonitor m, boolean needsKey) {
         StringBuilder areas = new StringBuilder(), cats = new StringBuilder();
-        for (Area a : m.areaTree().inOrder()) areas.append("<option value='").append(esc(a.id)).append("'>").append(esc(a.id + " - " + a.name)).append("</option>");
-        for (Category c : m.categoryTree().inOrder()) cats.append("<option value='").append(esc(c.code)).append("'>").append(esc(c.label + " (" + c.priority + ")")).append("</option>");
+        for (Area a : m.areaTree().inOrder())
+            areas.append("<option value='")
+                    .append(esc(a.id))
+                    .append("'>")
+                    .append(esc(a.id + " - " + a.name))
+                    .append("</option>");
+        for (Category c : m.categoryTree().inOrder())
+            cats.append("<option value='")
+                    .append(esc(c.code))
+                    .append("'>")
+                    .append(esc(c.label + " (" + c.priority + ")"))
+                    .append("</option>");
         String key = needsKey ? "<label>API key<input name='key' type='password'></label>" : "";
         StringBuilder zones = new StringBuilder();
         LinkedList<String> sectors = new LinkedList<>();
         for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
-        for (String s : sectors) zones.append("<option value='").append(esc(s)).append("'>Sector: ").append(esc(s)).append("</option>");
+        for (String s : sectors)
+            zones.append("<option value='")
+                    .append(esc(s))
+                    .append("'>Sector: ")
+                    .append(esc(s))
+                    .append("</option>");
         zones.append(areas);
-        String ctlKey = needsKey ? "<label>API key (needed to see data; kept in this browser)<input id='ckey' type='password'></label>" : "";
+        String ctlKey = needsKey
+                ? "<label>API key (needed to see data; kept in this browser)<input id='ckey' type='password'></label>"
+                : "";
         return """
 <!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>CrowdWatch - %s</title>
@@ -100,9 +124,12 @@ input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#ff
 <section><h2>Alerts</h2><pre id='alerts'></pre></section>
 </div></main>
 <script src='/classic.js'></script></body></html>
-""".formatted(esc(m.venueName()), esc(m.venueName()), cats, areas, key, areas, key, ctlKey, areas, zones);
+""".formatted(
+                        esc(m.venueName()), esc(m.venueName()), cats, areas, key, areas, key, ctlKey, areas, zones);
     }
 
     /** @return the text with &amp;, &lt;, &gt; and ' escaped for HTML */
-    private static String esc(String s) { return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;"); }
+    private static String esc(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;");
+    }
 }

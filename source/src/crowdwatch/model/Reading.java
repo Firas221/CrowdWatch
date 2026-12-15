@@ -11,9 +11,14 @@ public class Reading {
     public final int occupancy;
 
     /** Creates a reading. */
-    public Reading(LocalDateTime time, int occupancy) { this.time = time; this.occupancy = occupancy; }
+    public Reading(LocalDateTime time, int occupancy) {
+        this.time = time;
+        this.occupancy = occupancy;
+    }
 
     /** @return time and count, e.g. 14:05:00=320 */
     @Override
-    public String toString() { return time.toLocalTime().withNano(0) + "=" + occupancy; }
+    public String toString() {
+        return time.toLocalTime().withNano(0) + "=" + occupancy;
+    }
 }

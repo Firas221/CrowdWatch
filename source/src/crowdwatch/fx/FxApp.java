@@ -49,13 +49,41 @@ import crowdwatch.model.Enums.Priority;
  * thread) are passed to the JavaFX thread with {@link Platform#runLater}, merged into one refresh.
  */
 public class FxApp extends Application {
-    // ---------------------------------------------------------------- rows shown in tables (copies taken under the lock)
+    // ---------------------------------------------------------------- rows shown in tables (copies taken under the
+    // lock)
     /** One area row. */
-    record AreaRow(String id, String name, String sector, int people, int cap, int pct, String level, String trend, boolean restricted) {}
+    record AreaRow(
+            String id,
+            String name,
+            String sector,
+            int people,
+            int cap,
+            int pct,
+            String level,
+            String trend,
+            boolean restricted) {}
     /** One incident row. */
-    record IncRow(int num, String id, String priority, String category, String area, String status, String unit, String reported, String device, boolean automatic) {}
+    record IncRow(
+            int num,
+            String id,
+            String priority,
+            String category,
+            String area,
+            String status,
+            String unit,
+            String reported,
+            String device,
+            boolean automatic) {}
     /** One unit row. */
-    record UnitRow(String id, String name, String area, String status, String task, String skills, String device, boolean online) {}
+    record UnitRow(
+            String id,
+            String name,
+            String area,
+            String status,
+            String task,
+            String skills,
+            String device,
+            boolean online) {}
 
     private CrowdMonitor m;
     private volatile Database db;
@@ -73,10 +101,15 @@ public class FxApp extends Application {
     private crowdwatch.net.ApiServer api;
     private UnitChannel gateway;
     private Watchdog watchdog;
-    private final java.util.concurrent.ScheduledExecutorService autosave = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "autosave"); t.setDaemon(true); return t; });
+    private final java.util.concurrent.ScheduledExecutorService autosave =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "autosave");
+                t.setDaemon(true);
+                return t;
+            });
     // true while a refresh is queued on the JavaFX thread
-    private final java.util.concurrent.atomic.AtomicBoolean refreshPending = new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean refreshPending =
+            new java.util.concurrent.atomic.AtomicBoolean();
 
     // layout
     private final StackPane root = new StackPane();
@@ -95,13 +128,26 @@ public class FxApp extends Application {
     private final PauseTransition toastTimer = new PauseTransition(Duration.seconds(3.5));
     private String view = "overview";
     private Node[] views;
-    private final String[] viewIds = { "overview", "areas", "incidents", "units", "routes", "emergency", "alerts", "reports", "structures", "settings" };
-    private final String[] viewTitles = { "Overview", "Areas and crowd", "Incidents", "Units and scouts", "Routes", "SOS and evacuation", "Alerts", "Reports", "Data structures", "Venue and server" };
+    private final String[] viewIds = {
+        "overview", "areas", "incidents", "units", "routes", "emergency", "alerts", "reports", "structures", "settings"
+    };
+    private final String[] viewTitles = {
+        "Overview",
+        "Areas and crowd",
+        "Incidents",
+        "Units and scouts",
+        "Routes",
+        "SOS and evacuation",
+        "Alerts",
+        "Reports",
+        "Data structures",
+        "Venue and server"
+    };
 
     // overview
     private final Label[] kpiValue = new Label[5], kpiNote = new Label[5], kpiDelta = new Label[5];
     private final StackPane[] kpiSpark = new StackPane[5];
-    private static final String[] KPI_LEVEL = { "NORMAL", "HIGH", "CRITICAL", "LOW", "VIOLET" };
+    private static final String[] KPI_LEVEL = {"NORMAL", "HIGH", "CRITICAL", "LOW", "VIOLET"};
     private static final int HIST = 20;
     private final double[][] kpiHist = new double[5][HIST];
     private int histCount;
@@ -161,26 +207,39 @@ public class FxApp extends Application {
         VenueProfile p;
         try {
             Parameters ps = getParameters();
-            p = ps == null || ps.getRaw().isEmpty() ? chooseVenue() : App.pick(ps.getRaw().get(0));
+            p = ps == null || ps.getRaw().isEmpty()
+                    ? chooseVenue()
+                    : App.pick(ps.getRaw().get(0));
         } catch (Exception e) {
             error("Venue not loaded", String.valueOf(e.getMessage()));
             Platform.exit();
             return;
         }
-        if (p == null) { Platform.exit(); return; }
+        if (p == null) {
+            Platform.exit();
+            return;
+        }
         m = new CrowdMonitor(Clock.SYSTEM);
         db = App.openDatabase(p.code);
         String note;
-        try { note = App.loadOrSeed(m, db, p); }
-        catch (IllegalStateException e) {
-            if (!askMemoryOnly(e.getMessage())) { Platform.exit(); return; }
+        try {
+            note = App.loadOrSeed(m, db, p);
+        } catch (IllegalStateException e) {
+            if (!askMemoryOnly(e.getMessage())) {
+                Platform.exit();
+                return;
+            }
             db = null;
             note = App.loadOrSeed(m, null, p);
         }
         openAccounts();
         if (accounts != null && accounts.hasUsers()) {
             me = signIn("CrowdWatch - sign in", "desktop sign-in");
-            if (me == null) { Platform.exit(); System.exit(0); return; }
+            if (me == null) {
+                Platform.exit();
+                System.exit(0);
+                return;
+            }
             officerField.setText(me.name);
             officerField.setEditable(false);
         }
@@ -188,12 +247,23 @@ public class FxApp extends Application {
         useGateway(m.venue());
         watchdog = new Watchdog(m);
         watchdog.start();
-        autosave.scheduleAtFixedRate(this::autosaveTick, App.AUTOSAVE_SECONDS, App.AUTOSAVE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        autosave.scheduleAtFixedRate(
+                this::autosaveTick, App.AUTOSAVE_SECONDS, App.AUTOSAVE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
         m.addListener(new MonitorListener() {
-            public void onChange() { scheduleRefresh(); }
+            public void onChange() {
+                scheduleRefresh();
+            }
+
             public void onAlert(Alert a) {
-                if (a.kind == AlertKind.SOS || a.kind == AlertKind.SUPERVISION || a.kind == AlertKind.NO_ACK || a.kind == AlertKind.DELIVERY || a.kind == AlertKind.EVACUATION)
-                    Platform.runLater(() -> { java.awt.Toolkit.getDefaultToolkit().beep(); say(a.kind + ": " + a.text); });
+                if (a.kind == AlertKind.SOS
+                        || a.kind == AlertKind.SUPERVISION
+                        || a.kind == AlertKind.NO_ACK
+                        || a.kind == AlertKind.DELIVERY
+                        || a.kind == AlertKind.EVACUATION)
+                    Platform.runLater(() -> {
+                        java.awt.Toolkit.getDefaultToolkit().beep();
+                        say(a.kind + ": " + a.text);
+                    });
             }
         });
         venueChanged();
@@ -203,7 +273,8 @@ public class FxApp extends Application {
 
     /** @return the chosen built-in venue or file, or null if the user cancelled */
     private VenueProfile chooseVenue() throws Exception {
-        ChoiceDialog<String> d = new ChoiceDialog<>("Airport", "Airport", "Stadium", "Umrah (Holy Mosques)", "Open venue file...");
+        ChoiceDialog<String> d =
+                new ChoiceDialog<>("Airport", "Airport", "Stadium", "Umrah (Holy Mosques)", "Open venue file...");
         d.setTitle("CrowdWatch");
         d.setHeaderText("Choose the venue to monitor. Each venue keeps its own database.");
         String c = d.showAndWait().orElse(null);
@@ -212,13 +283,18 @@ public class FxApp extends Application {
             File f = new FileChooser().showOpenDialog(null);
             return f == null ? null : VenueProfile.fromFile(f.toPath());
         }
-        return VenueProfile.builtIn(c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
+        return VenueProfile.builtIn(
+                c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
     }
 
     /** @return true if the user chooses to continue in memory when the database cannot be used */
     private boolean askMemoryOnly(String reason) {
-        javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.WARNING, reason
-            + "\n\nContinue WITHOUT the database? The window will show sample data, not the real situation, and nothing will be saved.", ButtonType.YES, ButtonType.NO);
+        javafx.scene.control.Alert a = new javafx.scene.control.Alert(
+                javafx.scene.control.Alert.AlertType.WARNING,
+                reason
+                        + "\n\nContinue WITHOUT the database? The window will show sample data, not the real situation, and nothing will be saved.",
+                ButtonType.YES,
+                ButtonType.NO);
         a.setTitle("CrowdWatch - database not available");
         a.setHeaderText(null);
         return a.showAndWait().orElse(ButtonType.NO) == ButtonType.YES;
@@ -226,7 +302,8 @@ public class FxApp extends Application {
 
     /** Shows an error dialog. */
     private static void error(String title, String text) {
-        javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR, text, ButtonType.OK);
+        javafx.scene.control.Alert a =
+                new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.ERROR, text, ButtonType.OK);
         a.setTitle(title);
         a.setHeaderText(null);
         a.showAndWait();
@@ -236,7 +313,18 @@ public class FxApp extends Application {
 
     /** Builds the header, navigation, status strip, all views and the toast, and sets the stylesheet. */
     private void buildWindow() {
-        views = new Node[] { overview(), areas(), incidents(), units(), routes(), emergency(), alerts(), reports(), structures(), settings() };
+        views = new Node[] {
+            overview(),
+            areas(),
+            incidents(),
+            units(),
+            routes(),
+            emergency(),
+            alerts(),
+            reports(),
+            structures(),
+            settings()
+        };
         VBox top = new VBox(header(), banners);
         shell.setTop(top);
         shell.setLeft(nav());
@@ -260,14 +348,18 @@ public class FxApp extends Application {
         StackPane.setMargin(toast, new Insets(0, 0, 24, 0));
         toastTimer.setOnFinished(e -> toast.setVisible(false));
         root.getChildren().setAll(shell, drawer, toast);
-        if (!root.getStyleClass().contains("dark")) root.getStyleClass().add("dark");   // the control-room look is dark by default
+        if (!root.getStyleClass().contains("dark"))
+            root.getStyleClass().add("dark"); // the control-room look is dark by default
         Vivid.startPulse();
         scene = new Scene(root, 1360, 860);
         scene.getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
         stage.setScene(scene);
         stage.setTitle("CrowdWatch console");
-        stage.getProperties().put("crowdwatch.monitor", m);   // lets automated tests reach the monitor
-        stage.setOnCloseRequest(e -> { e.consume(); exit(); });
+        stage.getProperties().put("crowdwatch.monitor", m); // lets automated tests reach the monitor
+        stage.setOnCloseRequest(e -> {
+            e.consume();
+            exit();
+        });
         show("overview");
     }
 
@@ -287,12 +379,21 @@ public class FxApp extends Application {
         open.setOnAction(e -> {
             File f = new FileChooser().showOpenDialog(stage);
             if (f == null) return;
-            try { switchVenue(VenueProfile.fromFile(f.toPath())); } catch (Exception ex) { say("Venue file not loaded: " + ex.getMessage()); }
+            try {
+                switchVenue(VenueProfile.fromFile(f.toPath()));
+            } catch (Exception ex) {
+                say("Venue file not loaded: " + ex.getMessage());
+            }
         });
         MenuItem save = new MenuItem("Save now");
         save.setOnAction(e -> save());
         MenuItem reset = new MenuItem("Reset to sample data");
-        reset.setOnAction(e -> { if (confirm("Replace all current data with the venue's sample data?")) { m.loadVenue(m.venue(), true); venueChanged(); } });
+        reset.setOnAction(e -> {
+            if (confirm("Replace all current data with the venue's sample data?")) {
+                m.loadVenue(m.venue(), true);
+                venueChanged();
+            }
+        });
         venueMenu.getItems().addAll(new SeparatorMenuItem(), open, save, reset);
 
         TextField search = new TextField();
@@ -305,7 +406,8 @@ public class FxApp extends Application {
         theme.getStyleClass().add("header-button");
         theme.setOnAction(e -> {
             boolean dark = !root.getStyleClass().contains("dark");
-            if (dark) root.getStyleClass().add("dark"); else root.getStyleClass().remove("dark");
+            if (dark) root.getStyleClass().add("dark");
+            else root.getStyleClass().remove("dark");
             theme.setText(dark ? "Light" : "Dark");
         });
         Button alertsBtn = new Button("Alerts");
@@ -319,7 +421,16 @@ public class FxApp extends Application {
         checkIn.setOnAction(e -> act(asOfficer(() -> m.officerCheckIn(officerField.getText()))));
         Region gap = new Region();
         HBox.setHgrow(gap, javafx.scene.layout.Priority.SOMETIMES);
-        HBox h = new HBox(brand, new Label("|"), venueMenu, gap, search, theme, new HBox(2, alertsBtn, alertBadge), officerField, checkIn);
+        HBox h = new HBox(
+                brand,
+                new Label("|"),
+                venueMenu,
+                gap,
+                search,
+                theme,
+                new HBox(2, alertsBtn, alertBadge),
+                officerField,
+                checkIn);
         h.getStyleClass().add("header");
         return h;
     }
@@ -337,7 +448,9 @@ public class FxApp extends Application {
             b.setOnAction(e -> show(id));
             v.getChildren().add(b);
         }
-        navGroup.selectedToggleProperty().addListener((o, was, now) -> { if (now == null) was.setSelected(true); });
+        navGroup.selectedToggleProperty().addListener((o, was, now) -> {
+            if (now == null) was.setSelected(true);
+        });
         return v;
     }
 
@@ -359,11 +472,12 @@ public class FxApp extends Application {
     /** Switches the centre to a view and selects its menu entry. */
     private void show(String id) {
         view = id;
-        for (int i = 0; i < viewIds.length; i++) if (viewIds[i].equals(id)) {
-            center.getChildren().setAll(views[i]);
-            titleLabel.setText(viewTitles[i]);
-            for (Toggle t : navGroup.getToggles()) if (id.equals(t.getUserData())) t.setSelected(true);
-        }
+        for (int i = 0; i < viewIds.length; i++)
+            if (viewIds[i].equals(id)) {
+                center.getChildren().setAll(views[i]);
+                titleLabel.setText(viewTitles[i]);
+                for (Toggle t : navGroup.getToggles()) if (id.equals(t.getUserData())) t.setSelected(true);
+            }
         if (!"incidents".equals(id) && !"overview".equals(id)) drawer.setVisible(false);
         refresh();
     }
@@ -372,9 +486,11 @@ public class FxApp extends Application {
 
     /** Overview: five key numbers, the venue map, live alerts and the open incidents. */
     private Node overview() {
-        String[] labels = { "People on site", "Areas HIGH or CRITICAL", "Open incidents", "Units available", "Awaiting officer review" };
-        String[] targets = { "areas", "areas", "incidents", "units", "incidents" };
-        String[] icons = { Vivid.I_PEOPLE, Vivid.I_AREA, Vivid.I_WARN, Vivid.I_CHECK, Vivid.I_REVIEW };
+        String[] labels = {
+            "People on site", "Areas HIGH or CRITICAL", "Open incidents", "Units available", "Awaiting officer review"
+        };
+        String[] targets = {"areas", "areas", "incidents", "units", "incidents"};
+        String[] icons = {Vivid.I_PEOPLE, Vivid.I_AREA, Vivid.I_WARN, Vivid.I_CHECK, Vivid.I_REVIEW};
         TilePane kpis = new TilePane(14, 14);
         kpis.setPrefColumns(5);
         kpis.setPrefTileWidth(214);
@@ -398,7 +514,8 @@ public class FxApp extends Application {
             Button card = new Button();
             card.setGraphic(body);
             card.getStyleClass().add("kpi");
-            card.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color(KPI_LEVEL[i])) + " -cw-border -cw-border -cw-border; -fx-border-width: 3 1 1 1;");
+            card.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color(KPI_LEVEL[i]))
+                    + " -cw-border -cw-border -cw-border; -fx-border-width: 3 1 1 1;");
             card.setMaxWidth(Double.MAX_VALUE);
             body.setPrefWidth(180);
             String target = targets[i];
@@ -408,7 +525,7 @@ public class FxApp extends Application {
         Region mgap = new Region();
         HBox.setHgrow(mgap, javafx.scene.layout.Priority.ALWAYS);
         HBox legend = new HBox(10);
-        for (String lv : new String[] { "LOW", "MODERATE", "HIGH", "CRITICAL" }) {
+        for (String lv : new String[] {"LOW", "MODERATE", "HIGH", "CRITICAL"}) {
             Region sw = new Region();
             sw.setStyle("-fx-background-color: " + Vivid.hex(Vivid.color(lv)) + "; -fx-background-radius: 4;");
             sw.setMinSize(12, 12);
@@ -421,7 +538,12 @@ public class FxApp extends Application {
         Label mapTitle = sectionLabel("Live floor plan");
         HBox mapHead = new HBox(mapTitle, mgap, legend);
         mapHead.setAlignment(Pos.CENTER_LEFT);
-        VBox map = new VBox(10, mapHead, sub("Each row is a sector in walking order - colour is the crowd level, a glowing outline means act now"), mapBox);
+        VBox map = new VBox(
+                10,
+                mapHead,
+                sub(
+                        "Each row is a sector in walking order - colour is the crowd level, a glowing outline means act now"),
+                mapBox);
         map.getStyleClass().add("card");
         topChart.setLegendVisible(false);
         topChart.setCreateSymbols(false);
@@ -444,8 +566,16 @@ public class FxApp extends Application {
         HBox row = new HBox(14, map, al);
         incidentColumns(overviewTable);
         overviewTable.setPrefHeight(230);
-        overviewTable.setOnMouseClicked(e -> { IncRow r = overviewTable.getSelectionModel().getSelectedItem(); if (r != null) openIncident(r.num()); });
-        mapCard.getChildren().setAll(sectionLabel("Venue map"), sub("The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."), venueMapBox);
+        overviewTable.setOnMouseClicked(e -> {
+            IncRow r = overviewTable.getSelectionModel().getSelectedItem();
+            if (r != null) openIncident(r.num());
+        });
+        mapCard.getChildren()
+                .setAll(
+                        sectionLabel("Venue map"),
+                        sub(
+                                "The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."),
+                        venueMapBox);
         mapCard.getStyleClass().add("card");
         return new VBox(14, kpis, mapCard, row, row2, card("Open incidents", overviewTable));
     }
@@ -462,7 +592,11 @@ public class FxApp extends Application {
         load.setCellFactory(c -> new TableCell<>() {
             protected void updateItem(AreaRow r, boolean empty) {
                 super.updateItem(r, empty);
-                if (empty || r == null) { setGraphic(null); setText(null); return; }
+                if (empty || r == null) {
+                    setGraphic(null);
+                    setText(null);
+                    return;
+                }
                 ProgressBar pb = new ProgressBar(Math.min(1, r.pct() / 100.0));
                 pb.setPrefWidth(90);
                 Label t = new Label(r.pct() + "%");
@@ -473,7 +607,13 @@ public class FxApp extends Application {
         areaTable.getColumns().add(pillCol("Level", 110, AreaRow::level, AreaRow::level));
         areaTable.getColumns().add(col("Trend", 220, AreaRow::trend));
         areaTable.setPrefHeight(330);
-        areaTable.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> { if (b != null) { chartArea = b.id(); areaPick.setValue(b.id()); refreshChart(); } });
+        areaTable.getSelectionModel().selectedItemProperty().addListener((o, a, b) -> {
+            if (b != null) {
+                chartArea = b.id();
+                areaPick.setValue(b.id());
+                refreshChart();
+            }
+        });
 
         chart.setTitle("People in the chosen area (sampled readings)");
         chart.setLegendVisible(false);
@@ -486,25 +626,48 @@ public class FxApp extends Application {
         TextField count = new TextField();
         count.setPromptText("Count");
         TextField step = new TextField("25");
-        Button set = button("Set count", "btn", e -> act(m.updateOccupancy(areaPick.getValue(), num(count.getText()), Source.STAFF)));
-        Button in = button("+ entered", "btn", e -> act(m.adjustOccupancy(areaPick.getValue(), num(step.getText()), Source.SENSOR)));
-        Button out = button("- left", "btn", e -> act(m.adjustOccupancy(areaPick.getValue(), -num(step.getText()), Source.SENSOR)));
+        Button set = button(
+                "Set count",
+                "btn",
+                e -> act(m.updateOccupancy(areaPick.getValue(), num(count.getText()), Source.STAFF)));
+        Button in = button(
+                "+ entered",
+                "btn",
+                e -> act(m.adjustOccupancy(areaPick.getValue(), num(step.getText()), Source.SENSOR)));
+        Button out = button(
+                "- left", "btn", e -> act(m.adjustOccupancy(areaPick.getValue(), -num(step.getText()), Source.SENSOR)));
         ComboBox<CrowdLevel> lvl = new ComboBox<>(FXCollections.observableArrayList(CrowdLevel.values()));
         lvl.setValue(CrowdLevel.MODERATE);
-        Button rec = button("Record observed level", "btn", e -> act(m.recordLevel(areaPick.getValue(), lvl.getValue(), Source.STAFF)));
+        Button rec = button(
+                "Record observed level",
+                "btn",
+                e -> act(m.recordLevel(areaPick.getValue(), lvl.getValue(), Source.STAFF)));
         Button simB = button("Start simulated sensors", "btn", null);
         simB.setOnAction(e -> {
-            if (sim.running()) { sim.stop(); simB.setText("Start simulated sensors"); say("Simulated sensors stopped."); }
-            else { sim.start(m); simB.setText("Stop simulated sensors"); say("Simulated sensors running (every 1.5 s)."); }
+            if (sim.running()) {
+                sim.stop();
+                simB.setText("Start simulated sensors");
+                say("Simulated sensors stopped.");
+            } else {
+                sim.start(m);
+                simB.setText("Stop simulated sensors");
+                say("Simulated sensors running (every 1.5 s).");
+            }
         });
         Button csv = button("Import counts from CSV...", "btn", e -> {
             File f = new FileChooser().showOpenDialog(stage);
             if (f == null) return;
             CsvFeed feed = new CsvFeed(f.toPath());
             feed.start(m);
-            act(feed.log().isEmpty() ? Result.ok(feed.applied() + " readings imported.") : Result.fail(feed.applied() + " imported; problems: " + feed.log()));
+            act(
+                    feed.log().isEmpty()
+                            ? Result.ok(feed.applied() + " readings imported.")
+                            : Result.fail(feed.applied() + " imported; problems: " + feed.log()));
         });
-        areaPick.setOnAction(e -> { chartArea = areaPick.getValue(); refreshChart(); });
+        areaPick.setOnAction(e -> {
+            chartArea = areaPick.getValue();
+            refreshChart();
+        });
         GridPane form = grid();
         form.addRow(0, new Label("Area"), areaPick);
         form.addRow(1, new Label("People count"), new HBox(6, count, set));
@@ -513,15 +676,20 @@ public class FxApp extends Application {
         form.addRow(4, new Label("Sensor feeds"), new HBox(6, simB, csv));
         VBox chartCard = card("Live chart", chart);
         HBox.setHgrow(chartCard, javafx.scene.layout.Priority.ALWAYS);
-        return new VBox(14, card("All areas (busiest first)", areaTable), new HBox(14, chartCard, card("Update counts", form)));
+        return new VBox(
+                14, card("All areas (busiest first)", areaTable), new HBox(14, chartCard, card("Update counts", form)));
     }
 
     /** Incidents: table of open and recent incidents; selecting one opens the details panel. */
     private Node incidents() {
         incidentColumns(incTable);
         incTable.setPrefHeight(520);
-        incTable.setOnMouseClicked(e -> { IncRow r = incTable.getSelectionModel().getSelectedItem(); if (r != null) openIncident(r.num()); });
-        Label hint = new Label("Select an incident to open its details panel. Automatic dispatches show AUTO until an officer reviews them.");
+        incTable.setOnMouseClicked(e -> {
+            IncRow r = incTable.getSelectionModel().getSelectedItem();
+            if (r != null) openIncident(r.num());
+        });
+        Label hint = new Label(
+                "Select an incident to open its details panel. Automatic dispatches show AUTO until an officer reviews them.");
         hint.getStyleClass().add("sub");
         return new VBox(10, hint, incTable);
     }
@@ -530,7 +698,10 @@ public class FxApp extends Application {
     private Node units() {
         CheckBox approved = new CheckBox("Supervisor approved (restricted areas)");
         approved.setMinWidth(Region.USE_PREF_SIZE);
-        Button move = button("Move", "btn", e -> act(m.moveUnit(selectedUnit, moveTo.getValue(), approved.isSelected() ? approver() : null)));
+        Button move = button(
+                "Move",
+                "btn",
+                e -> act(m.moveUnit(selectedUnit, moveTo.getValue(), approved.isSelected() ? approver() : null)));
         Button avail = button("Set AVAILABLE", "btn", e -> act(m.setUnitStatus(selectedUnit, UnitStatus.AVAILABLE)));
         Button off = button("Set OFF DUTY", "btn", e -> act(m.setUnitStatus(selectedUnit, UnitStatus.OFF_DUTY)));
         Button add = button("Add unit...", "btn", e -> addUnitDialog());
@@ -564,10 +735,19 @@ public class FxApp extends Application {
             CrowdMonitor.Route plain = m.route(routeFrom.getValue(), routeTo.getValue(), false);
             CrowdMonitor.Route smart = m.route(routeFrom.getValue(), routeTo.getValue(), true);
             StringBuilder sb = new StringBuilder();
-            sb.append("Shortest walk:      ").append(plain.found() ? plain.path + "  (" + plain.walk + " min)" : "no route").append("\n\n");
-            sb.append("Crowd-aware route:  ").append(smart.found() ? smart.path + "  (" + smart.walk + " min, weighted cost " + smart.cost + ")" : "no route").append("\n\n");
-            sb.append("Crowd-aware cost = walk minutes x factor of the area entered (LOW 1, MODERATE 2, HIGH 4, CRITICAL 10).\n");
-            sb.append("Restricted areas and an evacuation zone are never passed through.\n\nDijkstra visit order (min-heap):\n");
+            sb.append("Shortest walk:      ")
+                    .append(plain.found() ? plain.path + "  (" + plain.walk + " min)" : "no route")
+                    .append("\n\n");
+            sb.append("Crowd-aware route:  ")
+                    .append(
+                            smart.found()
+                                    ? smart.path + "  (" + smart.walk + " min, weighted cost " + smart.cost + ")"
+                                    : "no route")
+                    .append("\n\n");
+            sb.append(
+                    "Crowd-aware cost = walk minutes x factor of the area entered (LOW 1, MODERATE 2, HIGH 4, CRITICAL 10).\n");
+            sb.append(
+                    "Restricted areas and an evacuation zone are never passed through.\n\nDijkstra visit order (min-heap):\n");
             for (String s : smart.visitOrder) sb.append("  ").append(s).append('\n');
             routeOut.setText(sb.toString());
         });
@@ -582,7 +762,8 @@ public class FxApp extends Application {
         sosText.setPromptText("What is happening (e.g. fight, one person injured)");
         Button sos = button("Send SOS", "btn-danger", e -> sosDialog(sosText.getText()));
         sos.setMaxWidth(Double.MAX_VALUE);
-        Label sosHelp = new Label("Sends the nearest available unit, alerts every unit within 5 minutes as backup, and takes a unit from a low-priority task if none is free.");
+        Label sosHelp = new Label(
+                "Sends the nearest available unit, alerts every unit within 5 minutes as backup, and takes a unit from a low-priority task if none is free.");
         sosHelp.setWrapText(true);
         sosHelp.getStyleClass().add("sub");
         GridPane sf = grid();
@@ -592,20 +773,33 @@ public class FxApp extends Application {
         sosCard.setPrefWidth(380);
         sosCard.setMinWidth(320);
 
-        Label evHelp = new Label("Each public area is sent to the nearest exit outside the zone, avoiding crowded areas. Units in the zone are told where to guide people; every other unit is told to keep the exits clear.");
+        Label evHelp = new Label(
+                "Each public area is sent to the nearest exit outside the zone, avoiding crowded areas. Units in the zone are told where to guide people; every other unit is told to keep the exits clear.");
         evHelp.setWrapText(true);
         evHelp.getStyleClass().add("sub");
         Button start = button("Evacuate zone", "btn-danger", e -> {
-            if (confirm("Evacuate " + zonePick.getValue() + "? Every unit will be told.")) act(asOfficer(() -> m.evacuate(zonePick.getValue(), officerField.getText())));
+            if (confirm("Evacuate " + zonePick.getValue() + "? Every unit will be told."))
+                act(asOfficer(() -> m.evacuate(zonePick.getValue(), officerField.getText())));
         });
-        Button end = button("End evacuation", "btn", e -> act(asOfficer(() -> m.endEvacuation(officerField.getText()))));
+        Button end =
+                button("End evacuation", "btn", e -> act(asOfficer(() -> m.endEvacuation(officerField.getText()))));
         TextField bc = new TextField();
         bc.setPromptText("Message to every unit on duty");
         HBox.setHgrow(bc, javafx.scene.layout.Priority.ALWAYS);
-        Button send = button("Send to all units", "btn-primary", e -> act(asOfficer(() -> m.broadcast(bc.getText(), officerField.getText()))));
+        Button send = button(
+                "Send to all units",
+                "btn-primary",
+                e -> act(asOfficer(() -> m.broadcast(bc.getText(), officerField.getText()))));
         Button preview = button("Preview on map", "btn", e -> refresh());
-        VBox evCard = card("Evacuation", evHelp, new HBox(8, new Label("Zone"), zonePick, start, end, preview), evacState, evacMapBox, planBox,
-            sectionLabel("Message to all units"), new HBox(8, bc, send));
+        VBox evCard = card(
+                "Evacuation",
+                evHelp,
+                new HBox(8, new Label("Zone"), zonePick, start, end, preview),
+                evacState,
+                evacMapBox,
+                planBox,
+                sectionLabel("Message to all units"),
+                new HBox(8, bc, send));
         HBox.setHgrow(evCard, javafx.scene.layout.Priority.ALWAYS);
 
         // lost persons
@@ -615,36 +809,73 @@ public class FxApp extends Application {
         lostDesc.setWrapText(true);
         ComboBox<String> lostArea = new ComboBox<>();
         lostArea.setPromptText("Last seen at");
-        lostArea.setOnShowing(e -> { try (var lockHeld = m.write()) { lostArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
+        lostArea.setOnShowing(e -> {
+            try (var lockHeld = m.write()) {
+                lostArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0]));
+            }
+        });
         TextField lostContact = new TextField();
         lostContact.setPromptText("Reporter contact");
         Button lookout = button("Send lookout", "btn-primary", e -> {
             String code = null;
-            try (var lockHeld = m.write()) { for (Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { code = c.code; break; } }
-            if (code == null) { say("This venue has no lost-person category."); return; }
+            try (var lockHeld = m.write()) {
+                for (Category c : m.categoryTree().inOrder())
+                    if ("lost-person".equalsIgnoreCase(c.skill)) {
+                        code = c.code;
+                        break;
+                    }
+            }
+            if (code == null) {
+                say("This venue has no lost-person category.");
+                return;
+            }
             act(m.reportIncident(code, lostArea.getValue(), lostDesc.getText(), lostContact.getText(), null));
             if (!lostDesc.getText().isBlank()) lostDesc.clear();
         });
         Button foundSomeone = button("Found someone alone...", "btn", e -> {
             String area = lostArea.getValue();
-            if (area == null || lostDesc.getText().isBlank()) { say("Choose where and describe the person found (use the fields above)."); return; }
+            if (area == null || lostDesc.getText().isBlank()) {
+                say("Choose where and describe the person found (use the fields above).");
+                return;
+            }
             act(m.foundPerson(area, lostDesc.getText(), lostContact.getText(), officerField.getText()));
         });
-        VBox lostCard = card("Lost persons", sub("A lookout goes to every unit; units at exits check people leaving; the search widens with time; escalation at 15 and 30 min."),
-            new HBox(8, lostArea, lostContact), lostDesc, new HBox(8, lookout, foundSomeone), lostBox);
+        VBox lostCard = card(
+                "Lost persons",
+                sub(
+                        "A lookout goes to every unit; units at exits check people leaving; the search widens with time; escalation at 15 and 30 min."),
+                new HBox(8, lostArea, lostContact),
+                lostDesc,
+                new HBox(8, lookout, foundSomeone),
+                lostBox);
         HBox.setHgrow(lostCard, javafx.scene.layout.Priority.ALWAYS);
 
         // public screens and PA, alarm input
         TextField own = new TextField();
         own.setPromptText("Your own message for screens and the PA");
         HBox.setHgrow(own, javafx.scene.layout.Priority.ALWAYS);
-        Button ownSend = button("Send", "btn-primary", e -> { act(asOfficer(() -> m.announce(own.getText(), officerField.getText()))); own.clear(); });
+        Button ownSend = button("Send", "btn-primary", e -> {
+            act(asOfficer(() -> m.announce(own.getText(), officerField.getText())));
+            own.clear();
+        });
         ComboBox<String> alarmArea = new ComboBox<>();
         alarmArea.setPromptText("Alarm at");
-        alarmArea.setOnShowing(e -> { try (var lockHeld = m.write()) { alarmArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0])); } });
-        Button alarm = button("Fire alarm", "btn-danger", e -> { if (alarmArea.getValue() != null && confirm("Raise a fire alarm at " + alarmArea.getValue() + "?")) act(m.alarm(alarmArea.getValue(), "Fire alarm")); });
-        VBox signsCard = card("Public screens and PA", sub("Drafted by the system; nothing reaches the public until an officer approves it."), signsBox, new HBox(8, own, ownSend),
-            sectionLabel("Alarm input"), new HBox(8, alarmArea, alarm));
+        alarmArea.setOnShowing(e -> {
+            try (var lockHeld = m.write()) {
+                alarmArea.getItems().setAll(m.areaTree().keysInOrder().toArray(new String[0]));
+            }
+        });
+        Button alarm = button("Fire alarm", "btn-danger", e -> {
+            if (alarmArea.getValue() != null && confirm("Raise a fire alarm at " + alarmArea.getValue() + "?"))
+                act(m.alarm(alarmArea.getValue(), "Fire alarm"));
+        });
+        VBox signsCard = card(
+                "Public screens and PA",
+                sub("Drafted by the system; nothing reaches the public until an officer approves it."),
+                signsBox,
+                new HBox(8, own, ownSend),
+                sectionLabel("Alarm input"),
+                new HBox(8, alarmArea, alarm));
         signsCard.setPrefWidth(460);
         signsCard.setMinWidth(380);
         return new VBox(14, proposalBox, new HBox(14, sosCard, evCard), new HBox(14, lostCard, signsCard));
@@ -652,11 +883,16 @@ public class FxApp extends Application {
 
     /** Alerts: filter chips and the full alert list. */
     private Node alerts() {
-        for (String f : new String[] { "ALL", "CROWD", "TREND", "AUTO_DISPATCH", "SUPERVISION", "NO_ACK", "SOS", "EVACUATION", "SYSTEM" }) {
+        for (String f : new String[] {
+            "ALL", "CROWD", "TREND", "AUTO_DISPATCH", "SUPERVISION", "NO_ACK", "SOS", "EVACUATION", "SYSTEM"
+        }) {
             Button b = new Button(f.equals("ALL") ? "All" : f);
             b.getStyleClass().addAll("chip", "chip-neutral");
             b.setUserData(f);
-            b.setOnAction(e -> { alertFilter = f; refresh(); });
+            b.setOnAction(e -> {
+                alertFilter = f;
+                refresh();
+            });
             alertFilters.getChildren().add(b);
         }
         ScrollPane sp = new ScrollPane(alertList);
@@ -670,36 +906,82 @@ public class FxApp extends Application {
         reportOut.setEditable(false);
         reportOut.getStyleClass().add("mono");
         reportOut.setPrefRowCount(24);
-        Button a = button("Open incidents by priority", "btn", e -> report("OPEN INCIDENTS - priority, then longest waiting first", () -> {
-            StringBuilder sb = new StringBuilder();
-            for (Incident i : m.openIncidentsByPriority())
-                sb.append(String.format("%-6s %-9s %-34s %-12s %-9s %-6s %4d min%n", i, i.priority, i.category.label, i.area.id, i.status, i.unitId == null ? "-" : i.unitId, i.minutesOpen(m.now())));
-            return sb.toString();
-        }));
-        Button b = button("Areas by crowd load", "btn", e -> report("AREAS - highest level and occupancy first", () -> {
-            StringBuilder sb = new StringBuilder();
-            for (Area x : m.areasByLoad()) sb.append(String.format("%-12s %-34s %-9s %6d / %-6d %4d%%%n", x.id, x.name, x.level, x.occupancy, x.capacity, x.percent()));
-            return sb.toString();
-        }));
-        Button c = button("Units", "btn", e -> report("UNITS - status, sector, ID", () -> {
-            StringBuilder sb = new StringBuilder();
-            for (Unit u : m.unitsSorted()) sb.append(String.format("%-6s %-24s %-12s %-12s %s%n", u.id, u.name, u.status, u.area.id, u.skillList()));
-            return sb.toString();
-        }));
-        Button d = button("Incident log", "btn", e -> report("INCIDENT LOG - by time reported (last 24 hours; older ones are archived)", () -> {
-            StringBuilder sb = new StringBuilder();
-            for (Incident i : m.incidentsByTime()) sb.append(String.format("%-6s %s  %-34s %-12s %-9s %s%n", i, i.reported.format(HistoryEntry.FORMAT), i.category.label, i.area.id, i.status, i.details));
-            return sb.toString();
-        }));
+        Button a = button(
+                "Open incidents by priority",
+                "btn",
+                e -> report("OPEN INCIDENTS - priority, then longest waiting first", () -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Incident i : m.openIncidentsByPriority())
+                        sb.append(String.format(
+                                "%-6s %-9s %-34s %-12s %-9s %-6s %4d min%n",
+                                i,
+                                i.priority,
+                                i.category.label,
+                                i.area.id,
+                                i.status,
+                                i.unitId == null ? "-" : i.unitId,
+                                i.minutesOpen(m.now())));
+                    return sb.toString();
+                }));
+        Button b = button(
+                "Areas by crowd load",
+                "btn",
+                e -> report("AREAS - highest level and occupancy first", () -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Area x : m.areasByLoad())
+                        sb.append(String.format(
+                                "%-12s %-34s %-9s %6d / %-6d %4d%%%n",
+                                x.id, x.name, x.level, x.occupancy, x.capacity, x.percent()));
+                    return sb.toString();
+                }));
+        Button c = button(
+                "Units",
+                "btn",
+                e -> report("UNITS - status, sector, ID", () -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Unit u : m.unitsSorted())
+                        sb.append(String.format(
+                                "%-6s %-24s %-12s %-12s %s%n", u.id, u.name, u.status, u.area.id, u.skillList()));
+                    return sb.toString();
+                }));
+        Button d = button(
+                "Incident log",
+                "btn",
+                e -> report("INCIDENT LOG - by time reported (last 24 hours; older ones are archived)", () -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Incident i : m.incidentsByTime())
+                        sb.append(String.format(
+                                "%-6s %s  %-34s %-12s %-9s %s%n",
+                                i,
+                                i.reported.format(HistoryEntry.FORMAT),
+                                i.category.label,
+                                i.area.id,
+                                i.status,
+                                i.details));
+                    return sb.toString();
+                }));
         Button x = button("Export to text file...", "btn-primary", e -> {
             FileChooser fc = new FileChooser();
             fc.setInitialFileName(m.venue().code + "-report.txt");
             File f = fc.showSaveDialog(stage);
             if (f == null) return;
-            try { Files.writeString(f.toPath(), reportOut.getText()); say("Report saved to " + f); } catch (Exception ex) { say("Not saved: " + ex.getMessage()); }
+            try {
+                Files.writeString(f.toPath(), reportOut.getText());
+                say("Report saved to " + f);
+            } catch (Exception ex) {
+                say("Not saved: " + ex.getMessage());
+            }
         });
-        Button h = button("Handover report", "btn", e -> { try (var lockHeld = m.write()) { reportOut.setText(m.handoverReport()); } });
-        Button rc = button("Reset count check", "btn", e -> { if (confirm("Reset the count check? Only after a full recount: the total now becomes the new starting point.")) act(asOfficer(() -> m.resetCountCheck(officerField.getText()))); });
+        Button h = button("Handover report", "btn", e -> {
+            try (var lockHeld = m.write()) {
+                reportOut.setText(m.handoverReport());
+            }
+        });
+        Button rc = button("Reset count check", "btn", e -> {
+            if (confirm(
+                    "Reset the count check? Only after a full recount: the total now becomes the new starting point."))
+                act(asOfficer(() -> m.resetCountCheck(officerField.getText())));
+        });
         return card("Reports (sorted with merge sort)", new FlowPane(8, 8, a, b, c, d, h, rc, x), reportOut);
     }
 
@@ -708,45 +990,95 @@ public class FxApp extends Application {
         dsOut.setEditable(false);
         dsOut.getStyleClass().add("mono");
         dsOut.setPrefRowCount(26);
-        Button avl = button("AVL trees", "btn", e -> ds(() -> "Unit AVL tree (size " + m.unitTree().size() + ", height " + m.unitTree().height() + ", rotations " + m.unitTree().rotations() + ")\n" + m.unitTree().shape()
-            + "\nArea AVL tree (size " + m.areaTree().size() + ", height " + m.areaTree().height() + ")\n" + m.areaTree().shape()
-            + "\nIncident AVL tree (size " + m.incidentTree().size() + ", height " + m.incidentTree().height() + ", rotations " + m.incidentTree().rotations() + ")\n" + m.incidentTree().shape()));
-        Button cache = button("Distance cache and trends", "btn", e -> ds(() -> {
-            StringBuilder sb = new StringBuilder("Distance cache (AVL tree of Dijkstra results): hits " + m.cacheHits() + ", misses " + m.cacheMisses() + "\n\n");
-            sb.append("Sampled readings per area (circular buffer, 60 slots, about one per 10 s)\n");
-            for (Area a : m.areaTree().inOrder()) sb.append(String.format("  %-12s rate %5d/min  critical in %-7s %s%n", a.id, Math.round(m.ratePerMinute(a)), eta(m.minutesToCritical(a)), a.readings));
-            return sb.toString();
-        }));
-        Button queues = button("Queues", "btn", e -> ds(() -> {
-            StringBuilder sb = new StringBuilder();
-            for (Priority p : Priority.values()) sb.append(String.format("%-9s %s%n", p, m.queue(p)));
-            return sb + "\nDispatch serves CRITICAL first; inside each level, first in first out.";
-        }));
-        Button graph = button("Area graph", "btn", e -> ds(() -> "Adjacency lists (walk minutes)\n" + m.map().adjacencyText()));
-        Button heap = button("Min-heap demo", "btn", e -> ds(() -> {
-            MinHeap<Area> h = new MinHeap<>((a, b) -> Integer.compare(b.percent(), a.percent()));
-            StringBuilder sb = new StringBuilder("Insert every area into a heap ordered by occupancy % (largest on top):\n");
-            for (Area a : m.areaTree().inOrder()) { h.insert(a); sb.append("  insert ").append(a.id).append(" -> ").append(h).append('\n'); }
-            sb.append("\nPoll order:\n");
-            while (!h.isEmpty()) { Area a = h.poll(); sb.append("  ").append(a.id).append(' ').append(a.percent()).append("%\n"); }
-            return sb.toString();
-        }));
-        Button merge = button("Merge-sort trace", "btn", e -> ds(() -> {
-            Area[] a = m.areaTree().inOrder().toArray(new Area[0]);
-            LinkedList<String> trace = new LinkedList<>();
-            MergeSort.sort(a, (x, y) -> Integer.compare(y.percent(), x.percent()), trace);
-            StringBuilder sb = new StringBuilder("Sorting areas by occupancy % (descending):\n");
-            for (String s : trace) sb.append(s).append('\n');
-            return sb.toString();
-        }));
-        return card("Data structures at work (live data)", new FlowPane(8, 8, avl, cache, queues, graph, heap, merge), dsOut);
+        Button avl = button(
+                "AVL trees",
+                "btn",
+                e -> ds(() -> "Unit AVL tree (size " + m.unitTree().size() + ", height "
+                        + m.unitTree().height() + ", rotations " + m.unitTree().rotations() + ")\n"
+                        + m.unitTree().shape()
+                        + "\nArea AVL tree (size " + m.areaTree().size() + ", height "
+                        + m.areaTree().height() + ")\n" + m.areaTree().shape()
+                        + "\nIncident AVL tree (size " + m.incidentTree().size() + ", height "
+                        + m.incidentTree().height() + ", rotations "
+                        + m.incidentTree().rotations() + ")\n"
+                        + m.incidentTree().shape()));
+        Button cache = button(
+                "Distance cache and trends",
+                "btn",
+                e -> ds(() -> {
+                    StringBuilder sb = new StringBuilder("Distance cache (AVL tree of Dijkstra results): hits "
+                            + m.cacheHits() + ", misses " + m.cacheMisses() + "\n\n");
+                    sb.append("Sampled readings per area (circular buffer, 60 slots, about one per 10 s)\n");
+                    for (Area a : m.areaTree().inOrder())
+                        sb.append(String.format(
+                                "  %-12s rate %5d/min  critical in %-7s %s%n",
+                                a.id, Math.round(m.ratePerMinute(a)), eta(m.minutesToCritical(a)), a.readings));
+                    return sb.toString();
+                }));
+        Button queues = button(
+                "Queues",
+                "btn",
+                e -> ds(() -> {
+                    StringBuilder sb = new StringBuilder();
+                    for (Priority p : Priority.values()) sb.append(String.format("%-9s %s%n", p, m.queue(p)));
+                    return sb + "\nDispatch serves CRITICAL first; inside each level, first in first out.";
+                }));
+        Button graph = button(
+                "Area graph",
+                "btn",
+                e -> ds(() -> "Adjacency lists (walk minutes)\n" + m.map().adjacencyText()));
+        Button heap = button(
+                "Min-heap demo",
+                "btn",
+                e -> ds(() -> {
+                    MinHeap<Area> h = new MinHeap<>((a, b) -> Integer.compare(b.percent(), a.percent()));
+                    StringBuilder sb = new StringBuilder(
+                            "Insert every area into a heap ordered by occupancy % (largest on top):\n");
+                    for (Area a : m.areaTree().inOrder()) {
+                        h.insert(a);
+                        sb.append("  insert ")
+                                .append(a.id)
+                                .append(" -> ")
+                                .append(h)
+                                .append('\n');
+                    }
+                    sb.append("\nPoll order:\n");
+                    while (!h.isEmpty()) {
+                        Area a = h.poll();
+                        sb.append("  ")
+                                .append(a.id)
+                                .append(' ')
+                                .append(a.percent())
+                                .append("%\n");
+                    }
+                    return sb.toString();
+                }));
+        Button merge = button(
+                "Merge-sort trace",
+                "btn",
+                e -> ds(() -> {
+                    Area[] a = m.areaTree().inOrder().toArray(new Area[0]);
+                    LinkedList<String> trace = new LinkedList<>();
+                    MergeSort.sort(a, (x, y) -> Integer.compare(y.percent(), x.percent()), trace);
+                    StringBuilder sb = new StringBuilder("Sorting areas by occupancy % (descending):\n");
+                    for (String s : trace) sb.append(s).append('\n');
+                    return sb.toString();
+                }));
+        return card(
+                "Data structures at work (live data)",
+                new FlowPane(8, 8, avl, cache, queues, graph, heap, merge),
+                dsOut);
     }
 
     /** Venue and server: settings of the venue, automation switch, network server control, save. */
     private Node settings() {
         automationBox.setOnAction(e -> {
             Result in = asOfficer(() -> m.officerCheckIn(officerField.getText()));
-            if (!in.ok) { automationBox.setSelected(m.automation()); act(in); return; }
+            if (!in.ok) {
+                automationBox.setSelected(m.automation());
+                act(in);
+                return;
+            }
             m.setAutomation(automationBox.isSelected());
             act(Result.ok("Automatic dispatch " + (automationBox.isSelected() ? "ON" : "OFF") + "."));
         });
@@ -763,19 +1095,32 @@ public class FxApp extends Application {
             try {
                 if (api != null) api.stop();
                 boolean logins = accounts != null && accounts.hasUsers();
-                if (ctl.getText().isBlank() && !logins && !confirm("No users and no control key: anyone on the network can read and change everything. Start anyway (demonstration only)?")) return;
-                api = new crowdwatch.net.ApiServer(m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
+                if (ctl.getText().isBlank()
+                        && !logins
+                        && !confirm(
+                                "No users and no control key: anyone on the network can read and change everything. Start anyway (demonstration only)?"))
+                    return;
+                api = new crowdwatch.net.ApiServer(
+                        m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
                 api.setAccounts(accounts);
                 api.setDatabase(db);
                 api.setDataFolder(java.nio.file.Path.of("crowdwatch-data"));
                 int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
                 String sc = https.isSelected() ? "https" : "http";
-                serverState.setText("Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts " + sc + "://<this-computer>:" + p + "/scout"
-                    + (logins ? "  - personal logins on" : ""));
+                serverState.setText(
+                        "Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts "
+                                + sc + "://<this-computer>:" + p + "/scout" + (logins ? "  - personal logins on" : ""));
                 say("Server started on port " + p + ".");
-            } catch (Exception ex) { say("Server not started: " + ex.getMessage()); }
+            } catch (Exception ex) {
+                say("Server not started: " + ex.getMessage());
+            }
         });
-        Button stop = button("Stop server", "btn", e -> { if (api != null) api.stop(); api = null; serverState.setText("Server not started"); say("Server stopped."); });
+        Button stop = button("Stop server", "btn", e -> {
+            if (api != null) api.stop();
+            api = null;
+            serverState.setText("Server not started");
+            say("Server stopped.");
+        });
         Button save = button("Save now", "btn", e -> save());
         serverState.getStyleClass().add("sub");
         GridPane g = grid();
@@ -786,25 +1131,39 @@ public class FxApp extends Application {
         Button users = button("Users and roles...", "btn", e -> usersDialog());
         Button devices = button("Scout device codes...", "btn", e -> deviceDialog());
         Button audit = button("Audit log...", "btn", e -> auditDialog());
-        Label accNote = new Label("Personal logins: each person signs in with a name and password and gets a role (OPERATOR, OFFICER or ADMIN). "
-            + "Each scout phone can get its own code that only works for its unit. Every change, here or on the network, is written to the audit log.");
+        Label accNote = new Label(
+                "Personal logins: each person signs in with a name and password and gets a role (OPERATOR, OFFICER or ADMIN). "
+                        + "Each scout phone can get its own code that only works for its unit. Every change, here or on the network, is written to the audit log.");
         accNote.setWrapText(true);
         accNote.getStyleClass().add("sub");
-        return new VBox(14, card("Venue settings", settingsText, automationBox, save), card("Network server for other terminals and scout devices", g, serverState),
-            card("Users, scout devices and audit log", accNote, new HBox(6, users, devices, audit)));
+        return new VBox(
+                14,
+                card("Venue settings", settingsText, automationBox, save),
+                card("Network server for other terminals and scout devices", g, serverState),
+                card("Users, scout devices and audit log", accNote, new HBox(6, users, devices, audit)));
     }
 
     /** Users and roles: lists the users and adds or changes one. */
     private void usersDialog() {
         if (!allowed(crowdwatch.net.Accounts.Role.ADMIN)) return;
-        if (accounts == null) { say("The accounts file cannot be read: " + App.ACCOUNTS_FILE.toAbsolutePath()); return; }
+        if (accounts == null) {
+            say("The accounts file cannot be read: " + App.ACCOUNTS_FILE.toAbsolutePath());
+            return;
+        }
         StringBuilder list = new StringBuilder();
-        for (crowdwatch.net.Accounts.User u : accounts.users()) list.append(u.name).append("  ").append(u.role).append(u.active ? "" : "  (switched off)").append('\n');
-        TextArea current = new TextArea(list.length() == 0 ? "No users yet: the first one should be an ADMIN." : list.toString());
+        for (crowdwatch.net.Accounts.User u : accounts.users())
+            list.append(u.name)
+                    .append("  ")
+                    .append(u.role)
+                    .append(u.active ? "" : "  (switched off)")
+                    .append('\n');
+        TextArea current =
+                new TextArea(list.length() == 0 ? "No users yet: the first one should be an ADMIN." : list.toString());
         current.setEditable(false);
         current.setPrefRowCount(6);
         TextField name = new TextField();
-        ComboBox<crowdwatch.net.Accounts.Role> role = new ComboBox<>(FXCollections.observableArrayList(crowdwatch.net.Accounts.Role.values()));
+        ComboBox<crowdwatch.net.Accounts.Role> role =
+                new ComboBox<>(FXCollections.observableArrayList(crowdwatch.net.Accounts.Role.values()));
         role.setValue(crowdwatch.net.Accounts.Role.OPERATOR);
         PasswordField pw = new PasswordField(), pw2 = new PasswordField();
         pw.setPromptText("empty keeps the current password");
@@ -817,29 +1176,55 @@ public class FxApp extends Application {
         g.addRow(3, new Label("Again"), pw2);
         g.addRow(4, new Label(""), active);
         if (!dialog("Users and roles", new VBox(10, current, g))) return;
-        if (!pw.getText().equals(pw2.getText())) { act(Result.fail("The two passwords differ - nothing changed.")); return; }
-        String done = accounts.setUser(name.getText(), role.getValue(), pw.getText().isEmpty() ? null : pw.getText());
+        if (!pw.getText().equals(pw2.getText())) {
+            act(Result.fail("The two passwords differ - nothing changed."));
+            return;
+        }
+        String done =
+                accounts.setUser(name.getText(), role.getValue(), pw.getText().isEmpty() ? null : pw.getText());
         if (done == null) done = accounts.setActive(name.getText(), active.isSelected());
-        act(done == null ? Result.ok("User " + name.getText().trim() + " saved as " + role.getValue() + (active.isSelected() ? "." : " (switched off).")) : Result.fail(done));
+        act(
+                done == null
+                        ? Result.ok("User " + name.getText().trim() + " saved as " + role.getValue()
+                                + (active.isSelected() ? "." : " (switched off)."))
+                        : Result.fail(done));
     }
 
     /** Scout device codes: issues or cancels the code of one unit's phone. */
     private void deviceDialog() {
         if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
-        if (accounts == null) { say("The accounts file cannot be read."); return; }
+        if (accounts == null) {
+            say("The accounts file cannot be read.");
+            return;
+        }
         ComboBox<String> unit = new ComboBox<>();
-        try (var lockHeld = m.write()) { unit.getItems().setAll(m.unitTree().keysInOrder().toArray(new String[0])); }
+        try (var lockHeld = m.write()) {
+            unit.getItems().setAll(m.unitTree().keysInOrder().toArray(new String[0]));
+        }
         if (!unit.getItems().isEmpty()) unit.setValue(unit.getItems().get(0));
         CheckBox cancel = new CheckBox("Cancel the unit's code instead of issuing a new one");
-        if (!dialog("Scout device codes", new VBox(10, new Label("Unit"), unit, cancel)) || unit.getValue() == null) return;
+        if (!dialog("Scout device codes", new VBox(10, new Label("Unit"), unit, cancel)) || unit.getValue() == null)
+            return;
         String u = unit.getValue();
-        if (cancel.isSelected()) { act(accounts.revokeDevice(u) ? Result.ok("Device code of " + u + " cancelled.") : Result.fail(u + " has no device code.")); return; }
+        if (cancel.isSelected()) {
+            act(
+                    accounts.revokeDevice(u)
+                            ? Result.ok("Device code of " + u + " cancelled.")
+                            : Result.fail(u + " has no device code."));
+            return;
+        }
         String code = accounts.issueDevice(u);
         act(Result.ok("New device code issued for " + u + "."));
         TextField shown = new TextField(code);
         shown.setEditable(false);
         shown.setStyle("-fx-font-size: 22px; -fx-font-family: monospace;");
-        dialog("Device code for " + u, new VBox(10, new Label("Type this code on the scout phone of " + u + ". It replaces the unit's earlier code."), shown));
+        dialog(
+                "Device code for " + u,
+                new VBox(
+                        10,
+                        new Label(
+                                "Type this code on the scout phone of " + u + ". It replaces the unit's earlier code."),
+                        shown));
     }
 
     /** Audit log: the newest entries from the venue's database (or from memory). */
@@ -847,14 +1232,19 @@ public class FxApp extends Application {
         if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
         String[] lines = null;
         Database d = db;
-        if (d != null) try { lines = d.readAudit(300); } catch (Exception ignored) { }
+        if (d != null)
+            try {
+                lines = d.readAudit(300);
+            } catch (Exception ignored) {
+            }
         if (lines == null && accounts != null) {
             crowdwatch.net.Accounts.Entry[] e = accounts.recentAudit(300);
             lines = new String[e.length];
             for (int k = 0; k < e.length; k++) lines[k] = e[k].toString();
         }
         String check = accounts == null ? "" : accounts.checkAudit() + "\n\n";
-        TextArea t = new TextArea(check + (lines == null || lines.length == 0 ? "No entries yet." : String.join("\n", lines)));
+        TextArea t = new TextArea(
+                check + (lines == null || lines.length == 0 ? "No entries yet." : String.join("\n", lines)));
         t.setEditable(false);
         t.setPrefSize(900, 500);
         t.setStyle("-fx-font-family: monospace;");
@@ -867,7 +1257,8 @@ public class FxApp extends Application {
         d.setTitle(title);
         d.getDialogPane().setContent(content);
         d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-        if (stage != null && stage.getScene() != null) d.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
+        if (stage != null && stage.getScene() != null)
+            d.getDialogPane().getStylesheets().setAll(stage.getScene().getStylesheets());
         return d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
     }
 
@@ -886,9 +1277,15 @@ public class FxApp extends Application {
         drawer.getChildren().clear();
         try (var lockHeld = m.write()) {
             Incident i = m.findIncident(selected);
-            Button close = button("Close", "btn", e -> { drawer.setVisible(false); selected = null; });
+            Button close = button("Close", "btn", e -> {
+                drawer.setVisible(false);
+                selected = null;
+            });
             close.setMinWidth(Region.USE_PREF_SIZE);
-            if (i == null) { drawer.getChildren().addAll(new Label("I" + selected + " is no longer in memory (archived)."), close); return; }
+            if (i == null) {
+                drawer.getChildren().addAll(new Label("I" + selected + " is no longer in memory (archived)."), close);
+                return;
+            }
             Label kicker = new Label("I" + i.id + " - " + i.priority + (i.automatic ? " - AUTOMATIC" : ""));
             kicker.setStyle("-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold; -fx-opacity: 0.9;");
             Label head = new Label(i.category.label + " at " + i.area.id);
@@ -903,9 +1300,17 @@ public class FxApp extends Application {
             HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
             Color pc = Vivid.color(priorityClass(i.priority));
             VBox headBox = new VBox(4, new HBox(8, kicker, gap, close), head, state);
-            headBox.setStyle("-fx-background-color: linear-gradient(to bottom right, " + Vivid.hex(pc) + ", " + Vivid.rgba(pc, 0.6) + "); -fx-padding: 16 18 16 18; -fx-background-radius: 0;");
-            FlowPane tags = new FlowPane(6, 6, pill(i.priority.name(), priorityClass(i.priority)), pill(i.status.name(), "GRAY"));
-            if (i.automatic) tags.getChildren().add(pill(i.reviewedBy == null ? "AUTOMATIC - needs review" : "AUTOMATIC - reviewed by " + i.reviewedBy, "MODERATE"));
+            headBox.setStyle("-fx-background-color: linear-gradient(to bottom right, " + Vivid.hex(pc) + ", "
+                    + Vivid.rgba(pc, 0.6) + "); -fx-padding: 16 18 16 18; -fx-background-radius: 0;");
+            FlowPane tags = new FlowPane(
+                    6, 6, pill(i.priority.name(), priorityClass(i.priority)), pill(i.status.name(), "GRAY"));
+            if (i.automatic)
+                tags.getChildren()
+                        .add(pill(
+                                i.reviewedBy == null
+                                        ? "AUTOMATIC - needs review"
+                                        : "AUTOMATIC - reviewed by " + i.reviewedBy,
+                                "MODERATE"));
             GridPane facts = grid();
             ColumnConstraints keys = new ColumnConstraints(76);
             ColumnConstraints vals = new ColumnConstraints();
@@ -919,13 +1324,24 @@ public class FxApp extends Application {
             if (i.unitId != null) {
                 Unit u = m.findUnit(i.unitId);
                 CrowdMonitor.Route r = u == null ? null : m.responderRoute(u.area.id, i.area.id);
-                facts.addRow(5, sub("Route"), wrap(u == null ? "-" : u.area == i.area ? "the unit is there" : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room"));
+                facts.addRow(
+                        5,
+                        sub("Route"),
+                        wrap(
+                                u == null
+                                        ? "-"
+                                        : u.area == i.area
+                                                ? "the unit is there"
+                                                : r.found()
+                                                        ? r.path + " (" + r.walk + " min)"
+                                                        : "ask the control room"));
             }
             VBox hist = new VBox(0);
             hist.getStyleClass().add("timeline");
             int left = i.history.size();
             for (HistoryEntry h : i.history) {
-                javafx.scene.shape.Circle dot = new javafx.scene.shape.Circle(6, --left == 0 ? Vivid.color("LOW") : Color.web("#2F7CF6"));
+                javafx.scene.shape.Circle dot =
+                        new javafx.scene.shape.Circle(6, --left == 0 ? Vivid.color("LOW") : Color.web("#2F7CF6"));
                 dot.setTranslateX(-7);
                 Label t = new Label(h.time.format(HistoryEntry.FORMAT));
                 t.getStyleClass().add("sub");
@@ -935,15 +1351,31 @@ public class FxApp extends Application {
             }
             FlowPane actions = new FlowPane(6, 6);
             int id = i.id;
-            if (i.automatic && i.reviewedBy == null && i.open()) actions.getChildren().addAll(
-                button("Confirm dispatch", "btn-primary", e -> act(asOfficer(() -> m.review(id, officerField.getText(), true, "")))),
-                button("False alarm", "btn", e -> act(asOfficer(() -> m.review(id, officerField.getText(), false, "")))));
-            if (i.open()) actions.getChildren().addAll(
-                button("Acknowledged by radio", "btn", e -> { Incident x = m.findIncident(id); act(x == null || x.unitId == null ? Result.fail("No unit assigned.") : m.acknowledge(x.unitId)); }),
-                button("On scene", "btn", e -> act(m.confirmOnScene(id))),
-                button("Reassign...", "btn", e -> reassignDialog(id)),
-                button("Escalate", "btn", e -> act(m.escalate(id))),
-                button("Resolve...", "btn-primary", e -> resolveDialog(id)));
+            if (i.automatic && i.reviewedBy == null && i.open())
+                actions.getChildren()
+                        .addAll(
+                                button(
+                                        "Confirm dispatch",
+                                        "btn-primary",
+                                        e -> act(asOfficer(() -> m.review(id, officerField.getText(), true, "")))),
+                                button(
+                                        "False alarm",
+                                        "btn",
+                                        e -> act(asOfficer(() -> m.review(id, officerField.getText(), false, "")))));
+            if (i.open())
+                actions.getChildren()
+                        .addAll(
+                                button("Acknowledged by radio", "btn", e -> {
+                                    Incident x = m.findIncident(id);
+                                    act(
+                                            x == null || x.unitId == null
+                                                    ? Result.fail("No unit assigned.")
+                                                    : m.acknowledge(x.unitId));
+                                }),
+                                button("On scene", "btn", e -> act(m.confirmOnScene(id))),
+                                button("Reassign...", "btn", e -> reassignDialog(id)),
+                                button("Escalate", "btn", e -> act(m.escalate(id))),
+                                button("Resolve...", "btn-primary", e -> resolveDialog(id)));
             VBox inner = new VBox(12, tags, facts, actions, sectionLabel("Timeline"), hist);
             inner.setPadding(new Insets(16, 18, 18, 18));
             ScrollPane sp = new ScrollPane(inner);
@@ -973,16 +1405,25 @@ public class FxApp extends Application {
         g.addRow(3, new Label("Contact"), contact);
         g.addRow(4, new Label("Language"), lang);
         d.getDialogPane().setContent(g);
-        d.getDialogPane().getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
+        d.getDialogPane()
+                .getStylesheets()
+                .add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
         if (d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
-            act(m.reportIncident(cat.getValue(), area.getValue(), details.getText(), contact.getText(), lang.getText()));
+            act(m.reportIncident(
+                    cat.getValue(), area.getValue(), details.getText(), contact.getText(), lang.getText()));
     }
 
     /** Asks for confirmation, then sends an SOS for the chosen area. */
     private void sosDialog(String text) {
         String area = sosArea.getValue();
-        if (area == null) { show("emergency"); return; }
-        if (!confirm("Send SOS for " + area + "?\nThe nearest available unit is sent at once and every unit within 5 minutes' walk is alerted. If a life is at risk, also call the emergency services.")) return;
+        if (area == null) {
+            show("emergency");
+            return;
+        }
+        if (!confirm(
+                "Send SOS for " + area
+                        + "?\nThe nearest available unit is sent at once and every unit within 5 minutes' walk is alerted. If a life is at risk, also call the emergency services."))
+            return;
         act(m.sos(area, null, text == null ? "" : text));
     }
 
@@ -1016,7 +1457,12 @@ public class FxApp extends Application {
         g.addRow(2, new Label("Area"), area);
         g.addRow(3, new Label("Skills and languages"), skills);
         d.getDialogPane().setContent(g);
-        if (d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK) act(m.addUnit(id.getText(), name.getText(), area.getValue(), skills.getText().split(",")));
+        if (d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
+            act(m.addUnit(
+                    id.getText(),
+                    name.getText(),
+                    area.getValue(),
+                    skills.getText().split(",")));
     }
 
     /** Jumps to an area, unit or incident by ID. */
@@ -1024,10 +1470,24 @@ public class FxApp extends Application {
         String q = text == null ? "" : text.trim().toUpperCase();
         if (q.isEmpty()) return;
         try (var lockHeld = m.write()) {
-            if (m.findArea(q) != null) { show("areas"); chartArea = q; areaPick.setValue(q); refreshChart(); return; }
-            if (m.findUnit(q) != null) { selectedUnit = q; show("units"); return; }
+            if (m.findArea(q) != null) {
+                show("areas");
+                chartArea = q;
+                areaPick.setValue(q);
+                refreshChart();
+                return;
+            }
+            if (m.findUnit(q) != null) {
+                selectedUnit = q;
+                show("units");
+                return;
+            }
             String digits = q.replaceAll("[^0-9]", "");
-            if (!digits.isEmpty() && m.findIncident(Integer.parseInt(digits)) != null) { show("incidents"); openIncident(Integer.parseInt(digits)); return; }
+            if (!digits.isEmpty() && m.findIncident(Integer.parseInt(digits)) != null) {
+                show("incidents");
+                openIncident(Integer.parseInt(digits));
+                return;
+            }
         }
         say("Nothing called " + q + ".");
     }
@@ -1036,7 +1496,11 @@ public class FxApp extends Application {
 
     /** Called on the monitor's event thread after a change: queues one refresh on the JavaFX thread. */
     private void scheduleRefresh() {
-        if (refreshPending.compareAndSet(false, true)) Platform.runLater(() -> { refreshPending.set(false); refresh(); });
+        if (refreshPending.compareAndSet(false, true))
+            Platform.runLater(() -> {
+                refreshPending.set(false);
+                refresh();
+            });
     }
 
     /** Reloads what depends on the venue: title, drop-downs and settings. */
@@ -1050,10 +1514,14 @@ public class FxApp extends Application {
             for (Area a : m.areaTree().inOrder()) {
                 ids.add(a.id);
                 if (!zones.contains(a.sector)) zones.add(a.sector);
-                if (!a.restricted) { if (firstPublic == null) firstPublic = a; lastPublic = a; }
+                if (!a.restricted) {
+                    if (firstPublic == null) firstPublic = a;
+                    lastPublic = a;
+                }
             }
             zones.addAll(ids);
-            for (ComboBox<String> c : java.util.List.of(areaPick, moveTo, routeFrom, routeTo, sosArea)) c.setItems(FXCollections.observableArrayList(ids));
+            for (ComboBox<String> c : java.util.List.of(areaPick, moveTo, routeFrom, routeTo, sosArea))
+                c.setItems(FXCollections.observableArrayList(ids));
             zonePick.setItems(zones);
             zonePick.getSelectionModel().selectFirst();
             String first = firstPublic == null ? null : firstPublic.id;
@@ -1066,13 +1534,26 @@ public class FxApp extends Application {
             VenueProfile v = m.venue();
             int[] t = m.thresholds();
             settingsText.setText("Venue: " + v.name + " (code " + v.code + ")\n"
-                + "Thresholds: MODERATE " + t[0] + "%, HIGH " + t[1] + "%, CRITICAL " + t[2] + "%\n"
-                + "Automatic dispatch: " + (v.autoCategory == null ? "not configured (add an auto: line)" : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or on a TREND warning" : "")) + "\n"
-                + "Officer check-in: every " + v.supervisionMinutes + " min; unit acknowledgement: within " + v.ackMinutes + " min\n"
-                + "Exits for evacuation: " + (v.exits.isEmpty() ? "none (add an exit: line)" : String.join(", ", v.exits.toArray(new String[0]))) + "\n"
-                + "Archive resolved incidents after: " + (v.archiveMinutes % 60 == 0 ? v.archiveMinutes / 60 + " h" : v.archiveMinutes + " min") + "\n"
-                + "Radio gateway: " + (v.gateway == null ? "none" : v.gateway) + "\n"
-                + "Database: " + (db == null ? "NONE - running in memory, nothing is saved" : "crowdwatch-data/" + Database.safeName(v.code) + ", autosave every 60 s"));
+                    + "Thresholds: MODERATE " + t[0] + "%, HIGH " + t[1] + "%, CRITICAL " + t[2] + "%\n"
+                    + "Automatic dispatch: "
+                    + (v.autoCategory == null
+                            ? "not configured (add an auto: line)"
+                            : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or on a TREND warning" : ""))
+                    + "\n"
+                    + "Officer check-in: every " + v.supervisionMinutes + " min; unit acknowledgement: within "
+                    + v.ackMinutes + " min\n"
+                    + "Exits for evacuation: "
+                    + (v.exits.isEmpty()
+                            ? "none (add an exit: line)"
+                            : String.join(", ", v.exits.toArray(new String[0])))
+                    + "\n"
+                    + "Archive resolved incidents after: "
+                    + (v.archiveMinutes % 60 == 0 ? v.archiveMinutes / 60 + " h" : v.archiveMinutes + " min") + "\n"
+                    + "Radio gateway: " + (v.gateway == null ? "none" : v.gateway) + "\n"
+                    + "Database: "
+                    + (db == null
+                            ? "NONE - running in memory, nothing is saved"
+                            : "crowdwatch-data/" + Database.safeName(v.code) + ", autosave every 60 s"));
             if (officerField.getText().isBlank() && m.officer() != null) officerField.setText(m.officer());
         }
         refresh();
@@ -1083,20 +1564,24 @@ public class FxApp extends Application {
         if (m == null || views == null) return;
         try (var lockHeld = m.write()) {
             crumb.setText("CrowdWatch  >  " + m.venueName() + "  >  " + titleLabel.getText());
-            if (officerField.getText().isBlank() && m.officer() != null && !officerField.isFocused()) officerField.setText(m.officer());
+            if (officerField.getText().isBlank() && m.officer() != null && !officerField.isFocused())
+                officerField.setText(m.officer());
             refreshBanners();
             refreshChips();
             alertBadge.setText(String.valueOf(Math.min(99, m.alerts().size())));
             IncRow[] inc = incidentRows();
             switch (view) {
                 case "overview" -> refreshOverview(inc);
-                case "areas" -> { keepSelection(areaTable, areaRows(), AreaRow::id); refreshChart(); }
+                case "areas" -> {
+                    keepSelection(areaTable, areaRows(), AreaRow::id);
+                    refreshChart();
+                }
                 case "incidents" -> keepSelection(incTable, inc, IncRow::id);
                 case "units" -> refreshUnits();
                 case "emergency" -> refreshEmergency();
                 case "alerts" -> refreshAlerts();
                 case "settings" -> automationBox.setSelected(m.automation());
-                default -> { }
+                default -> {}
             }
             refreshDrawer();
         }
@@ -1105,20 +1590,44 @@ public class FxApp extends Application {
     /** Evacuation and supervision banners under the top bar. */
     private void refreshBanners() {
         banners.getChildren().clear();
-        if (m.evacuationZone() != null) banners.getChildren().add(banner("EVACUATION IN PROGRESS: " + m.evacuationZone() + "  -  see SOS and evacuation", "banner-evac"));
-        if (m.proposal() != null) banners.getChildren().add(banner("EVACUATION PROPOSED for " + m.proposal()[0] + ": " + m.proposal()[1] + "  -  decide in SOS and evacuation", "banner-bad"));
-        if (m.officer() == null || m.officerStatus().contains("OVERDUE")) banners.getChildren().add(banner("SECURITY OFFICER CHECK-IN NEEDED (" + m.officerStatus() + ") - enter your name at the top right and press Check in", "banner-bad"));
+        if (m.evacuationZone() != null)
+            banners.getChildren()
+                    .add(banner(
+                            "EVACUATION IN PROGRESS: " + m.evacuationZone() + "  -  see SOS and evacuation",
+                            "banner-evac"));
+        if (m.proposal() != null)
+            banners.getChildren()
+                    .add(banner(
+                            "EVACUATION PROPOSED for " + m.proposal()[0] + ": " + m.proposal()[1]
+                                    + "  -  decide in SOS and evacuation",
+                            "banner-bad"));
+        if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
+            banners.getChildren()
+                    .add(banner(
+                            "SECURITY OFFICER CHECK-IN NEEDED (" + m.officerStatus()
+                                    + ") - enter your name at the top right and press Check in",
+                            "banner-bad"));
     }
 
     /** Status chips: officer, automation, reviews, unacknowledged tasks, unreachable units. */
     private void refreshChips() {
         chips.getChildren().clear();
-        chips.getChildren().add(chip("Officer: " + m.officerStatus(), m.officer() == null || m.officerStatus().contains("OVERDUE") ? "chip-bad" : "chip-ok", null));
-        chips.getChildren().add(chip("Automatic dispatch " + (m.automation() ? "ON" : "OFF"), m.automation() ? "chip-ok" : "chip-warn", "settings"));
+        chips.getChildren()
+                .add(chip(
+                        "Officer: " + m.officerStatus(),
+                        m.officer() == null || m.officerStatus().contains("OVERDUE") ? "chip-bad" : "chip-ok",
+                        null));
+        chips.getChildren()
+                .add(chip(
+                        "Automatic dispatch " + (m.automation() ? "ON" : "OFF"),
+                        m.automation() ? "chip-ok" : "chip-warn",
+                        "settings"));
         int review = m.awaitingReview().length;
-        if (review > 0) chips.getChildren().add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
+        if (review > 0)
+            chips.getChildren().add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
         int unack = 0, unreachable = 0;
-        for (Incident i : m.openIncidentsByPriority()) if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
+        for (Incident i : m.openIncidentsByPriority())
+            if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
         for (Unit u : m.unitsSorted()) if (u.status == UnitStatus.UNREACHABLE) unreachable++;
         if (unack > 0) chips.getChildren().add(chip(unack + " task(s) not yet acknowledged", "chip-warn", "incidents"));
         if (unreachable > 0) chips.getChildren().add(chip(unreachable + " unit(s) UNREACHABLE", "chip-bad", "units"));
@@ -1126,30 +1635,57 @@ public class FxApp extends Application {
         int missing = 0, doubtful = 0;
         for (Incident i : m.lostCases()) if (i.foundAt == null) missing++;
         for (Area a : m.areaTree().inOrder()) if (a.staleSince != null || a.suspect != null) doubtful++;
-        if (m.proposal() != null) chips.getChildren().add(chip("Evacuation proposed for " + m.proposal()[0], "chip-bad", "emergency"));
+        if (m.proposal() != null)
+            chips.getChildren().add(chip("Evacuation proposed for " + m.proposal()[0], "chip-bad", "emergency"));
         if (missing > 0) chips.getChildren().add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
-        if (m.pendingAnnouncements().length > 0) chips.getChildren().add(chip(m.pendingAnnouncements().length + " public message(s) to approve", "chip-warn", "emergency"));
-        if (doubtful > 0) chips.getChildren().add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
+        if (m.pendingAnnouncements().length > 0)
+            chips.getChildren()
+                    .add(chip(
+                            m.pendingAnnouncements().length + " public message(s) to approve",
+                            "chip-warn",
+                            "emergency"));
+        if (doubtful > 0)
+            chips.getChildren().add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
         long[] cc = m.countCheck();
-        if (cc != null && m.venue().reconcilePercent > 0 && Math.abs(cc[2]) > Math.max(50, Math.abs(cc[0]) * m.venue().reconcilePercent / 100))
-            chips.getChildren().add(chip("Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates " + String.format("%,d", cc[0]) + " - recount", "chip-bad", "reports"));
+        if (cc != null
+                && m.venue().reconcilePercent > 0
+                && Math.abs(cc[2]) > Math.max(50, Math.abs(cc[0]) * m.venue().reconcilePercent / 100))
+            chips.getChildren()
+                    .add(chip(
+                            "Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates "
+                                    + String.format("%,d", cc[0]) + " - recount",
+                            "chip-bad",
+                            "reports"));
         for (String ev : m.activeEvents()) chips.getChildren().add(chip("Scheduled peak: " + ev, "chip-neutral", null));
     }
 
     /** Overview numbers, map tiles, short alert list and the open incidents. */
     private void refreshOverview(IncRow[] inc) {
         int people = 0, cap = 0, hot = 0, open = 0, critical = 0, waiting = m.waitingCount(), avail = 0, onDuty = 0;
-        for (Area a : m.areaTree().inOrder()) { people += a.occupancy; cap += a.capacity; if (a.level.compareTo(CrowdLevel.HIGH) >= 0) hot++; }
-        for (Incident i : m.openIncidentsByPriority()) { open++; if (i.priority == Priority.CRITICAL) critical++; }
-        for (Unit u : m.unitTree().inOrder()) { if (u.status == UnitStatus.AVAILABLE) avail++; if (u.status != UnitStatus.OFF_DUTY) onDuty++; }
-        setKpi(0, String.format("%,d", people), (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "% of " + String.format("%,d", cap) + " capacity");
+        for (Area a : m.areaTree().inOrder()) {
+            people += a.occupancy;
+            cap += a.capacity;
+            if (a.level.compareTo(CrowdLevel.HIGH) >= 0) hot++;
+        }
+        for (Incident i : m.openIncidentsByPriority()) {
+            open++;
+            if (i.priority == Priority.CRITICAL) critical++;
+        }
+        for (Unit u : m.unitTree().inOrder()) {
+            if (u.status == UnitStatus.AVAILABLE) avail++;
+            if (u.status != UnitStatus.OFF_DUTY) onDuty++;
+        }
+        setKpi(
+                0,
+                String.format("%,d", people),
+                (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "% of " + String.format("%,d", cap) + " capacity");
         setKpi(1, String.valueOf(hot), "of " + m.areaTree().size() + " areas");
         setKpi(2, String.valueOf(open), critical + " critical, " + waiting + " waiting");
         setKpi(3, String.valueOf(avail), "of " + onDuty + " on duty");
         setKpi(4, String.valueOf(m.awaitingReview().length), "automatic dispatches");
-        double[] now = { people, hot, open, avail, m.awaitingReview().length };
+        double[] now = {people, hot, open, avail, m.awaitingReview().length};
         long ms = System.currentTimeMillis();
-        if (histCount == 0 || ms - histAt >= 3000) {          // one sample every 3 seconds at most
+        if (histCount == 0 || ms - histAt >= 3000) { // one sample every 3 seconds at most
             histAt = ms;
             for (int k = 0; k < 5; k++) {
                 if (histCount == HIST) System.arraycopy(kpiHist[k], 1, kpiHist[k], 0, HIST - 1);
@@ -1159,10 +1695,17 @@ public class FxApp extends Application {
         }
         for (int k = 0; k < 5; k++) {
             double d = kpiHist[k][histCount - 1] - kpiHist[k][0];
-            String txt = histCount < 2 ? "live" : d == 0 ? "steady" : k == 0 && kpiHist[k][0] > 0
-                ? (d > 0 ? "+" : "") + Math.round(d * 100 / kpiHist[k][0]) + "%" : (d > 0 ? "+" : "") + Math.round(d);
+            String txt = histCount < 2
+                    ? "live"
+                    : d == 0
+                            ? "steady"
+                            : k == 0 && kpiHist[k][0] > 0
+                                    ? (d > 0 ? "+" : "") + Math.round(d * 100 / kpiHist[k][0]) + "%"
+                                    : (d > 0 ? "+" : "") + Math.round(d);
             kpiDelta[k].setText(txt);
-            kpiSpark[k].getChildren().setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
+            kpiSpark[k]
+                    .getChildren()
+                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
         }
 
         mapBox.getChildren().clear();
@@ -1186,12 +1729,24 @@ public class FxApp extends Application {
         mapCard.setVisible(vm != null);
         mapCard.setManaged(vm != null);
         if (vm != null) venueMapBox.getChildren().setAll(vm);
-        donutBox.getChildren().setAll(
-            Vivid.donut(new String[] { "Available", "Busy", "Unreachable", "Off duty" }, unitCounts(), new String[] { "LOW", "NORMAL", "CRITICAL", "GRAY" }, "units"),
-            Vivid.donut(new String[] { "Critical", "High", "Normal", "Low" }, priorityCounts(), new String[] { "CRITICAL", "HIGH", "NORMAL", "MODERATE" }, "open"));
+        donutBox.getChildren()
+                .setAll(
+                        Vivid.donut(
+                                new String[] {"Available", "Busy", "Unreachable", "Off duty"},
+                                unitCounts(),
+                                new String[] {"LOW", "NORMAL", "CRITICAL", "GRAY"},
+                                "units"),
+                        Vivid.donut(
+                                new String[] {"Critical", "High", "Normal", "Low"},
+                                priorityCounts(),
+                                new String[] {"CRITICAL", "HIGH", "NORMAL", "MODERATE"},
+                                "open"));
         alertsShort.getChildren().clear();
         int n = 0;
-        for (Alert a : m.alerts()) { if (n++ == 7) break; alertsShort.getChildren().add(alertRow(a)); }
+        for (Alert a : m.alerts()) {
+            if (n++ == 7) break;
+            alertsShort.getChildren().add(alertRow(a));
+        }
         keepSelection(overviewTable, openOnly(inc), IncRow::id);
     }
 
@@ -1202,14 +1757,18 @@ public class FxApp extends Application {
         LinkedList<String> done = new LinkedList<>();
         while (out.size() < in.size()) {
             Area cur = null;
-            for (Area a : in) if (!done.contains(a.id) && (cur == null || links(a, sector) < links(cur, sector))) cur = a;
+            for (Area a : in)
+                if (!done.contains(a.id) && (cur == null || links(a, sector) < links(cur, sector))) cur = a;
             while (cur != null) {
                 done.addLast(cur.id);
                 out.addLast(cur);
                 Area next = null;
                 for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(cur.id))) {
                     Area b = m.findArea(m.map().name(e.to));
-                    if (b != null && b.sector.equals(sector) && !done.contains(b.id) && (next == null || links(b, sector) < links(next, sector))) next = b;
+                    if (b != null
+                            && b.sector.equals(sector)
+                            && !done.contains(b.id)
+                            && (next == null || links(b, sector) < links(next, sector))) next = b;
                 }
                 cur = next;
             }
@@ -1244,14 +1803,16 @@ public class FxApp extends Application {
         top.setAlignment(Pos.BASELINE_LEFT);
         Label pct = new Label(a.percent() + "%");
         pct.getStyleClass().add("tile-pct");
-        Label n = new Label(String.format("%,d / %,d", a.occupancy, a.capacity) + (rising ? "  +" + Math.round(m.ratePerMinute(a)) + "/min" : ""));
+        Label n = new Label(String.format("%,d / %,d", a.occupancy, a.capacity)
+                + (rising ? "  +" + Math.round(m.ratePerMinute(a)) + "/min" : ""));
         n.setStyle("-fx-font-size: 11px; -fx-opacity: 0.85;");
         VBox box = new VBox(3, top, pct, Vivid.bar(a.percent() / 100.0, Vivid.color(a.level.name()), 116), n);
         int wanted = crowdwatch.core.AutoRulesProbe.target(m, a.id);
         if (wanted > 0) {
             int here = crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id);
             Label units = new Label(here + " of " + wanted + " units");
-            units.setStyle("-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));
+            units.setStyle(
+                    "-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));
             box.getChildren().add(units);
         }
         box.setPrefWidth(116);
@@ -1262,9 +1823,20 @@ public class FxApp extends Application {
         if (a.evacuating) tile.getStyleClass().add("evac");
         if (a.level.compareTo(CrowdLevel.HIGH) >= 0) tile.setEffect(Vivid.PULSE_RED);
         else if (rising) tile.setEffect(Vivid.PULSE_AMBER);
-        Tooltip.install(tile, new Tooltip(a.name + (rising ? " - CRITICAL in about " + eta + " min" : "") + (a.staleSince != null ? " - no sensor data: count may be out of date" : "") + (a.suspect != null ? " - sensor count doubtful: " + a.suspect : "") + (a.flowHeld ? " - flow held" : "")));
+        Tooltip.install(
+                tile,
+                new Tooltip(a.name
+                        + (rising ? " - CRITICAL in about " + eta + " min" : "")
+                        + (a.staleSince != null ? " - no sensor data: count may be out of date" : "")
+                        + (a.suspect != null ? " - sensor count doubtful: " + a.suspect : "")
+                        + (a.flowHeld ? " - flow held" : "")));
         String aid = a.id;
-        tile.setOnAction(e -> { show("areas"); chartArea = aid; areaPick.setValue(aid); refreshChart(); });
+        tile.setOnAction(e -> {
+            show("areas");
+            chartArea = aid;
+            areaPick.setValue(aid);
+            refreshChart();
+        });
         return tile;
     }
 
@@ -1282,9 +1854,9 @@ public class FxApp extends Application {
         }
         java.time.LocalDateTime now = m.now();
         java.util.List<XYChart.Series<Number, Number>> list = new java.util.ArrayList<>();
-        double oldest = -5;                     // at least five minutes wide, like the web console
+        double oldest = -5; // at least five minutes wide, like the web console
         StringBuilder legend = new StringBuilder();
-        String[] names = { "orange", "violet", "blue" };
+        String[] names = {"orange", "violet", "blue"};
         for (int k = 0; k < 3; k++) {
             XYChart.Series<Number, Number> s = new XYChart.Series<>();
             Area a = top[k];
@@ -1297,7 +1869,13 @@ public class FxApp extends Application {
                     s.getData().add(new XYChart.Data<>(min, a.capacity == 0 ? 0 : rd.occupancy * 100.0 / a.capacity));
                 }
                 s.getData().add(new XYChart.Data<>(0, a.percent()));
-                legend.append(legend.length() > 0 ? "     " : "").append(names[k]).append(": ").append(a.id).append(' ').append(a.percent()).append('%');
+                legend.append(legend.length() > 0 ? "     " : "")
+                        .append(names[k])
+                        .append(": ")
+                        .append(a.id)
+                        .append(' ')
+                        .append(a.percent())
+                        .append('%');
             }
             list.add(s);
         }
@@ -1320,7 +1898,14 @@ public class FxApp extends Application {
     /** @return units per status: available, busy, unreachable, off duty */
     private int[] unitCounts() {
         int[] c = new int[4];
-        for (Unit u : m.unitTree().inOrder()) c[switch (u.status) { case AVAILABLE -> 0; case BUSY -> 1; case UNREACHABLE -> 2; default -> 3; }]++;
+        for (Unit u : m.unitTree().inOrder())
+            c[
+                    switch (u.status) {
+                        case AVAILABLE -> 0;
+                        case BUSY -> 1;
+                        case UNREACHABLE -> 2;
+                        default -> 3;
+                    }]++;
         return c;
     }
 
@@ -1359,12 +1944,16 @@ public class FxApp extends Application {
         double fs = Math.max(11, v.mapWidth / 95.0);
         java.util.Map<String, double[]> centre = new java.util.HashMap<>();
         java.util.Map<String, Integer> unitsAt = new java.util.HashMap<>();
-        for (Unit u : m.unitTree().inOrder()) if (u.status != UnitStatus.OFF_DUTY) unitsAt.merge(u.area.id, 1, Integer::sum);
+        for (Unit u : m.unitTree().inOrder())
+            if (u.status != UnitStatus.OFF_DUTY) unitsAt.merge(u.area.id, 1, Integer::sum);
         for (String[] p : v.positions) {
             Area a = m.findArea(p[0]);
             if (a == null) continue;
-            double x = Double.parseDouble(p[1]), y = Double.parseDouble(p[2]), w = Double.parseDouble(p[3]), h = Double.parseDouble(p[4]);
-            centre.put(a.id, new double[] { x + w / 2, y + h / 2 });
+            double x = Double.parseDouble(p[1]),
+                    y = Double.parseDouble(p[2]),
+                    w = Double.parseDouble(p[3]),
+                    h = Double.parseDouble(p[4]);
+            centre.put(a.id, new double[] {x + w / 2, y + h / 2});
             String lv = a.restricted || a.staleSince != null || a.suspect != null ? "GRAY" : a.level.name();
             Color c = Vivid.color(lv);
             boolean hot = !a.restricted && a.level.compareTo(CrowdLevel.HIGH) >= 0, exit = v.exits.contains(a.id);
@@ -1397,14 +1986,18 @@ public class FxApp extends Application {
                 pane.getChildren().add(pc);
             }
             if (exit) {
-                javafx.scene.text.Text ex = new javafx.scene.text.Text(x + 7, y + h - 8, "EXIT" + (m.exitFlow(a.id) > 0 ? " " + String.format("%,d", m.exitFlow(a.id)) + "/min" : ""));
+                javafx.scene.text.Text ex = new javafx.scene.text.Text(
+                        x + 7,
+                        y + h - 8,
+                        "EXIT" + (m.exitFlow(a.id) > 0 ? " " + String.format("%,d", m.exitFlow(a.id)) + "/min" : ""));
                 ex.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs));
                 ex.setFill(Color.web("#86EFAC"));
                 pane.getChildren().add(ex);
             }
             Integer n = unitsAt.get(a.id);
             if (n != null) {
-                javafx.scene.shape.Circle badge = new javafx.scene.shape.Circle(x + w - fs, y + fs, fs * 0.85, Color.web("#2F7CF6"));
+                javafx.scene.shape.Circle badge =
+                        new javafx.scene.shape.Circle(x + w - fs, y + fs, fs * 0.85, Color.web("#2F7CF6"));
                 javafx.scene.text.Text t = new javafx.scene.text.Text(String.valueOf(n));
                 t.setFont(javafx.scene.text.Font.font(null, javafx.scene.text.FontWeight.BOLD, fs));
                 t.setFill(Color.WHITE);
@@ -1412,9 +2005,18 @@ public class FxApp extends Application {
                 t.setY(y + fs * 1.35);
                 pane.getChildren().addAll(badge, t);
             }
-            Tooltip.install(r, new Tooltip(a.name + (a.restricted ? " - staff only" : " - " + a.percent() + "% " + a.level) + (n != null ? " - " + n + " unit(s)" : "")));
+            Tooltip.install(
+                    r,
+                    new Tooltip(a.name
+                            + (a.restricted ? " - staff only" : " - " + a.percent() + "% " + a.level)
+                            + (n != null ? " - " + n + " unit(s)" : "")));
             String aid = a.id;
-            r.setOnMouseClicked(e -> { show("areas"); chartArea = aid; areaPick.setValue(aid); refreshChart(); });
+            r.setOnMouseClicked(e -> {
+                show("areas");
+                chartArea = aid;
+                areaPick.setValue(aid);
+                refreshChart();
+            });
             r.setCursor(javafx.scene.Cursor.HAND);
         }
         if (rows != null) {
@@ -1424,7 +2026,10 @@ public class FxApp extends Application {
                 String[] ids = row[2].replaceAll("[\\[\\]]", "").split(" -> ");
                 if (ids.length < 2) continue;
                 javafx.scene.shape.Polyline line = new javafx.scene.shape.Polyline();
-                for (String s : ids) { double[] c = centre.get(s.trim()); if (c != null) line.getPoints().addAll(c[0], c[1]); }
+                for (String s : ids) {
+                    double[] c = centre.get(s.trim());
+                    if (c != null) line.getPoints().addAll(c[0], c[1]);
+                }
                 if (line.getPoints().size() < 4) continue;
                 int people = row[5] == null || !row[5].matches("\\d+") ? 0 : Integer.parseInt(row[5]);
                 Color col = "zone".equals(row[4]) ? Vivid.color("HIGH") : Vivid.color("LOW");
@@ -1435,11 +2040,30 @@ public class FxApp extends Application {
                 line.setOpacity(0.9);
                 // arrow head at the exit
                 int k = line.getPoints().size();
-                double x2 = line.getPoints().get(k - 2), y2 = line.getPoints().get(k - 1), x1 = line.getPoints().get(k - 4), y1 = line.getPoints().get(k - 3);
+                double x2 = line.getPoints().get(k - 2),
+                        y2 = line.getPoints().get(k - 1),
+                        x1 = line.getPoints().get(k - 4),
+                        y1 = line.getPoints().get(k - 3);
                 double ang = Math.atan2(y2 - y1, x2 - x1), s = 18;
-                javafx.scene.shape.Polygon head = new javafx.scene.shape.Polygon(x2, y2, x2 - s * Math.cos(ang - 0.45), y2 - s * Math.sin(ang - 0.45), x2 - s * Math.cos(ang + 0.45), y2 - s * Math.sin(ang + 0.45));
+                javafx.scene.shape.Polygon head = new javafx.scene.shape.Polygon(
+                        x2,
+                        y2,
+                        x2 - s * Math.cos(ang - 0.45),
+                        y2 - s * Math.sin(ang - 0.45),
+                        x2 - s * Math.cos(ang + 0.45),
+                        y2 - s * Math.sin(ang + 0.45));
                 head.setFill(col);
-                Tooltip.install(line, new Tooltip(row[0] + " -> " + row[1] + (people > 0 ? ": " + String.format("%,d", people) + " people" + (row[6] != null && row[6].matches("\\d+") && m.evacuationClearMinutesKnown() ? ", out in about " + row[6] + " min" : "") : "")));
+                Tooltip.install(
+                        line,
+                        new Tooltip(row[0] + " -> " + row[1]
+                                + (people > 0
+                                        ? ": " + String.format("%,d", people) + " people"
+                                                + (row[6] != null
+                                                                && row[6].matches("\\d+")
+                                                                && m.evacuationClearMinutesKnown()
+                                                        ? ", out in about " + row[6] + " min"
+                                                        : "")
+                                        : "")));
                 pane.getChildren().addAll(line, head);
             }
         }
@@ -1460,19 +2084,41 @@ public class FxApp extends Application {
             Label dev = new Label(u.device());
             dev.getStyleClass().add("pill");
             dev.getStyleClass().add(u.online() ? "lvl-LOW" : "lvl-CRITICAL");
-            VBox body = new VBox(6, new HBox(8, name, gap, pill(u.status(), u.status().equals("AVAILABLE") ? "LOW" : u.status().equals("UNREACHABLE") ? "CRITICAL" : u.status().equals("OFF_DUTY") ? "GRAY" : "NORMAL")),
-                sub("At " + u.area()), wrap(u.task()), dev, sub(u.skills()));
+            VBox body = new VBox(
+                    6,
+                    new HBox(
+                            8,
+                            name,
+                            gap,
+                            pill(
+                                    u.status(),
+                                    u.status().equals("AVAILABLE")
+                                            ? "LOW"
+                                            : u.status().equals("UNREACHABLE")
+                                                    ? "CRITICAL"
+                                                    : u.status().equals("OFF_DUTY") ? "GRAY" : "NORMAL")),
+                    sub("At " + u.area()),
+                    wrap(u.task()),
+                    dev,
+                    sub(u.skills()));
             body.getStyleClass().add("kpi");
             body.setPrefWidth(290);
             body.setMaxHeight(Region.USE_PREF_SIZE);
             if (u.id().equals(selectedUnit)) body.setStyle("-fx-border-color: -cw-accent; -fx-border-width: 2");
-            body.setOnMouseClicked(e -> { selectedUnit = u.id(); refresh(); });
+            body.setOnMouseClicked(e -> {
+                selectedUnit = u.id();
+                refresh();
+            });
             unitCards.getChildren().add(body);
         }
         Unit su = selectedUnit == null ? null : m.findUnit(selectedUnit);
-        if (su == null) { unitHistory.setText("Select a unit card."); return; }
+        if (su == null) {
+            unitHistory.setText("Select a unit card.");
+            return;
+        }
         StringBuilder sb = new StringBuilder(su.id + " " + su.name + "\nMessages to the device (newest first):\n");
-        for (int k = su.inbox.size() - 1; k >= 0; k--) sb.append("  ").append(su.inbox.get(k)).append('\n');
+        for (int k = su.inbox.size() - 1; k >= 0; k--)
+            sb.append("  ").append(su.inbox.get(k)).append('\n');
         sb.append("\nHistory:\n");
         for (HistoryEntry h : su.history) sb.append("  ").append(h).append('\n');
         unitHistory.setText(sb.toString());
@@ -1482,7 +2128,10 @@ public class FxApp extends Application {
     private void refreshEmergency() {
         planBox.getChildren().clear();
         String zone = m.evacuationZone();
-        evacState.setText(zone == null ? "No evacuation in progress. The plan appears here when one starts." : "EVACUATION of " + zone + " in progress. Plan sent to every unit:");
+        evacState.setText(
+                zone == null
+                        ? "No evacuation in progress. The plan appears here when one starts."
+                        : "EVACUATION of " + zone + " in progress. Plan sent to every unit:");
         evacState.setStyle(zone == null ? "" : "-fx-font-weight: bold; -fx-text-fill: #C24E00");
         for (String line : m.evacuationPlan()) planBox.getChildren().add(wrap(line));
         // the plan on the drawing: the live one, or a preview for the chosen zone
@@ -1492,20 +2141,36 @@ public class FxApp extends Application {
         evacMapBox.getChildren().clear();
         if (em != null) {
             int clear = 0;
-            for (String[] r : rows) if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown()) clear = Math.max(clear, Integer.parseInt(r[6]));
-            Label est = new Label(zone != null ? "Live plan" + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "") : "Preview for " + pz + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "") + " (nothing has been started)");
+            for (String[] r : rows)
+                if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown())
+                    clear = Math.max(clear, Integer.parseInt(r[6]));
+            Label est = new Label(
+                    zone != null
+                            ? "Live plan" + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "")
+                            : "Preview for " + pz + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "")
+                                    + " (nothing has been started)");
             est.setStyle("-fx-font-weight: bold;");
             evacMapBox.getChildren().addAll(est, em);
         }
         proposalBox.getChildren().clear();
         String[] p = m.proposal();
         if (p != null) {
-            Label t = new Label("EVACUATION PROPOSED for " + p[0] + ": " + p[1] + " (since " + p[2] + "). The system never starts an evacuation by itself.");
+            Label t = new Label("EVACUATION PROPOSED for " + p[0] + ": " + p[1] + " (since " + p[2]
+                    + "). The system never starts an evacuation by itself.");
             t.setWrapText(true);
             t.setStyle("-fx-font-weight: bold;");
             HBox.setHgrow(t, javafx.scene.layout.Priority.ALWAYS);
-            HBox row = new HBox(10, t, button("Start evacuation", "btn-danger", e -> act(asOfficer(() -> m.decideProposal(true, officerField.getText())))),
-                button("Dismiss", "btn", e -> act(asOfficer(() -> m.decideProposal(false, officerField.getText())))));
+            HBox row = new HBox(
+                    10,
+                    t,
+                    button(
+                            "Start evacuation",
+                            "btn-danger",
+                            e -> act(asOfficer(() -> m.decideProposal(true, officerField.getText())))),
+                    button(
+                            "Dismiss",
+                            "btn",
+                            e -> act(asOfficer(() -> m.decideProposal(false, officerField.getText())))));
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("card");
             row.setStyle("-fx-border-color: #FF4D5E;");
@@ -1513,23 +2178,45 @@ public class FxApp extends Application {
         }
         // rebuild the lost-person and sign lists only when they changed, so a half-made choice is not lost
         StringBuilder sig = new StringBuilder();
-        for (Incident i : m.lostCases()) sig.append(i.id).append(i.foundAt != null).append(i.minutesOpen(m.now())).append(i.unitId).append(i.searchMinutes).append('|');
-        for (crowdwatch.core.AutoRules.Announcement a : m.pendingAnnouncements()) sig.append('#').append(a.id);
+        for (Incident i : m.lostCases())
+            sig.append(i.id)
+                    .append(i.foundAt != null)
+                    .append(i.minutesOpen(m.now()))
+                    .append(i.unitId)
+                    .append(i.searchMinutes)
+                    .append('|');
+        for (crowdwatch.core.AutoRules.Announcement a : m.pendingAnnouncements())
+            sig.append('#').append(a.id);
         if (sig.toString().equals(lostSig)) return;
         lostSig = sig.toString();
         lostBox.getChildren().clear();
         for (Incident i : m.lostCases()) {
-            Label head = new Label(i + "  " + (i.foundAt != null ? "FOUND at " + i.foundWhere + " by " + i.foundBy : "MISSING " + i.minutesOpen(m.now()) + " min") + "  -  last seen " + i.area.id);
+            Label head = new Label(i + "  "
+                    + (i.foundAt != null
+                            ? "FOUND at " + i.foundWhere + " by " + i.foundBy
+                            : "MISSING " + i.minutesOpen(m.now()) + " min")
+                    + "  -  last seen " + i.area.id);
             head.setStyle("-fx-font-weight: bold;");
             Label d = wrap(i.details);
-            Label s = sub(i.foundAt != null ? "Bring to " + m.meetingFor(i.area.id) + ", check identity, then resolve."
-                : "Search: " + String.join(", ", m.searchAreas(i).toArray(new String[0])) + "   Meeting point: " + m.meetingFor(i.area.id) + "   On the case: " + (i.unitId == null ? "waiting" : i.unitId));
+            Label s = sub(
+                    i.foundAt != null
+                            ? "Bring to " + m.meetingFor(i.area.id) + ", check identity, then resolve."
+                            : "Search: " + String.join(", ", m.searchAreas(i).toArray(new String[0]))
+                                    + "   Meeting point: " + m.meetingFor(i.area.id) + "   On the case: "
+                                    + (i.unitId == null ? "waiting" : i.unitId));
             int id = i.id;
             HBox acts = new HBox(8, button("Open", "btn", e -> openIncident(id)));
             if (i.foundAt == null) {
-                ComboBox<String> where = new ComboBox<>(FXCollections.observableArrayList(m.areaTree().keysInOrder().toArray(new String[0])));
+                ComboBox<String> where = new ComboBox<>(FXCollections.observableArrayList(
+                        m.areaTree().keysInOrder().toArray(new String[0])));
                 where.setValue(i.area.id);
-                acts.getChildren().addAll(where, button("Mark found", "btn-primary", e -> act(m.found(id, where.getValue(), officerField.getText()))));
+                acts.getChildren()
+                        .addAll(
+                                where,
+                                button(
+                                        "Mark found",
+                                        "btn-primary",
+                                        e -> act(m.found(id, where.getValue(), officerField.getText()))));
             }
             VBox box = new VBox(4, head, d, s, acts);
             box.getStyleClass().addAll("tile", i.foundAt != null ? "lvl-LOW" : "lvl-VIOLET");
@@ -1541,8 +2228,16 @@ public class FxApp extends Application {
         for (crowdwatch.core.AutoRules.Announcement a : m.pendingAnnouncements()) {
             int id = a.id;
             Label t = wrap("#" + a.id + "  " + a.text);
-            HBox row = new HBox(8, button("Approve and send", "btn-primary", e -> act(asOfficer(() -> m.decideAnnouncement(id, true, officerField.getText())))),
-                button("Reject", "btn", e -> act(asOfficer(() -> m.decideAnnouncement(id, false, officerField.getText())))));
+            HBox row = new HBox(
+                    8,
+                    button(
+                            "Approve and send",
+                            "btn-primary",
+                            e -> act(asOfficer(() -> m.decideAnnouncement(id, true, officerField.getText())))),
+                    button(
+                            "Reject",
+                            "btn",
+                            e -> act(asOfficer(() -> m.decideAnnouncement(id, false, officerField.getText())))));
             signsBox.getChildren().add(new VBox(4, t, row));
         }
         if (signsBox.getChildren().isEmpty()) signsBox.getChildren().add(sub("No drafts waiting."));
@@ -1555,7 +2250,9 @@ public class FxApp extends Application {
             b.getStyleClass().add(alertFilter.equals(b.getUserData()) ? "chip-selected" : "chip-neutral");
         }
         alertList.getChildren().clear();
-        for (Alert a : m.alerts()) if (alertFilter.equals("ALL") || a.kind.name().equals(alertFilter)) alertList.getChildren().add(alertRow(a));
+        for (Alert a : m.alerts())
+            if (alertFilter.equals("ALL") || a.kind.name().equals(alertFilter))
+                alertList.getChildren().add(alertRow(a));
     }
 
     /** Live chart of the chosen area's sampled readings. */
@@ -1566,7 +2263,9 @@ public class FxApp extends Application {
             if (a == null) return;
             XYChart.Series<Number, Number> s = new XYChart.Series<>();
             java.time.LocalDateTime now = m.now();
-            long span = a.readings.size() == 0 ? 0 : java.time.Duration.between(a.readings.get(0).time, now).getSeconds();
+            long span = a.readings.size() == 0
+                    ? 0
+                    : java.time.Duration.between(a.readings.get(0).time, now).getSeconds();
             boolean minutes = span >= 180;
             ((NumberAxis) chart.getXAxis()).setLabel(minutes ? "minutes ago" : "seconds ago");
             for (int k = 0; k < a.readings.size(); k++) {
@@ -1574,7 +2273,8 @@ public class FxApp extends Application {
                 long secs = java.time.Duration.between(r.time, now).getSeconds();
                 s.getData().add(new XYChart.Data<>(minutes ? -secs / 60.0 : -secs, r.occupancy));
             }
-            chart.setTitle(a.id + " - " + a.name + ": " + a.occupancy + " / " + a.capacity + " (" + a.percent() + "%, " + a.level + ")");
+            chart.setTitle(a.id + " - " + a.name + ": " + a.occupancy + " / " + a.capacity + " (" + a.percent() + "%, "
+                    + a.level + ")");
             chart.getData().setAll(java.util.List.of(s));
         }
     }
@@ -1591,8 +2291,17 @@ public class FxApp extends Application {
 
     /** @return one incident as a table row */
     private IncRow incRow(Incident i) {
-        return new IncRow(i.id, i.toString(), i.priority.name(), i.category.label, i.area.id, i.status.name(),
-            i.unitId == null ? "-" : i.unitId, i.reported.format(HistoryEntry.FORMAT), deviceText(i), i.automatic && i.reviewedBy == null && i.open());
+        return new IncRow(
+                i.id,
+                i.toString(),
+                i.priority.name(),
+                i.category.label,
+                i.area.id,
+                i.status.name(),
+                i.unitId == null ? "-" : i.unitId,
+                i.reported.format(HistoryEntry.FORMAT),
+                deviceText(i),
+                i.automatic && i.reviewedBy == null && i.open());
     }
 
     /** @return what the unit's device has done with the task */
@@ -1619,8 +2328,11 @@ public class FxApp extends Application {
             Area a = sorted[k];
             long rate = Math.round(m.ratePerMinute(a));
             int eta = m.minutesToCritical(a);
-            String trend = rate > 0 ? "+" + rate + "/min" + (eta > 0 ? ", CRITICAL in " + eta + " min" : "") : rate < 0 ? rate + "/min" : "steady";
-            out[k] = new AreaRow(a.id, a.name, a.sector, a.occupancy, a.capacity, a.percent(), a.level.name(), trend, a.restricted);
+            String trend = rate > 0
+                    ? "+" + rate + "/min" + (eta > 0 ? ", CRITICAL in " + eta + " min" : "")
+                    : rate < 0 ? rate + "/min" : "steady";
+            out[k] = new AreaRow(
+                    a.id, a.name, a.sector, a.occupancy, a.capacity, a.percent(), a.level.name(), trend, a.restricted);
         }
         return out;
     }
@@ -1633,11 +2345,24 @@ public class FxApp extends Application {
         for (int k = 0; k < us.length; k++) {
             Unit u = us[k];
             Incident t = m.activeIncident(u.id);
-            boolean online = u.lastContact != null && java.time.Duration.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
-            String task = t == null ? "No task" : t + " " + t.category.label + " at " + t.area.id + " - " + deviceText(t);
-            if (u.reinforcing != null) task = "REINFORCING " + u.reinforcing + (u.home != null ? " (returns to " + u.home + ")" : "") + (t == null ? "" : " - " + task);
-            out[k] = new UnitRow(u.id, u.name, u.area.id, u.status.name(), task,
-                u.skillList(), online ? "Device online" : u.lastContact == null ? "No device seen - use radio" : "Device offline - use radio", online);
+            boolean online = u.lastContact != null
+                    && java.time.Duration.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
+            String task =
+                    t == null ? "No task" : t + " " + t.category.label + " at " + t.area.id + " - " + deviceText(t);
+            if (u.reinforcing != null)
+                task = "REINFORCING " + u.reinforcing + (u.home != null ? " (returns to " + u.home + ")" : "")
+                        + (t == null ? "" : " - " + task);
+            out[k] = new UnitRow(
+                    u.id,
+                    u.name,
+                    u.area.id,
+                    u.status.name(),
+                    task,
+                    u.skillList(),
+                    online
+                            ? "Device online"
+                            : u.lastContact == null ? "No device seen - use radio" : "Device offline - use radio",
+                    online);
         }
         return out;
     }
@@ -1646,15 +2371,19 @@ public class FxApp extends Application {
 
     /** Opens the accounts and the audit log for the current venue (again after a venue switch). */
     private void openAccounts() {
-        try { accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code); }
-        catch (java.io.IOException e) { accounts = null; }
+        try {
+            accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
+        } catch (java.io.IOException e) {
+            accounts = null;
+        }
         if (api != null) api.setAccounts(accounts);
     }
 
     /** @return true if the signed-in user has the role (always true without users); says why not otherwise */
     private boolean allowed(crowdwatch.net.Accounts.Role r) {
         if (me == null || me.atLeast(r)) return true;
-        say("Needs " + (r == crowdwatch.net.Accounts.Role.ADMIN ? "an ADMIN" : "an OFFICER") + " sign-in: you are signed in as " + me.name + " (" + me.role + ").");
+        say("Needs " + (r == crowdwatch.net.Accounts.Role.ADMIN ? "an ADMIN" : "an OFFICER")
+                + " sign-in: you are signed in as " + me.name + " (" + me.role + ").");
         return false;
     }
 
@@ -1677,10 +2406,14 @@ public class FxApp extends Application {
         Label codeLabel = new Label("Code from the authenticator app");
         Label msg = new Label("");
         msg.setStyle("-fx-text-fill: #FF4D5E;");
-        codeLabel.setVisible(false); codeLabel.setManaged(false); code.setVisible(false); code.setManaged(false);
+        codeLabel.setVisible(false);
+        codeLabel.setManaged(false);
+        code.setVisible(false);
+        code.setManaged(false);
         while (true) {
             GridPane g = new GridPane();
-            g.setHgap(8); g.setVgap(8);
+            g.setHgap(8);
+            g.setVgap(8);
             g.addRow(0, new Label("User name"), user);
             g.addRow(1, new Label("Password"), pw);
             g.addRow(2, codeLabel, code);
@@ -1690,7 +2423,12 @@ public class FxApp extends Application {
             d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
             Platform.runLater(user.getText().isEmpty() ? user::requestFocus : pw::requestFocus);
             if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
-            crowdwatch.net.Accounts.Who w = accounts.verify(user.getText().trim(), pw.getText(), code.isVisible() ? code.getText().trim() : null, m.now(), action);
+            crowdwatch.net.Accounts.Who w = accounts.verify(
+                    user.getText().trim(),
+                    pw.getText(),
+                    code.isVisible() ? code.getText().trim() : null,
+                    m.now(),
+                    action);
             if (w != null && w.setUpOnly) {
                 String confirmed = setUpTwoStep(w.name);
                 return confirmed == null ? null : accounts.verify(w.name, pw.getText(), confirmed, m.now(), action);
@@ -1698,7 +2436,10 @@ public class FxApp extends Application {
             if (w != null) return w;
             crowdwatch.net.Accounts.User u = accounts.user(user.getText().trim());
             if (u != null && u.twoStep() && !code.isVisible()) {
-                codeLabel.setVisible(true); codeLabel.setManaged(true); code.setVisible(true); code.setManaged(true);
+                codeLabel.setVisible(true);
+                codeLabel.setManaged(true);
+                code.setVisible(true);
+                code.setManaged(true);
                 msg.setText("Enter the code from your authenticator app.");
             } else msg.setText("Wrong user name, password or code, or the account is locked.");
             pw.clear();
@@ -1718,12 +2459,14 @@ public class FxApp extends Application {
         TextField link = new TextField(crowdwatch.net.Accounts.twoStepLink(name, secret));
         link.setEditable(false);
         TextField code = new TextField();
-        Label msg = new Label("Your role needs two-step sign-in. Add CrowdWatch to an authenticator app with this key, then enter the code it shows.");
+        Label msg = new Label(
+                "Your role needs two-step sign-in. Add CrowdWatch to an authenticator app with this key, then enter the code it shows.");
         msg.setWrapText(true);
         msg.setMaxWidth(420);
         while (true) {
             GridPane g = new GridPane();
-            g.setHgap(8); g.setVgap(8);
+            g.setHgap(8);
+            g.setVgap(8);
             g.addRow(0, new Label("Key"), key);
             g.addRow(1, new Label("Link"), link);
             g.addRow(2, new Label("Code from the app"), code);
@@ -1747,14 +2490,21 @@ public class FxApp extends Application {
         if (me.atLeast(crowdwatch.net.Accounts.Role.OFFICER)) return me.name;
         crowdwatch.net.Accounts.Who w = signIn("Officer approval for a restricted area", "approval");
         if (w == null) return null;
-        if (!w.atLeast(crowdwatch.net.Accounts.Role.OFFICER)) { say(w.name + " is not an officer: approval refused."); return null; }
+        if (!w.atLeast(crowdwatch.net.Accounts.Role.OFFICER)) {
+            say(w.name + " is not an officer: approval refused.");
+            return null;
+        }
         return w.name;
     }
 
     /** Shows the result of an action, writes it to the audit log (role DESKTOP) and refreshes. */
     private void act(Result r) {
         if (accounts != null) {
-            String who = me != null ? me.name : officerField.getText().isBlank() ? (m.officer() == null ? "desktop" : m.officer()) : officerField.getText().trim();
+            String who = me != null
+                    ? me.name
+                    : officerField.getText().isBlank()
+                            ? (m.officer() == null ? "desktop" : m.officer())
+                            : officerField.getText().trim();
             accounts.record(m.now(), who, me != null ? me.role.name() : "DESKTOP", "desktop", r.message, r.ok);
         }
         say((r.ok ? "" : "Refused: ") + r.message);
@@ -1770,17 +2520,27 @@ public class FxApp extends Application {
 
     /** Fills a report under the monitor's lock. */
     private void report(String title, java.util.function.Supplier<String> body) {
-        try (var lockHeld = m.write()) { reportOut.setText(m.venueName().toUpperCase() + " - " + title + "\nGenerated " + m.now().format(HistoryEntry.FORMAT) + "\n\n" + body.get()); }
+        try (var lockHeld = m.write()) {
+            reportOut.setText(m.venueName().toUpperCase() + " - " + title + "\nGenerated "
+                    + m.now().format(HistoryEntry.FORMAT) + "\n\n" + body.get());
+        }
     }
 
     /** Fills the data-structure view under the monitor's lock. */
     private void ds(java.util.function.Supplier<String> body) {
-        try (var lockHeld = m.write()) { dsOut.setText(body.get()); }
+        try (var lockHeld = m.write()) {
+            dsOut.setText(body.get());
+        }
     }
 
     /** Saves now on a background thread and reports the outcome. */
     private void save() {
-        Thread t = new Thread(() -> { Result r = saveNow(); Platform.runLater(() -> act(r)); }, "save");
+        Thread t = new Thread(
+                () -> {
+                    Result r = saveNow();
+                    Platform.runLater(() -> act(r));
+                },
+                "save");
         t.setDaemon(true);
         t.start();
     }
@@ -1789,8 +2549,12 @@ public class FxApp extends Application {
     private Result saveNow() {
         Database d = db;
         if (d == null) return Result.fail("Running in memory only: nothing can be saved.");
-        try { d.save(m); return Result.ok("Saved " + m.venueName() + "."); }
-        catch (Exception e) { return Result.fail("Save failed: " + Database.explain(e)); }
+        try {
+            d.save(m);
+            return Result.ok("Saved " + m.venueName() + ".");
+        } catch (Exception e) {
+            return Result.fail("Save failed: " + Database.explain(e));
+        }
     }
 
     /** Autosave: quiet unless it fails. */
@@ -1804,7 +2568,8 @@ public class FxApp extends Application {
     private void useGateway(VenueProfile p) {
         crowdwatch.feed.Feeds.stopAll(feeds);
         if (notifier != null) notifier.stop();
-        notifier = p != null && p.notifyUrl != null ? new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes) : null;
+        notifier =
+                p != null && p.notifyUrl != null ? new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes) : null;
         if (notifier != null) notifier.start();
         feeds = p == null ? null : crowdwatch.feed.Feeds.start(m, p.feeds, t -> Platform.runLater(() -> say(t)));
         if (gateway != null) m.removeChannel(gateway);
@@ -1816,8 +2581,9 @@ public class FxApp extends Application {
     private void switchVenue(VenueProfile p) {
         Database next = App.openDatabase(p.code);
         if (next != null) {
-            try { next.check(); }
-            catch (Exception e) {
+            try {
+                next.check();
+            } catch (Exception e) {
                 if (!askMemoryOnly("The database for " + p.name + " cannot be used: " + Database.explain(e))) return;
                 next = null;
             }
@@ -1831,8 +2597,12 @@ public class FxApp extends Application {
         try (var lockHeld = m.write()) {
             db = next;
             useGateway(p);
-            try { note = App.loadOrSeed(m, next, p); }
-            catch (IllegalStateException e) { db = null; note = e.getMessage() + " " + App.loadOrSeed(m, null, p); }
+            try {
+                note = App.loadOrSeed(m, next, p);
+            } catch (IllegalStateException e) {
+                db = null;
+                note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
+            }
         }
         openAccounts();
         venueChanged();
@@ -1842,7 +2612,12 @@ public class FxApp extends Application {
     /** Offers to save, stops the background work and closes the program. */
     private void exit() {
         if (db != null) {
-            javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, "Save before exit?", ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
+            javafx.scene.control.Alert a = new javafx.scene.control.Alert(
+                    javafx.scene.control.Alert.AlertType.CONFIRMATION,
+                    "Save before exit?",
+                    ButtonType.YES,
+                    ButtonType.NO,
+                    ButtonType.CANCEL);
             a.setHeaderText(null);
             ButtonType c = a.showAndWait().orElse(ButtonType.CANCEL);
             if (c == ButtonType.CANCEL) return;
@@ -1863,7 +2638,8 @@ public class FxApp extends Application {
 
     /** @return true if the user answers OK to a question */
     private boolean confirm(String q) {
-        javafx.scene.control.Alert a = new javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.CONFIRMATION, q, ButtonType.OK, ButtonType.CANCEL);
+        javafx.scene.control.Alert a = new javafx.scene.control.Alert(
+                javafx.scene.control.Alert.AlertType.CONFIRMATION, q, ButtonType.OK, ButtonType.CANCEL);
         a.setHeaderText(null);
         a.setTitle("CrowdWatch");
         return a.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
@@ -1874,7 +2650,11 @@ public class FxApp extends Application {
         T sel = table.getSelectionModel().getSelectedItem();
         table.getItems().setAll(rows);
         if (sel == null) return;
-        for (T r : rows) if (key.apply(r).equals(key.apply(sel))) { table.getSelectionModel().select(r); return; }
+        for (T r : rows)
+            if (key.apply(r).equals(key.apply(sel))) {
+                table.getSelectionModel().select(r);
+                return;
+            }
     }
 
     /** Adds the incident columns to a table. */
@@ -1885,7 +2665,11 @@ public class FxApp extends Application {
         idc.setCellFactory(c -> new TableCell<>() {
             protected void updateItem(IncRow r, boolean empty) {
                 super.updateItem(r, empty);
-                if (empty || r == null) { setGraphic(null); setText(null); return; }
+                if (empty || r == null) {
+                    setGraphic(null);
+                    setText(null);
+                    return;
+                }
                 Label id = new Label(r.id());
                 id.setStyle("-fx-font-weight: bold");
                 HBox h = new HBox(6, id);
@@ -1894,7 +2678,12 @@ public class FxApp extends Application {
             }
         });
         t.getColumns().add(idc);
-        t.getColumns().add(pillCol("Priority", 100, IncRow::priority, r -> r.priority().equals("LOW") || r.priority().equals("NORMAL") ? "NORMAL" : r.priority()));
+        t.getColumns()
+                .add(pillCol(
+                        "Priority",
+                        100,
+                        IncRow::priority,
+                        r -> r.priority().equals("LOW") || r.priority().equals("NORMAL") ? "NORMAL" : r.priority()));
         t.getColumns().add(col("Category", 240, IncRow::category));
         t.getColumns().add(col("Area", 110, IncRow::area));
         t.getColumns().add(col("Status", 100, IncRow::status));
@@ -1913,7 +2702,8 @@ public class FxApp extends Application {
     }
 
     /** @return a column showing a coloured pill */
-    private static <T> TableColumn<T, T> pillCol(String title, double width, Function<T, String> text, Function<T, String> level) {
+    private static <T> TableColumn<T, T> pillCol(
+            String title, double width, Function<T, String> text, Function<T, String> level) {
         TableColumn<T, T> c = new TableColumn<>(title);
         c.setPrefWidth(width);
         c.setCellValueFactory(d -> new ReadOnlyObjectWrapper<>(d.getValue()));
@@ -1936,13 +2726,16 @@ public class FxApp extends Application {
     }
 
     /** @return the pill colour for a priority */
-    private static String priorityClass(Priority p) { return p == Priority.CRITICAL ? "CRITICAL" : p == Priority.HIGH ? "HIGH" : "NORMAL"; }
+    private static String priorityClass(Priority p) {
+        return p == Priority.CRITICAL ? "CRITICAL" : p == Priority.HIGH ? "HIGH" : "NORMAL";
+    }
 
     /** @return a status chip; clicking it opens a view (if given) */
     private Node chip(String text, String style, String target) {
         Button b = new Button(text);
         b.getStyleClass().addAll("chip", style);
-        if (target != null) b.setOnAction(e -> show(target)); else b.setFocusTraversable(false);
+        if (target != null) b.setOnAction(e -> show(target));
+        else b.setFocusTraversable(false);
         return b;
     }
 
@@ -2013,7 +2806,8 @@ public class FxApp extends Application {
     }
 
     /** @return a styled button with an action (the action may be set later) */
-    private static Button button(String text, String style, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
+    private static Button button(
+            String text, String style, javafx.event.EventHandler<javafx.event.ActionEvent> action) {
         Button b = new Button(text);
         b.getStyleClass().add(style);
         if (action != null) b.setOnAction(action);
@@ -2028,9 +2822,15 @@ public class FxApp extends Application {
 
     /** @return the number in a text field, or -1 if it is not a number (the monitor then refuses it) */
     private static int num(String s) {
-        try { return Integer.parseInt(s.trim()); } catch (Exception e) { return -1; }
+        try {
+            return Integer.parseInt(s.trim());
+        } catch (Exception e) {
+            return -1;
+        }
     }
 
     /** @return "-" if not rising, "now" if already CRITICAL, otherwise "N min" */
-    private static String eta(int min) { return min < 0 ? "-" : min == 0 ? "now" : min + " min"; }
+    private static String eta(int min) {
+        return min < 0 ? "-" : min == 0 ? "now" : min + " min";
+    }
 }

@@ -7,13 +7,18 @@ package crowdwatch.net;
  * report is marked "[visitor report]" so the control room knows where it came from.
  */
 final class HelpPage {
-    private HelpPage() { }
+    private HelpPage() {}
 
     static String page(String[][] areas, String preset, String venue) {
         StringBuilder opts = new StringBuilder();
         for (String[] a : areas)
-            opts.append("<option value='").append(ApiServer.html(a[0])).append("'").append(a[0].equalsIgnoreCase(preset == null ? "" : preset) ? " selected" : "")
-                .append('>').append(ApiServer.html(a[1])).append("</option>");
+            opts.append("<option value='")
+                    .append(ApiServer.html(a[0]))
+                    .append("'")
+                    .append(a[0].equalsIgnoreCase(preset == null ? "" : preset) ? " selected" : "")
+                    .append('>')
+                    .append(ApiServer.html(a[1]))
+                    .append("</option>");
         return """
 <!DOCTYPE html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>Help - %s</title>

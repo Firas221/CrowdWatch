@@ -17,7 +17,10 @@ public class Queue<T> implements Iterable<T> {
     private static class Node<T> {
         T value;
         Node<T> next;
-        Node(T value) { this.value = value; }
+
+        Node(T value) {
+            this.value = value;
+        }
     }
 
     // next item to leave
@@ -29,7 +32,12 @@ public class Queue<T> implements Iterable<T> {
     /** Adds an item at the rear. O(1). */
     public void enqueue(T value) {
         Node<T> n = new Node<>(value);
-        if (rear == null) { front = rear = n; } else { rear.next = n; rear = n; }
+        if (rear == null) {
+            front = rear = n;
+        } else {
+            rear.next = n;
+            rear = n;
+        }
         size++;
     }
 
@@ -65,7 +73,8 @@ public class Queue<T> implements Iterable<T> {
         Node<T> prev = null, cur = front;
         while (cur != null) {
             if (cur.value == value || (cur.value != null && cur.value.equals(value))) {
-                if (prev == null) front = cur.next; else prev.next = cur.next;
+                if (prev == null) front = cur.next;
+                else prev.next = cur.next;
                 if (cur == rear) rear = prev;
                 size--;
                 return true;
@@ -77,20 +86,31 @@ public class Queue<T> implements Iterable<T> {
     }
 
     /** @return true if the queue has no items */
-    public boolean isEmpty() { return size == 0; }
+    public boolean isEmpty() {
+        return size == 0;
+    }
 
     /** @return number of items waiting */
-    public int size() { return size; }
+    public int size() {
+        return size;
+    }
 
     /** Removes all items. */
-    public void clear() { front = rear = null; size = 0; }
+    public void clear() {
+        front = rear = null;
+        size = 0;
+    }
 
     /** @return an iterator from front to rear (does not remove items) */
     @Override
     public Iterator<T> iterator() {
         return new Iterator<T>() {
             private Node<T> cur = front;
-            public boolean hasNext() { return cur != null; }
+
+            public boolean hasNext() {
+                return cur != null;
+            }
+
             public T next() {
                 if (cur == null) throw new NoSuchElementException();
                 T v = cur.value;

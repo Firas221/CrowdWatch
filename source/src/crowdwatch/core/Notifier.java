@@ -24,13 +24,23 @@ public final class Notifier implements MonitorListener {
     /** Environment variable with a token for the gateway (optional). */
     public static final String TOKEN_VARIABLE = "CROWDWATCH_NOTIFY_TOKEN";
     // alert kinds that must reach a person
-    private static final AlertKind[] URGENT = { AlertKind.SOS, AlertKind.ALARM, AlertKind.PROPOSAL, AlertKind.SUPERVISION, AlertKind.NO_ACK, AlertKind.LOST, AlertKind.HEAT, AlertKind.EVACUATION };
+    private static final AlertKind[] URGENT = {
+        AlertKind.SOS,
+        AlertKind.ALARM,
+        AlertKind.PROPOSAL,
+        AlertKind.SUPERVISION,
+        AlertKind.NO_ACK,
+        AlertKind.LOST,
+        AlertKind.HEAT,
+        AlertKind.EVACUATION
+    };
 
     private final CrowdMonitor m;
     private final URI url;
     private final int minutes;
     private final String token;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final LinkedList<Alert> pending = new LinkedList<>();
     private java.util.concurrent.ScheduledExecutorService timer;
     private volatile int sent, failed;
@@ -51,7 +61,11 @@ public final class Notifier implements MonitorListener {
     public synchronized void start() {
         if (timer != null) return;
         m.addListener(this);
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "notifier"); t.setDaemon(true); return t; });
+        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "notifier");
+            t.setDaemon(true);
+            return t;
+        });
         timer.scheduleWithFixedDelay(() -> check(m.now()), 15, 15, java.util.concurrent.TimeUnit.SECONDS);
     }
 
@@ -64,7 +78,13 @@ public final class Notifier implements MonitorListener {
 
     @Override
     public void onAlert(Alert a) {
-        for (AlertKind k : URGENT) if (k == a.kind) { synchronized (this) { pending.addLast(a); } return; }
+        for (AlertKind k : URGENT)
+            if (k == a.kind) {
+                synchronized (this) {
+                    pending.addLast(a);
+                }
+                return;
+            }
     }
 
     /**
@@ -80,29 +100,37 @@ public final class Notifier implements MonitorListener {
         synchronized (this) {
             LinkedList<Alert> keep = new LinkedList<>();
             for (Alert a : pending) {
-                boolean dealt = seen != null && seen.isAfter(a.time);   // a check-in after the alert
+                boolean dealt = seen != null && seen.isAfter(a.time); // a check-in after the alert
                 if (dealt) continue;
-                if (Duration.between(a.time, now).toMinutes() >= minutes) due.addLast(a); else keep.addLast(a);
+                if (Duration.between(a.time, now).toMinutes() >= minutes) due.addLast(a);
+                else keep.addLast(a);
             }
             pending.clear();
             for (Alert a : keep) pending.addLast(a);
         }
         int n = 0;
         for (Alert a : due) {
-            if (post(a, now)) { n++; sent++; } else failed++;
+            if (post(a, now)) {
+                n++;
+                sent++;
+            } else failed++;
         }
         if (n > 0) m.alertNotified(n);
         return n;
     }
 
     private boolean post(Alert a, LocalDateTime now) {
-        String json = "{\"venue\":" + q(m.venueName()) + ",\"kind\":" + q(a.kind.name()) + ",\"ref\":" + q(a.ref) + ",\"text\":" + q(a.text)
-            + ",\"time\":" + q(a.time.withNano(0).toString()) + ",\"minutes\":" + Duration.between(a.time, now).toMinutes() + "}";
+        String json = "{\"venue\":" + q(m.venueName()) + ",\"kind\":" + q(a.kind.name()) + ",\"ref\":" + q(a.ref)
+                + ",\"text\":" + q(a.text) + ",\"time\":" + q(a.time.withNano(0).toString()) + ",\"minutes\":"
+                + Duration.between(a.time, now).toMinutes() + "}";
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(json));
+            HttpRequest.Builder b = HttpRequest.newBuilder(url)
+                    .timeout(Duration.ofSeconds(10))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json));
             if (token != null) b.header("Authorization", "Bearer " + token);
-            int code = http.send(b.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+            int code =
+                    http.send(b.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
             return code >= 200 && code < 300;
         } catch (java.io.IOException e) {
             return false;
@@ -124,8 +152,12 @@ public final class Notifier implements MonitorListener {
     }
 
     /** @return {sent, failed} so far */
-    public int[] counts() { return new int[] { sent, failed }; }
+    public int[] counts() {
+        return new int[] {sent, failed};
+    }
 
     /** @return the alerts still waiting */
-    public synchronized int waiting() { return pending.size(); }
+    public synchronized int waiting() {
+        return pending.size();
+    }
 }

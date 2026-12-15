@@ -28,5 +28,7 @@ public class Alert {
 
     /** @return time, kind and text on one line */
     @Override
-    public String toString() { return time.format(HistoryEntry.FORMAT) + "  " + kind + "  " + text; }
+    public String toString() {
+        return time.format(HistoryEntry.FORMAT) + "  " + kind + "  " + text;
+    }
 }

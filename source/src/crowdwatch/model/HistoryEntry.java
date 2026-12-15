@@ -11,9 +11,14 @@ public class HistoryEntry {
     public final String text;
 
     /** Creates a history line. */
-    public HistoryEntry(LocalDateTime time, String text) { this.time = time; this.text = text; }
+    public HistoryEntry(LocalDateTime time, String text) {
+        this.time = time;
+        this.text = text;
+    }
 
     /** @return time and text on one line */
     @Override
-    public String toString() { return time.format(FORMAT) + " " + text; }
+    public String toString() {
+        return time.format(FORMAT) + " " + text;
+    }
 }

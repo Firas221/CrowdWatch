@@ -6,7 +6,7 @@ import crowdwatch.ds.LinkedList;
 
 /** Makes and starts the sensor connections named in a venue file's {@code feed:} lines. */
 public final class Feeds {
-    private Feeds() { }
+    private Feeds() {}
 
     /**
      * @param line the text after "feed:", e.g. {@code folder counts 10}, {@code poll https://host/counts 15 COUNTER_TOKEN}
@@ -17,7 +17,8 @@ public final class Feeds {
     public static CrowdFeed fromLine(String line) {
         String[] f = line.trim().split("\\s+");
         switch (f[0].toLowerCase()) {
-            case "folder": return new FolderFeed(Path.of(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 10);
+            case "folder":
+                return new FolderFeed(Path.of(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 10);
             case "poll": {
                 String token = f.length > 3 ? System.getenv(f[3]) : null;
                 return new PollFeed(java.net.URI.create(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 15, token);
@@ -27,7 +28,8 @@ public final class Feeds {
                 System.arraycopy(f, 2, allowed, 0, allowed.length);
                 return new TcpFeed(Integer.parseInt(f[1]), allowed);
             }
-            default: throw new IllegalArgumentException("unknown feed " + f[0]);
+            default:
+                throw new IllegalArgumentException("unknown feed " + f[0]);
         }
     }
 
@@ -37,7 +39,8 @@ public final class Feeds {
      * @param report receives one line per feed started or refused (may be null)
      * @return the running feeds, to stop them later
      */
-    public static LinkedList<CrowdFeed> start(CrowdMonitor m, LinkedList<String> lines, java.util.function.Consumer<String> report) {
+    public static LinkedList<CrowdFeed> start(
+            CrowdMonitor m, LinkedList<String> lines, java.util.function.Consumer<String> report) {
         LinkedList<CrowdFeed> out = new LinkedList<>();
         for (String l : lines) {
             try {
@@ -53,5 +56,7 @@ public final class Feeds {
     }
 
     /** Stops every feed in the list. */
-    public static void stopAll(LinkedList<CrowdFeed> feeds) { if (feeds != null) for (CrowdFeed f : feeds) f.stop(); }
+    public static void stopAll(LinkedList<CrowdFeed> feeds) {
+        if (feeds != null) for (CrowdFeed f : feeds) f.stop();
+    }
 }

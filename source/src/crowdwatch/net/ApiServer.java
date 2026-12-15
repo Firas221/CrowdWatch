@@ -56,7 +56,8 @@ public class ApiServer {
     private volatile byte[] standbyKey;
     private volatile java.nio.file.Path standbyAccounts;
     private volatile java.time.LocalDateTime standbySince, standbyCopied;
-    // failover: this server's term, why changes are paused (null: taking changes), whether it hands over or stepped down, and the other server
+    // failover: this server's term, why changes are paused (null: taking changes), whether it hands over or stepped
+    // down, and the other server
     private volatile long term = 1;
     private volatile String pausedBy, standbyPeer;
     private volatile boolean handingOver, steppedDown;
@@ -66,7 +67,8 @@ public class ApiServer {
     private volatile Thread saver;
 
     /** Milliseconds from a change to the save that sends it to the standby (property crowdwatch.standbySaveMillis, 0 to 5000; default 200). */
-    public static final long STANDBY_SAVE_MILLIS = Math.min(5000, Math.max(0, Long.getLong("crowdwatch.standbySaveMillis", 200)));
+    public static final long STANDBY_SAVE_MILLIS =
+            Math.min(5000, Math.max(0, Long.getLong("crowdwatch.standbySaveMillis", 200)));
     // most characters of journal entries in one answer to the standby
     private static final long ENTRY_CHARS = 4L << 20;
     // true when this server runs a drill (training, nothing saved)
@@ -75,11 +77,39 @@ public class ApiServer {
     // the caller when the control key is used (or the server is open): full rights
     private static final Accounts.Who SYSTEM = accountsWho("control key", Accounts.Role.ADMIN, null);
     // what each role may change (each role also has the rights of the roles below it); every signed-in user may read
-    private static final String[] OPERATOR_POSTS = { "POST /api/message", "POST /api/position", "POST /api/duty", "POST /api/weather", "POST /api/password", "POST /api/twostep/start", "POST /api/twostep/confirm", "POST /api/twostep/off", "POST /api/occupancy", "POST /api/move", "POST /api/incidents", "POST /api/resolve", "POST /api/onscene",
-        "POST /api/ack", "POST /api/sos", "POST /api/found", "POST /api/foundperson", "POST /api/reassign", "POST /api/escalate", "POST /api/alarm" };
-    private static final String[] ADMIN_ONLY = { "GET /api/users", "POST /api/users", "POST /api/users/reset", "GET /api/privacy", "GET /api/privacy/export", "POST /api/privacy/erase",
-        "GET /api/venuefile", "POST /api/venuefile" };
-    private static final String[] OFFICER_GETS = { "GET /api/audit", "GET /api/audit/check", "GET /api/report" };
+    private static final String[] OPERATOR_POSTS = {
+        "POST /api/message",
+        "POST /api/position",
+        "POST /api/duty",
+        "POST /api/weather",
+        "POST /api/password",
+        "POST /api/twostep/start",
+        "POST /api/twostep/confirm",
+        "POST /api/twostep/off",
+        "POST /api/occupancy",
+        "POST /api/move",
+        "POST /api/incidents",
+        "POST /api/resolve",
+        "POST /api/onscene",
+        "POST /api/ack",
+        "POST /api/sos",
+        "POST /api/found",
+        "POST /api/foundperson",
+        "POST /api/reassign",
+        "POST /api/escalate",
+        "POST /api/alarm"
+    };
+    private static final String[] ADMIN_ONLY = {
+        "GET /api/users",
+        "POST /api/users",
+        "POST /api/users/reset",
+        "GET /api/privacy",
+        "GET /api/privacy/export",
+        "POST /api/privacy/erase",
+        "GET /api/venuefile",
+        "POST /api/venuefile"
+    };
+    private static final String[] OFFICER_GETS = {"GET /api/audit", "GET /api/audit/check", "GET /api/report"};
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
     private final java.util.concurrent.Semaphore turns = new java.util.concurrent.Semaphore(WORKING, true);
     /** Requests allowed to work on the monitor at the same time; the others queue fairly. */
@@ -97,29 +127,94 @@ public class ApiServer {
      * script or event handler, nothing from other sites), so text that slips into a page cannot run
      * and read the session token; data only from this server; no framing.
      */
-    public static final String CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
-        + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+    public static final String CSP =
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
+                    + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     /** Header the consoles send with "1" on their own background refresh, which does not keep a session open. */
     public static final String BACKGROUND = "X-Background";
     // pages that hold no data and may be loaded without a key
-    private static final String[] PUBLIC = { "GET /", "GET /console", "GET /console.css", "GET /console.js", "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js", "GET /classic", "GET /scout", "GET /health",
-        "POST /api/login", "GET /api/me", "POST /api/logout", "POST /classic/login", "POST /classic/logout", "GET /help", "POST /api/public/report", "POST /api/password/reset", "GET /metrics" };
+    private static final String[] PUBLIC = {
+        "GET /",
+        "GET /console",
+        "GET /console.css",
+        "GET /console.js",
+        "GET /i18n.js",
+        "GET /classic.js",
+        "GET /scout.js",
+        "GET /help.js",
+        "GET /classic",
+        "GET /scout",
+        "GET /health",
+        "POST /api/login",
+        "GET /api/me",
+        "POST /api/logout",
+        "POST /classic/login",
+        "POST /classic/logout",
+        "GET /help",
+        "POST /api/public/report",
+        "POST /api/password/reset",
+        "GET /metrics"
+    };
     // changes still allowed while this server is paused or stepped down
     // all a user may do before setting up the two-step sign-in their role requires
-    private static final String[] SET_UP = { "POST /api/twostep/start", "POST /api/twostep/confirm", "POST /api/password" };
-    private static final String SET_UP_FIRST = "set up two-step sign-in first: your role needs a code from an authenticator app";
-    private static final String[] WHILE_PAUSED = { "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout" };
+    private static final String[] SET_UP = {"POST /api/twostep/start", "POST /api/twostep/confirm", "POST /api/password"
+    };
+    private static final String SET_UP_FIRST =
+            "set up two-step sign-in first: your role needs a code from an authenticator app";
+    private static final String[] WHILE_PAUSED = {
+        "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout"
+    };
     // the venue drawing: needs a key (it shows the building), sent as an image
     // what a scout device may do with the scout key
-    private static final String[] SCOUT = { "GET /api/unit", "POST /api/ack", "POST /api/onscene", "POST /api/resolve", "POST /api/sos", "POST /api/found", "POST /api/foundperson",
-        "GET /api/layout", "GET /api/map", "POST /api/message", "GET /api/messages", "GET /api/photo", "POST /api/position", "POST /api/duty" };
+    private static final String[] SCOUT = {
+        "GET /api/unit",
+        "POST /api/ack",
+        "POST /api/onscene",
+        "POST /api/resolve",
+        "POST /api/sos",
+        "POST /api/found",
+        "POST /api/foundperson",
+        "GET /api/layout",
+        "GET /api/map",
+        "POST /api/message",
+        "GET /api/messages",
+        "GET /api/photo",
+        "POST /api/position",
+        "POST /api/duty"
+    };
     // replies built under the shared read lock: they read the monitor and change nothing in it
-    private static final String[] READS = { "GET /api/summary", "GET /api/areas", "GET /api/incidents", "GET /api/alerts", "GET /api/status",
-        "GET /api/overview", "GET /api/units", "GET /api/venue", "GET /api/lost", "GET /api/announcements", "GET /api/layout",
-        "GET /api/incident", "GET /api/readings", "GET /api/route", "GET /api/unit", "GET /health" };
+    private static final String[] READS = {
+        "GET /api/summary",
+        "GET /api/areas",
+        "GET /api/incidents",
+        "GET /api/alerts",
+        "GET /api/status",
+        "GET /api/overview",
+        "GET /api/units",
+        "GET /api/venue",
+        "GET /api/lost",
+        "GET /api/announcements",
+        "GET /api/layout",
+        "GET /api/incident",
+        "GET /api/readings",
+        "GET /api/route",
+        "GET /api/unit",
+        "GET /health"
+    };
     // read-only replies that may be cached for half a second
-    private static final String[] CACHED = { "GET /api/summary", "GET /api/areas", "GET /api/incidents", "GET /api/alerts", "GET /api/status",
-        "GET /api/overview", "GET /api/units", "GET /api/venue", "GET /api/lost", "GET /api/announcements", "GET /api/layout" };
+    private static final String[] CACHED = {
+        "GET /api/summary",
+        "GET /api/areas",
+        "GET /api/incidents",
+        "GET /api/alerts",
+        "GET /api/status",
+        "GET /api/overview",
+        "GET /api/units",
+        "GET /api/venue",
+        "GET /api/lost",
+        "GET /api/announcements",
+        "GET /api/layout"
+    };
 
     static {
         // read once by the JDK when the first HTTP server is created; an explicit -D setting wins
@@ -131,10 +226,15 @@ public class ApiServer {
     }
 
     // sets a system property unless it was given on the command line
-    private static void setDefault(String key, String value) { if (System.getProperty(key) == null) System.setProperty(key, value); }
+    private static void setDefault(String key, String value) {
+        if (System.getProperty(key) == null) System.setProperty(key, value);
+    }
 
     // true if s is one of the values
-    private static boolean in(String s, String[] values) { for (String v : values) if (v.equals(s)) return true; return false; }
+    private static boolean in(String s, String[] values) {
+        for (String v : values) if (v.equals(s)) return true;
+        return false;
+    }
     /** Largest request body accepted (64 KB). Bigger requests get 413, so a client cannot exhaust memory. */
     static final int MAX_BODY = 64 * 1024;
     // null while stopped
@@ -143,13 +243,17 @@ public class ApiServer {
     private volatile boolean secure;
 
     /** @return true if the server is running with HTTPS */
-    public boolean secure() { return server != null && secure; }
+    public boolean secure() {
+        return server != null && secure;
+    }
 
     /**
      * @param monitor the shared monitor
      * @param apiKey  key required for changes, or null/blank for none
      */
-    public ApiServer(CrowdMonitor monitor, String apiKey) { this(monitor, apiKey, null, RATE_LIMIT); }
+    public ApiServer(CrowdMonitor monitor, String apiKey) {
+        this(monitor, apiKey, null, RATE_LIMIT);
+    }
 
     /**
      * @param monitor   the shared monitor
@@ -166,20 +270,31 @@ public class ApiServer {
     }
 
     /** Gives the server the venue's database, for reports, replay and data-protection requests. */
-    public void setDatabase(crowdwatch.db.Database db) { database = db; follow(); }
+    public void setDatabase(crowdwatch.db.Database db) {
+        database = db;
+        follow();
+    }
 
-    crowdwatch.db.Database database() { return database; }
+    crowdwatch.db.Database database() {
+        return database;
+    }
 
     /** Sets the data folder (crowdwatch-data): photos, the head office's sites.txt, saved venue edits. */
-    public void setDataFolder(java.nio.file.Path folder) { dataFolder = folder; }
+    public void setDataFolder(java.nio.file.Path folder) {
+        dataFolder = folder;
+    }
 
-    java.nio.file.Path dataFolder() { return dataFolder; }
+    java.nio.file.Path dataFolder() {
+        return dataFolder;
+    }
 
     /**
      * Lets a standby server fetch copies of the venue with this key (see {@link Standby}); the copy
      * includes the accounts file. Needs the database and the data folder.
      */
-    public void setStandby(String key, java.nio.file.Path accountsFile) { setStandby(key, accountsFile, 1); }
+    public void setStandby(String key, java.nio.file.Path accountsFile) {
+        setStandby(key, accountsFile, 1);
+    }
 
     /**
      * Lets a standby server fetch copies of the venue with this key and wait for changes; this
@@ -191,10 +306,18 @@ public class ApiServer {
         standbyAccounts = accountsFile;
         standbySince = m.now();
         this.term = Math.max(1, term);
-        if (first && standbyKey != null) m.addListener(new crowdwatch.core.MonitorListener() {
-            @Override public void onChange() { changed(); }
-            @Override public void onAlert(crowdwatch.model.Alert a) { changed(); }
-        });
+        if (first && standbyKey != null)
+            m.addListener(new crowdwatch.core.MonitorListener() {
+                @Override
+                public void onChange() {
+                    changed();
+                }
+
+                @Override
+                public void onAlert(crowdwatch.model.Alert a) {
+                    changed();
+                }
+            });
         follow();
     }
 
@@ -202,7 +325,11 @@ public class ApiServer {
     private synchronized void follow() {
         crowdwatch.db.Database db = database;
         if (server == null || standbyKey == null || db == null || saver != null) return;
-        db.keepJournal().onAppend(() -> { synchronized (changeSignal) { changeSignal.notifyAll(); } });
+        db.keepJournal().onAppend(() -> {
+            synchronized (changeSignal) {
+                changeSignal.notifyAll();
+            }
+        });
         Thread t = new Thread(() -> saveChanges(db), "standby-save");
         t.setDaemon(true);
         saver = t;
@@ -215,18 +342,30 @@ public class ApiServer {
         String seen = accountsStamp();
         try {
             while (saver == self) {
-                synchronized (changeSignal) { if (changes.get() == saved && saver == self) changeSignal.wait(5000); }
+                synchronized (changeSignal) {
+                    if (changes.get() == saved && saver == self) changeSignal.wait(5000);
+                }
                 if (saver != self) return;
                 if (changes.get() != saved) {
                     Thread.sleep(STANDBY_SAVE_MILLIS);
                     long at = changes.get();
-                    try { db.save(m); saved = at; }
-                    catch (Exception e) { Thread.sleep(1000); }
+                    try {
+                        db.save(m);
+                        saved = at;
+                    } catch (Exception e) {
+                        Thread.sleep(1000);
+                    }
                 }
                 String now = accountsStamp();
                 if (!now.equals(seen) && db.journal() != null) {
-                    try { db.journal().append(crowdwatch.db.Journal.accounts(java.nio.file.Files.readAllBytes(standbyAccounts))); seen = now; }
-                    catch (IOException e) { seen = now; }
+                    try {
+                        db.journal()
+                                .append(crowdwatch.db.Journal.accounts(
+                                        java.nio.file.Files.readAllBytes(standbyAccounts)));
+                        seen = now;
+                    } catch (IOException e) {
+                        seen = now;
+                    }
                 }
             }
         } catch (InterruptedException e) {
@@ -237,38 +376,63 @@ public class ApiServer {
     // when and how big the accounts file is, "" if there is none
     private String accountsStamp() {
         java.nio.file.Path f = standbyAccounts;
-        try { return f == null || !java.nio.file.Files.exists(f) ? "" : java.nio.file.Files.getLastModifiedTime(f).toMillis() + ":" + java.nio.file.Files.size(f); }
-        catch (IOException e) { return ""; }
+        try {
+            return f == null || !java.nio.file.Files.exists(f)
+                    ? ""
+                    : java.nio.file.Files.getLastModifiedTime(f).toMillis() + ":" + java.nio.file.Files.size(f);
+        } catch (IOException e) {
+            return "";
+        }
     }
 
     private void changed() {
         changes.incrementAndGet();
-        synchronized (changeSignal) { changeSignal.notifyAll(); }
+        synchronized (changeSignal) {
+            changeSignal.notifyAll();
+        }
     }
 
     /** @return the term this server is in charge with */
-    public long term() { return term; }
+    public long term() {
+        return term;
+    }
 
     /** @return the port it listens on, or 0 while stopped */
-    public synchronized int port() { return server == null ? 0 : server.getAddress().getPort(); }
+    public synchronized int port() {
+        return server == null ? 0 : server.getAddress().getPort();
+    }
 
     /** @return true while changes are refused (paused, handing over or stepped down) */
-    public boolean paused() { return pausedBy != null || handingOver || steppedDown; }
+    public boolean paused() {
+        return pausedBy != null || handingOver || steppedDown;
+    }
 
     /** @return true after a handover was asked for */
-    public boolean handingOver() { return handingOver; }
+    public boolean handingOver() {
+        return handingOver;
+    }
 
     /** @return true after this server stepped down */
-    public boolean steppedDown() { return steppedDown; }
+    public boolean steppedDown() {
+        return steppedDown;
+    }
 
     /** @return the address of the standby or of the server this one stepped down to, or null */
-    public String standbyPeer() { return standbyPeer; }
+    public String standbyPeer() {
+        return standbyPeer;
+    }
 
     /** Refuses changes until {@link #resume}; signing in and reading go on. */
-    public void pause(String why) { pausedBy = why; sync(); }
+    public void pause(String why) {
+        pausedBy = why;
+        sync();
+    }
 
     /** Takes changes again after {@link #pause}. */
-    public void resume() { pausedBy = null; sync(); }
+    public void resume() {
+        pausedBy = null;
+        sync();
+    }
 
     /** Refuses changes for good: another server is in charge. */
     public void stepDown(String why, String to) {
@@ -280,16 +444,33 @@ public class ApiServer {
     }
 
     // the venue's own checks, feeds and outgoing messages run only while this server takes changes
-    private void sync() { if (paused()) m.standBy(role()); else m.takeCharge(); }
+    private void sync() {
+        if (paused()) m.standBy(role());
+        else m.takeCharge();
+    }
 
     // "main", "changes paused", "handing over" or "stepped down"
-    private String role() { return steppedDown ? "stepped down" : handingOver ? "handing over" : pausedBy != null ? "changes paused" : "main"; }
+    private String role() {
+        return steppedDown
+                ? "stepped down"
+                : handingOver ? "handing over" : pausedBy != null ? "changes paused" : "main";
+    }
 
     /** Marks this server as a drill: every console shows that it is training, not the real venue. */
-    public void setDrill(boolean on) { drill = on; }
+    public void setDrill(boolean on) {
+        drill = on;
+    }
 
     /** @return text escaped for HTML */
-    static String html(String s) { return s == null ? "" : s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;").replace("\"", "&quot;"); }
+    static String html(String s) {
+        return s == null
+                ? ""
+                : s.replace("&", "&amp;")
+                        .replace("<", "&lt;")
+                        .replace(">", "&gt;")
+                        .replace("'", "&#39;")
+                        .replace("\"", "&quot;");
+    }
 
     /**
      * Starts listening.
@@ -298,7 +479,9 @@ public class ApiServer {
      * @return the port actually used
      * @throws IOException if the port is already in use
      */
-    public synchronized int start(int port) throws IOException { return start(port, null); }
+    public synchronized int start(int port) throws IOException {
+        return start(port, null);
+    }
 
     /**
      * Starts listening, with HTTPS if a TLS context is given (see {@link Tls}). With HTTPS every
@@ -312,11 +495,13 @@ public class ApiServer {
     public synchronized int start(int port, javax.net.ssl.SSLContext tls) throws IOException {
         if (server != null) return server.getAddress().getPort();
         if (tls != null) {
-            com.sun.net.httpserver.HttpsServer https = com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(port), BACKLOG);
+            com.sun.net.httpserver.HttpsServer https =
+                    com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(port), BACKLOG);
             https.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(tls) {
-                @Override public void configure(com.sun.net.httpserver.HttpsParameters p) {
+                @Override
+                public void configure(com.sun.net.httpserver.HttpsParameters p) {
                     javax.net.ssl.SSLParameters sp = tls.getDefaultSSLParameters();
-                    sp.setProtocols(new String[] { "TLSv1.3", "TLSv1.2" });
+                    sp.setProtocols(new String[] {"TLSv1.3", "TLSv1.2"});
                     p.setSSLParameters(sp);
                 }
             });
@@ -325,7 +510,11 @@ public class ApiServer {
             server = HttpServer.create(new InetSocketAddress(port), BACKLOG);
         }
         secure = tls != null;
-        server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> { Thread t = new Thread(r, "api"); t.setDaemon(true); return t; }));
+        server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> {
+            Thread t = new Thread(r, "api");
+            t.setDaemon(true);
+            return t;
+        }));
         server.createContext("/", this::handle);
         server.start();
         follow();
@@ -339,13 +528,21 @@ public class ApiServer {
         Thread t = saver;
         saver = null;
         if (t != null) {
-            synchronized (changeSignal) { changeSignal.notifyAll(); }
-            try { t.join(10_000); } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            synchronized (changeSignal) {
+                changeSignal.notifyAll();
+            }
+            try {
+                t.join(10_000);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
     /** @return true while the server is listening */
-    public boolean running() { return server != null; }
+    public boolean running() {
+        return server != null;
+    }
 
     private static final String JSON = "application/json";
     private static final String HTML = "text/html; charset=utf-8";
@@ -357,9 +554,9 @@ public class ApiServer {
         final HttpExchange ex;
         final String path, method, endpoint;
         final AVLTree<String, String> q;
-        String given;           // the key the caller sent, in the header or the form body
+        String given; // the key the caller sent, in the header or the form body
         Accounts acc;
-        boolean control;        // the caller holds the control key, or the server is open
+        boolean control; // the caller holds the control key, or the server is open
         Accounts.Who who;
 
         Call(HttpExchange ex, AVLTree<String, String> q) {
@@ -370,15 +567,24 @@ public class ApiServer {
             this.q = q;
         }
 
-        boolean post() { return method.equals("POST"); }
+        boolean post() {
+            return method.equals("POST");
+        }
 
-        String address() { return ex.getRemoteAddress().getAddress().getHostAddress(); }
+        String address() {
+            return ex.getRemoteAddress().getAddress().getHostAddress();
+        }
     }
 
     /** The answer of the monitor to a call: a status, a type and a body, or the result of a change. */
     private record Answer(int code, String type, String body, Result result) {
-        static Answer of(String body) { return new Answer(200, JSON, body, null); }
-        static Answer text(String body) { return new Answer(200, TEXT, body, null); }
+        static Answer of(String body) {
+            return new Answer(200, JSON, body, null);
+        }
+
+        static Answer text(String body) {
+            return new Answer(200, TEXT, body, null);
+        }
     }
 
     /**
@@ -411,8 +617,12 @@ public class ApiServer {
     private Call readRequest(HttpExchange ex) throws IOException {
         Call c = new Call(ex, params(ex.getRequestURI().getRawQuery()));
         if (c.q.contains("key")) {
-            send(ex, 400, JSON, err("send the key in the X-Api-Key header, not in the address: "
-                + "addresses are kept in logs and browser history"));
+            send(
+                    ex,
+                    400,
+                    JSON,
+                    err("send the key in the X-Api-Key header, not in the address: "
+                            + "addresses are kept in logs and browser history"));
             return null;
         }
         String formKey = null;
@@ -448,8 +658,12 @@ public class ApiServer {
         if (c.post() && paused() && !in(c.endpoint, WHILE_PAUSED)) {
             String to = standbyPeer;
             String why = role() + (pausedBy != null && !handingOver ? ": " + pausedBy : "");
-            send(c.ex, 503, JSON, err("this server is not taking changes (" + why + ")"
-                + (steppedDown && to != null ? "; use " + to : "")));
+            send(
+                    c.ex,
+                    503,
+                    JSON,
+                    err("this server is not taking changes (" + why + ")"
+                            + (steppedDown && to != null ? "; use " + to : "")));
             return true;
         }
         return false;
@@ -475,7 +689,11 @@ public class ApiServer {
         }
         if (in(c.endpoint, PUBLIC)) return false;
         if (c.who == null) {
-            send(c.ex, 401, JSON, err(c.acc != null && c.acc.hasUsers() ? "please sign in" : "missing or wrong API key"));
+            send(
+                    c.ex,
+                    401,
+                    JSON,
+                    err(c.acc != null && c.acc.hasUsers() ? "please sign in" : "missing or wrong API key"));
             return true;
         }
         String refused = permit(c.who, c.endpoint, c.q);
@@ -498,15 +716,24 @@ public class ApiServer {
             classicSign(ex, c.acc, endpoint, c.q);
             return true;
         }
-        if (endpoint.equals("GET /classic") && (c.who == null || c.who.setUpOnly) && c.acc != null && c.acc.hasUsers()) {
-            send(ex, 200, HTML, Dashboard.loginPage(c.who == null ? c.q.search("msg") : SET_UP_FIRST + " (in the web console)"));
+        if (endpoint.equals("GET /classic")
+                && (c.who == null || c.who.setUpOnly)
+                && c.acc != null
+                && c.acc.hasUsers()) {
+            send(
+                    ex,
+                    200,
+                    HTML,
+                    Dashboard.loginPage(c.who == null ? c.q.search("msg") : SET_UP_FIRST + " (in the web console)"));
             return true;
         }
         if (ApiExtras.handles(endpoint)) {
             serveExtra(c);
             return true;
         }
-        if (c.path.startsWith("/api/users") || c.path.startsWith("/api/devices") || c.path.startsWith("/api/twostep")
+        if (c.path.startsWith("/api/users")
+                || c.path.startsWith("/api/devices")
+                || c.path.startsWith("/api/twostep")
                 || endpoint.startsWith("GET /api/audit")) {
             if (c.acc == null) {
                 send(ex, 404, JSON, err("personal logins are not switched on for this server"));
@@ -531,21 +758,36 @@ public class ApiServer {
         return servedPage(c);
     }
 
-    private static String cacheKey(Call c) { return c.endpoint + "?" + c.ex.getRequestURI().getRawQuery(); }
+    private static String cacheKey(Call c) {
+        return c.endpoint + "?" + c.ex.getRequestURI().getRawQuery();
+    }
 
     /** Endpoints of {@link ApiExtras}, with their audit entries and download headers. */
     private void serveExtra(Call c) throws IOException {
         HttpExchange ex = c.ex;
         String endpoint = c.endpoint;
-        ApiExtras.Reply rp = extras.handle(endpoint, c.q, c.who, header(ex, "Host"),
-            ex instanceof com.sun.net.httpserver.HttpsExchange, c.address());
+        ApiExtras.Reply rp = extras.handle(
+                endpoint,
+                c.q,
+                c.who,
+                header(ex, "Host"),
+                ex instanceof com.sun.net.httpserver.HttpsExchange,
+                c.address());
         boolean visitor = endpoint.equals("POST /api/public/report");
         if (c.post() && !visitor && !endpoint.equals("POST /api/password/reset")) {
-            String message = new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1");
+            String message =
+                    new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1");
             audit(c.who, endpoint, c.q, rp.code < 300, message);
         }
-        if (visitor) audit(new Accounts.Who("visitor " + c.address(), null, null), endpoint, c.q, rp.code < 300, "visitor report");
-        if (rp.file != null) ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
+        if (visitor)
+            audit(
+                    new Accounts.Who("visitor " + c.address(), null, null),
+                    endpoint,
+                    c.q,
+                    rp.code < 300,
+                    "visitor report");
+        if (rp.file != null)
+            ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
         if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
         sendBytes(ex, rp.code, rp.type, rp.body);
     }
@@ -565,7 +807,9 @@ public class ApiServer {
         ex.getResponseHeaders().set("Content-Type", imgType);
         ex.getResponseHeaders().set("Cache-Control", "private, max-age=300");
         ex.sendResponseHeaders(200, img.length);
-        try (OutputStream o = ex.getResponseBody()) { o.write(img); }
+        try (OutputStream o = ex.getResponseBody()) {
+            o.write(img);
+        }
         ex.close();
     }
 
@@ -577,8 +821,11 @@ public class ApiServer {
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
             case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
                 send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
-            case "GET /scout" -> send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
-            default -> { return false; }
+            case "GET /scout" ->
+                send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
+            default -> {
+                return false;
+            }
         }
         return true;
     }
@@ -588,7 +835,8 @@ public class ApiServer {
      * sends it after releasing the lock, so a slow or stalled client never holds up the monitor.
      */
     private void answerFromMonitor(Call c) throws IOException {
-        boolean reading = in(c.endpoint, READS) && !(c.endpoint.equals("GET /api/unit") && c.q.search("battery") != null);
+        boolean reading =
+                in(c.endpoint, READS) && !(c.endpoint.equals("GET /api/unit") && c.q.search("battery") != null);
         Answer a;
         turns.acquireUninterruptibly();
         try (var lockHeld = reading ? m.read() : m.write()) {
@@ -601,7 +849,8 @@ public class ApiServer {
         Result r = a.result;
         if (r != null && c.q.search("back") != null) {
             String message = (r.ok ? "OK: " : "REFUSED: ") + r.message;
-            c.ex.getResponseHeaders().add("Location", "/classic?msg=" + java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
+            c.ex.getResponseHeaders()
+                    .add("Location", "/classic?msg=" + java.net.URLEncoder.encode(message, StandardCharsets.UTF_8));
             code = 303;
             body = "";
             type = "text/plain";
@@ -620,8 +869,15 @@ public class ApiServer {
         if (r != null) return new Answer(0, JSON, null, r);
         AVLTree<String, String> q = c.q;
         return switch (c.endpoint) {
-            case "GET /classic" -> new Answer(200, HTML,
-                Dashboard.page(m, apiKey != null && (c.who == null || c.who == SYSTEM), c.who != null && c.who != SYSTEM), null);
+            case "GET /classic" ->
+                new Answer(
+                        200,
+                        HTML,
+                        Dashboard.page(
+                                m,
+                                apiKey != null && (c.who == null || c.who == SYSTEM),
+                                c.who != null && c.who != SYSTEM),
+                        null);
             case "GET /api/overview" -> Answer.of(overview());
             case "GET /api/units" -> Answer.of(units());
             case "GET /api/incident" -> Answer.of(incident(num(q.search("id"))));
@@ -643,7 +899,8 @@ public class ApiServer {
             case "GET /api/route" -> Answer.of(route(q));
             case "GET /api/unit" -> {
                 String battery = q.search("battery");
-                if (battery != null && battery.matches("\\d{1,3}")) m.battery(q.search("id"), Integer.parseInt(battery));
+                if (battery != null && battery.matches("\\d{1,3}"))
+                    m.battery(q.search("id"), Integer.parseInt(battery));
                 yield Answer.of(unit(q.search("id")));
             }
             case "GET /api/status" -> Answer.of(status());
@@ -658,7 +915,8 @@ public class ApiServer {
             case "POST /api/reassign" -> m.reassign(num(q.search("id")), q.search("unit"), q.search("reason"));
             case "POST /api/escalate" -> m.escalate(num(q.search("id")));
             case "POST /api/found" -> m.found(num(q.search("id")), q.search("area"), by(q));
-            case "POST /api/foundperson" -> m.foundPerson(q.search("area"), q.search("details"), q.search("contact"), by(q));
+            case "POST /api/foundperson" ->
+                m.foundPerson(q.search("area"), q.search("details"), q.search("contact"), by(q));
             case "POST /api/move" -> m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q));
             case "POST /api/countcheck/reset" -> m.resetCountCheck(q.search("officer"));
             case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
@@ -666,18 +924,28 @@ public class ApiServer {
             case "POST /api/announcement" ->
                 m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer"));
             case "POST /api/announce" -> m.announce(q.search("text"), q.search("officer"));
-            case "POST /api/occupancy" -> q.search("delta") != null
-                ? m.adjustOccupancy(q.search("area"), num(q.search("delta")), source(q))
-                : m.updateOccupancy(q.search("area"), num(q.search("count")), source(q));
+            case "POST /api/occupancy" ->
+                q.search("delta") != null
+                        ? m.adjustOccupancy(q.search("area"), num(q.search("delta")), source(q))
+                        : m.updateOccupancy(q.search("area"), num(q.search("count")), source(q));
             case "POST /api/incidents" ->
-                m.reportIncident(q.search("category"), q.search("area"), q.search("details"), q.search("contact"), q.search("language"));
+                m.reportIncident(
+                        q.search("category"),
+                        q.search("area"),
+                        q.search("details"),
+                        q.search("contact"),
+                        q.search("language"));
             case "POST /api/resolve" -> m.resolve(num(q.search("id")), q.search("note"));
             case "POST /api/onscene" -> m.confirmOnScene(num(q.search("id")));
             case "POST /api/ack" -> m.acknowledge(q.search("unit"));
             case "POST /api/sos" -> m.sos(q.search("area"), q.search("unit"), q.search("text"));
             case "POST /api/checkin" -> m.officerCheckIn(q.search("officer"));
             case "POST /api/review" ->
-                m.review(num(q.search("id")), q.search("officer"), !"false".equals(q.search("decision")), q.search("note"));
+                m.review(
+                        num(q.search("id")),
+                        q.search("officer"),
+                        !"false".equals(q.search("decision")),
+                        q.search("note"));
             case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"));
             case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"));
             case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
@@ -691,18 +959,54 @@ public class ApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (Area a : m.areasByLoad()) {
             if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":").append(str(a.id)).append(",\"name\":").append(str(a.name)).append(",\"sector\":").append(str(a.sector))
-              .append(",\"type\":").append(str(a.type)).append(",\"occupancy\":").append(a.occupancy).append(",\"capacity\":").append(a.capacity)
-              .append(",\"percent\":").append(a.percent()).append(",\"level\":").append(str(a.level.name()))
-              .append(",\"ratePerMinute\":").append(Math.round(m.ratePerMinute(a))).append(",\"minutesToCritical\":").append(m.minutesToCritical(a))
-              .append(",\"restricted\":").append(a.restricted).append(",\"evacuating\":").append(a.evacuating)
-              .append(",\"stale\":").append(a.staleSince != null).append(",\"suspect\":").append(str(a.suspect)).append(",\"flowHeld\":").append(a.flowHeld)
-              .append(",\"eventOffset\":").append(a.thresholdOffset)
-              .append(",\"size\":").append(Math.round(a.sizeM2)).append(",\"density\":").append(Math.round(a.density() * 10) / 10.0)
-              .append(",\"densityLevel\":").append(str(m.densityLevel(a).name())).append(",\"camera\":").append(str(m.venue() == null ? null : m.venue().cameraOf(a.id)))
-              .append(",\"unitsHere\":").append(crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id)).append(",\"unitsWanted\":").append(crowdwatch.core.AutoRulesProbe.target(m, a.id)).append(",\"links\":[");
+            sb.append("{\"id\":")
+                    .append(str(a.id))
+                    .append(",\"name\":")
+                    .append(str(a.name))
+                    .append(",\"sector\":")
+                    .append(str(a.sector))
+                    .append(",\"type\":")
+                    .append(str(a.type))
+                    .append(",\"occupancy\":")
+                    .append(a.occupancy)
+                    .append(",\"capacity\":")
+                    .append(a.capacity)
+                    .append(",\"percent\":")
+                    .append(a.percent())
+                    .append(",\"level\":")
+                    .append(str(a.level.name()))
+                    .append(",\"ratePerMinute\":")
+                    .append(Math.round(m.ratePerMinute(a)))
+                    .append(",\"minutesToCritical\":")
+                    .append(m.minutesToCritical(a))
+                    .append(",\"restricted\":")
+                    .append(a.restricted)
+                    .append(",\"evacuating\":")
+                    .append(a.evacuating)
+                    .append(",\"stale\":")
+                    .append(a.staleSince != null)
+                    .append(",\"suspect\":")
+                    .append(str(a.suspect))
+                    .append(",\"flowHeld\":")
+                    .append(a.flowHeld)
+                    .append(",\"eventOffset\":")
+                    .append(a.thresholdOffset)
+                    .append(",\"size\":")
+                    .append(Math.round(a.sizeM2))
+                    .append(",\"density\":")
+                    .append(Math.round(a.density() * 10) / 10.0)
+                    .append(",\"densityLevel\":")
+                    .append(str(m.densityLevel(a).name()))
+                    .append(",\"camera\":")
+                    .append(str(m.venue() == null ? null : m.venue().cameraOf(a.id)))
+                    .append(",\"unitsHere\":")
+                    .append(crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id))
+                    .append(",\"unitsWanted\":")
+                    .append(crowdwatch.core.AutoRulesProbe.target(m, a.id))
+                    .append(",\"links\":[");
             int k = 0;
-            for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id))) sb.append(k++ > 0 ? "," : "").append(str(m.map().name(e.to)));
+            for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id)))
+                sb.append(k++ > 0 ? "," : "").append(str(m.map().name(e.to)));
             sb.append("]}");
         }
         return sb.append(']').toString();
@@ -713,13 +1017,39 @@ public class ApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (Incident i : m.openIncidentsByPriority()) {
             if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":").append(i.id).append(",\"category\":").append(str(i.category.code)).append(",\"priority\":").append(str(i.priority.name()))
-              .append(",\"area\":").append(str(i.area.id)).append(",\"status\":").append(str(i.status.name())).append(",\"unit\":").append(i.unitId == null ? "null" : str(i.unitId))
-              .append(",\"minutesOpen\":").append(i.minutesOpen(m.now())).append(",\"label\":").append(str(i.category.label))
-              .append(",\"reported\":").append(str(i.reported.format(HistoryEntry.FORMAT))).append(",\"automatic\":").append(i.automatic)
-              .append(",\"review\":").append(i.automatic && i.reviewedBy == null).append(",\"device\":").append(str(deviceText(i)))
-              .append(",\"acknowledged\":").append(i.acknowledged != null || i.status == IncidentStatus.ON_SCENE).append(",\"reminders\":").append(i.reminders)
-              .append(",\"lost\":").append(i.lostCase()).append(",\"found\":").append(str(i.foundWhere)).append('}');
+            sb.append("{\"id\":")
+                    .append(i.id)
+                    .append(",\"category\":")
+                    .append(str(i.category.code))
+                    .append(",\"priority\":")
+                    .append(str(i.priority.name()))
+                    .append(",\"area\":")
+                    .append(str(i.area.id))
+                    .append(",\"status\":")
+                    .append(str(i.status.name()))
+                    .append(",\"unit\":")
+                    .append(i.unitId == null ? "null" : str(i.unitId))
+                    .append(",\"minutesOpen\":")
+                    .append(i.minutesOpen(m.now()))
+                    .append(",\"label\":")
+                    .append(str(i.category.label))
+                    .append(",\"reported\":")
+                    .append(str(i.reported.format(HistoryEntry.FORMAT)))
+                    .append(",\"automatic\":")
+                    .append(i.automatic)
+                    .append(",\"review\":")
+                    .append(i.automatic && i.reviewedBy == null)
+                    .append(",\"device\":")
+                    .append(str(deviceText(i)))
+                    .append(",\"acknowledged\":")
+                    .append(i.acknowledged != null || i.status == IncidentStatus.ON_SCENE)
+                    .append(",\"reminders\":")
+                    .append(i.reminders)
+                    .append(",\"lost\":")
+                    .append(i.lostCase())
+                    .append(",\"found\":")
+                    .append(str(i.foundWhere))
+                    .append('}');
         }
         return sb.append(']').toString();
     }
@@ -735,7 +1065,9 @@ public class ApiServer {
 
     /** @return true if a unit's device has been in contact within the last 30 seconds */
     private boolean online(Unit u) {
-        return u.lastContact != null && java.time.Duration.between(u.lastContact, m.now()).getSeconds() < crowdwatch.core.ConsoleRelay.DEVICE_ONLINE_SECONDS;
+        return u.lastContact != null
+                && java.time.Duration.between(u.lastContact, m.now()).getSeconds()
+                        < crowdwatch.core.ConsoleRelay.DEVICE_ONLINE_SECONDS;
     }
 
     /**
@@ -746,34 +1078,55 @@ public class ApiServer {
     private String overview() {
         int people = 0, cap = 0, open = 0, waiting = m.waitingCount(), unack = 0, online = 0;
         int[] lv = new int[4], pr = new int[4], us = new int[4];
-        for (Area a : m.areaTree().inOrder()) { people += a.occupancy; cap += a.capacity; lv[a.level.ordinal()]++; }
+        for (Area a : m.areaTree().inOrder()) {
+            people += a.occupancy;
+            cap += a.capacity;
+            lv[a.level.ordinal()]++;
+        }
         for (Incident i : m.openIncidentsByPriority()) {
-            open++; pr[i.priority.ordinal()]++;
+            open++;
+            pr[i.priority.ordinal()]++;
             if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
         }
-        for (Unit u : m.unitTree().inOrder()) { us[u.status.ordinal()]++; if (online(u)) online++; }
+        for (Unit u : m.unitTree().inOrder()) {
+            us[u.status.ordinal()]++;
+            if (online(u)) online++;
+        }
         VenueProfile v = m.venue();
-        String rule = v == null || v.autoCategory == null ? null : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or TREND" : "");
-        return "{\"venue\":" + str(m.venueName()) + ",\"code\":" + str(v == null ? "" : v.code) + ",\"now\":" + str(m.now().toLocalTime().withNano(0).toString())
-            + ",\"people\":" + people + ",\"capacity\":" + cap + ",\"areas\":" + m.areaTree().size()
-            + ",\"levels\":{\"LOW\":" + lv[0] + ",\"MODERATE\":" + lv[1] + ",\"HIGH\":" + lv[2] + ",\"CRITICAL\":" + lv[3] + "}"
-            + ",\"incidents\":{\"open\":" + open + ",\"CRITICAL\":" + pr[0] + ",\"HIGH\":" + pr[1] + ",\"NORMAL\":" + pr[2] + ",\"LOW\":" + pr[3]
-            + ",\"waiting\":" + waiting + ",\"unacknowledged\":" + unack + "}"
-            + ",\"units\":{\"total\":" + m.unitTree().size() + ",\"AVAILABLE\":" + us[0] + ",\"BUSY\":" + us[1] + ",\"OFF_DUTY\":" + us[2] + ",\"UNREACHABLE\":" + us[3] + ",\"online\":" + online + "}"
-            + ",\"review\":" + m.awaitingReview().length + ",\"automation\":" + m.automation() + ",\"autoRule\":" + str(rule)
-            + ",\"officer\":" + str(m.officer()) + ",\"officerStatus\":" + str(m.officerStatus()) + ",\"overdue\":" + (m.officer() == null || m.officerStatus().contains("OVERDUE"))
-            + ",\"evacuation\":" + str(m.evacuationZone()) + ",\"archived\":" + m.archivedCount()
-            + ",\"proposal\":" + proposalJson() + ",\"signs\":" + m.pendingAnnouncements().length + ",\"stale\":" + staleCount()
-            + ",\"lost\":" + missingCount() + ",\"events\":" + list(m.activeEvents()) + ",\"countCheck\":" + countCheckJson()
-            + ",\"drill\":" + drill + ",\"heat\":" + heatJson() + ",\"sites\":" + (dataFolder != null && java.nio.file.Files.exists(dataFolder.resolve("sites.txt"))) + "}";
+        String rule = v == null || v.autoCategory == null
+                ? null
+                : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or TREND" : "");
+        return "{\"venue\":" + str(m.venueName()) + ",\"code\":" + str(v == null ? "" : v.code) + ",\"now\":"
+                + str(m.now().toLocalTime().withNano(0).toString())
+                + ",\"people\":" + people + ",\"capacity\":" + cap + ",\"areas\":"
+                + m.areaTree().size()
+                + ",\"levels\":{\"LOW\":" + lv[0] + ",\"MODERATE\":" + lv[1] + ",\"HIGH\":" + lv[2] + ",\"CRITICAL\":"
+                + lv[3] + "}"
+                + ",\"incidents\":{\"open\":" + open + ",\"CRITICAL\":" + pr[0] + ",\"HIGH\":" + pr[1] + ",\"NORMAL\":"
+                + pr[2] + ",\"LOW\":" + pr[3]
+                + ",\"waiting\":" + waiting + ",\"unacknowledged\":" + unack + "}"
+                + ",\"units\":{\"total\":" + m.unitTree().size() + ",\"AVAILABLE\":" + us[0] + ",\"BUSY\":" + us[1]
+                + ",\"OFF_DUTY\":" + us[2] + ",\"UNREACHABLE\":" + us[3] + ",\"online\":" + online + "}"
+                + ",\"review\":" + m.awaitingReview().length + ",\"automation\":" + m.automation() + ",\"autoRule\":"
+                + str(rule)
+                + ",\"officer\":" + str(m.officer()) + ",\"officerStatus\":" + str(m.officerStatus()) + ",\"overdue\":"
+                + (m.officer() == null || m.officerStatus().contains("OVERDUE"))
+                + ",\"evacuation\":" + str(m.evacuationZone()) + ",\"archived\":" + m.archivedCount()
+                + ",\"proposal\":" + proposalJson() + ",\"signs\":" + m.pendingAnnouncements().length + ",\"stale\":"
+                + staleCount()
+                + ",\"lost\":" + missingCount() + ",\"events\":" + list(m.activeEvents()) + ",\"countCheck\":"
+                + countCheckJson()
+                + ",\"drill\":" + drill + ",\"heat\":" + heatJson() + ",\"sites\":"
+                + (dataFolder != null && java.nio.file.Files.exists(dataFolder.resolve("sites.txt"))) + "}";
     }
 
     /** @return the weather and heat stress as JSON, or null without a recent reading */
     private String heatJson() {
         double[] w = m.records.weatherNow(m.now());
         if (w == null) return "null";
-        return "{\"temp\":" + Math.round(w[0] * 10) / 10.0 + ",\"humidity\":" + Math.round(w[1]) + ",\"index\":" + Math.round(w[2]) + ",\"band\":" + str(m.records.heatBandNow(m.now()))
-            + ",\"outdoor\":" + list(toList(m.outdoorAreas())) + "}";
+        return "{\"temp\":" + Math.round(w[0] * 10) / 10.0 + ",\"humidity\":" + Math.round(w[1]) + ",\"index\":"
+                + Math.round(w[2]) + ",\"band\":" + str(m.records.heatBandNow(m.now())) + ",\"outdoor\":"
+                + list(toList(m.outdoorAreas())) + "}";
     }
 
     private static LinkedList<String> toList(String[] a) {
@@ -787,7 +1140,8 @@ public class ApiServer {
         long[] c = m.countCheck();
         if (c == null) return "null";
         long allowed = Math.max(50, Math.abs(c[0]) * Math.max(0, m.venue().reconcilePercent) / 100);
-        return "{\"expected\":" + c[0] + ",\"counted\":" + c[1] + ",\"difference\":" + c[2] + ",\"ok\":" + (m.venue().reconcilePercent <= 0 || Math.abs(c[2]) <= allowed) + "}";
+        return "{\"expected\":" + c[0] + ",\"counted\":" + c[1] + ",\"difference\":" + c[2] + ",\"ok\":"
+                + (m.venue().reconcilePercent <= 0 || Math.abs(c[2]) <= allowed) + "}";
     }
 
     /** @return JSON array of units with status, current task and whether the device is online */
@@ -796,14 +1150,40 @@ public class ApiServer {
         for (Unit u : m.unitsSorted()) {
             if (sb.length() > 1) sb.append(',');
             Incident t = m.activeIncident(u.id);
-            sb.append("{\"id\":").append(str(u.id)).append(",\"name\":").append(str(u.name)).append(",\"area\":").append(str(u.area.id))
-              .append(",\"sector\":").append(str(u.area.sector)).append(",\"status\":").append(str(u.status.name()))
-              .append(",\"skills\":").append(str(u.skillList())).append(",\"online\":").append(online(u)).append(",\"battery\":").append(u.battery)
-              .append(",\"shift\":").append(str(u.shift)).append(",\"staged\":").append(str(u.stagedFor)).append(",\"reinforcing\":").append(str(u.reinforcing)).append(",\"home\":").append(str(u.home))
-              .append(",\"lastContact\":").append(u.lastContact == null ? "null" : str(u.lastContact.format(HistoryEntry.FORMAT)))
-              .append(",\"task\":").append(t == null ? "null" : "{\"id\":" + t.id + ",\"label\":" + str(t.category.label) + ",\"area\":" + str(t.area.id)
-                  + ",\"priority\":" + str(t.priority.name()) + ",\"device\":" + str(deviceText(t)) + "}")
-              .append('}');
+            sb.append("{\"id\":")
+                    .append(str(u.id))
+                    .append(",\"name\":")
+                    .append(str(u.name))
+                    .append(",\"area\":")
+                    .append(str(u.area.id))
+                    .append(",\"sector\":")
+                    .append(str(u.area.sector))
+                    .append(",\"status\":")
+                    .append(str(u.status.name()))
+                    .append(",\"skills\":")
+                    .append(str(u.skillList()))
+                    .append(",\"online\":")
+                    .append(online(u))
+                    .append(",\"battery\":")
+                    .append(u.battery)
+                    .append(",\"shift\":")
+                    .append(str(u.shift))
+                    .append(",\"staged\":")
+                    .append(str(u.stagedFor))
+                    .append(",\"reinforcing\":")
+                    .append(str(u.reinforcing))
+                    .append(",\"home\":")
+                    .append(str(u.home))
+                    .append(",\"lastContact\":")
+                    .append(u.lastContact == null ? "null" : str(u.lastContact.format(HistoryEntry.FORMAT)))
+                    .append(",\"task\":")
+                    .append(
+                            t == null
+                                    ? "null"
+                                    : "{\"id\":" + t.id + ",\"label\":" + str(t.category.label) + ",\"area\":"
+                                            + str(t.area.id) + ",\"priority\":" + str(t.priority.name())
+                                            + ",\"device\":" + str(deviceText(t)) + "}")
+                    .append('}');
         }
         return sb.append(']').toString();
     }
@@ -816,41 +1196,82 @@ public class ApiServer {
         String route = "-";
         if (u != null) {
             CrowdMonitor.Route r = m.responderRoute(u.area.id, i.area.id);
-            route = u.area == i.area ? "the unit is there" : r.found() ? r.path + " (" + r.walk + " min)" : "no route - ask the control room";
+            route = u.area == i.area
+                    ? "the unit is there"
+                    : r.found() ? r.path + " (" + r.walk + " min)" : "no route - ask the control room";
         }
         StringBuilder h = new StringBuilder("[");
-        for (HistoryEntry e : i.history) h.append(h.length() > 1 ? "," : "").append("{\"t\":").append(str(e.time.format(HistoryEntry.FORMAT))).append(",\"text\":").append(str(e.text)).append('}');
-        return "{\"ok\":true,\"id\":" + i.id + ",\"category\":" + str(i.category.code) + ",\"label\":" + str(i.category.label) + ",\"priority\":" + str(i.priority.name())
-            + ",\"area\":" + str(i.area.id) + ",\"areaName\":" + str(i.area.name) + ",\"status\":" + str(i.status.name()) + ",\"unit\":" + str(i.unitId)
-            + ",\"reported\":" + str(i.reported.format(HistoryEntry.FORMAT)) + ",\"details\":" + str(i.details) + ",\"contact\":" + str(i.contact)
-            + ",\"language\":" + str(i.language) + ",\"automatic\":" + i.automatic + ",\"reviewedBy\":" + str(i.reviewedBy) + ",\"open\":" + i.open()
-            + ",\"device\":" + str(deviceText(i)) + ",\"route\":" + str(route)
-            + ",\"lost\":" + i.lostCase() + ",\"foundWhere\":" + str(i.foundWhere) + ",\"foundBy\":" + str(i.foundBy) + ",\"search\":" + list(m.searchAreas(i))
-            + ",\"meeting\":" + str(m.meetingFor(i.area.id)) + ",\"history\":" + h + "]}";
+        for (HistoryEntry e : i.history)
+            h.append(h.length() > 1 ? "," : "")
+                    .append("{\"t\":")
+                    .append(str(e.time.format(HistoryEntry.FORMAT)))
+                    .append(",\"text\":")
+                    .append(str(e.text))
+                    .append('}');
+        return "{\"ok\":true,\"id\":" + i.id + ",\"category\":" + str(i.category.code) + ",\"label\":"
+                + str(i.category.label) + ",\"priority\":" + str(i.priority.name())
+                + ",\"area\":" + str(i.area.id) + ",\"areaName\":" + str(i.area.name) + ",\"status\":"
+                + str(i.status.name()) + ",\"unit\":" + str(i.unitId)
+                + ",\"reported\":" + str(i.reported.format(HistoryEntry.FORMAT)) + ",\"details\":" + str(i.details)
+                + ",\"contact\":" + str(i.contact)
+                + ",\"language\":" + str(i.language) + ",\"automatic\":" + i.automatic + ",\"reviewedBy\":"
+                + str(i.reviewedBy) + ",\"open\":" + i.open()
+                + ",\"device\":" + str(deviceText(i)) + ",\"route\":" + str(route)
+                + ",\"lost\":" + i.lostCase() + ",\"foundWhere\":" + str(i.foundWhere) + ",\"foundBy\":"
+                + str(i.foundBy) + ",\"search\":" + list(m.searchAreas(i))
+                + ",\"meeting\":" + str(m.meetingFor(i.area.id)) + ",\"history\":" + h + "]}";
     }
 
     /** @return the venue's settings, categories, sectors and areas (for forms and the settings view) */
     private String venue() {
         VenueProfile v = m.venue();
         int[] t = m.thresholds();
-        StringBuilder cats = new StringBuilder("["), sectors = new StringBuilder("["), ids = new StringBuilder("["), exits = new StringBuilder("[");
-        for (Category c : m.categoryTree().inOrder()) cats.append(cats.length() > 1 ? "," : "").append("{\"code\":").append(str(c.code)).append(",\"label\":").append(str(c.label)).append(",\"priority\":").append(str(c.priority.name())).append(",\"skill\":").append(str(c.skill)).append('}');
+        StringBuilder cats = new StringBuilder("["),
+                sectors = new StringBuilder("["),
+                ids = new StringBuilder("["),
+                exits = new StringBuilder("[");
+        for (Category c : m.categoryTree().inOrder())
+            cats.append(cats.length() > 1 ? "," : "")
+                    .append("{\"code\":")
+                    .append(str(c.code))
+                    .append(",\"label\":")
+                    .append(str(c.label))
+                    .append(",\"priority\":")
+                    .append(str(c.priority.name()))
+                    .append(",\"skill\":")
+                    .append(str(c.skill))
+                    .append('}');
         crowdwatch.ds.LinkedList<String> seen = new crowdwatch.ds.LinkedList<>();
         for (Area a : m.areaTree().inOrder()) {
             ids.append(ids.length() > 1 ? "," : "").append(str(a.id));
-            if (!seen.contains(a.sector)) { seen.addLast(a.sector); sectors.append(sectors.length() > 1 ? "," : "").append(str(a.sector)); }
+            if (!seen.contains(a.sector)) {
+                seen.addLast(a.sector);
+                sectors.append(sectors.length() > 1 ? "," : "").append(str(a.sector));
+            }
         }
         for (String e : v.exits) exits.append(exits.length() > 1 ? "," : "").append(str(e));
-        return "{\"name\":" + str(v.name) + ",\"code\":" + str(v.code) + ",\"thresholds\":[" + t[0] + "," + t[1] + "," + t[2] + "]"
-            + ",\"auto\":" + (v.autoCategory == null ? "null" : "{\"category\":" + str(v.autoCategory) + ",\"level\":" + str(v.autoLevel) + ",\"trend\":" + v.autoOnTrend + "}")
-            + ",\"supervisionMinutes\":" + v.supervisionMinutes + ",\"ackMinutes\":" + v.ackMinutes + ",\"archiveMinutes\":" + v.archiveMinutes
-            + ",\"gateway\":" + (v.gateway != null) + ",\"automation\":" + m.automation()
-            + ",\"exits\":" + exits + "],\"categories\":" + cats + "],\"sectors\":" + sectors + "],\"areas\":" + ids + "],\"fireZones\":" + fireZoneList(v)
-            + ",\"rules\":{\"stale\":" + v.staleMinutes + ",\"jump\":" + v.jumpPercent + ",\"onscene\":" + v.onSceneMinutes + ",\"autoclose\":" + v.autoCloseMinutes
-            + ",\"maxwait\":" + v.maxWaitMinutes + ",\"preposition\":" + v.prepositionMinutes + ",\"holdflow\":" + v.holdFlow + ",\"cover\":" + v.coverSectors
-            + ",\"propose\":" + v.proposeMinutes + ",\"signs\":" + v.signs + ",\"reinforceHigh\":" + v.reinforceHigh + ",\"reinforceCritical\":" + v.reinforceCritical
-            + ",\"reinforceHold\":" + v.reinforceHold + ",\"reinforceMax\":" + v.reinforceMax + ",\"reinforceSkills\":" + list(v.reinforceSkills) + ",\"meeting\":" + str(v.meetingPoint) + ",\"lostRadius\":" + v.lostRadius + ",\"lostWiden\":" + v.lostWiden
-            + ",\"events\":" + eventsJson(v) + ",\"shifts\":" + list(v.shiftChanges) + "}}";
+        return "{\"name\":" + str(v.name) + ",\"code\":" + str(v.code) + ",\"thresholds\":[" + t[0] + "," + t[1] + ","
+                + t[2] + "]"
+                + ",\"auto\":"
+                + (v.autoCategory == null
+                        ? "null"
+                        : "{\"category\":" + str(v.autoCategory) + ",\"level\":" + str(v.autoLevel) + ",\"trend\":"
+                                + v.autoOnTrend + "}")
+                + ",\"supervisionMinutes\":" + v.supervisionMinutes + ",\"ackMinutes\":" + v.ackMinutes
+                + ",\"archiveMinutes\":" + v.archiveMinutes
+                + ",\"gateway\":" + (v.gateway != null) + ",\"automation\":" + m.automation()
+                + ",\"exits\":" + exits + "],\"categories\":" + cats + "],\"sectors\":" + sectors + "],\"areas\":" + ids
+                + "],\"fireZones\":" + fireZoneList(v)
+                + ",\"rules\":{\"stale\":" + v.staleMinutes + ",\"jump\":" + v.jumpPercent + ",\"onscene\":"
+                + v.onSceneMinutes + ",\"autoclose\":" + v.autoCloseMinutes
+                + ",\"maxwait\":" + v.maxWaitMinutes + ",\"preposition\":" + v.prepositionMinutes + ",\"holdflow\":"
+                + v.holdFlow + ",\"cover\":" + v.coverSectors
+                + ",\"propose\":" + v.proposeMinutes + ",\"signs\":" + v.signs + ",\"reinforceHigh\":" + v.reinforceHigh
+                + ",\"reinforceCritical\":" + v.reinforceCritical
+                + ",\"reinforceHold\":" + v.reinforceHold + ",\"reinforceMax\":" + v.reinforceMax
+                + ",\"reinforceSkills\":" + list(v.reinforceSkills) + ",\"meeting\":" + str(v.meetingPoint)
+                + ",\"lostRadius\":" + v.lostRadius + ",\"lostWiden\":" + v.lostWiden
+                + ",\"events\":" + eventsJson(v) + ",\"shifts\":" + list(v.shiftChanges) + "}}";
     }
 
     /** @return names of the venue's fire zones as a JSON array */
@@ -863,8 +1284,17 @@ public class ApiServer {
     /** @return the venue's scheduled events as JSON */
     private static String eventsJson(VenueProfile v) {
         StringBuilder sb = new StringBuilder("[");
-        for (String[] e : v.events) sb.append(sb.length() > 1 ? "," : "").append("{\"time\":").append(str(e[0])).append(",\"minutes\":").append(e[1])
-            .append(",\"zone\":").append(str(e[2])).append(",\"name\":").append(str(e[3])).append('}');
+        for (String[] e : v.events)
+            sb.append(sb.length() > 1 ? "," : "")
+                    .append("{\"time\":")
+                    .append(str(e[0]))
+                    .append(",\"minutes\":")
+                    .append(e[1])
+                    .append(",\"zone\":")
+                    .append(str(e[2]))
+                    .append(",\"name\":")
+                    .append(str(e[3]))
+                    .append('}');
         return sb.append(']').toString();
     }
 
@@ -872,30 +1302,55 @@ public class ApiServer {
     private String readings(String id) {
         Area a = m.findArea(id);
         if (a == null) return err("unknown area " + id);
-        StringBuilder sb = new StringBuilder("{\"ok\":true,\"area\":" + str(a.id) + ",\"capacity\":" + a.capacity + ",\"readings\":[");
+        StringBuilder sb = new StringBuilder(
+                "{\"ok\":true,\"area\":" + str(a.id) + ",\"capacity\":" + a.capacity + ",\"readings\":[");
         for (int k = 0; k < a.readings.size(); k++) {
             Reading r = a.readings.get(k);
-            sb.append(k > 0 ? "," : "").append("{\"s\":").append(java.time.Duration.between(r.time, m.now()).getSeconds()).append(",\"n\":").append(r.occupancy).append('}');
+            sb.append(k > 0 ? "," : "")
+                    .append("{\"s\":")
+                    .append(java.time.Duration.between(r.time, m.now()).getSeconds())
+                    .append(",\"n\":")
+                    .append(r.occupancy)
+                    .append('}');
         }
         return sb.append("]}").toString();
     }
 
     /** @return the evacuation in progress with its plan, or a preview of the plan for {@code zone} */
     private String evacuation(String zone) {
-        StringBuilder sb = new StringBuilder("{\"active\":" + str(m.evacuationZone()) + ",\"zone\":" + str(m.evacuationZone() != null ? m.evacuationZone() : zone) + ",\"rows\":[");
+        StringBuilder sb = new StringBuilder("{\"active\":" + str(m.evacuationZone()) + ",\"zone\":"
+                + str(m.evacuationZone() != null ? m.evacuationZone() : zone) + ",\"rows\":[");
         int k = 0;
         for (String[] r : m.evacuationRows(zone)) {
-            sb.append(k++ > 0 ? "," : "").append("{\"from\":").append(str(r[0])).append(",\"exit\":").append(str(r[1])).append(",\"path\":").append(str(r[2]))
-              .append(",\"min\":").append(str(r[3])).append(",\"inZone\":").append("zone".equals(r[4]))
-              .append(",\"people\":").append(str(r[5])).append(",\"clear\":").append(str(r[6])).append('}');
+            sb.append(k++ > 0 ? "," : "")
+                    .append("{\"from\":")
+                    .append(str(r[0]))
+                    .append(",\"exit\":")
+                    .append(str(r[1]))
+                    .append(",\"path\":")
+                    .append(str(r[2]))
+                    .append(",\"min\":")
+                    .append(str(r[3]))
+                    .append(",\"inZone\":")
+                    .append("zone".equals(r[4]))
+                    .append(",\"people\":")
+                    .append(str(r[5]))
+                    .append(",\"clear\":")
+                    .append(str(r[6]))
+                    .append('}');
         }
-        return sb.append("],\"clearMinutes\":").append(clearAfter(zone)).append('}').toString();
+        return sb.append("],\"clearMinutes\":")
+                .append(clearAfter(zone))
+                .append('}')
+                .toString();
     }
 
     /** @return estimated minutes to clear for the plan just listed (the live one, or the preview worked out by evacuationRows) */
     private int clearAfter(String zone) {
         int worst = 0;
-        for (String[] r : m.evacuationRows(zone)) if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown()) worst = Math.max(worst, Integer.parseInt(r[6]));
+        for (String[] r : m.evacuationRows(zone))
+            if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown())
+                worst = Math.max(worst, Integer.parseInt(r[6]));
         return worst;
     }
 
@@ -906,22 +1361,61 @@ public class ApiServer {
     private String layout() {
         VenueProfile v = m.venue();
         if (v == null || v.positions.isEmpty()) return "{\"map\":false}";
-        StringBuilder sb = new StringBuilder("{\"map\":true,\"image\":").append(v.mapFile != null && v.mapBytes() != null).append(",\"w\":").append(v.mapWidth).append(",\"h\":").append(v.mapHeight)
-            .append(",\"scale\":").append(v.scale).append(",\"areas\":[");
+        StringBuilder sb = new StringBuilder("{\"map\":true,\"image\":")
+                .append(v.mapFile != null && v.mapBytes() != null)
+                .append(",\"w\":")
+                .append(v.mapWidth)
+                .append(",\"h\":")
+                .append(v.mapHeight)
+                .append(",\"scale\":")
+                .append(v.scale)
+                .append(",\"areas\":[");
         int k = 0;
         for (String[] p : v.positions) {
             Area a = m.findArea(p[0]);
             if (a == null) continue;
             String shape = v.shapeOf(a.id);
-            sb.append(k++ > 0 ? "," : "").append("{\"id\":").append(str(a.id)).append(shape == null ? "" : ",\"shape\":[" + shape.trim().replace(' ', ',') + "]").append(",\"x\":").append(p[1]).append(",\"y\":").append(p[2]).append(",\"w\":").append(p[3]).append(",\"h\":").append(p[4])
-              .append(",\"level\":").append(str(a.level.name())).append(",\"pct\":").append(a.percent()).append(",\"restricted\":").append(a.restricted).append(",\"evacuating\":").append(a.evacuating)
-              .append(",\"exit\":").append(v.exits.contains(a.id)).append(",\"flow\":").append(m.exitFlow(a.id)).append(",\"zone\":").append(str(m.fireZoneOf(a.id))).append('}');
+            sb.append(k++ > 0 ? "," : "")
+                    .append("{\"id\":")
+                    .append(str(a.id))
+                    .append(shape == null ? "" : ",\"shape\":[" + shape.trim().replace(' ', ',') + "]")
+                    .append(",\"x\":")
+                    .append(p[1])
+                    .append(",\"y\":")
+                    .append(p[2])
+                    .append(",\"w\":")
+                    .append(p[3])
+                    .append(",\"h\":")
+                    .append(p[4])
+                    .append(",\"level\":")
+                    .append(str(a.level.name()))
+                    .append(",\"pct\":")
+                    .append(a.percent())
+                    .append(",\"restricted\":")
+                    .append(a.restricted)
+                    .append(",\"evacuating\":")
+                    .append(a.evacuating)
+                    .append(",\"exit\":")
+                    .append(v.exits.contains(a.id))
+                    .append(",\"flow\":")
+                    .append(m.exitFlow(a.id))
+                    .append(",\"zone\":")
+                    .append(str(m.fireZoneOf(a.id)))
+                    .append('}');
         }
         sb.append("],\"links\":[");
         k = 0;
         for (String[] l : v.links) {
-            sb.append(k++ > 0 ? "," : "").append("{\"a\":").append(str(l[0].toUpperCase())).append(",\"b\":").append(str(l[1].toUpperCase()))
-              .append(",\"capacity\":").append(m.linkCapacity(l[0], l[1])).append(",\"lift\":").append(m.isLift(l[0], l[1])).append('}');
+            sb.append(k++ > 0 ? "," : "")
+                    .append("{\"a\":")
+                    .append(str(l[0].toUpperCase()))
+                    .append(",\"b\":")
+                    .append(str(l[1].toUpperCase()))
+                    .append(",\"capacity\":")
+                    .append(m.linkCapacity(l[0], l[1]))
+                    .append(",\"lift\":")
+                    .append(m.isLift(l[0], l[1]))
+                    .append('}');
         }
         sb.append("],\"zones\":[");
         k = 0;
@@ -938,7 +1432,9 @@ public class ApiServer {
         if (s != null) return s;
         try (java.io.InputStream in = ApiServer.class.getResourceAsStream("web/" + name)) {
             s = in == null ? "missing " + name : new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        } catch (IOException e) { s = "cannot read " + name; }
+        } catch (IOException e) {
+            s = "cannot read " + name;
+        }
         RESOURCES.insert(name, s);
         return s;
     }
@@ -954,34 +1450,79 @@ public class ApiServer {
         Unit u = m.findUnit(id);
         if (u == null) return err("unknown unit " + id);
         m.devicePoll(u.id);
-        StringBuilder sb = new StringBuilder("{\"ok\":true,\"id\":").append(str(u.id)).append(",\"name\":").append(str(u.name))
-            .append(",\"status\":").append(str(u.status.name())).append(",\"area\":").append(str(u.area.id)).append(",\"task\":");
+        StringBuilder sb = new StringBuilder("{\"ok\":true,\"id\":")
+                .append(str(u.id))
+                .append(",\"name\":")
+                .append(str(u.name))
+                .append(",\"status\":")
+                .append(str(u.status.name()))
+                .append(",\"area\":")
+                .append(str(u.area.id))
+                .append(",\"task\":");
         Incident t = m.activeIncident(u.id);
         if (t == null) sb.append("null");
         else {
             CrowdMonitor.Route r = m.responderRoute(u.area.id, t.area.id);
-            String way = u.area == t.area ? "you are there" : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
-            sb.append("{\"id\":").append(t.id).append(",\"category\":").append(str(t.category.code)).append(",\"label\":").append(str(t.category.label))
-              .append(",\"priority\":").append(str(t.priority.name())).append(",\"status\":").append(str(t.status.name()))
-              .append(",\"area\":").append(str(t.area.id)).append(",\"areaName\":").append(str(t.area.name)).append(",\"details\":").append(str(t.details))
-              .append(",\"acknowledged\":").append(t.acknowledged != null).append(",\"route\":").append(str(way)).append('}');
+            String way = u.area == t.area
+                    ? "you are there"
+                    : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
+            sb.append("{\"id\":")
+                    .append(t.id)
+                    .append(",\"category\":")
+                    .append(str(t.category.code))
+                    .append(",\"label\":")
+                    .append(str(t.category.label))
+                    .append(",\"priority\":")
+                    .append(str(t.priority.name()))
+                    .append(",\"status\":")
+                    .append(str(t.status.name()))
+                    .append(",\"area\":")
+                    .append(str(t.area.id))
+                    .append(",\"areaName\":")
+                    .append(str(t.area.name))
+                    .append(",\"details\":")
+                    .append(str(t.details))
+                    .append(",\"acknowledged\":")
+                    .append(t.acknowledged != null)
+                    .append(",\"route\":")
+                    .append(str(way))
+                    .append('}');
         }
         sb.append(",\"messages\":[");
         for (int k = u.inbox.size() - 1; k >= 0; k--) {
             UnitMessage msg = u.inbox.get(k);
             if (k < u.inbox.size() - 1) sb.append(',');
-            sb.append("{\"time\":").append(str(msg.time.toString())).append(",\"kind\":").append(str(msg.kind.name()))
-              .append(",\"incident\":").append(msg.incidentId).append(",\"text\":").append(str(msg.text)).append('}');
+            sb.append("{\"time\":")
+                    .append(str(msg.time.toString()))
+                    .append(",\"kind\":")
+                    .append(str(msg.kind.name()))
+                    .append(",\"incident\":")
+                    .append(msg.incidentId)
+                    .append(",\"text\":")
+                    .append(str(msg.text))
+                    .append('}');
         }
         sb.append("],\"lookouts\":[");
         int k = 0;
         for (Incident l : m.lostCases()) {
             if (l.foundAt != null) continue;
-            sb.append(k++ > 0 ? "," : "").append("{\"id\":").append(l.id).append(",\"details\":").append(str(l.details)).append(",\"area\":").append(str(l.area.id))
-              .append(",\"minutes\":").append(l.minutesOpen(m.now())).append('}');
+            sb.append(k++ > 0 ? "," : "")
+                    .append("{\"id\":")
+                    .append(l.id)
+                    .append(",\"details\":")
+                    .append(str(l.details))
+                    .append(",\"area\":")
+                    .append(str(l.area.id))
+                    .append(",\"minutes\":")
+                    .append(l.minutesOpen(m.now()))
+                    .append('}');
         }
-        if (t != null) sb.append("],\"lostTask\":").append(t.lostCase() && t.foundAt == null); else sb.append("],\"lostTask\":false");
-        return sb.append(",\"evacuation\":").append(str(m.evacuationZone())).append('}').toString();
+        if (t != null) sb.append("],\"lostTask\":").append(t.lostCase() && t.foundAt == null);
+        else sb.append("],\"lostTask\":false");
+        return sb.append(",\"evacuation\":")
+                .append(str(m.evacuationZone()))
+                .append('}')
+                .toString();
     }
 
     /** @return who did something: the officer, or the unit (scout devices send their unit ID) */
@@ -993,7 +1534,9 @@ public class ApiServer {
     /** @return the evacuation proposal as JSON, or null */
     private String proposalJson() {
         String[] p = m.proposal();
-        return p == null ? "null" : "{\"zone\":" + str(p[0]) + ",\"reason\":" + str(p[1]) + ",\"time\":" + str(p[2]) + "}";
+        return p == null
+                ? "null"
+                : "{\"zone\":" + str(p[0]) + ",\"reason\":" + str(p[1]) + ",\"time\":" + str(p[2]) + "}";
     }
 
     /** @return number of areas whose sensor data is stale or suspect */
@@ -1022,13 +1565,41 @@ public class ApiServer {
         StringBuilder sb = new StringBuilder("[");
         for (Incident i : m.lostCases()) {
             if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":").append(i.id).append(",\"details\":").append(str(i.details)).append(",\"area\":").append(str(i.area.id))
-              .append(",\"areaName\":").append(str(i.area.name)).append(",\"priority\":").append(str(i.priority.name())).append(",\"status\":").append(str(i.status.name()))
-              .append(",\"unit\":").append(str(i.unitId)).append(",\"minutes\":").append(i.minutesOpen(m.now())).append(",\"reported\":").append(str(i.reported.format(HistoryEntry.FORMAT)))
-              .append(",\"contact\":").append(str(i.contact)).append(",\"language\":").append(str(i.language))
-              .append(",\"found\":").append(i.foundAt != null).append(",\"foundWhere\":").append(str(i.foundWhere)).append(",\"foundBy\":").append(str(i.foundBy))
-              .append(",\"search\":").append(list(m.searchAreas(i))).append(",\"radius\":").append(i.searchMinutes)
-              .append(",\"meeting\":").append(str(m.meetingFor(i.area.id))).append('}');
+            sb.append("{\"id\":")
+                    .append(i.id)
+                    .append(",\"details\":")
+                    .append(str(i.details))
+                    .append(",\"area\":")
+                    .append(str(i.area.id))
+                    .append(",\"areaName\":")
+                    .append(str(i.area.name))
+                    .append(",\"priority\":")
+                    .append(str(i.priority.name()))
+                    .append(",\"status\":")
+                    .append(str(i.status.name()))
+                    .append(",\"unit\":")
+                    .append(str(i.unitId))
+                    .append(",\"minutes\":")
+                    .append(i.minutesOpen(m.now()))
+                    .append(",\"reported\":")
+                    .append(str(i.reported.format(HistoryEntry.FORMAT)))
+                    .append(",\"contact\":")
+                    .append(str(i.contact))
+                    .append(",\"language\":")
+                    .append(str(i.language))
+                    .append(",\"found\":")
+                    .append(i.foundAt != null)
+                    .append(",\"foundWhere\":")
+                    .append(str(i.foundWhere))
+                    .append(",\"foundBy\":")
+                    .append(str(i.foundBy))
+                    .append(",\"search\":")
+                    .append(list(m.searchAreas(i)))
+                    .append(",\"radius\":")
+                    .append(i.searchMinutes)
+                    .append(",\"meeting\":")
+                    .append(str(m.meetingFor(i.area.id)))
+                    .append('}');
         }
         return sb.append(']').toString();
     }
@@ -1040,8 +1611,19 @@ public class ApiServer {
         for (crowdwatch.core.AutoRules.Announcement a : m.announcements()) {
             if (k++ == 30) break;
             if (sb.length() > 1) sb.append(',');
-            sb.append("{\"id\":").append(a.id).append(",\"time\":").append(str(a.time.format(HistoryEntry.FORMAT))).append(",\"ref\":").append(str(a.ref))
-              .append(",\"text\":").append(str(a.text)).append(",\"status\":").append(str(a.status)).append(",\"by\":").append(str(a.decidedBy)).append('}');
+            sb.append("{\"id\":")
+                    .append(a.id)
+                    .append(",\"time\":")
+                    .append(str(a.time.format(HistoryEntry.FORMAT)))
+                    .append(",\"ref\":")
+                    .append(str(a.ref))
+                    .append(",\"text\":")
+                    .append(str(a.text))
+                    .append(",\"status\":")
+                    .append(str(a.status))
+                    .append(",\"by\":")
+                    .append(str(a.decidedBy))
+                    .append('}');
         }
         return sb.append(']').toString();
     }
@@ -1055,23 +1637,40 @@ public class ApiServer {
         boolean fail = m.venue() == null;
         if (fail) problems.addLast("no venue loaded");
         else {
-            if (m.officer() == null || m.officerStatus().contains("OVERDUE")) problems.addLast("officer check-in overdue");
+            if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
+                problems.addLast("officer check-in overdue");
             int stale = staleCount();
             if (stale > 0) problems.addLast(stale + " area(s) with stale or suspect sensor data");
             int unreachable = 0;
-            for (Unit u : m.unitTree().inOrder()) if (u.status == crowdwatch.model.Enums.UnitStatus.UNREACHABLE) unreachable++;
+            for (Unit u : m.unitTree().inOrder())
+                if (u.status == crowdwatch.model.Enums.UnitStatus.UNREACHABLE) unreachable++;
             if (unreachable > 0) problems.addLast(unreachable + " unit(s) unreachable");
             if (m.evacuationZone() != null) problems.addLast("evacuation in progress");
             java.time.LocalDateTime saved = m.lastSaved();
-            if (saved != null && java.time.Duration.between(saved, m.now()).toMinutes() >= 5) { fail = true; problems.addLast("not saved for " + java.time.Duration.between(saved, m.now()).toMinutes() + " min"); }
+            if (saved != null && java.time.Duration.between(saved, m.now()).toMinutes() >= 5) {
+                fail = true;
+                problems.addLast("not saved for "
+                        + java.time.Duration.between(saved, m.now()).toMinutes() + " min");
+            }
             java.time.LocalDateTime copied = standbyCopied != null ? standbyCopied : standbySince;
-            if (standbyKey != null && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS) problems.addLast("standby has no recent copy");
+            if (standbyKey != null
+                    && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
+                problems.addLast("standby has no recent copy");
             if (paused()) problems.addLast(role() + (pausedBy != null && !handingOver ? ": " + pausedBy : ""));
         }
-        return "{\"status\":" + str(fail ? "fail" : problems.isEmpty() ? "ok" : "degraded") + ",\"problems\":" + list(problems)
-            + ",\"time\":" + str(m.now().withNano(0).toString()) + ",\"lastSaved\":" + str(m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString())
-            + (standbyKey == null ? "" : ",\"standbyCopied\":" + str(standbyCopied == null ? null : standbyCopied.withNano(0).toString())
-                + ",\"role\":" + str(role()) + ",\"term\":" + term) + "}";
+        return "{\"status\":" + str(fail ? "fail" : problems.isEmpty() ? "ok" : "degraded") + ",\"problems\":"
+                + list(problems)
+                + ",\"time\":" + str(m.now().withNano(0).toString()) + ",\"lastSaved\":"
+                + str(m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString())
+                + (standbyKey == null
+                        ? ""
+                        : ",\"standbyCopied\":"
+                                + str(
+                                        standbyCopied == null
+                                                ? null
+                                                : standbyCopied.withNano(0).toString()) + ",\"role\":" + str(role())
+                                + ",\"term\":" + term)
+                + "}";
     }
 
     /**
@@ -1080,27 +1679,51 @@ public class ApiServer {
      */
     private void standbyEndpoint(HttpExchange ex, String endpoint, AVLTree<String, String> q) throws IOException {
         byte[] k = standbyKey;
-        if (k == null || database == null || dataFolder == null) { send(ex, 404, "application/json", err("no standby is set up on this server")); return; }
+        if (k == null || database == null || dataFolder == null) {
+            send(ex, 404, "application/json", err("no standby is set up on this server"));
+            return;
+        }
         String given = header(ex, Standby.HEADER);
-        if (!sameKey(new String(k, StandardCharsets.UTF_8), given)) { send(ex, 401, "application/json", err("missing or wrong standby key")); return; }
+        if (!sameKey(new String(k, StandardCharsets.UTF_8), given)) {
+            send(ex, 401, "application/json", err("missing or wrong standby key"));
+            return;
+        }
         String caller = ex.getRemoteAddress().getAddress().getHostAddress();
         switch (endpoint) {
             case "GET /api/standby/copy" -> standbyCopy(ex);
             case "GET /api/standby/changes" -> {
-                long since = parseLong(q.search("since"), -1), wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
+                long since = parseLong(q.search("since"), -1),
+                        wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
                 long port = parseLong(q.search("port"), 0);
-                if (port > 0 && port < 65536 && !steppedDown) standbyPeer = ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port;
+                if (port > 0 && port < 65536 && !steppedDown)
+                    standbyPeer = ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port;
                 crowdwatch.db.Journal j = database.journal();
                 String epoch = q.search("epoch");
                 long from = parseLong(q.search("from"), -1);
                 boolean follows = j != null && epoch != null && from >= 1;
                 long until = System.currentTimeMillis() + wait;
                 synchronized (changeSignal) {
-                    for (long left = wait; (follows ? !j.ready(epoch, from) : changes.get() <= since) && !handingOver && !steppedDown && left > 0; left = until - System.currentTimeMillis())
-                        try { changeSignal.wait(left); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                    for (long left = wait;
+                            (follows ? !j.ready(epoch, from) : changes.get() <= since)
+                                    && !handingOver
+                                    && !steppedDown
+                                    && left > 0;
+                            left = until - System.currentTimeMillis())
+                        try {
+                            changeSignal.wait(left);
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
                 }
-                StringBuilder sb = new StringBuilder("{\"changes\":").append(changes.get()).append(",\"term\":").append(term).append(",\"role\":").append(str(role()))
-                    .append(",\"handover\":").append(handingOver);
+                StringBuilder sb = new StringBuilder("{\"changes\":")
+                        .append(changes.get())
+                        .append(",\"term\":")
+                        .append(term)
+                        .append(",\"role\":")
+                        .append(str(role()))
+                        .append(",\"handover\":")
+                        .append(handingOver);
                 if (j != null) sb.append(",\"epoch\":").append(str(j.epoch));
                 if (follows) {
                     crowdwatch.ds.LinkedList<crowdwatch.db.Journal.Entry> es = j.from(epoch, from, ENTRY_CHARS);
@@ -1109,26 +1732,57 @@ public class ApiServer {
                         sb.append(",\"next\":").append(es.getFirst().seq()).append(",\"entries\":[");
                         int n = 0;
                         for (crowdwatch.db.Journal.Entry e : es)
-                            sb.append(n++ > 0 ? ",\"" : "\"").append(java.util.Base64.getEncoder().encodeToString(e.text().getBytes(StandardCharsets.UTF_8))).append('"');
+                            sb.append(n++ > 0 ? ",\"" : "\"")
+                                    .append(java.util.Base64.getEncoder()
+                                            .encodeToString(e.text().getBytes(StandardCharsets.UTF_8)))
+                                    .append('"');
                         sb.append(']');
                     }
                 }
                 send(ex, 200, "application/json", sb.append('}').toString());
             }
             case "POST /api/standby/handover" -> {
-                if (steppedDown) { send(ex, 409, "application/json", err("this server already stepped down")); return; }
-                if (standbyPeer == null) { send(ex, 409, "application/json", err("no standby is connected to take over")); return; }
+                if (steppedDown) {
+                    send(ex, 409, "application/json", err("this server already stepped down"));
+                    return;
+                }
+                if (standbyPeer == null) {
+                    send(ex, 409, "application/json", err("no standby is connected to take over"));
+                    return;
+                }
                 handingOver = true;
                 sync();
-                try { database.save(m); }
-                catch (Exception e) { handingOver = false; sync(); send(ex, 503, "application/json", err("save failed, not handing over: " + crowdwatch.db.Database.explain(e))); return; }
+                try {
+                    database.save(m);
+                } catch (Exception e) {
+                    handingOver = false;
+                    sync();
+                    send(
+                            ex,
+                            503,
+                            "application/json",
+                            err("save failed, not handing over: " + crowdwatch.db.Database.explain(e)));
+                    return;
+                }
                 changed();
-                send(ex, 200, "application/json", "{\"ok\":true,\"message\":" + str("changes paused; the standby at " + standbyPeer + " takes over with term " + (term + 1)) + "}");
+                send(
+                        ex,
+                        200,
+                        "application/json",
+                        "{\"ok\":true,\"message\":"
+                                + str("changes paused; the standby at " + standbyPeer + " takes over with term "
+                                        + (term + 1))
+                                + "}");
             }
             case "POST /api/standby/stepdown" -> {
                 long t = parseLong(q.search("term"), 0), port = parseLong(q.search("port"), 0);
-                if (t <= term) { send(ex, 409, "application/json", err("this server's term is " + term)); return; }
-                String to = port > 0 && port < 65536 ? ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port : null;
+                if (t <= term) {
+                    send(ex, 409, "application/json", err("this server's term is " + term));
+                    return;
+                }
+                String to = port > 0 && port < 65536
+                        ? ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port
+                        : null;
                 stepDown("the server at " + (to == null ? caller : to) + " is in charge with term " + t, to);
                 send(ex, 200, "application/json", "{\"ok\":true,\"message\":\"stepped down\"}");
             }
@@ -1143,18 +1797,27 @@ public class ApiServer {
     public static boolean sameKey(String expected, String given) {
         if (expected == null || given == null) return false;
         try {
-            java.security.MessageDigest a = java.security.MessageDigest.getInstance("SHA-256"), b = java.security.MessageDigest.getInstance("SHA-256");
-            return java.security.MessageDigest.isEqual(a.digest(expected.getBytes(StandardCharsets.UTF_8)), b.digest(given.getBytes(StandardCharsets.UTF_8)));
+            java.security.MessageDigest a = java.security.MessageDigest.getInstance("SHA-256"),
+                    b = java.security.MessageDigest.getInstance("SHA-256");
+            return java.security.MessageDigest.isEqual(
+                    a.digest(expected.getBytes(StandardCharsets.UTF_8)),
+                    b.digest(given.getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
     }
 
     private static long parseLong(String s, long otherwise) {
-        try { return s == null ? otherwise : Long.parseLong(s.trim()); } catch (NumberFormatException e) { return otherwise; }
+        try {
+            return s == null ? otherwise : Long.parseLong(s.trim());
+        } catch (NumberFormatException e) {
+            return otherwise;
+        }
     }
 
-    private static String host(String address) { return address.contains(":") ? "[" + address + "]" : address; }
+    private static String host(String address) {
+        return address.contains(":") ? "[" + address + "]" : address;
+    }
 
     /**
      * GET /api/standby/copy: saves the venue and sends a copy of its database and accounts as a zip,
@@ -1166,15 +1829,22 @@ public class ApiServer {
         java.nio.file.Path tmp = null;
         try {
             long at = changes.get();
-            try { tmp = Standby.prepare(db, m, dataFolder); }
-            catch (Exception e) { send(ex, 503, "application/json", err("copy failed: " + crowdwatch.db.Database.explain(e))); return; }
+            try {
+                tmp = Standby.prepare(db, m, dataFolder);
+            } catch (Exception e) {
+                send(ex, 503, "application/json", err("copy failed: " + crowdwatch.db.Database.explain(e)));
+                return;
+            }
             ex.getResponseHeaders().set("Content-Type", "application/zip");
             ex.getResponseHeaders().set(Standby.TERM_HEADER, Long.toString(term));
             ex.getResponseHeaders().set(Standby.CHANGES_HEADER, Long.toString(at));
             ex.sendResponseHeaders(200, 0);
             OutputStream o = ex.getResponseBody();
-            try { Standby.write(tmp, db, standbyAccounts, o); }
-            catch (RuntimeException e) { throw new IOException(e); }
+            try {
+                Standby.write(tmp, db, standbyAccounts, o);
+            } catch (RuntimeException e) {
+                throw new IOException(e);
+            }
             Standby.delete(tmp);
             tmp = null;
             standbyCopied = m.now();
@@ -1187,12 +1857,25 @@ public class ApiServer {
 
     /** @return JSON for the control room: automation, officer, incidents awaiting review, evacuation and its plan */
     private String status() {
-        StringBuilder sb = new StringBuilder("{\"automation\":").append(m.automation()).append(",\"officer\":").append(str(m.officerStatus()))
-            .append(",\"overdue\":").append(m.officerStatus().contains("OVERDUE") || m.officer() == null).append(",\"review\":[");
+        StringBuilder sb = new StringBuilder("{\"automation\":")
+                .append(m.automation())
+                .append(",\"officer\":")
+                .append(str(m.officerStatus()))
+                .append(",\"overdue\":")
+                .append(m.officerStatus().contains("OVERDUE") || m.officer() == null)
+                .append(",\"review\":[");
         Incident[] rv = m.awaitingReview();
         for (int k = 0; k < rv.length; k++)
-            sb.append(k > 0 ? "," : "").append("{\"id\":").append(rv[k].id).append(",\"area\":").append(str(rv[k].area.id))
-              .append(",\"details\":").append(str(rv[k].details)).append(",\"unit\":").append(rv[k].unitId == null ? "null" : str(rv[k].unitId)).append('}');
+            sb.append(k > 0 ? "," : "")
+                    .append("{\"id\":")
+                    .append(rv[k].id)
+                    .append(",\"area\":")
+                    .append(str(rv[k].area.id))
+                    .append(",\"details\":")
+                    .append(str(rv[k].details))
+                    .append(",\"unit\":")
+                    .append(rv[k].unitId == null ? "null" : str(rv[k].unitId))
+                    .append('}');
         sb.append("],\"evacuation\":").append(str(m.evacuationZone())).append(",\"plan\":[");
         int k = 0;
         for (String line : m.evacuationPlan()) sb.append(k++ > 0 ? "," : "").append(str(line));
@@ -1215,7 +1898,15 @@ public class ApiServer {
         for (Alert a : m.alerts()) {
             if (n++ == 50) break;
             if (sb.length() > 1) sb.append(',');
-            sb.append("{\"time\":").append(str(a.time.toString())).append(",\"kind\":").append(str(a.kind.name())).append(",\"ref\":").append(str(a.ref)).append(",\"text\":").append(str(a.text)).append('}');
+            sb.append("{\"time\":")
+                    .append(str(a.time.toString()))
+                    .append(",\"kind\":")
+                    .append(str(a.kind.name()))
+                    .append(",\"ref\":")
+                    .append(str(a.ref))
+                    .append(",\"text\":")
+                    .append(str(a.text))
+                    .append('}');
         }
         return sb.append(']').toString();
     }
@@ -1226,7 +1917,11 @@ public class ApiServer {
      */
     private String route(AVLTree<String, String> q) {
         CrowdMonitor.Route r = m.route(q.search("from"), q.search("to"), !"0".equals(q.search("avoid")));
-        StringBuilder sb = new StringBuilder("{\"found\":").append(r.found()).append(",\"walkMinutes\":").append(r.found() ? r.walk : -1).append(",\"path\":[");
+        StringBuilder sb = new StringBuilder("{\"found\":")
+                .append(r.found())
+                .append(",\"walkMinutes\":")
+                .append(r.found() ? r.walk : -1)
+                .append(",\"path\":[");
         int i = 0;
         for (String s : r.path) sb.append(i++ > 0 ? "," : "").append(str(s));
         return sb.append("]}").toString();
@@ -1249,10 +1944,14 @@ public class ApiServer {
     }
 
     /** Switches on personal logins, device codes and the audit log (null switches them off). */
-    public void setAccounts(Accounts a) { accounts = a; }
+    public void setAccounts(Accounts a) {
+        accounts = a;
+    }
 
     /** @return the accounts in use, or null */
-    public Accounts accounts() { return accounts; }
+    public Accounts accounts() {
+        return accounts;
+    }
 
     private static Accounts.Who accountsWho(String name, Accounts.Role role, String unit) {
         // Who has a package-private constructor; this keeps SYSTEM a constant
@@ -1262,7 +1961,9 @@ public class ApiServer {
     /** @return the token of an {@code Authorization: Bearer} header, or null */
     private static String bearer(HttpExchange ex) {
         String a = header(ex, "Authorization");
-        return a != null && a.regionMatches(true, 0, "Bearer ", 0, 7) ? a.substring(7).trim() : null;
+        return a != null && a.regionMatches(true, 0, "Bearer ", 0, 7)
+                ? a.substring(7).trim()
+                : null;
     }
 
     // name of the session cookie of the plain dashboard
@@ -1282,17 +1983,34 @@ public class ApiServer {
      * Sign-in and sign-out of the plain dashboard (no JavaScript needed): a form post that sets or
      * clears an HttpOnly, SameSite=Strict session cookie (Secure with HTTPS) and goes back to /classic.
      */
-    private void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q) throws IOException {
-        String flags = "; Path=/; HttpOnly; SameSite=Strict" + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : "");
+    private void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q)
+            throws IOException {
+        String flags = "; Path=/; HttpOnly; SameSite=Strict"
+                + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : "");
         String back = "/classic";
         if (endpoint.equals("POST /classic/logout")) {
             if (acc != null) acc.logout(cookie(ex, COOKIE));
             ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Max-Age=0" + flags);
         } else if (acc != null) {
             Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-            if (in.setUpOnly) { acc.logout(in.token); back = "/classic?msg=" + java.net.URLEncoder.encode("Your role needs two-step sign-in: set it up in the web console first", StandardCharsets.UTF_8); }
-            else if (in.token != null) ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=" + in.token + "; Max-Age=" + Accounts.SESSION_HOURS * 3600 + flags);
-            else back = "/classic?msg=" + java.net.URLEncoder.encode(in.needCode ? "Enter the code from your authenticator app" : "Wrong user name or password, or the account is locked", StandardCharsets.UTF_8);
+            if (in.setUpOnly) {
+                acc.logout(in.token);
+                back = "/classic?msg="
+                        + java.net.URLEncoder.encode(
+                                "Your role needs two-step sign-in: set it up in the web console first",
+                                StandardCharsets.UTF_8);
+            } else if (in.token != null)
+                ex.getResponseHeaders()
+                        .add(
+                                "Set-Cookie",
+                                COOKIE + "=" + in.token + "; Max-Age=" + Accounts.SESSION_HOURS * 3600 + flags);
+            else
+                back = "/classic?msg="
+                        + java.net.URLEncoder.encode(
+                                in.needCode
+                                        ? "Enter the code from your authenticator app"
+                                        : "Wrong user name or password, or the account is locked",
+                                StandardCharsets.UTF_8);
         }
         ex.getResponseHeaders().add("Location", back);
         send(ex, 303, "text/plain", "");
@@ -1304,7 +2022,7 @@ public class ApiServer {
             boolean active = !"1".equals(ex.getRequestHeaders().getFirst(BACKGROUND));
             Accounts.Who w = acc.session(bearer(ex), m.now(), active);
             if (w != null) return w;
-            w = acc.session(cookie(ex, COOKIE), m.now(), active);   // the plain dashboard signs in with a cookie
+            w = acc.session(cookie(ex, COOKIE), m.now(), active); // the plain dashboard signs in with a cookie
             if (w != null) return w;
             w = acc.device(given);
             if (w != null) return w;
@@ -1321,21 +2039,32 @@ public class ApiServer {
      * @return null if allowed, otherwise the reason for 403
      */
     private String permit(Accounts.Who who, String endpoint, AVLTree<String, String> q) {
-        if (who.role == null) {   // scout key or device code
+        if (who.role == null) { // scout key or device code
             if (!in(endpoint, SCOUT)) return "a scout device cannot use " + endpoint;
             if (who.unit == null) return null;
             switch (endpoint) {
                 case "GET /api/unit" -> q.insert("id", who.unit);
-                case "POST /api/ack", "POST /api/sos", "POST /api/foundperson", "POST /api/message", "POST /api/position", "POST /api/duty" -> { q.insert("unit", who.unit); q.delete("officer"); }
-                case "GET /api/messages" -> q.insert("unit", who.unit);
-                case "POST /api/onscene", "POST /api/resolve", "POST /api/found" -> {
-                    Incident i;
-                    try (var lockHeld = m.read()) { i = m.findIncident(num(q.search("id"))); }
-                    if (i == null || !who.unit.equalsIgnoreCase(i.unitId)) return "this device belongs to " + who.unit + " and can only act on its own tasks";
+                case "POST /api/ack",
+                        "POST /api/sos",
+                        "POST /api/foundperson",
+                        "POST /api/message",
+                        "POST /api/position",
+                        "POST /api/duty" -> {
                     q.insert("unit", who.unit);
                     q.delete("officer");
                 }
-                default -> { }
+                case "GET /api/messages" -> q.insert("unit", who.unit);
+                case "POST /api/onscene", "POST /api/resolve", "POST /api/found" -> {
+                    Incident i;
+                    try (var lockHeld = m.read()) {
+                        i = m.findIncident(num(q.search("id")));
+                    }
+                    if (i == null || !who.unit.equalsIgnoreCase(i.unitId))
+                        return "this device belongs to " + who.unit + " and can only act on its own tasks";
+                    q.insert("unit", who.unit);
+                    q.delete("officer");
+                }
+                default -> {}
             }
             return null;
         }
@@ -1351,7 +2080,7 @@ public class ApiServer {
     }
 
     // parameters that are never written to the audit log
-    private static final String[] SECRET = { "password", "key", "token", "back" };
+    private static final String[] SECRET = {"password", "key", "token", "back"};
 
     /** Writes one change to the audit log: who, which endpoint, its parameters, the result. */
     private void audit(Accounts.Who who, String endpoint, AVLTree<String, String> q, boolean ok, String result) {
@@ -1359,32 +2088,68 @@ public class ApiServer {
         if (ok && standbyKey != null) changed();
         if (acc == null) return;
         StringBuilder sb = new StringBuilder();
-        for (String k : q.keysInOrder()) if (!in(k, SECRET)) sb.append(k).append('=').append(q.search(k)).append(' ');
+        for (String k : q.keysInOrder())
+            if (!in(k, SECRET)) sb.append(k).append('=').append(q.search(k)).append(' ');
         String role = who == null ? "-" : who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
-        acc.record(m.now(), who == null ? "?" : who.name, role, endpoint.substring(endpoint.indexOf(' ') + 1).replaceFirst("^/api/", ""), sb.toString().trim() + " -> " + result, ok);
+        acc.record(
+                m.now(),
+                who == null ? "?" : who.name,
+                role,
+                endpoint.substring(endpoint.indexOf(' ') + 1).replaceFirst("^/api/", ""),
+                sb.toString().trim() + " -> " + result,
+                ok);
     }
 
     /** POST /api/login: user and password; replies with a session token, or 401. */
     private void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q) throws IOException {
         String type = "application/json";
-        if (acc == null || !acc.hasUsers()) { send(ex, 404, type, err("personal logins are not switched on for this server")); return; }
+        if (acc == null || !acc.hasUsers()) {
+            send(ex, 404, type, err("personal logins are not switched on for this server"));
+            return;
+        }
         Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-        if (in.needCode) { send(ex, 401, type, "{\"ok\":false,\"needCode\":true,\"message\":" + str(q.search("code") == null ? "enter the 6-digit code from your authenticator app" : "wrong code from the authenticator app") + "}"); return; }
+        if (in.needCode) {
+            send(
+                    ex,
+                    401,
+                    type,
+                    "{\"ok\":false,\"needCode\":true,\"message\":"
+                            + str(
+                                    q.search("code") == null
+                                            ? "enter the 6-digit code from your authenticator app"
+                                            : "wrong code from the authenticator app")
+                            + "}");
+            return;
+        }
         String token = in.token;
-        if (token == null) { send(ex, 401, type, err("wrong user name or password, or the account is locked or switched off")); return; }
+        if (token == null) {
+            send(ex, 401, type, err("wrong user name or password, or the account is locked or switched off"));
+            return;
+        }
         Accounts.Who w = acc.session(token, m.now());
-        send(ex, 200, type, "{\"ok\":true,\"token\":" + str(token) + ",\"name\":" + str(w.name) + ",\"role\":" + str(w.role.name())
-            + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"idleMinutes\":" + acc.idleMinutes() + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
+        send(
+                ex,
+                200,
+                type,
+                "{\"ok\":true,\"token\":" + str(token) + ",\"name\":" + str(w.name) + ",\"role\":" + str(w.role.name())
+                        + ",\"hours\":" + Accounts.SESSION_HOURS + ",\"idleMinutes\":" + acc.idleMinutes()
+                        + ",\"twoStepSetUp\":" + in.setUpOnly + "}");
     }
 
     /** GET /api/me: who the caller is, and whether the server asks for a login. */
     private String me(Accounts.Who who, Accounts acc) {
         boolean logins = acc != null && acc.hasUsers();
-        if (who == null) return "{\"signedIn\":false,\"logins\":" + logins + ",\"keyRequired\":" + (apiKey != null) + "}";
+        if (who == null)
+            return "{\"signedIn\":false,\"logins\":" + logins + ",\"keyRequired\":" + (apiKey != null) + "}";
         String role = who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
-        return "{\"signedIn\":true,\"logins\":" + logins + ",\"name\":" + str(who.name) + ",\"role\":" + str(role) + ",\"unit\":" + str(who.unit)
-            + ",\"system\":" + (who == SYSTEM) + ",\"twoStep\":" + (acc != null && acc.user(who.name) != null && acc.user(who.name).twoStep())
-            + ",\"twoStepRequired\":" + (acc != null && acc.twoStepRequired(who.name)) + ",\"twoStepSetUp\":" + who.setUpOnly + "}";
+        return "{\"signedIn\":true,\"logins\":" + logins + ",\"name\":" + str(who.name) + ",\"role\":" + str(role)
+                + ",\"unit\":" + str(who.unit)
+                + ",\"system\":" + (who == SYSTEM) + ",\"twoStep\":"
+                + (acc != null
+                        && acc.user(who.name) != null
+                        && acc.user(who.name).twoStep())
+                + ",\"twoStepRequired\":" + (acc != null && acc.twoStepRequired(who.name)) + ",\"twoStepSetUp\":"
+                + who.setUpOnly + "}";
     }
 
     /**
@@ -1399,84 +2164,164 @@ public class ApiServer {
                 StringBuilder sb = new StringBuilder("[");
                 for (Accounts.User u : acc.users()) {
                     if (sb.length() > 1) sb.append(',');
-                    sb.append("{\"name\":").append(str(u.name)).append(",\"role\":").append(str(u.role.name())).append(",\"active\":").append(u.active).append(",\"twoStep\":").append(u.twoStep()).append(",\"directory\":").append(acc.isDirectoryUser(u.name)).append('}');
+                    sb.append("{\"name\":")
+                            .append(str(u.name))
+                            .append(",\"role\":")
+                            .append(str(u.role.name()))
+                            .append(",\"active\":")
+                            .append(u.active)
+                            .append(",\"twoStep\":")
+                            .append(u.twoStep())
+                            .append(",\"directory\":")
+                            .append(acc.isDirectoryUser(u.name))
+                            .append('}');
                 }
-                return new String[] { "200", sb.append(']').toString() };
+                return new String[] {"200", sb.append(']').toString()};
             }
             case "POST /api/users" -> {
                 String name = q.search("name");
                 String pw = q.search("password");
                 if (pw != null && pw.isEmpty()) pw = null;
                 Accounts.Role role;
-                try { role = Accounts.Role.valueOf(String.valueOf(q.search("role")).trim().toUpperCase()); }
-                catch (IllegalArgumentException e) { role = acc.user(name) == null ? null : acc.user(name).role; }
-                done = "1".equals(q.search("directory")) ? acc.setDirectoryUser(name, role) : acc.setUser(name, role, pw);
+                try {
+                    role = Accounts.Role.valueOf(
+                            String.valueOf(q.search("role")).trim().toUpperCase());
+                } catch (IllegalArgumentException e) {
+                    role = acc.user(name) == null ? null : acc.user(name).role;
+                }
+                done = "1".equals(q.search("directory"))
+                        ? acc.setDirectoryUser(name, role)
+                        : acc.setUser(name, role, pw);
                 if (done == null && "off".equals(q.search("twostep"))) done = acc.stopTwoStep(name);
-                if (done == null && q.search("active") != null) done = acc.setActive(name, !"0".equals(q.search("active")) && !"false".equals(q.search("active")));
-                if (done == null) done = "OK: user " + name + " saved as " + acc.user(name).role + (acc.user(name).active ? "" : " (switched off)");
+                if (done == null && q.search("active") != null)
+                    done = acc.setActive(name, !"0".equals(q.search("active")) && !"false".equals(q.search("active")));
+                if (done == null)
+                    done = "OK: user " + name + " saved as " + acc.user(name).role
+                            + (acc.user(name).active ? "" : " (switched off)");
             }
             case "POST /api/devices/code" -> {
                 String unit;
-                try (var lockHeld = m.read()) { Unit u = m.findUnit(q.search("unit")); unit = u == null ? null : u.id; }
+                try (var lockHeld = m.read()) {
+                    Unit u = m.findUnit(q.search("unit"));
+                    unit = u == null ? null : u.id;
+                }
                 if (unit == null) done = "unknown unit " + q.search("unit");
                 else {
                     String code = acc.issueDevice(unit);
                     audit(who, endpoint, q, true, "new device code issued for " + unit);
-                    return new String[] { "200", "{\"ok\":true,\"unit\":" + str(unit) + ",\"code\":" + str(code) + ",\"message\":" + str("Device code for " + unit + ": " + code + " (the unit's earlier code no longer works)") + "}" };
+                    return new String[] {
+                        "200",
+                        "{\"ok\":true,\"unit\":" + str(unit) + ",\"code\":" + str(code) + ",\"message\":"
+                                + str("Device code for " + unit + ": " + code
+                                        + " (the unit's earlier code no longer works)")
+                                + "}"
+                    };
                 }
             }
             case "POST /api/twostep/start" -> {
                 String secret = acc.startTwoStep(who.name);
-                if (secret == null) return new String[] { "422", err("two-step sign-in is for personal users only") };
-                return new String[] { "200", "{\"ok\":true,\"secret\":" + str(secret) + ",\"link\":" + str(Accounts.twoStepLink(who.name, secret))
-                    + ",\"message\":" + str("Add CrowdWatch to your authenticator app with this key, then enter the code it shows") + "}" };
+                if (secret == null) return new String[] {"422", err("two-step sign-in is for personal users only")};
+                return new String[] {
+                    "200",
+                    "{\"ok\":true,\"secret\":" + str(secret) + ",\"link\":"
+                            + str(Accounts.twoStepLink(who.name, secret)) + ",\"message\":"
+                            + str(
+                                    "Add CrowdWatch to your authenticator app with this key, then enter the code it shows")
+                            + "}"
+                };
             }
             case "POST /api/twostep/confirm" -> {
                 String r = acc.confirmTwoStep(who.name, q.search("code"), m.now());
-                done = r == null ? "OK: two-step sign-in is on for " + who.name + "; from now on a sign-in also needs the app's code" : r;
+                done = r == null
+                        ? "OK: two-step sign-in is on for " + who.name
+                                + "; from now on a sign-in also needs the app's code"
+                        : r;
             }
             case "POST /api/twostep/off" -> {
                 Accounts.User u = acc.user(who.name);
                 if (u == null || !u.twoStep()) done = "two-step sign-in is not on";
-                else if (acc.twoStepRequired(who.name)) done = "your role " + u.role + " must keep two-step sign-in; an administrator can reset it if the phone is lost";
-                else if (!Totp.verify(u.totp, q.search("code"), m.now())) done = "enter the current code from your app to switch it off";
-                else { String r = acc.stopTwoStep(who.name); done = r == null ? "OK: two-step sign-in switched off for " + who.name : r; }
+                else if (acc.twoStepRequired(who.name))
+                    done = "your role " + u.role
+                            + " must keep two-step sign-in; an administrator can reset it if the phone is lost";
+                else if (!Totp.verify(u.totp, q.search("code"), m.now()))
+                    done = "enter the current code from your app to switch it off";
+                else {
+                    String r = acc.stopTwoStep(who.name);
+                    done = r == null ? "OK: two-step sign-in switched off for " + who.name : r;
+                }
             }
             case "POST /api/users/reset" -> {
                 String code = acc.issueReset(q.search("name"), m.now());
                 if (code == null) done = "no such user, or the user signs in with the company directory";
                 else {
                     audit(who, endpoint, q, true, "reset code issued for " + q.search("name"));
-                    return new String[] { "200", "{\"ok\":true,\"code\":" + str(code) + ",\"minutes\":" + Accounts.RESET_MINUTES + ",\"message\":" + str("Reset code for " + q.search("name") + ": " + code
-                        + " - valid " + Accounts.RESET_MINUTES + " minutes. Give it to the user in person or by phone; they choose a new password with it on the sign-in page.") + "}" };
+                    return new String[] {
+                        "200",
+                        "{\"ok\":true,\"code\":" + str(code) + ",\"minutes\":" + Accounts.RESET_MINUTES
+                                + ",\"message\":"
+                                + str(
+                                        "Reset code for " + q.search("name") + ": " + code + " - valid "
+                                                + Accounts.RESET_MINUTES
+                                                + " minutes. Give it to the user in person or by phone; they choose a new password with it on the sign-in page.")
+                                + "}"
+                    };
                 }
             }
-            case "POST /api/devices/revoke" -> done = acc.revokeDevice(String.valueOf(q.search("unit"))) ? "OK: the device code of " + q.search("unit") + " was cancelled" : "unit " + q.search("unit") + " has no device code";
+            case "POST /api/devices/revoke" ->
+                done = acc.revokeDevice(String.valueOf(q.search("unit")))
+                        ? "OK: the device code of " + q.search("unit") + " was cancelled"
+                        : "unit " + q.search("unit") + " has no device code";
             case "GET /api/audit/check" -> {
                 AuditChain.Result r = acc.checkAudit();
-                StringBuilder sb = new StringBuilder("{\"intact\":" + r.intact() + ",\"checked\":" + r.checked + ",\"message\":" + str(r.intact() ? "Intact: " + r.checked + " linked entries checked." : r.problems.size() + " problem(s) found") + ",\"problems\":[");
+                StringBuilder sb =
+                        new StringBuilder("{\"intact\":" + r.intact() + ",\"checked\":" + r.checked + ",\"message\":"
+                                + str(
+                                        r.intact()
+                                                ? "Intact: " + r.checked + " linked entries checked."
+                                                : r.problems.size() + " problem(s) found")
+                                + ",\"problems\":[");
                 int n = 0;
-                for (String p : r.problems) { if (n++ > 0) sb.append(','); sb.append(str(p)); }
-                return new String[] { "200", sb.append("]}").toString() };
+                for (String p : r.problems) {
+                    if (n++ > 0) sb.append(',');
+                    sb.append(str(p));
+                }
+                return new String[] {"200", sb.append("]}").toString()};
             }
             case "GET /api/audit" -> {
                 StringBuilder sb = new StringBuilder("[");
                 for (Accounts.Entry e : acc.recentAudit(200)) {
                     if (sb.length() > 1) sb.append(',');
-                    sb.append("{\"time\":").append(str(e.at.withNano(0).toString())).append(",\"user\":").append(str(e.user)).append(",\"role\":").append(str(e.role))
-                      .append(",\"action\":").append(str(e.action)).append(",\"summary\":").append(str(e.summary)).append(",\"ok\":").append(e.ok).append('}');
+                    sb.append("{\"time\":")
+                            .append(str(e.at.withNano(0).toString()))
+                            .append(",\"user\":")
+                            .append(str(e.user))
+                            .append(",\"role\":")
+                            .append(str(e.role))
+                            .append(",\"action\":")
+                            .append(str(e.action))
+                            .append(",\"summary\":")
+                            .append(str(e.summary))
+                            .append(",\"ok\":")
+                            .append(e.ok)
+                            .append('}');
                 }
-                return new String[] { "200", sb.append(']').toString() };
+                return new String[] {"200", sb.append(']').toString()};
             }
-            default -> { return new String[] { "404", err("unknown endpoint " + endpoint) }; }
+            default -> {
+                return new String[] {"404", err("unknown endpoint " + endpoint)};
+            }
         }
         boolean ok = done.startsWith("OK");
         audit(who, endpoint, q, ok, done);
-        return new String[] { ok ? "200" : "422", "{\"ok\":" + ok + ",\"message\":" + str(ok ? done.substring(4) : done) + "}" };
+        return new String[] {
+            ok ? "200" : "422", "{\"ok\":" + ok + ",\"message\":" + str(ok ? done.substring(4) : done) + "}"
+        };
     }
 
     /** @return the first value of a request header, or null */
-    private static String header(HttpExchange ex, String name) { return ex.getRequestHeaders().getFirst(name); }
+    private static String header(HttpExchange ex, String name) {
+        return ex.getRequestHeaders().getFirst(name);
+    }
 
     /**
      * Parses URL-encoded parameters ({@code a=1&b=2}) into an AVL tree. A key without '=' gets an empty value.
@@ -1507,36 +2352,48 @@ public class ApiServer {
                 case '\n' -> sb.append("\\n");
                 case '\r' -> sb.append("\\r");
                 case '\t' -> sb.append("\\t");
-                default -> { if (c < 0x20) sb.append(String.format("\\u%04x", (int) c)); else sb.append(c); }
+                default -> {
+                    if (c < 0x20) sb.append(String.format("\\u%04x", (int) c));
+                    else sb.append(c);
+                }
             }
         }
         return sb.append('"').toString();
     }
 
     /** @return a JSON error object */
-    private static String err(String msg) { return "{\"ok\":false,\"message\":" + str(msg) + "}"; }
+    private static String err(String msg) {
+        return "{\"ok\":false,\"message\":" + str(msg) + "}";
+    }
 
     /**
      * Sends the response. A 303 redirect has no body. CORS is open so other web pages can call the API.
      */
     private static void sendBytes(HttpExchange ex, int code, String type, byte[] b) throws IOException {
-        if (ex instanceof com.sun.net.httpserver.HttpsExchange) ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
+        if (ex instanceof com.sun.net.httpserver.HttpsExchange)
+            ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.getResponseHeaders().set("Content-Type", type);
         ex.sendResponseHeaders(code, b.length == 0 ? -1 : b.length);
-        if (b.length > 0) try (OutputStream o = ex.getResponseBody()) { o.write(b); }
+        if (b.length > 0)
+            try (OutputStream o = ex.getResponseBody()) {
+                o.write(b);
+            }
         ex.close();
     }
 
     private static void send(HttpExchange ex, int code, String type, String body) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        if (ex instanceof com.sun.net.httpserver.HttpsExchange) ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
+        if (ex instanceof com.sun.net.httpserver.HttpsExchange)
+            ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.getResponseHeaders().set("Content-Type", type);
         ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(code, code == 303 ? -1 : b.length);
-        if (code != 303) try (OutputStream o = ex.getResponseBody()) { o.write(b); }
+        if (code != 303)
+            try (OutputStream o = ex.getResponseBody()) {
+                o.write(b);
+            }
         ex.close();
     }
-
 }

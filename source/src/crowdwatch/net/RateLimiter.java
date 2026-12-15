@@ -31,7 +31,10 @@ final class RateLimiter {
         if (buckets.size() > 10_000) buckets.clear();
         long now = System.nanoTime();
         double[] b = buckets.search(address);
-        if (b == null) { b = new double[] { burst, now }; buckets.insert(address, b); }
+        if (b == null) {
+            b = new double[] {burst, now};
+            buckets.insert(address, b);
+        }
         b[0] = Math.min(burst, b[0] + (now - b[1]) / 1e9 * perSecond);
         b[1] = now;
         if (b[0] < 1) return true;

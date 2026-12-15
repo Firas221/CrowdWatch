@@ -22,7 +22,9 @@ public class CircularBuffer<T> {
      *
      * @param capacity maximum number of items kept
      */
-    public CircularBuffer(int capacity) { a = new Object[capacity]; }
+    public CircularBuffer(int capacity) {
+        a = new Object[capacity];
+    }
 
     /**
      * Adds an item at the end. If the buffer is full, the oldest item is overwritten and the
@@ -30,7 +32,10 @@ public class CircularBuffer<T> {
      */
     public void add(T value) {
         if (size < a.length) a[(start + size++) % a.length] = value;
-        else { a[start] = value; start = (start + 1) % a.length; }
+        else {
+            a[start] = value;
+            start = (start + 1) % a.length;
+        }
     }
 
     /**
@@ -56,16 +61,25 @@ public class CircularBuffer<T> {
     }
 
     /** @return the newest item, or null if the buffer is empty */
-    public T last() { return size == 0 ? null : get(size - 1); }
+    public T last() {
+        return size == 0 ? null : get(size - 1);
+    }
 
     /** @return number of items stored */
-    public int size() { return size; }
+    public int size() {
+        return size;
+    }
 
     /** @return maximum number of items the buffer can hold */
-    public int capacity() { return a.length; }
+    public int capacity() {
+        return a.length;
+    }
 
     /** Removes all items. */
-    public void clear() { start = 0; size = 0; }
+    public void clear() {
+        start = 0;
+        size = 0;
+    }
 
     /** @return the items from oldest to newest, e.g. [3, 4, 5] */
     @Override

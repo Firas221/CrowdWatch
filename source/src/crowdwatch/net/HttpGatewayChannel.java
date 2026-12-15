@@ -26,13 +26,18 @@ import crowdwatch.model.UnitMessage;
  */
 public class HttpGatewayChannel implements UnitChannel {
     private final URI url;
-    private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient client =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     /** @param url the gateway's address, e.g. https://radio-gateway.example/send */
-    public HttpGatewayChannel(String url) { this.url = URI.create(url.trim()); }
+    public HttpGatewayChannel(String url) {
+        this.url = URI.create(url.trim());
+    }
 
     /** @return "Radio gateway" */
-    public String name() { return "Radio gateway"; }
+    public String name() {
+        return "Radio gateway";
+    }
 
     /**
      * Posts the message as JSON.
@@ -40,10 +45,14 @@ public class HttpGatewayChannel implements UnitChannel {
      * @throws IOException if the gateway cannot be reached or does not answer 2xx
      */
     public void deliver(Unit unit, UnitMessage message) throws Exception {
-        String json = "{\"unit\":" + ApiServer.str(unit.id) + ",\"name\":" + ApiServer.str(unit.name) + ",\"kind\":" + ApiServer.str(message.kind.name())
-            + ",\"incident\":" + message.incidentId + ",\"time\":" + ApiServer.str(message.time.toString()) + ",\"text\":" + ApiServer.str(message.text) + "}";
-        HttpRequest rq = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json)).build();
+        String json = "{\"unit\":" + ApiServer.str(unit.id) + ",\"name\":" + ApiServer.str(unit.name) + ",\"kind\":"
+                + ApiServer.str(message.kind.name()) + ",\"incident\":" + message.incidentId + ",\"time\":"
+                + ApiServer.str(message.time.toString()) + ",\"text\":" + ApiServer.str(message.text) + "}";
+        HttpRequest rq = HttpRequest.newBuilder(url)
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
         HttpResponse<Void> rs = client.send(rq, HttpResponse.BodyHandlers.discarding());
         if (rs.statusCode() / 100 != 2) throw new IOException("gateway answered " + rs.statusCode());
     }
@@ -51,9 +60,14 @@ public class HttpGatewayChannel implements UnitChannel {
     /** Posts an approved public message with unit "PUBLIC" and kind "ANNOUNCE", for screens and the PA. */
     @Override
     public void announce(String text) throws Exception {
-        String json = "{\"unit\":\"PUBLIC\",\"name\":\"Public signs and PA\",\"kind\":\"ANNOUNCE\",\"incident\":0,\"text\":" + ApiServer.str(text) + "}";
-        HttpRequest rq = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(5)).header("Content-Type", "application/json")
-            .POST(HttpRequest.BodyPublishers.ofString(json)).build();
+        String json =
+                "{\"unit\":\"PUBLIC\",\"name\":\"Public signs and PA\",\"kind\":\"ANNOUNCE\",\"incident\":0,\"text\":"
+                        + ApiServer.str(text) + "}";
+        HttpRequest rq = HttpRequest.newBuilder(url)
+                .timeout(Duration.ofSeconds(5))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(json))
+                .build();
         HttpResponse<Void> rs = client.send(rq, HttpResponse.BodyHandlers.discarding());
         if (rs.statusCode() / 100 != 2) throw new IOException("gateway answered " + rs.statusCode());
     }

@@ -18,7 +18,7 @@ import crowdwatch.ds.LinkedList;
  */
 public class VenueProfile {
     // sample venues packaged inside the jar under crowdwatch/venues/
-    public static final String[] BUILT_IN = { "airport", "stadium", "umrah" };
+    public static final String[] BUILT_IN = {"airport", "stadium", "umrah"};
 
     // the original file text
     public final String text;
@@ -26,10 +26,10 @@ public class VenueProfile {
     // short code, also used as the database folder name
     public String code = "venue";
     // percentages where MODERATE, HIGH and CRITICAL start
-    public int[] thresholds = { 50, 75, 90 };
+    public int[] thresholds = {50, 75, 90};
     // people per square metre for MODERATE, HIGH and CRITICAL in areas with a known size (density: line);
     // about 4 per m2 is where crowds become dangerous, 5 and more risks crushing
-    public double[] density = { 2.0, 4.0, 5.0 };
+    public double[] density = {2.0, 4.0, 5.0};
     // floor areas in square metres: { id, m2 } (size: lines)
     public final LinkedList<String[]> sizes = new LinkedList<>();
     // live camera views: { id, url } (camera: lines); opened from the console's area window
@@ -94,7 +94,8 @@ public class VenueProfile {
     public int reinforceHigh = 2, reinforceCritical = 4;
     public final LinkedList<String> reinforceSkills = new LinkedList<>();
     public int reinforceHold = 10;
-    // at HIGH, only units within this many minutes' walk are sent as reinforcement (0 = any distance); CRITICAL has no limit
+    // at HIGH, only units within this many minutes' walk are sent as reinforcement (0 = any distance); CRITICAL has no
+    // limit
     public int reinforceMax = 10;
     // minutes an area must stay CRITICAL and rising before an evacuation is proposed
     public int proposeMinutes = 10;
@@ -140,7 +141,9 @@ public class VenueProfile {
     public static final double WALK_METRES_PER_MINUTE = 60;
 
     // created only through parse(), builtIn() or fromFile()
-    private VenueProfile(String text) { this.text = text; }
+    private VenueProfile(String text) {
+        this.text = text;
+    }
 
     /**
      * Parses the text of a venue file.
@@ -182,7 +185,9 @@ public class VenueProfile {
                         throw bad(i, "auto level must be HIGH or CRITICAL");
                     p.autoOnTrend = f.length > 2 && f[2].equalsIgnoreCase("trend");
                 }
-                case "exit" -> { for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase()); }
+                case "exit" -> {
+                    for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase());
+                }
                 case "supervision" -> p.supervisionMinutes = minutes(value, i);
                 case "ack" -> p.ackMinutes = minutes(value, i);
                 case "archive" -> {
@@ -192,29 +197,41 @@ public class VenueProfile {
                 }
                 case "feed" -> {
                     String[] f = value.trim().split("\\s+");
-                    if (f.length < 2 || !(f[0].equalsIgnoreCase("folder") || f[0].equalsIgnoreCase("poll") || f[0].equalsIgnoreCase("tcp")))
-                        throw bad(i, "feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
+                    if (f.length < 2
+                            || !(f[0].equalsIgnoreCase("folder")
+                                    || f[0].equalsIgnoreCase("poll")
+                                    || f[0].equalsIgnoreCase("tcp")))
+                        throw bad(
+                                i,
+                                "feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'");
                     p.feeds.addLast(value.trim());
                 }
                 case "density" -> density(p, value, i);
-                case "outdoor" -> { for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase()); }
+                case "outdoor" -> {
+                    for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase());
+                }
                 case "notify" -> {
                     String[] f = fields(value, "\\s+");
-                    if (f.length == 0 || !f[0].matches("(?i)https?://\\S+")) throw bad(i, "notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
+                    if (f.length == 0 || !f[0].matches("(?i)https?://\\S+"))
+                        throw bad(
+                                i,
+                                "notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway");
                     p.notifyUrl = f[0];
                     if (f.length > 1) p.notifyMinutes = Math.max(1, minutes(f[1], i));
                 }
                 case "camera" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
-                    if (!f[1].matches("(?i)https?://\\S+")) throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
-                    p.cameras.addLast(new String[] { f[0].toUpperCase(), f[1] });
+                    if (!f[1].matches("(?i)https?://\\S+"))
+                        throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
+                    p.cameras.addLast(new String[] {f[0].toUpperCase(), f[1]});
                 }
                 case "size" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
                     if (number(f[1], i) <= 0) throw bad(i, "size must be a positive number of square metres");
-                    p.sizes.addLast(new String[] { f[0].toUpperCase(), f[1] });
+                    p.sizes.addLast(new String[] {f[0].toUpperCase(), f[1]});
                 }
-                case "retention" -> p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
+                case "retention" ->
+                    p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
                 case "gateway" -> p.gateway = value;
                 case "stale" -> p.staleMinutes = minutes(value, i);
                 case "jump" -> p.jumpPercent = minutes(value, i);
@@ -226,7 +243,10 @@ public class VenueProfile {
                 case "cover" -> p.coverSectors = onOff(value, i);
                 case "propose" -> p.proposeMinutes = minutes(value, i);
                 case "reinforce" -> reinforce(p, value, i);
-                case "reinforceskills" -> { p.reinforceSkills.clear(); for (String s : fields(value, "[\\s,]+")) if (!s.isEmpty()) p.reinforceSkills.addLast(s); }
+                case "reinforceskills" -> {
+                    p.reinforceSkills.clear();
+                    for (String s : fields(value, "[\\s,]+")) if (!s.isEmpty()) p.reinforceSkills.addLast(s);
+                }
                 case "reinforcehold" -> p.reinforceHold = minutes(value, i);
                 case "reconcile" -> p.reconcilePercent = minutesOrOff(value, i);
                 case "reinforcemax" -> p.reinforceMax = minutesOrOff(value, i);
@@ -241,7 +261,7 @@ public class VenueProfile {
                     String[] f = need(fields(value, "\\|"), 4, i);
                     if (!f[0].matches("\\d{1,2}:\\d{2}")) throw bad(i, "event time must be HH:MM");
                     minutes(f[1], i);
-                    p.events.addLast(new String[] { time(f[0], i), f[1], f[2], f[3] });
+                    p.events.addLast(new String[] {time(f[0], i), f[1], f[2], f[3]});
                 }
                 case "eventlead" -> p.eventLead = minutes(value, i);
                 case "eventoffset" -> p.eventOffset = minutes(value, i);
@@ -259,12 +279,14 @@ public class VenueProfile {
                 case "pos" -> {
                     String[] f = need(fields(value, "\\s+"), 5, i);
                     for (int k = 1; k <= 4; k++) number(f[k], i);
-                    if (p.shapeOf(f[0]) == null) p.positions.addLast(new String[] { f[0].toUpperCase(), f[1], f[2], f[3], f[4] });   // a shape: line wins
+                    if (p.shapeOf(f[0]) == null)
+                        p.positions.addLast(
+                                new String[] {f[0].toUpperCase(), f[1], f[2], f[3], f[4]}); // a shape: line wins
                 }
                 case "shape" -> shape(p, value, i);
                 case "exitflow" -> {
                     String[] f = need(fields(value, "\\s+"), 2, i);
-                    p.exitFlows.addLast(new String[] { f[0].toUpperCase(), String.valueOf(minutes(f[1], i)) });
+                    p.exitFlows.addLast(new String[] {f[0].toUpperCase(), String.valueOf(minutes(f[1], i))});
                 }
                 case "zone" -> {
                     String[] f = need(fields(value, "\\|"), 2, i);
@@ -320,7 +342,8 @@ public class VenueProfile {
             if (t.toLowerCase().startsWith("map:")) {
                 String[] f = t.substring(4).trim().split("\\s+");
                 Path img = file.toAbsolutePath().getParent().resolve(f[0]);
-                if (f.length >= 3 && !Path.of(f[0]).isAbsolute() && Files.exists(img)) line = "map: " + img.toAbsolutePath() + " " + f[1] + " " + f[2];
+                if (f.length >= 3 && !Path.of(f[0]).isAbsolute() && Files.exists(img))
+                    line = "map: " + img.toAbsolutePath() + " " + f[1] + " " + f[2];
             }
             sb.append(line).append('\n');
         }
@@ -336,10 +359,13 @@ public class VenueProfile {
         try {
             Path f = Path.of(mapFile);
             if (Files.isRegularFile(f)) return Files.readAllBytes(f);
-        } catch (Exception ignored) { }
+        } catch (Exception ignored) {
+        }
         try (InputStream in = VenueProfile.class.getResourceAsStream("/crowdwatch/venues/" + mapFile)) {
             return in == null ? null : in.readAllBytes();
-        } catch (IOException e) { return null; }
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** @return the content type of the map drawing, from its file name */
@@ -349,7 +375,9 @@ public class VenueProfile {
     }
 
     // a coordinate without a needless ".0"
-    private static String fmt(double d) { return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d); }
+    private static String fmt(double d) {
+        return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
+    }
 
     /** Checks that a text is a number (used for positions), naming the line if not. */
     /** thresholds: three whole percentages that rise, e.g. 60 80 95 (MODERATE, HIGH, CRITICAL). */
@@ -383,18 +411,26 @@ public class VenueProfile {
     /** shape: an area's outline, AREA x1 y1 x2 y2 x3 y3 ...; its bounding box replaces any pos: line. */
     private static void shape(VenueProfile p, String value, int i) {
         String[] f = fields(value, "\\s+");
-        if (f.length < 7 || f.length % 2 == 0) throw bad(i, "shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...");
+        if (f.length < 7 || f.length % 2 == 0)
+            throw bad(i, "shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...");
         double x0 = Double.MAX_VALUE, y0 = Double.MAX_VALUE, x1 = -Double.MAX_VALUE, y1 = -Double.MAX_VALUE;
         StringBuilder pts = new StringBuilder();
         for (int k = 1; k < f.length; k += 2) {
             double x = number(f[k], i), y = number(f[k + 1], i);
-            x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+            x0 = Math.min(x0, x);
+            y0 = Math.min(y0, y);
+            x1 = Math.max(x1, x);
+            y1 = Math.max(y1, y);
             pts.append(k > 1 ? " " : "").append(f[k]).append(' ').append(f[k + 1]);
         }
         String id = f[0].toUpperCase();
-        for (String[] old : p.positions) if (old[0].equals(id)) { p.positions.remove(old); break; }
-        p.positions.addLast(new String[] { id, fmt(x0), fmt(y0), fmt(x1 - x0), fmt(y1 - y0) });
-        p.shapes.addLast(new String[] { id, pts.toString() });
+        for (String[] old : p.positions)
+            if (old[0].equals(id)) {
+                p.positions.remove(old);
+                break;
+            }
+        p.positions.addLast(new String[] {id, fmt(x0), fmt(y0), fmt(x1 - x0), fmt(y1 - y0)});
+        p.shapes.addLast(new String[] {id, pts.toString()});
     }
 
     /** @return a number of minutes (or percent), or 0 for "off" */
@@ -404,12 +440,20 @@ public class VenueProfile {
 
     /** @return a whole number, or the error for this line with the given message */
     private static int whole(String s, int line, String message) {
-        try { return Integer.parseInt(s); } catch (NumberFormatException e) { throw bad(line, message); }
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            throw bad(line, message);
+        }
     }
 
     /** @return a decimal number, or the error for this line with the given message */
     private static double decimal(String s, int line, String message) {
-        try { return Double.parseDouble(s); } catch (NumberFormatException e) { throw bad(line, message); }
+        try {
+            return Double.parseDouble(s);
+        } catch (NumberFormatException e) {
+            throw bad(line, message);
+        }
     }
 
     /** @return the error for a malformed line, numbered from 1 as an editor shows it */
@@ -419,13 +463,19 @@ public class VenueProfile {
 
     /** Checks a time of day (HH:MM), naming the line if it is not one, such as 12:99. */
     private static String time(String t, int line) {
-        try { return time(t); }
-        catch (IllegalArgumentException e) { throw bad(line, e.getMessage()); }
+        try {
+            return time(t);
+        } catch (IllegalArgumentException e) {
+            throw bad(line, e.getMessage());
+        }
     }
 
     private static double number(String s, int line) {
-        try { return Double.parseDouble(s); }
-        catch (NumberFormatException e) { throw bad(line, "expected a number, got '" + s + "'"); }
+        try {
+            return Double.parseDouble(s);
+        } catch (NumberFormatException e) {
+            throw bad(line, "expected a number, got '" + s + "'");
+        }
     }
 
     /** Splits a value by a separator (regular expression) and trims each field. */
@@ -444,7 +494,8 @@ public class VenueProfile {
         try {
             int v = Integer.parseInt(value.trim());
             if (v > 0) return v;
-        } catch (NumberFormatException ignored) { }
+        } catch (NumberFormatException ignored) {
+        }
         throw bad(line, "expected a positive number of minutes");
     }
 

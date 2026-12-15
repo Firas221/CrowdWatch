@@ -31,5 +31,5 @@ public interface UnitChannel {
      * @param text the message
      * @throws Exception if delivery failed (a DELIVERY alert is raised)
      */
-    default void announce(String text) throws Exception { }
+    default void announce(String text) throws Exception {}
 }

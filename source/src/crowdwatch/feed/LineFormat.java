@@ -18,7 +18,7 @@ import crowdwatch.model.Enums.Source;
  * Blank lines, lines starting with # and a header line starting with "area" are skipped.
  */
 public final class LineFormat {
-    private LineFormat() { }
+    private LineFormat() {}
 
     /**
      * Applies one line.
@@ -39,17 +39,22 @@ public final class LineFormat {
                 r = m.weather(Double.parseDouble(f[1]), Double.parseDouble(f[2]));
             } else if (f[0].equalsIgnoreCase("move")) {
                 if (f.length < 4) return "expected move,from,to,count";
-                r = m.movePeople(f[1].toUpperCase(), f[2].toUpperCase(), Integer.parseInt(f[3]), f.length > 4 ? Source.valueOf(f[4].toUpperCase()) : fallback);
+                r = m.movePeople(
+                        f[1].toUpperCase(),
+                        f[2].toUpperCase(),
+                        Integer.parseInt(f[3]),
+                        f.length > 4 ? Source.valueOf(f[4].toUpperCase()) : fallback);
             } else {
                 if (f.length < 2) return "expected area,count";
                 Source src = f.length > 2 ? Source.valueOf(f[2].toUpperCase()) : fallback;
                 String n = f[1];
                 r = n.startsWith("+") || n.startsWith("-")
-                    ? m.adjustOccupancy(f[0].toUpperCase(), Integer.parseInt(n.startsWith("+") ? n.substring(1) : n), src)
-                    : m.updateOccupancy(f[0].toUpperCase(), Integer.parseInt(n), src);
+                        ? m.adjustOccupancy(
+                                f[0].toUpperCase(), Integer.parseInt(n.startsWith("+") ? n.substring(1) : n), src)
+                        : m.updateOccupancy(f[0].toUpperCase(), Integer.parseInt(n), src);
             }
             return r.ok ? null : r.message;
-        } catch (IllegalArgumentException e) {   // includes NumberFormatException and an unknown source
+        } catch (IllegalArgumentException e) { // includes NumberFormatException and an unknown source
             return "not understood (" + e.getMessage() + ")";
         }
     }
@@ -67,7 +72,8 @@ public final class LineFormat {
             String t = line.trim();
             if (t.isEmpty() || t.startsWith("#") || t.toLowerCase().startsWith("area")) continue;
             String why = apply(m, line, fallback);
-            if (why == null) ok++; else if (log != null) log.addLast("line " + n + ": " + why);
+            if (why == null) ok++;
+            else if (log != null) log.addLast("line " + n + ": " + why);
         }
         return ok;
     }

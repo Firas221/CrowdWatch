@@ -38,13 +38,23 @@ final class EventDispatcher {
             Runnable task;
             synchronized (this) {
                 while (queue.isEmpty()) {
-                    try { wait(); } catch (InterruptedException e) { return; }
+                    try {
+                        wait();
+                    } catch (InterruptedException e) {
+                        return;
+                    }
                 }
                 task = queue.dequeue();
             }
-            try { task.run(); }
-            catch (RuntimeException e) { System.err.println("CrowdWatch listener failed: " + e); }
-            synchronized (this) { pending--; notifyAll(); }
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                System.err.println("CrowdWatch listener failed: " + e);
+            }
+            synchronized (this) {
+                pending--;
+                notifyAll();
+            }
         }
     }
 

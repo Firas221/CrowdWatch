@@ -36,7 +36,10 @@ public class App {
      * @throws IllegalStateException with a readable reason if the database cannot be used
      */
     public static String loadOrSeed(CrowdMonitor m, Database db, VenueProfile p) {
-        if (db == null) { m.loadVenue(p, true); return "Running in memory with sample data for " + p.name + ": nothing will be saved."; }
+        if (db == null) {
+            m.loadVenue(p, true);
+            return "Running in memory with sample data for " + p.name + ": nothing will be saved.";
+        }
         // handover reports are written next to the databases, one folder per venue
         m.setReportFolder(java.nio.file.Path.of("crowdwatch-data", "reports", Database.safeName(p.code)));
         try {
@@ -56,7 +59,8 @@ public class App {
     public static void requireJava() {
         int v = Runtime.version().feature();
         if (v >= JAVA_NEEDED) return;
-        System.err.println("ERROR: CrowdWatch needs Java " + JAVA_NEEDED + " or later; this is Java " + v + ". Install a Java " + JAVA_NEEDED + " JDK (for example Eclipse Temurin 21) and run it again.");
+        System.err.println("ERROR: CrowdWatch needs Java " + JAVA_NEEDED + " or later; this is Java " + v
+                + ". Install a Java " + JAVA_NEEDED + " JDK (for example Eclipse Temurin 21) and run it again.");
         System.exit(1);
     }
 
@@ -68,23 +72,44 @@ public class App {
      */
     public static void main(String[] args) throws Exception {
         requireJava();
-        if (args.length > 0 && args[0].equals("--user")) { user(args); return; }
-        if (args.length > 0 && args[0].equals("--site")) { site(args); return; }
-        if (args.length > 0 && args[0].equals("--restore")) { restore(args); return; }
-        if (args.length > 0 && args[0].equals("--check-audit")) { checkAudit(args); return; }
-        if (args.length > 0 && args[0].equals("--witness")) { witness(args); return; }
-        if (args.length > 0 && args[0].equals("--handover")) { handover(args); return; }
-        if (args.length > 0 && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
+        if (args.length > 0 && args[0].equals("--user")) {
+            user(args);
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--site")) {
+            site(args);
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--restore")) {
+            restore(args);
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--check-audit")) {
+            checkAudit(args);
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--witness")) {
+            witness(args);
+            return;
+        }
+        if (args.length > 0 && args[0].equals("--handover")) {
+            handover(args);
+            return;
+        }
+        if (args.length > 0
+                && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
             boolean https = false, drill = args[0].equals("--drill");
             int n = 0;
-            for (String a : args) if (a.equals("--https")) https = true; else n++;
+            for (String a : args)
+                if (a.equals("--https")) https = true;
+                else n++;
             String[] rest = new String[n];
             n = 0;
             for (String a : args) if (!a.equals("--https")) rest[n++] = a;
             if (drill) {
                 // --drill <venue> [port] [file.drill]: a training server with the venue's sample data, never saved
                 String script = rest.length > 3 ? rest[3] : null;
-                String[] srv = { "--server", rest.length > 1 ? rest[1] : "airport", rest.length > 2 ? rest[2] : "8081" };
+                String[] srv = {"--server", rest.length > 1 ? rest[1] : "airport", rest.length > 2 ? rest[2] : "8081"};
                 headless(srv, https, true, script);
             } else if (rest[0].equals("--standby")) standby(rest, https);
             else {
@@ -97,15 +122,22 @@ public class App {
         try {
             Class.forName("javafx.application.Application");
         } catch (ClassNotFoundException e) {
-            System.out.println("The desktop console needs JavaFX: start it with program/run.bat (Windows) or ./run.sh (macOS, Linux).");
-            System.out.println("Server without a window: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
+            System.out.println(
+                    "The desktop console needs JavaFX: start it with program/run.bat (Windows) or ./run.sh (macOS, Linux).");
+            System.out.println(
+                    "Server without a window: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
             System.out.println("Restore: java -jar CrowdWatch.jar --restore <venue> [date]   (stop the server first)");
-            System.out.println("Standby: java -jar CrowdWatch.jar --standby <venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
-            System.out.println("Hand back: java -jar CrowdWatch.jar --handover <main-server-url>   Witness: --witness [port]");
-            System.out.println("Users: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN>   Sites: --site list   Drill: --drill <venue> [port] [file.drill]");
+            System.out.println(
+                    "Standby: java -jar CrowdWatch.jar --standby <venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
+            System.out.println(
+                    "Hand back: java -jar CrowdWatch.jar --handover <main-server-url>   Witness: --witness [port]");
+            System.out.println(
+                    "Users: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN>   Sites: --site list   Drill: --drill <venue> [port] [file.drill]");
             return;
         }
-        Class.forName("crowdwatch.fx.FxLauncher").getMethod("main", String[].class).invoke(null, (Object) args);
+        Class.forName("crowdwatch.fx.FxLauncher")
+                .getMethod("main", String[].class)
+                .invoke(null, (Object) args);
     }
 
     /**
@@ -113,12 +145,18 @@ public class App {
      * that day's database and users file (see {@link crowdwatch.db.Restore}). Exit code 1 on failure.
      */
     private static void restore(String[] args) throws Exception {
-        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --restore <airport|stadium|umrah|file.venue> [date]"); return; }
+        if (args.length < 2) {
+            System.out.println("Usage: java -jar CrowdWatch.jar --restore <airport|stadium|umrah|file.venue> [date]");
+            return;
+        }
         String code = pick(args[1]).code;
         java.io.File data = new java.io.File("crowdwatch-data");
         if (args.length < 3) {
             crowdwatch.ds.LinkedList<String> days = crowdwatch.db.Restore.dates(data, code);
-            System.out.println(days.isEmpty() ? "No backups of " + code + " yet." : "Backups of " + code + ": " + String.join(", ", days.toArray(new String[0])));
+            System.out.println(
+                    days.isEmpty()
+                            ? "No backups of " + code + " yet."
+                            : "Backups of " + code + ": " + String.join(", ", days.toArray(new String[0])));
             return;
         }
         try {
@@ -145,18 +183,30 @@ public class App {
     /** --witness [port]: runs the witness that decides which server is in charge (see {@link crowdwatch.net.Witness}). */
     private static void witness(String[] args) throws Exception {
         String key = crowdwatch.net.Standby.key();
-        if (key == null) { System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " here and on both servers."); System.exit(1); }
+        if (key == null) {
+            System.out.println(
+                    "ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " here and on both servers.");
+            System.exit(1);
+        }
         int port = args.length > 1 ? Integer.parseInt(args[1]) : 8090;
         crowdwatch.net.Witness w = new crowdwatch.net.Witness(key, Path.of("crowdwatch-data", "witness-leases.txt"));
-        System.out.println("CrowdWatch witness on port " + w.start(port) + ": set " + crowdwatch.net.Standby.WITNESS_VARIABLE + "=http://<this-pc>:" + port + " on the main server and the standby.");
+        System.out.println(
+                "CrowdWatch witness on port " + w.start(port) + ": set " + crowdwatch.net.Standby.WITNESS_VARIABLE
+                        + "=http://<this-pc>:" + port + " on the main server and the standby.");
         Thread.currentThread().join();
     }
 
     /** --handover &lt;main-url&gt;: asks the main server to hand the venue to its standby (the switch back). */
     private static void handover(String[] args) {
-        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --handover <main-server-url>"); return; }
+        if (args.length < 2) {
+            System.out.println("Usage: java -jar CrowdWatch.jar --handover <main-server-url>");
+            return;
+        }
         String key = crowdwatch.net.Standby.key();
-        if (key == null) { System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " as on the servers."); System.exit(1); }
+        if (key == null) {
+            System.out.println("ERROR: set the same " + crowdwatch.net.Standby.KEY_VARIABLE + " as on the servers.");
+            System.exit(1);
+        }
         String r = crowdwatch.net.Standby.handover(args[1], key);
         System.out.println(r);
         if (r.startsWith("refused") || r.contains("did not answer")) System.exit(1);
@@ -169,24 +219,48 @@ public class App {
      * key (its data.key in crowdwatch-data, or {@value crowdwatch.db.FieldCipher#KEY_VARIABLE}).
      */
     private static void standby(String[] args, boolean https) throws Exception {
-        if (args.length < 4) { System.out.println("Usage: java -jar CrowdWatch.jar --standby <airport|stadium|umrah|file.venue> <port> <main-server-url> [control-key] [scout-key] [--https]"); return; }
+        if (args.length < 4) {
+            System.out.println(
+                    "Usage: java -jar CrowdWatch.jar --standby <airport|stadium|umrah|file.venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
+            return;
+        }
         VenueProfile p = pick(args[1]);
         String problem = crowdwatch.net.Standby.setupProblem();
-        if (problem != null) { System.out.println("ERROR: " + problem); System.exit(1); }
+        if (problem != null) {
+            System.out.println("ERROR: " + problem);
+            System.exit(1);
+        }
         String key = crowdwatch.net.Standby.key();
         Database own = openDatabase(p.code);
-        if (own == null) { System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar)."); System.exit(1); }
-        if (!own.hasDataKey()) { System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set " + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key."); System.exit(1); }
+        if (own == null) {
+            System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar).");
+            System.exit(1);
+        }
+        if (!own.hasDataKey()) {
+            System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set "
+                    + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key.");
+            System.exit(1);
+        }
         while (true) {
             java.io.PrintStream out = System.out, err = System.err;
             LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + "-standby");
             String witness = crowdwatch.net.Standby.witness();
-            crowdwatch.net.Standby s = new crowdwatch.net.Standby(args[3], key, Path.of("crowdwatch-data"), p.code,
-                crowdwatch.net.Standby.COPY_SECONDS * 1000L, crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println)
-                .witness(witness).serving(Integer.parseInt(args[2]), https);
-            System.out.println("STANDBY for " + p.name + ": following each change from " + args[3] + " as it happens (and a full copy every " + crowdwatch.net.Standby.COPY_SECONDS
-                + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart)"
-                + " if the witness at " + witness + " agrees.");
+            crowdwatch.net.Standby s = new crowdwatch.net.Standby(
+                            args[3],
+                            key,
+                            Path.of("crowdwatch-data"),
+                            p.code,
+                            crowdwatch.net.Standby.COPY_SECONDS * 1000L,
+                            crowdwatch.net.Standby.CHECK_SECONDS * 1000L,
+                            crowdwatch.net.Standby.MISSES,
+                            System.out::println)
+                    .witness(witness)
+                    .serving(Integer.parseInt(args[2]), https);
+            System.out.println("STANDBY for " + p.name + ": following each change from " + args[3]
+                    + " as it happens (and a full copy every " + crowdwatch.net.Standby.COPY_SECONDS
+                    + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES
+                    + " checks in a row without an answer (" + crowdwatch.net.Standby.CHECK_SECONDS + " s apart)"
+                    + " if the witness at " + witness + " agrees.");
             boolean took = s.watch();
             System.setOut(out);
             System.setErr(err);
@@ -215,15 +289,21 @@ public class App {
     }
 
     // what the shutdown hook stops: the server running now
-    private static final java.util.concurrent.atomic.AtomicReference<Runnable> STOP = new java.util.concurrent.atomic.AtomicReference<>();
+    private static final java.util.concurrent.atomic.AtomicReference<Runnable> STOP =
+            new java.util.concurrent.atomic.AtomicReference<>();
     private static boolean hooked;
 
     /**
      * @param peer the other server's address, or null
      * @return the address of the server this one stepped down to (the program goes on as its standby), or null
      */
-    private static String headless(String[] args, boolean https, boolean drill, String drillScript, String peer) throws Exception {
-        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]"); return null; }
+    private static String headless(String[] args, boolean https, boolean drill, String drillScript, String peer)
+            throws Exception {
+        if (args.length < 2) {
+            System.out.println(
+                    "Usage: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
+            return null;
+        }
         VenueProfile p = pick(args[1]);
         int port = args.length > 2 ? Integer.parseInt(args[2]) : 8080;
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
@@ -231,10 +311,16 @@ public class App {
         java.io.PrintStream out = System.out, err = System.err;
         LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
         Database db = drill ? null : openDatabase(p.code);
-        if (drill) System.out.println("DRILL: a training server with the sample data of " + p.name + " - nothing is saved and the real venue is not touched.");
+        if (drill)
+            System.out.println("DRILL: a training server with the sample data of " + p.name
+                    + " - nothing is saved and the real venue is not touched.");
         // with a standby set up, nothing leaves this server until it knows it is in charge
         if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
-        m.addListener(new MonitorListener() { public void onAlert(crowdwatch.model.Alert a) { System.out.println(a); } });
+        m.addListener(new MonitorListener() {
+            public void onAlert(crowdwatch.model.Alert a) {
+                System.out.println(a);
+            }
+        });
         // radio relay: messages for units without an online device are printed for a radio operator
         m.addChannel(new ConsoleRelay(System.out, Clock.SYSTEM));
         if (p.gateway != null) {
@@ -249,7 +335,11 @@ public class App {
             System.out.println("Server not started.");
             System.exit(1);
         }
-        crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(m, args.length > 3 ? args[3] : null, args.length > 4 ? args[4] : null, crowdwatch.net.ApiServer.RATE_LIMIT);
+        crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(
+                m,
+                args.length > 3 ? args[3] : null,
+                args.length > 4 ? args[4] : null,
+                crowdwatch.net.ApiServer.RATE_LIMIT);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         api.setAccounts(accounts);
         api.setDatabase(db);
@@ -261,10 +351,19 @@ public class App {
             long term = crowdwatch.net.Standby.term(data, p.code);
             api.setStandby(crowdwatch.net.Standby.key(), ACCOUNTS_FILE, term);
             String witness = crowdwatch.net.Standby.witness();
-            failover = new crowdwatch.net.Failover(api, crowdwatch.net.Standby.key(), p.code, witness, crowdwatch.net.Standby.holder(data, p.code), peer,
-                crowdwatch.net.Standby.CHECK_SECONDS * 1000L, crowdwatch.net.Standby.MISSES, System.out::println);
+            failover = new crowdwatch.net.Failover(
+                    api,
+                    crowdwatch.net.Standby.key(),
+                    p.code,
+                    witness,
+                    crowdwatch.net.Standby.holder(data, p.code),
+                    peer,
+                    crowdwatch.net.Standby.CHECK_SECONDS * 1000L,
+                    crowdwatch.net.Standby.MISSES,
+                    System.out::println);
             if (witness == null) {
-                System.out.println("WARNING: no witness is set (" + crowdwatch.net.Standby.WITNESS_VARIABLE + "), so a standby will not start for this venue.");
+                System.out.println("WARNING: no witness is set (" + crowdwatch.net.Standby.WITNESS_VARIABLE
+                        + "), so a standby will not start for this venue.");
                 api.pause("checking who is in charge");
             }
             if (failover.step().equals("stepped down")) {
@@ -276,32 +375,56 @@ public class App {
             }
             if (witness == null) api.resume();
             if (!api.paused()) m.takeCharge();
-            System.out.println("Term " + term + ": a standby server can follow each change of this venue as it happens with " + crowdwatch.net.Standby.KEY_VARIABLE
-                + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
+            System.out.println("Term " + term
+                    + ": a standby server can follow each change of this venue as it happens with "
+                    + crowdwatch.net.Standby.KEY_VARIABLE
+                    + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
         }
         Watchdog watchdog = new Watchdog(m);
         watchdog.start();
-        crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds = crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
+        crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds =
+                crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
         if (p.notifyUrl != null) {
             new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
-            System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to " + java.net.URI.create(p.notifyUrl).getHost());
+            System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to "
+                    + java.net.URI.create(p.notifyUrl).getHost());
         }
         if (drillScript != null) {
             crowdwatch.feed.DrillScript ds = crowdwatch.feed.DrillScript.read(Path.of(drillScript));
             ds.start(m);
             System.out.println("Drill script started: " + ds.name());
         }
-        if (accounts.hasUsers()) System.out.println("Personal logins are on: " + accounts.users().length + " user(s). Every change is written to the audit log.");
-        else if (args.length < 4 || args[3].isBlank()) System.out.println("WARNING: no users and no control key - anyone on the network can read and change everything. Add users with: java -jar CrowdWatch.jar --user <name> <ROLE>");
+        if (accounts.hasUsers())
+            System.out.println("Personal logins are on: " + accounts.users().length
+                    + " user(s). Every change is written to the audit log.");
+        else if (args.length < 4 || args[3].isBlank())
+            System.out.println(
+                    "WARNING: no users and no control key - anyone on the network can read and change everything. Add users with: java -jar CrowdWatch.jar --user <name> <ROLE>");
         int bound = api.start(port, https ? tls() : null);
-        System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http") + "://localhost:" + bound + "/  (Ctrl+C to stop)");
-        if (db != null && Database.backupCopyFolder() != null) System.out.println("Daily backups are also copied to " + Database.backupCopyFolder().getAbsolutePath());
-        if (db != null) System.out.println("Saved every " + AUTOSAVE_SECONDS + " s; personal fields are encrypted with " + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
-            ? crowdwatch.db.FieldCipher.KEY_VARIABLE : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
-        java.util.concurrent.ScheduledExecutorService saver = java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-        if (db != null) saver.scheduleAtFixedRate(() -> {
-            try { db.save(m); } catch (Exception e) { System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e)); }
-        }, AUTOSAVE_SECONDS, AUTOSAVE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
+                + "://localhost:" + bound + "/  (Ctrl+C to stop)");
+        if (db != null && Database.backupCopyFolder() != null)
+            System.out.println("Daily backups are also copied to "
+                    + Database.backupCopyFolder().getAbsolutePath());
+        if (db != null)
+            System.out.println("Saved every " + AUTOSAVE_SECONDS + " s; personal fields are encrypted with "
+                    + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
+                            ? crowdwatch.db.FieldCipher.KEY_VARIABLE
+                            : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
+        java.util.concurrent.ScheduledExecutorService saver =
+                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+        if (db != null)
+            saver.scheduleAtFixedRate(
+                    () -> {
+                        try {
+                            db.save(m);
+                        } catch (Exception e) {
+                            System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e));
+                        }
+                    },
+                    AUTOSAVE_SECONDS,
+                    AUTOSAVE_SECONDS,
+                    java.util.concurrent.TimeUnit.SECONDS);
         crowdwatch.net.Failover fo = failover;
         Runnable stop = () -> {
             if (fo != null) fo.stop();
@@ -309,27 +432,49 @@ public class App {
             crowdwatch.feed.Feeds.stopAll(feeds);
             watchdog.stop();
             saver.shutdown();
-            try { saver.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            try {
+                saver.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {
+            }
             m.awaitListeners(2000);
-            if (db == null) { System.out.println("Stopped (memory only, nothing saved)."); return; }
-            try { db.save(m); System.out.println("Saved and stopped."); }
-            catch (Exception e) { System.out.println("FINAL SAVE FAILED: " + Database.explain(e)); }
+            if (db == null) {
+                System.out.println("Stopped (memory only, nothing saved).");
+                return;
+            }
+            try {
+                db.save(m);
+                System.out.println("Saved and stopped.");
+            } catch (Exception e) {
+                System.out.println("FINAL SAVE FAILED: " + Database.explain(e));
+            }
         };
         STOP.set(stop);
         if (!hooked) {
             hooked = true;
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> { Runnable r = STOP.get(); if (r != null) r.run(); Database.shutdown(); }));
+            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                Runnable r = STOP.get();
+                if (r != null) r.run();
+                Database.shutdown();
+            }));
         }
-        if (fo == null) { Thread.currentThread().join(); return null; }
+        if (fo == null) {
+            Thread.currentThread().join();
+            return null;
+        }
         fo.start();
         fo.awaitStepDown();
         STOP.set(null);
         stop.run();
         db.close();
-        System.out.println("This server stepped down; it goes on as the standby of " + (fo.peer() == null ? "the server in charge" : fo.peer()) + ".");
+        System.out.println("This server stepped down; it goes on as the standby of "
+                + (fo.peer() == null ? "the server in charge" : fo.peer()) + ".");
         System.setOut(out);
         System.setErr(err);
-        if (fo.peer() == null) { System.out.println("ERROR: the address of the server in charge is not known; set " + crowdwatch.net.Failover.PEER_VARIABLE + " and start this one again."); System.exit(1); }
+        if (fo.peer() == null) {
+            System.out.println("ERROR: the address of the server in charge is not known; set "
+                    + crowdwatch.net.Failover.PEER_VARIABLE + " and start this one again.");
+            System.exit(1);
+        }
         return fo.peer();
     }
 
@@ -343,15 +488,28 @@ public class App {
      */
     private static void site(String[] args) throws java.io.IOException {
         Path f = Path.of("crowdwatch-data", "sites.txt");
-        java.util.List<String> lines = java.nio.file.Files.exists(f) ? new java.util.ArrayList<>(java.nio.file.Files.readAllLines(f)) : new java.util.ArrayList<>();
-        if (args.length >= 2 && args[1].equals("list")) { for (String l : lines) if (!l.startsWith("#")) System.out.println(l.replaceAll("\\|\\s*[^|]*$", "| (key hidden)")); return; }
+        java.util.List<String> lines = java.nio.file.Files.exists(f)
+                ? new java.util.ArrayList<>(java.nio.file.Files.readAllLines(f))
+                : new java.util.ArrayList<>();
+        if (args.length >= 2 && args[1].equals("list")) {
+            for (String l : lines)
+                if (!l.startsWith("#")) System.out.println(l.replaceAll("\\|\\s*[^|]*$", "| (key hidden)"));
+            return;
+        }
         if (args.length >= 4 && args[1].equals("add")) {
-            if (!args[3].matches("https?://\\S+")) { System.out.println("The address must start with http:// or https://"); return; }
+            if (!args[3].matches("https?://\\S+")) {
+                System.out.println("The address must start with http:// or https://");
+                return;
+            }
             lines.removeIf(l -> l.split("\\|")[0].trim().equalsIgnoreCase(args[2]));
             lines.add(args[2] + " | " + args[3] + " | " + (args.length > 4 ? args[4] : ""));
         } else if (args.length >= 3 && args[1].equals("remove")) {
             lines.removeIf(l -> l.split("\\|")[0].trim().equalsIgnoreCase(args[2]));
-        } else { System.out.println("Usage: --site add <name> <http(s)://address:port> [control-key] | --site remove <name> | --site list"); return; }
+        } else {
+            System.out.println(
+                    "Usage: --site add <name> <http(s)://address:port> [control-key] | --site remove <name> | --site list");
+            return;
+        }
         java.nio.file.Files.createDirectories(f.getParent());
         java.nio.file.Files.write(f, lines);
         crowdwatch.net.Accounts.ownerOnlyFile(f);
@@ -376,11 +534,19 @@ public class App {
         if (db != null) {
             try {
                 String[] h = db.auditHead();
-                if (h != null) { seq = Long.parseLong(h[0]); hash = h[1]; }
-            } catch (java.sql.SQLException e) { throw new java.io.IOException("the audit log cannot be read: " + e.getMessage(), e); }
+                if (h != null) {
+                    seq = Long.parseLong(h[0]);
+                    hash = h[1];
+                }
+            } catch (java.sql.SQLException e) {
+                throw new java.io.IOException("the audit log cannot be read: " + e.getMessage(), e);
+            }
         }
         crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> files = crowdwatch.net.AuditChain.readFiles(folder);
-        if (!files.isEmpty() && files.getLast().seq > seq) { seq = files.getLast().seq; hash = files.getLast().hash; }
+        if (!files.isEmpty() && files.getLast().seq > seq) {
+            seq = files.getLast().seq;
+            hash = files.getLast().hash;
+        }
         a.continueChain(key, seq, hash);
         if (db != null) a.addSink(db.auditSink());
         a.addSink(crowdwatch.net.Accounts.dailyFile(folder));
@@ -389,12 +555,15 @@ public class App {
     }
 
     /** @return the folder of a venue's daily audit files */
-    public static Path auditFolder(String code) { return Path.of("crowdwatch-data", "audit", Database.safeName(code)); }
+    public static Path auditFolder(String code) {
+        return Path.of("crowdwatch-data", "audit", Database.safeName(code));
+    }
 
     /** Checks a venue's audit log in its database and its daily files. */
     public static crowdwatch.net.AuditChain.Result checkAudit(Database db, Path folder, byte[] key, long head) {
         try {
-            return crowdwatch.net.AuditChain.check(key, db == null ? null : db.auditChain(), crowdwatch.net.AuditChain.readFiles(folder), head);
+            return crowdwatch.net.AuditChain.check(
+                    key, db == null ? null : db.auditChain(), crowdwatch.net.AuditChain.readFiles(folder), head);
         } catch (java.sql.SQLException | java.io.IOException e) {
             crowdwatch.net.AuditChain.Result r = new crowdwatch.net.AuditChain.Result();
             r.problems.addLast("the audit log cannot be read: " + e.getMessage());
@@ -404,13 +573,19 @@ public class App {
 
     /** --check-audit &lt;venue&gt;: checks the venue's audit log for changed, missing or added entries. */
     private static void checkAudit(String[] args) throws Exception {
-        if (args.length < 2) { System.out.println("Usage: java -jar CrowdWatch.jar --check-audit <venue>"); return; }
+        if (args.length < 2) {
+            System.out.println("Usage: java -jar CrowdWatch.jar --check-audit <venue>");
+            return;
+        }
         VenueProfile p = pick(args[1]);
         boolean has = new java.io.File("crowdwatch-data", Database.safeName(p.code)).isDirectory();
         Database db = has ? openDatabase(p.code) : null;
         crowdwatch.net.AuditChain.Result r;
-        try { r = checkAudit(db, auditFolder(p.code), db == null ? null : db.auditKey(), -1); }
-        finally { if (db != null) Database.shutdown(); }
+        try {
+            r = checkAudit(db, auditFolder(p.code), db == null ? null : db.auditKey(), -1);
+        } finally {
+            if (db != null) Database.shutdown();
+        }
         System.out.println(r);
         if (!r.intact()) System.exit(2);
     }
@@ -426,20 +601,31 @@ public class App {
         java.io.File ks = new java.io.File(System.getProperty("crowdwatch.keystore", "crowdwatch-data/tls/server.p12"));
         Path pwFile = Path.of("crowdwatch-data", "tls", "keystore-password.txt");
         char[] pw = crowdwatch.net.Tls.passwordFromEnvironment();
-        if (pw == null && java.nio.file.Files.exists(pwFile)) pw = java.nio.file.Files.readString(pwFile).trim().toCharArray();
-        if (pw == null && ks.exists()) throw new java.io.IOException("set " + crowdwatch.net.Tls.PASSWORD_VARIABLE + " to the password of " + ks);
+        if (pw == null && java.nio.file.Files.exists(pwFile))
+            pw = java.nio.file.Files.readString(pwFile).trim().toCharArray();
+        if (pw == null && ks.exists())
+            throw new java.io.IOException("set " + crowdwatch.net.Tls.PASSWORD_VARIABLE + " to the password of " + ks);
         if (!ks.exists()) {
             if (pw == null) {
                 pw = java.util.UUID.randomUUID().toString().toCharArray();
                 java.nio.file.Files.createDirectories(pwFile.getParent());
                 java.nio.file.Files.writeString(pwFile, new String(pw));
                 java.io.File f = pwFile.toFile();
-                f.setReadable(false, false); f.setReadable(true, true); f.setWritable(false, false); f.setWritable(true, true);
+                f.setReadable(false, false);
+                f.setReadable(true, true);
+                f.setWritable(false, false);
+                f.setWritable(true, true);
             }
             String host = "localhost", ip = "127.0.0.1";
-            try { java.net.InetAddress me = java.net.InetAddress.getLocalHost(); host = me.getHostName(); ip = me.getHostAddress(); } catch (java.io.IOException ignored) { }
+            try {
+                java.net.InetAddress me = java.net.InetAddress.getLocalHost();
+                host = me.getHostName();
+                ip = me.getHostAddress();
+            } catch (java.io.IOException ignored) {
+            }
             crowdwatch.net.Tls.selfSigned(ks, pw, "localhost", "127.0.0.1", host, ip);
-            System.out.println("Made a self-signed certificate in " + ks + " - browsers will warn until it is trusted; use the venue's own certificate for real use.");
+            System.out.println("Made a self-signed certificate in " + ks
+                    + " - browsers will warn until it is trusted; use the venue's own certificate for real use.");
         }
         return crowdwatch.net.Tls.context(ks, pw);
     }
@@ -454,26 +640,48 @@ public class App {
     private static void user(String[] args) throws Exception {
         crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
         if (args.length == 2 && args[1].equals("list")) {
-            for (crowdwatch.net.Accounts.User u : a.users()) System.out.println(u.name + "  " + u.role + (u.active ? "" : "  (off)") + (u.twoStep() ? "  two-step" : a.twoStepRequired(u.name) ? "  two-step not set up" : ""));
+            for (crowdwatch.net.Accounts.User u : a.users())
+                System.out.println(u.name + "  " + u.role + (u.active ? "" : "  (off)")
+                        + (u.twoStep() ? "  two-step" : a.twoStepRequired(u.name) ? "  two-step not set up" : ""));
             return;
         }
-        if (args.length < 3) { System.out.println("Usage: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN|off|on|reset-two-step>   or   --user list"); return; }
+        if (args.length < 3) {
+            System.out.println(
+                    "Usage: java -jar CrowdWatch.jar --user <name> <OPERATOR|OFFICER|ADMIN|off|on|reset-two-step>   or   --user list");
+            return;
+        }
         String done;
-        if (args[2].equalsIgnoreCase("off") || args[2].equalsIgnoreCase("on")) done = a.setActive(args[1], args[2].equalsIgnoreCase("on"));
+        if (args[2].equalsIgnoreCase("off") || args[2].equalsIgnoreCase("on"))
+            done = a.setActive(args[1], args[2].equalsIgnoreCase("on"));
         else if (args[2].equalsIgnoreCase("reset-two-step")) done = a.stopTwoStep(args[1]);
         else {
             crowdwatch.net.Accounts.Role role = crowdwatch.net.Accounts.Role.valueOf(args[2].toUpperCase());
             if (args.length > 3 && args[3].equalsIgnoreCase("directory")) {
                 done = a.setDirectoryUser(args[1], role);
-                System.out.println(done == null ? "Saved: " + args[1] + " signs in with the company directory (" + (crowdwatch.net.Directory.url() == null ? "set CROWDWATCH_LDAP_URL" : crowdwatch.net.Directory.url()) + ")" : "Not saved: " + done);
+                System.out.println(
+                        done == null
+                                ? "Saved: " + args[1] + " signs in with the company directory ("
+                                        + (crowdwatch.net.Directory.url() == null
+                                                ? "set CROWDWATCH_LDAP_URL"
+                                                : crowdwatch.net.Directory.url())
+                                        + ")"
+                                : "Not saved: " + done);
                 return;
             }
             String pw = System.getenv("CROWDWATCH_PASSWORD");
             if (pw == null) {
                 java.io.Console c = System.console();
-                if (c == null) { System.out.println("No console: set CROWDWATCH_PASSWORD to give the password."); System.exit(1); return; }
+                if (c == null) {
+                    System.out.println("No console: set CROWDWATCH_PASSWORD to give the password.");
+                    System.exit(1);
+                    return;
+                }
                 char[] p1 = c.readPassword("Password for %s: ", args[1]), p2 = c.readPassword("Again: ");
-                if (p1 == null || !java.util.Arrays.equals(p1, p2)) { System.out.println("The passwords differ - nothing changed."); System.exit(1); return; }
+                if (p1 == null || !java.util.Arrays.equals(p1, p2)) {
+                    System.out.println("The passwords differ - nothing changed.");
+                    System.exit(1);
+                    return;
+                }
                 pw = new String(p1);
             }
             done = a.setUser(args[1], role, pw);

@@ -66,6 +66,9 @@ html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
 <button class='done' data-act='change-unit'>Change unit</button>
 </div>
 <script src='/scout.js'></script></body></html>
-""".formatted(needsKey ? "<input id='key' type='password' placeholder='Device code or scout key' autocapitalize='characters'>" : "");
+""".formatted(
+                        needsKey
+                                ? "<input id='key' type='password' placeholder='Device code or scout key' autocapitalize='characters'>"
+                                : "");
     }
 }
