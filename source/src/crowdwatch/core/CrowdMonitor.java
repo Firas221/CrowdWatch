@@ -103,6 +103,8 @@ public final class CrowdMonitor {
     private final ArchiveQueue archive = new ArchiveQueue();
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
+    // people counts, crowd levels, trend warnings and the automatic dispatch they start
+    private final Occupancy occupancy = new Occupancy(this, levels, gates, routing);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
     final AutoRules rules = new AutoRules(this);
     // when the database last saved this monitor, and the newest backup folder (set by Database)
@@ -761,16 +763,6 @@ public final class CrowdMonitor {
     }
 
     /**
-     * The new level for an area's count, with hysteresis: a level only drops once the occupancy
-     * is at least {@link #HYSTERESIS_PERCENT} points below the threshold of the current level, so a
-     * count hovering around 80% does not flip HIGH / MODERATE (and raise alerts) on every reading.
-     * Rising is immediate.
-     */
-    private CrowdLevel levelWithHysteresis(Area a) {
-        return levels.next(a, HYSTERESIS_PERCENT);
-    }
-
-    /**
      * The level from people per square metre (LOW if the area's size is not known). Capacity
      * figures are often set for comfort or fire rules; density says directly how tightly people
      * stand, which is what makes a crowd dangerous.
@@ -803,21 +795,7 @@ public final class CrowdMonitor {
      */
     public Result updateOccupancy(String areaId, int count, Source source) {
         try (Hold lockHeld = write()) {
-            Area a = findArea(areaId);
-            if (a == null) return Result.fail("Unknown area: " + areaId);
-            if (count < 0) return Result.fail("Occupancy cannot be negative.");
-            int before = a.occupancy;
-            LocalDateTime previous = a.updated;
-            a.occupancy = count;
-            a.record(now(), count);
-            Result r = applyLevel(
-                    a,
-                    levelWithHysteresis(a),
-                    source,
-                    a.id + " occupancy " + count + "/" + a.capacity + " (" + a.percent() + "%)");
-            rules.onReading(a, before, previous, count, source);
-            String trend = checkTrend(a);
-            return trend == null ? r : Result.ok(r.message + trend);
+            return occupancy.update(areaId, count, source);
         }
     }
 
@@ -839,80 +817,6 @@ public final class CrowdMonitor {
         }
     }
 
-    /**
-     * Trend warning: raises one TREND alert when an area that is not yet CRITICAL is expected to
-     * reach CRITICAL within {@link #TREND_WARNING_MINUTES} minutes.
-     * The {@code trendWarned} flag stops the same warning repeating on every reading; it is reset
-     * as soon as the area is no longer rising towards CRITICAL.
-     *
-     * If the venue's {@code auto:} line ends with "trend", the warning also starts automatic dispatch.
-     * After a TREND alert the area is quiet for {@link #TREND_COOLDOWN_MINUTES} minutes, even if the
-     * rise stops and starts again (sensor counts often jump up and down).
-     *
-     * @return text describing the new TREND alert (and any automatic dispatch), or null if none was raised
-     */
-    private String checkTrend(Area a) {
-        int eta = minutesToCritical(a);
-        boolean soon = a.level != CrowdLevel.CRITICAL && eta > 0 && eta <= TREND_WARNING_MINUTES;
-        if (!soon) {
-            a.trendWarned = false;
-            return null;
-        }
-        if (a.trendWarned) return null;
-        a.trendWarned = true;
-        if (a.lastTrendAlert != null
-                && Duration.between(a.lastTrendAlert, now()).toMinutes() < TREND_COOLDOWN_MINUTES) return null;
-        a.lastTrendAlert = now();
-        alert(
-                AlertKind.TREND,
-                a.id,
-                a.name + " rising " + Math.round(ratePerMinute(a)) + " people/min - CRITICAL expected in about " + eta
-                        + " min");
-        String auto = venue != null && venue.autoOnTrend ? autoDispatch(a, true) : "";
-        changed();
-        return " TREND: " + a.name + " expected CRITICAL in about " + eta + " min." + auto;
-    }
-
-    /**
-     * Automatic dispatch: when an area reaches the venue's {@code auto:} level (or gets a TREND
-     * warning, if configured), reports the venue's crowd category there and sends the nearest
-     * suitable unit, exactly as if a person had reported it.
-     * <p>
-     * Only one automatic incident per area is open at a time; while it is open, further readings
-     * do not create new ones, and reaching CRITICAL raises its priority to CRITICAL instead.
-     * The incident stays open when the area calms down: a security officer reviews it and closes it.
-     *
-     * @param trend true if called because of a TREND warning
-     * @return text describing what was done, or an empty string
-     */
-    private String autoDispatch(Area a, boolean trend) {
-        if (!automation || venue == null || venue.autoCategory == null || a.restricted) return "";
-        if (!trend && a.level.compareTo(CrowdLevel.valueOf(venue.autoLevel)) < 0) return "";
-        Incident open = a.autoIncident == 0 ? null : findIncident(a.autoIncident);
-        if (open != null && open.open()) {
-            if (a.level == CrowdLevel.CRITICAL && open.priority != Priority.CRITICAL) {
-                raise(open, Priority.CRITICAL, a.id + " reached CRITICAL");
-                return " AUTO: " + open + " raised to CRITICAL.";
-            }
-            return "";
-        }
-        Category c = findCategory(venue.autoCategory);
-        String why =
-                trend ? "rising fast, CRITICAL expected in about " + minutesToCritical(a) + " min" : a.level.name();
-        Incident i = create(c, a, "Automatic: " + a.name + " at " + a.percent() + "% (" + why + ")", "", null);
-        i.automatic = true;
-        if (a.level == CrowdLevel.CRITICAL) i.priority = Priority.CRITICAL;
-        a.autoIncident = i.id;
-        String outcome = dispatchNew(i);
-        alert(
-                AlertKind.AUTO_DISPATCH,
-                i.toString(),
-                "Automatic " + c.label + " at " + a.id + " (" + why + "): " + i + " "
-                        + (outcome.startsWith(" and ") ? outcome.substring(5) : outcome.substring(2))
-                        + " Officer review needed.");
-        return " AUTO: " + i + outcome;
-    }
-
     /** Name used for "outside the venue" in {@link #movePeople}: a gate counter at the venue boundary. */
     public static final String OUTSIDE = "OUTSIDE";
 
@@ -931,41 +835,8 @@ public final class CrowdMonitor {
      */
     public Result movePeople(String fromId, String toId, int people, Source source) {
         try (Hold lockHeld = write()) {
-            boolean fromOut = OUTSIDE.equalsIgnoreCase(fromId == null ? "" : fromId.trim()),
-                    toOut = OUTSIDE.equalsIgnoreCase(toId == null ? "" : toId.trim());
-            if (people <= 0 || people > 10_000) return Result.fail("The number of people must be 1 to 10,000.");
-            if (fromOut && toOut) return Result.fail("Choose at least one area.");
-            Area from = fromOut ? null : findArea(fromId), to = toOut ? null : findArea(toId);
-            if (!fromOut && from == null) return Result.fail("Unknown area: " + fromId);
-            if (!toOut && to == null) return Result.fail("Unknown area: " + toId);
-            if (from == to) return Result.fail("From and to are the same area.");
-            if (from != null && to != null && !linked(from.id, to.id))
-                return Result.fail(from.id + " and " + to.id
-                        + " have no walking link: check which areas this counter is between.");
-            if ((fromOut && !venue.exits.contains(to.id)) || (toOut && !venue.exits.contains(from.id)))
-                return Result.fail((fromOut ? to.id : from.id)
-                        + " is not an exit: people can only enter or leave the venue through an exit area.");
-            String note = "";
-            // the first gate count starts the check from the people already counted inside
-            if (fromOut || toOut) gates.startIfNeeded();
-            if (from != null) {
-                if (from.occupancy < people)
-                    note = " " + from.id + " had only " + from.occupancy
-                            + " counted, so its count was too low: recount it.";
-                updateOccupancy(from.id, Math.max(0, from.occupancy - people), source);
-            } else gates.entered(people);
-            if (to != null) updateOccupancy(to.id, to.occupancy + people, source);
-            else gates.left(people);
-            changed();
-            return Result.ok(people + " moved "
-                    + (fromOut ? "in through " + to.id : toOut ? "out through " + from.id : from.id + " -> " + to.id)
-                    + "." + note);
+            return occupancy.move(fromId, toId, people, source);
         }
-    }
-
-    /** @return true if two areas have a direct walking link */
-    private boolean linked(String a, String b) {
-        return routing.linked(a, b);
     }
 
     /** @return the people counted in all areas now */
@@ -1041,19 +912,14 @@ public final class CrowdMonitor {
      */
     public Result adjustOccupancy(String areaId, int delta, Source source) {
         try (Hold lockHeld = write()) {
-            Area a = findArea(areaId);
-            if (a == null) return Result.fail("Unknown area: " + areaId);
-            return updateOccupancy(a.id, Math.max(0, a.occupancy + delta), source);
+            return occupancy.adjust(areaId, delta, source);
         }
     }
 
     /** Records a crowd level observed by staff, without a people count (the original Umra Tech way). */
     public Result recordLevel(String areaId, CrowdLevel level, Source source) {
         try (Hold lockHeld = write()) {
-            Area a = findArea(areaId);
-            if (a == null) return Result.fail("Unknown area: " + areaId);
-            if (level == null) return Result.fail("Choose a crowd level.");
-            return applyLevel(a, level, source, a.id + " observed " + level);
+            return occupancy.record(areaId, level, source);
         }
     }
 
@@ -1063,34 +929,7 @@ public final class CrowdMonitor {
      * and a CLEARED alert when it drops back below HIGH.
      */
     Result applyLevel(Area a, CrowdLevel level, Source source, String what) {
-        CrowdLevel before = a.level;
-        a.level = level;
-        a.source = source;
-        a.updated = now();
-        if (level.compareTo(ALERT_LEVEL) < 0) {
-            if (a.belowHighSince == null) a.belowHighSince = now();
-        } else a.belowHighSince = null;
-        if (level == CrowdLevel.CRITICAL) {
-            if (a.criticalSince == null) a.criticalSince = now();
-        } else a.criticalSince = null;
-        String note = "";
-        if (level.compareTo(ALERT_LEVEL) >= 0 && level.compareTo(before) > 0) {
-            note = " ALERT: " + a.name + " is " + level + ".";
-            alert(
-                    AlertKind.CROWD,
-                    a.id,
-                    a.name + " (" + a.sector + ") reached " + level + " - " + a.percent() + "% via " + source);
-        } else if (level.compareTo(ALERT_LEVEL) < 0 && before.compareTo(ALERT_LEVEL) >= 0) {
-            alert(AlertKind.CLEARED, a.id, a.name + " back to " + level);
-            Incident auto = a.autoIncident == 0 ? null : findIncident(a.autoIncident);
-            if (auto != null && auto.open())
-                auto.history.addLast(
-                        new HistoryEntry(now(), a.id + " back to " + level + "; officer to confirm and close"));
-        }
-        if (level.compareTo(before) > 0) note += autoDispatch(a, false);
-        note += rules.onLevel(a, before, level);
-        changed();
-        return Result.ok("Recorded " + what + "." + note);
+        return occupancy.apply(a, level, source, what);
     }
 
     /**
@@ -1532,6 +1371,11 @@ public final class CrowdMonitor {
         try (Hold lockHeld = write()) {
             automation = on;
         }
+    }
+
+    // automation() for the classes that work under the monitor's lock
+    boolean automationOn() {
+        return automation;
     }
 
     /** @return true if crowd levels start automatic dispatch */
