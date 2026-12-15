@@ -683,6 +683,18 @@ public class TestRunner {
     /** Part G: Automation, scout devices, sos and evacuation. */
     private static void partG() throws Exception {
         System.out.println("PART G - AUTOMATION, SCOUT DEVICES, SOS AND EVACUATION\n");
+
+        automaticDispatch();
+        officerSupervision();
+        acknowledgement();
+        sos();
+        evacuation();
+        radioGateway();
+        scoutDevices();
+    }
+
+    /** Automatic dispatch: the airport's sample counts already put SEC-1 at 88% (HIGH). */
+    private static void automaticDispatch() throws Exception {
         // automatic dispatch: the airport's sample counts already put SEC-1 at 88% (HIGH)
         CrowdMonitor au = autoVenue("airport");
         Incident ai = au.findIncident(1001);
@@ -727,7 +739,10 @@ public class TestRunner {
                 "Automation on a TREND warning: crowd control is sent before GATE-A becomes HIGH",
                 "sent while MODERATE, unit A05",
                 autoTrend == null ? "not sent" : "sent while " + autoTrend.split(" ")[0] + ", unit " + gaInc.unitId);
+    }
 
+    /** Security officer supervision. */
+    private static void officerSupervision() throws Exception {
         // security officer supervision
         CrowdMonitor sv = venue("stadium");
         String s1 = sv.tick();
@@ -742,7 +757,10 @@ public class TestRunner {
                 "SUPERVISION | - | SUPERVISION | -",
                 s1 + " | " + (s2.isEmpty() ? "-" : s2) + " | " + s3 + " | " + (s4.isEmpty() ? "-" : s4));
         trace("supervision alert", sv.alerts().getFirst());
+    }
 
+    /** Acknowledgement: reminder after 2 min, reassignment after 4 min. */
+    private static void acknowledgement() throws Exception {
         // acknowledgement: reminder after 2 min, reassignment after 4 min
         CrowdMonitor ak = venue("airport");
         ak.officerCheckIn("Officer Sara"); // an officer is on watch, so only the acknowledgement rule acts
@@ -771,7 +789,10 @@ public class TestRunner {
                 "no action, I1001 acknowledged",
                 (ok2.tick().isEmpty() ? "no action" : "action") + ", I1001 "
                         + (ok2.findIncident(1001).acknowledged != null ? "acknowledged" : "not acknowledged"));
+    }
 
+    /** SOS. */
+    private static void sos() throws Exception {
         // SOS
         CrowdMonitor sosm = venue("airport");
         Result sr = sosm.sos("DUTYFREE-1", null, "Fight, one person injured");
@@ -801,7 +822,10 @@ public class TestRunner {
                 "SOS -> " + pre.findIncident(1009).unitId
                         + (ps.message.contains("taken from") ? " (taken from a lower-priority task)" : "")
                         + ", LOW queue " + pre.queue(Priority.LOW).size());
+    }
 
+    /** Evacuation. */
+    private static void evacuation() throws Exception {
         // evacuation
         CrowdMonitor ev = venue("airport");
         Result er = ev.evacuate("Airside T1", "Officer Khalid");
@@ -831,7 +855,10 @@ public class TestRunner {
 
         Result bc = ev.broadcast("Gates C1-C4 closed, send passengers to C5", "Officer Khalid");
         check("Message to all units reaches every unit on duty", "8 units", told(ev, "Gates C1-C4") + " units");
+    }
 
+    /** Radio gateway delivery. */
+    private static void radioGateway() throws Exception {
         // radio gateway delivery
         com.sun.net.httpserver.HttpServer gw =
                 com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -880,7 +907,10 @@ public class TestRunner {
                 "A radio channel connected after a task was created still receives that unacknowledged task",
                 "[A02 TASK]",
                 lateGot.toString());
+    }
 
+    /** Scout device API. */
+    private static void scoutDevices() throws Exception {
         // scout device API
         CrowdMonitor sc = venue("airport");
         crowdwatch.net.ApiServer api3 = new crowdwatch.net.ApiServer(sc, "k3y");
@@ -1027,6 +1057,14 @@ public class TestRunner {
                 "1 alert by minute 5, 2 by minute 13",
                 trends1 + " alert by minute 5, " + trends2 + " by minute 13");
 
+        hysteresis();
+        archiveInMemory();
+        networkHardening();
+        consoleRelay();
+    }
+
+    /** Hysteresis. */
+    private static void hysteresis() throws Exception {
         // hysteresis
         CrowdMonitor hy = venue("airport");
         hy.updateOccupancy("SEC-1", 300, Source.SENSOR);
@@ -1046,7 +1084,10 @@ public class TestRunner {
                 "81% HIGH, 79% HIGH, 78% MODERATE, swings: 1 alert",
                 "81% " + l1 + ", 79% " + l2 + ", 78% " + l3 + ", swings: "
                         + (hy.alerts().size() - before2) + " alert");
+    }
 
+    /** Archive (memory). */
+    private static void archiveInMemory() throws Exception {
         // archive (memory)
         CrowdMonitor ar = venue("airport");
         ar.officerCheckIn("Officer Sara");
@@ -1085,7 +1126,10 @@ public class TestRunner {
                     rows + " archive row, I1001 " + (ab.findIncident(1001) == null ? "not loaded" : "loaded") + ", "
                             + ab.archivedCount() + " archived");
         }
+    }
 
+    /** Network hardening. */
+    private static void networkHardening() throws Exception {
         // network hardening
         CrowdMonitor hs = venue("airport");
         crowdwatch.net.ApiServer api4 = new crowdwatch.net.ApiServer(hs, "ctl", "sc0ut", 10);
@@ -1183,7 +1227,10 @@ public class TestRunner {
                 "200 under 2 s, small replies under 20 ms",
                 slowCode + (slowMs < 2000 ? " under 2 s" : " after " + slowMs + " ms") + ", small replies "
                         + (avgMs < 20 ? "under 20 ms" : avgMs + " ms"));
+    }
 
+    /** Console relay for radio operators. */
+    private static void consoleRelay() throws Exception {
         // console relay for radio operators
         CrowdMonitor rl = venue("airport");
         java.io.ByteArrayOutputStream relayOut = new java.io.ByteArrayOutputStream();
@@ -1201,6 +1248,14 @@ public class TestRunner {
                 printed.split("\n").length + "x " + printed.split(" \\(")[0] + " printed once, " + relay.skipped()
                         + " skipped");
 
+        partI();
+        partJ();
+        partK();
+        partL();
+    }
+
+    /** I. web console. */
+    private static void partI() throws Exception {
         // ---------------------------------------------------------------- I. web console
         System.out.println("--- I. Web console (the browser control room at /) ---");
         CrowdMonitor wc = venue("airport");
@@ -1342,11 +1397,27 @@ public class TestRunner {
                 (rd.contains("\"ok\":true") ? "ok" : "WRONG") + ", capacity "
                         + (rd.contains("\"capacity\":450") ? "450" : "?") + ", latest reading "
                         + (rd.contains("\"n\":300}]") ? "300" : "WRONG " + rd));
+    }
 
+    /** J. further automation. */
+    private static void partJ() throws Exception {
         // ---------------------------------------------------------------- J. further automation
         System.out.println(
                 "--- J. Further automation (sensor health, follow-up, flow, events, proposals, lost persons, shifts, signs) ---");
 
+        sensorHealth();
+        followThrough();
+        crowdFlow();
+        scheduledEvent();
+        evacuationProposal();
+        fireAlarm();
+        lostPerson();
+        shiftsAndHandover();
+        backupHealthAndApi();
+    }
+
+    /** Sensor health: stale data. */
+    private static void sensorHealth() throws Exception {
         // sensor health: stale data
         CrowdMonitor sh = autoVenue("airport");
         sh.officerCheckIn("Officer Sara");
@@ -1379,7 +1450,10 @@ public class TestRunner {
                 "suspect (count jumped from 300 to 1000 in 5 s), 1 unit asked, settled",
                 (sus == null ? "not suspect" : "suspect (" + sus + ")") + ", " + asked2 + " unit asked, "
                         + (jp.findArea("GATE-B").suspect == null ? "settled" : "still suspect"));
+    }
 
+    /** Follow-through: acknowledged but not on scene. */
+    private static void followThrough() throws Exception {
         // follow-through: acknowledged but not on scene
         CrowdMonitor fo = autoVenue("airport");
         fo.officerCheckIn("Officer Sara");
@@ -1448,7 +1522,10 @@ public class TestRunner {
                                         && !lw.findUnit(third.unitId).has("wheelchair")
                                 ? " to a stand-in"
                                 : " (" + third.unitId + ")"));
+    }
 
+    /** Crowd flow: hold flow into a HIGH area, and a public sign drafted. */
+    private static void crowdFlow() throws Exception {
         // crowd flow: hold flow into a HIGH area, and a public sign drafted
         CrowdMonitor hf = autoVenue("airport");
         java.io.ByteArrayOutputStream pa = new java.io.ByteArrayOutputStream();
@@ -1555,7 +1632,10 @@ public class TestRunner {
                 "Crowd flow: the Landside sector (rail station) has no free unit, so one is moved there from a sector with two or more",
                 "COVER Landside, A04 (MOVE)",
                 (cvt.contains("COVER Landside") ? "COVER Landside" : cvt) + ", " + atTrain);
+    }
 
+    /** Scheduled event. */
+    private static void scheduledEvent() throws Exception {
         // scheduled event
         CrowdMonitor evm = autoVenue("airport");
         evm.officerCheckIn("Officer Sara");
@@ -1574,7 +1654,10 @@ public class TestRunner {
                 lv0 + " -> " + lv1 + " -> " + evm.findArea("GATE-A").level + ", "
                         + (e1.contains("EVENT Evening departure bank") ? "event started" : "not started") + " and "
                         + (e2.contains("EVENT_END") ? "ended" : "not ended"));
+    }
 
+    /** Evacuation proposal from a crowd that stays CRITICAL. */
+    private static void evacuationProposal() throws Exception {
         // evacuation proposal from a crowd that stays CRITICAL
         CrowdMonitor pr = autoVenue("airport");
         pr.officerCheckIn("Officer Sara");
@@ -1595,7 +1678,10 @@ public class TestRunner {
                 (noProp == null ? "none" : "already") + ", then "
                         + (prop == null ? "no proposal" : "proposed for " + prop[0]) + ", " + notYet + ", "
                         + (go.ok && "GATE-C".equals(pr.evacuationZone()) ? "started by the officer" : go.message));
+    }
 
+    /** Fire alarm. */
+    private static void fireAlarm() throws Exception {
         // fire alarm
         CrowdMonitor fam = autoVenue("airport");
         fam.officerCheckIn("Officer Sara");
@@ -1614,7 +1700,10 @@ public class TestRunner {
                                 ? "-"
                                 : faProp[0] + ("Terminal 2".equals(faProp[0]) ? " (its fire zone)" : ""))
                         + ", " + (dis.ok && fam.proposal() == null ? "dismissed" : dis.message));
+    }
 
+    /** Lost person: lookout and search area. */
+    private static void lostPerson() throws Exception {
         // lost person: lookout and search area
         CrowdMonitor lp = autoVenue("airport");
         java.io.ByteArrayOutputStream radio = new java.io.ByteArrayOutputStream();
@@ -1704,7 +1793,10 @@ public class TestRunner {
                         + AutoRules.vulnerable("woman, 6yo daughter with her") + " "
                         + AutoRules.vulnerable("woman in black abaya, 35 years") + " "
                         + AutoRules.vulnerable("man with a blue bag"));
+    }
 
+    /** Shifts and handover. */
+    private static void shiftsAndHandover() throws Exception {
         // shifts and handover
         String shiftText = VenueProfile.builtIn("airport")
                 .text
@@ -1761,7 +1853,10 @@ public class TestRunner {
                                         && rep.contains("MISSING")
                                 ? "has incidents and lost persons"
                                 : "missing parts"));
+    }
 
+    /** Backup, health and the new API endpoints. */
+    private static void backupHealthAndApi() throws Exception {
         // backup, health and the new API endpoints
         if (Database.driverAvailable()) {
             java.io.File bdir = new java.io.File("build/test-db/backups/health");
@@ -1833,7 +1928,10 @@ public class TestRunner {
                 (lostJson[1].contains("\"search\":[\"GATE-A\"") ? "lost with search" : lostJson[1]) + ", found "
                         + scoutFound[0] + " at " + hz.findIncident(lid6).foundWhere + ", alarm " + scoutAlarm[0] + ", "
                         + (handover[1].startsWith("CROWDWATCH HANDOVER REPORT") ? "handover text" : handover[1]));
+    }
 
+    /** K. venue layout and evacuation planning. */
+    private static void partK() throws Exception {
         // ---------------------------------------------------------------- K. venue layout and evacuation planning
         System.out.println(
                 "--- K. Venue layout: drawing, positions, exit flows, corridor capacity, lifts, fire zones ---");
@@ -1982,7 +2080,10 @@ public class TestRunner {
                         + (ev7[2].matches(".*\"clearMinutes\":[1-9][0-9]*}.*")
                                 ? "clear in minutes"
                                 : ev7[2].substring(Math.max(0, ev7[2].length() - 60))));
+    }
 
+    /** L. counting people moving between zones. */
+    private static void partL() throws Exception {
         // ---------------------------------------------------------------- L. counting people moving between zones
         System.out.println("--- L. People moving between zones, and the count check against the gates ---");
         CrowdMonitor mvm = venue("airport");
@@ -2498,6 +2599,12 @@ public class TestRunner {
                     "after 1 day: " + kept + ", after 31 days: " + erased);
         }
 
+        sensorFeeds();
+        densityReportsAndServerExtras();
+    }
+
+    /** Sensor feeds. */
+    private static void sensorFeeds() throws Exception {
         // sensor feeds
         CrowdMonitor fm = venue("airport");
         crowdwatch.ds.LinkedList<String> flog = new crowdwatch.ds.LinkedList<>();
@@ -2596,7 +2703,7 @@ public class TestRunner {
             if (posN[0].equals("MATAF")) bbox = posN[1] + " " + posN[2] + " " + posN[3] + " " + posN[4];
         crowdwatch.net.ApiServer sapi2 = new crowdwatch.net.ApiServer(umN, null, null, 0);
         int sp = sapi2.start(0);
-        String layoutJson = call(nc, "http://127.0.0.1:" + sp + "/api/layout", null);
+        String layoutJson = call(http, "http://127.0.0.1:" + sp + "/api/layout", null);
         sapi2.stop();
         check(
                 "Venue lines: feed: and retention: are read, an unknown feed is refused; shape: gives an area an outline (the Mataf is an octagon) whose box is its position",
@@ -2609,6 +2716,10 @@ public class TestRunner {
 
         System.out.println(
                 "PART O - DENSITY, REPORTS, REPLAY, MESSAGES, HEAT, ALERTS TO PHONES, DRILLS, SITES, PRIVACY, HELP PAGE, QR\n");
+    }
+
+    /** 1. density. */
+    private static void densityReportsAndServerExtras() throws Exception {
         // 1. density
         VenueProfile dv = VenueProfile.parse(
                 "venue: Density\ncode: density\nthresholds: 50 75 90\ndensity: 2 4 5\narea: HALL | Hall | S | HALL | 1000\narea: YARD | Yard | S | COURTYARD | 1000\nlink: HALL YARD 2\nsize: HALL 100\n");
