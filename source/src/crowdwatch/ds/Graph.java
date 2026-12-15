@@ -87,7 +87,7 @@ public class Graph {
     private int n;
 
     /** Creates an array of adjacency lists (generic arrays need an unchecked cast in Java). */
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private static LinkedList<Edge>[] newAdj(int cap) {
         return (LinkedList<Edge>[]) new LinkedList[cap];
     }

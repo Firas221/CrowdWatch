@@ -40,7 +40,7 @@ import crowdwatch.core.VenueProfile;
  * key are limited per address ({@link RateLimiter}); too many get 429. Without any key the server
  * is open to everyone on the network, which is only acceptable for a demonstration.
  */
-public class ApiServer {
+public final class ApiServer {
     private final CrowdMonitor m;
     // null means no key is required
     private final String apiKey;

@@ -32,7 +32,7 @@ import crowdwatch.model.Enums.*;
  * or {@link #write()} if it changes anything. Listeners are called on a separate event
  * thread, outside the lock (see {@link MonitorListener}).
  */
-public class CrowdMonitor {
+public final class CrowdMonitor {
     // rising to this level or above raises a CROWD alert; dropping below it raises an all-clear
     public static final CrowdLevel ALERT_LEVEL = CrowdLevel.HIGH;
     // how far back the trend rate looks
@@ -164,7 +164,7 @@ public class CrowdMonitor {
     }
 
     /** Creates one empty queue for each priority level. */
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "rawtypes"})
     private static Queue<Incident>[] newQueues() {
         Queue<Incident>[] q = (Queue<Incident>[]) new Queue[Priority.values().length];
         for (int i = 0; i < q.length; i++) q[i] = new Queue<>();

@@ -22,6 +22,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Every compiler warning fails the build, except [try]: "try (var lockHeld = m.read())" holds the
+      # monitor's lock for the block on purpose and never names the variable.
+      - name: No compiler warnings
+        if: runner.os != 'Windows'
+        run: |
+          find source/src -name '*.java' > /tmp/lint-sources.txt
+          javac --release 17 -encoding UTF-8 -Xlint:all,-options,-try,-path -Werror \
+            -cp "source/lib/*:program/lib/javafx/linux/*" -d /tmp/lint-classes @/tmp/lint-sources.txt
       - name: Build and test (Linux)
         if: runner.os != 'Windows'
         run: ./build.sh

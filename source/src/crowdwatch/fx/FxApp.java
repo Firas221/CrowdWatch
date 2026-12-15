@@ -46,7 +46,7 @@ import crowdwatch.model.Enums.Priority;
  * happens under the monitor's lock, and the monitor's change notices (which arrive on its event
  * thread) are passed to the JavaFX thread with {@link Platform#runLater}, merged into one refresh.
  */
-public class FxApp extends Application {
+public final class FxApp extends Application {
     // ---------------------------------------------------------------- rows shown in tables (copies taken under the
     // lock)
     /** One area row. */
