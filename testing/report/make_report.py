@@ -110,6 +110,9 @@ def who(by):
     if "JUnit" in by: out.append('<span class="tag tj">JUnit</span>')
     return " ".join(out) or '<span class="tag tnone">nobody</span>'
 
+# M06 survived the first run; the JUnit test written for it catches it on every run since
+m_killed = sum(1 for r in mut if r[4] == "KILLED")
+m_first = m_killed - (1 if any(r[0] == "M06" and r[4] == "KILLED" for r in mut) else 0)
 M06_NOTE = "After a JUnit test for it was added, this mutant was caught (re-run: JUnit: 1 failed)."
 mut_rows = "".join(
     f'<tr><td class="num">{e(r[0])}</td><td><b>{e(r[3])}</b><div class="loc">{e(r[1].split("/")[-1])}:{e(r[2])}</div>'
@@ -248,8 +251,8 @@ if (p.thresholds[0] &lt;= 0
 <div class="two">
 <div class="metric"><h4>PIT on crowdwatch.ds (JUnit)</h4><div class="cmp"><div><span>{pb[3]}%</span>before</div><div class="arrow">→</div><div><span class="g">{pa[3]}%</span>after</div></div>
 <p>{pa[1]} mutants. Test strength {pb[4]}% → {pa[4]}%, line coverage {pb[0]}% → {pa[0]}%. The new tests target the survivors: queue and list pointers after removal, the four AVL rotation cases, index bounds, the merge trace.</p></div>
-<div class="metric"><h4>Lines removed by hand ({len(mut)} mutants)</h4><div class="cmp"><div><span>{sum(1 for r in mut if r[4]=="KILLED")}/{len(mut)}</span>caught</div><div class="arrow">→</div><div><span class="g">{sum(1 for r in mut if r[4]=="KILLED") + 1}/{len(mut)}</span>after a new test</div></div>
-<p>The last survivor is an <i>equivalent mutant</i>: removing it changes nothing observable. {m_junit_only} of the {sum(1 for r in mut if r[4]=="KILLED")} catches came from JUnit only: the 189-case suite missed them.</p></div>
+<div class="metric"><h4>Lines removed by hand ({len(mut)} mutants)</h4><div class="cmp"><div><span>{m_first}/{len(mut)}</span>first run</div><div class="arrow">→</div><div><span class="g">{m_killed}/{len(mut)}</span>after a new test</div></div>
+<p>The last survivor is an <i>equivalent mutant</i>: removing it changes nothing observable. {m_junit_only} of the {m_killed} catches came from JUnit only: the 189-case suite missed them.</p></div>
 </div>
 <div class="card"><table><tr><th>Class</th><th class="r">Mutants</th><th>Killed before</th><th>Killed after</th><th class="r">Survived</th></tr>{pit_rows}</table></div>
 <h3>Lines removed by hand</h3>
