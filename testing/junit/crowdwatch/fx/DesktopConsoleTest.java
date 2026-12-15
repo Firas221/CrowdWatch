@@ -134,6 +134,7 @@ class DesktopConsoleTest {
         assertEquals(Priority.NORMAL, i.priority);
         assertTrue(texts().stream().anyMatch(t -> t.startsWith("I" + i.id + " - NORMAL")), "panel shows NORMAL");
 
+        waitForButton("Resolve...", () -> i.status + " " + i.history);
         pressAndAnswer("Resolve...", dialog -> fields(dialog).get(0).setText("umbrella returned"));
         waitFor(() -> i.status == IncidentStatus.RESOLVED, "the incident is resolved");
         assertTrue(i.history.toString().contains("umbrella returned"), i.history.toString());
@@ -249,14 +250,29 @@ class DesktopConsoleTest {
         fail("timed out waiting for: " + what);
     }
 
+    /** Waits for a button to be on the main window; if it never comes, says what the window shows instead. */
+    private static void waitForButton(String text, java.util.function.Supplier<String> state) throws Exception {
+        for (int k = 0; k < 200; k++) {
+            if (fx(() -> findButton(root(), text) != null)) return;
+            Thread.sleep(50);
+        }
+        fail("no button " + text + "; the window shows " + texts() + "; state: " + fx(state::get));
+    }
+
     private static Parent root() {
         return stage.getScene().getRoot();
     }
 
-    private static Button button(Parent in, String text) {
+    private static Button findButton(Parent in, String text) {
         for (Node n : in.lookupAll(".button"))
             if (n instanceof Button b && text.equals(b.getText()) && b.isVisible()) return b;
-        throw new AssertionError("no button " + text);
+        return null;
+    }
+
+    private static Button button(Parent in, String text) {
+        Button b = findButton(in, text);
+        if (b == null) throw new AssertionError("no button " + text);
+        return b;
     }
 
     /** Presses a button on the main window, then lets the refreshes it queued run. */
@@ -391,7 +407,8 @@ class DesktopConsoleTest {
 
     private static void answer(String text, Consumer<DialogPane> act) throws Exception {
         // not waited for: the press only returns once the dialog is closed
-        Platform.runLater(() -> button(root(), text).fire());
+        Button b = fx(() -> button(root(), text));
+        Platform.runLater(b::fire);
         DialogPane d = null;
         for (int k = 0; k < 200 && d == null; k++) {
             Thread.sleep(50);
