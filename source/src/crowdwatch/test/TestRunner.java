@@ -10,17 +10,17 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 
 /**
- * Runs all 47 test cases and prints the evidence: for each case the expected and actual
- * result, PASS or FAIL, and traces of the data structures at work.
+ * Runs the 190 test cases and prints the evidence: for each case the expected and actual result, PASS or FAIL, and
+ * traces of the data structures at work. Run from the program folder (build.sh does); JUnit runs it too, as
+ * crowdwatch.test.SuiteTest, one JUnit test per case.
  * <p>
- * A fixed clock (1 December 2026, 09:00) is used, and {@link #later} moves it forward, so
- * time-based rules such as the trend warning give the same result on every run. The program
- * exits with code 1 if any case fails.
+ * A fixed clock (1 December 2026, 09:00) is used, and {@link #later} moves it forward, so time-based rules such as the
+ * trend warning give the same result on every run. The program exits with code 1 if any case fails.
  * <p>
- * Parts: A data structures, B airport rules, C stadium, Umrah and a mall on the same code,
- * D network API, E Derby database (including saving under load and a second program on the same
- * database), F real-world robustness (turnstile-rate trend, unit positions, alert limit, slow
- * listeners, input limits). The database part starts a second Java process for TC-41.
+ * Parts A to AC, each a method named for what it tests (the part letter is in its comment and printed heading): data
+ * structures, the venues, the network API, the database, robustness, automation, the web console, logins and roles,
+ * two-step sign-in, reports, the standby server and witness, backup and restore, keys, the audit log and the service
+ * roles. Within a part, later cases build on what the earlier ones did.
  */
 public class TestRunner {
     // counts of passed and failed cases, and the number of the last case
