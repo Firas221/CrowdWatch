@@ -36,6 +36,23 @@ public class TestRunner {
         System.out.printf("TC-%02d  %s%n  Expected: %s%n  Actual:   %s%n  Result:   %s%n%n", ++n, title, expected, a, ok ? "PASS" : "FAIL");
     }
 
+    /**
+     * Writes a service.conf next to a copy of the service launcher (run-service.bat on Windows,
+     * run-service.sh elsewhere), runs it with --check and returns its exit code and output.
+     */
+    private static String serviceCheck(String... conf) throws Exception {
+        boolean win = System.getProperty("os.name").startsWith("Windows");
+        String script = win ? "run-service.bat" : "run-service.sh";
+        java.nio.file.Path dir = java.nio.file.Path.of("build", "test-service").toAbsolutePath();
+        java.nio.file.Files.createDirectories(dir);
+        java.nio.file.Files.copy(java.nio.file.Path.of(script), dir.resolve(script), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        java.nio.file.Files.writeString(dir.resolve("service.conf"), String.join(System.lineSeparator(), conf) + System.lineSeparator());
+        ProcessBuilder pb = win ? new ProcessBuilder("cmd", "/c", script, "--check") : new ProcessBuilder("sh", script, "--check");
+        Process p = pb.directory(dir.toFile()).redirectErrorStream(true).start();
+        String out = new String(p.getInputStream().readAllBytes()).trim().replaceAll("\\s+", " ");
+        return p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS) ? "exit " + p.exitValue() + ": " + out : "still running";
+    }
+
     /** Prints extra evidence (for example an AVL search path) under a case. */
     private static void trace(String title, Object lines) {
         System.out.println("  Trace - " + title + ":");
@@ -2916,6 +2933,39 @@ public class TestRunner {
         crowdwatch.net.AuditChain.Result ablChain = abl.checkAudit();
         check("Sign-ins and audit entries from other threads, with a slow audit copy, never wait on each other for ever, and every entry still links to the one before",
             "640 of 640 finished, chain intact", ablDone.get() + " of 640 finished" + (ablStuck ? " (threads stuck)" : "") + ", chain " + (ablChain.intact() ? "intact" : "broken: " + ablChain));
+
+        System.out.println("PART AC - SERVICE: SERVER, STANDBY OR WITNESS\n");
+        String acShipped = serviceCheck(java.nio.file.Files.readAllLines(java.nio.file.Path.of("service.conf")).toArray(new String[0]));
+        String acServer = serviceCheck("ROLE=server", "VENUE=stadium", "PORT=9000", "CONTROL_KEY=Ctl-secret-1", "SCOUT_KEY=Sct-secret-2", "CROWDWATCH_HTTPS=1");
+        trace("service launcher, server", acShipped + "\n" + acServer);
+        check("The service starts the server by default, and the check shows the settings without the keys",
+            "exit 0: would start: java -jar CrowdWatch.jar --server airport 8080 | exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https, keys hidden",
+            acShipped + " | " + acServer + (acServer.contains("secret") ? ", keys shown" : ", keys hidden"));
+
+        String acStandby = serviceCheck("ROLE=standby", "VENUE=airport", "PORT=8080", "MAIN_URL=http://10.0.0.5:8080", "CONTROL_KEY=Ctl-secret-1", "CROWDWATCH_HTTPS=1", "CROWDWATCH_STANDBY_KEY=Standby-key-1");
+        trace("service launcher, standby", acStandby);
+        check("With ROLE=standby the service starts the standby, following the main server at MAIN_URL",
+            "exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https", acStandby);
+
+        String acNoUrl = serviceCheck("ROLE=standby", "CROWDWATCH_STANDBY_KEY=Standby-key-1");
+        String acNoKey = serviceCheck("ROLE=standby", "MAIN_URL=http://10.0.0.5:8080");
+        trace("standby settings missing", acNoUrl + "\n" + acNoKey);
+        check("A standby without the main server's address or the standby key is refused before it starts",
+            "no MAIN_URL: exit 1, no standby key: exit 1",
+            "no MAIN_URL: " + acNoUrl.substring(0, acNoUrl.indexOf(':')) + (acNoUrl.contains("MAIN_URL") ? "" : " (no message)")
+            + ", no standby key: " + acNoKey.substring(0, acNoKey.indexOf(':')) + (acNoKey.contains("CROWDWATCH_STANDBY_KEY") ? "" : " (no message)"));
+
+        String acWitness = serviceCheck("ROLE=witness", "CONTROL_KEY=Ctl-secret-1", "CROWDWATCH_STANDBY_KEY=Standby-key-1");
+        String acWitnessPort = serviceCheck("ROLE=witness", "PORT=8091", "CROWDWATCH_STANDBY_KEY=Standby-key-1");
+        String acWitnessNoKey = serviceCheck("ROLE=witness");
+        trace("service launcher, witness", acWitness + "\n" + acWitnessPort + "\n" + acWitnessNoKey);
+        check("With ROLE=witness the service starts the witness on PORT (8090 if empty), and needs the standby key",
+            "exit 0: would start: java -jar CrowdWatch.jar --witness 8090 | exit 0: would start: java -jar CrowdWatch.jar --witness 8091 | without the key: exit 1",
+            acWitness + " | " + acWitnessPort + " | without the key: " + acWitnessNoKey.substring(0, acWitnessNoKey.indexOf(':')));
+
+        String acOther = serviceCheck("ROLE=mirror");
+        trace("unknown role", acOther);
+        check("An unknown ROLE is refused", "exit 1: service.conf: ROLE must be server, standby or witness", acOther);
 
         if (Database.driverAvailable()) Database.shutdown();
 

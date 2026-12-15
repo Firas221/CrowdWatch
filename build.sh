@@ -5,6 +5,7 @@
 #   ./build.sh --no-tests   build only
 set -e
 cd "$(dirname "$0")"
+command -v javac >/dev/null || { echo "javac was not found: building needs a JDK 21 or newer, not only Java"; exit 1; }
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) FX=mac-aarch64 ;;
   Darwin-*)     FX=mac ;;
@@ -31,3 +32,4 @@ if [ "$1" != "--no-tests" ]; then
   java -cp "CrowdWatch.jar:lib/*" crowdwatch.test.TestRunner > ../build/test-output.txt 2>&1 || { tail -40 ../build/test-output.txt; echo "TESTS FAILED (full output in build/test-output.txt)"; exit 1; }
   tail -1 ../build/test-output.txt
 fi
+echo "To open CrowdWatch: program/run.sh (desktop console) or program/run-server.sh (server and web console)"
