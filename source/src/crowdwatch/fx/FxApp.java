@@ -486,6 +486,32 @@ public class FxApp extends Application {
 
     /** Overview: five key numbers, the venue map, live alerts and the open incidents. */
     private Node overview() {
+        TilePane kpis = kpiTiles();
+        VBox map = floorPlanCard();
+        HBox row2 = occupancyRow();
+        HBox.setHgrow(map, javafx.scene.layout.Priority.ALWAYS);
+        VBox al = card("Live alerts", alertsShort);
+        al.setPrefWidth(360);
+        al.setMinWidth(300);
+        HBox row = new HBox(14, map, al);
+        incidentColumns(overviewTable);
+        overviewTable.setPrefHeight(230);
+        overviewTable.setOnMouseClicked(e -> {
+            IncRow r = overviewTable.getSelectionModel().getSelectedItem();
+            if (r != null) openIncident(r.num());
+        });
+        mapCard.getChildren()
+                .setAll(
+                        sectionLabel("Venue map"),
+                        sub(
+                                "The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."),
+                        venueMapBox);
+        mapCard.getStyleClass().add("card");
+        return new VBox(14, kpis, mapCard, row, row2, card("Open incidents", overviewTable));
+    }
+
+    /** The five key numbers, each a button to the screen behind it. */
+    private TilePane kpiTiles() {
         String[] labels = {
             "People on site", "Areas HIGH or CRITICAL", "Open incidents", "Units available", "Awaiting officer review"
         };
@@ -522,6 +548,11 @@ public class FxApp extends Application {
             card.setOnAction(e -> show(target));
             kpis.getChildren().add(card);
         }
+        return kpis;
+    }
+
+    /** The floor plan: one row per sector in walking order, with the crowd-level legend. */
+    private VBox floorPlanCard() {
         Region mgap = new Region();
         HBox.setHgrow(mgap, javafx.scene.layout.Priority.ALWAYS);
         HBox legend = new HBox(10);
@@ -545,6 +576,11 @@ public class FxApp extends Application {
                         "Each row is a sector in walking order - colour is the crowd level, a glowing outline means act now"),
                 mapBox);
         map.getStyleClass().add("card");
+        return map;
+    }
+
+    /** The three busiest areas over time, and the units and incidents donuts. */
+    private HBox occupancyRow() {
         topChart.setLegendVisible(false);
         topChart.setCreateSymbols(false);
         topChart.setAnimated(false);
@@ -558,30 +594,22 @@ public class FxApp extends Application {
         VBox donuts = card("Units and open incidents", donutBox);
         donuts.setMinWidth(300);
         donuts.setPrefWidth(360);
-        HBox row2 = new HBox(14, chartCard, donuts);
-        HBox.setHgrow(map, javafx.scene.layout.Priority.ALWAYS);
-        VBox al = card("Live alerts", alertsShort);
-        al.setPrefWidth(360);
-        al.setMinWidth(300);
-        HBox row = new HBox(14, map, al);
-        incidentColumns(overviewTable);
-        overviewTable.setPrefHeight(230);
-        overviewTable.setOnMouseClicked(e -> {
-            IncRow r = overviewTable.getSelectionModel().getSelectedItem();
-            if (r != null) openIncident(r.num());
-        });
-        mapCard.getChildren()
-                .setAll(
-                        sectionLabel("Venue map"),
-                        sub(
-                                "The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."),
-                        venueMapBox);
-        mapCard.getStyleClass().add("card");
-        return new VBox(14, kpis, mapCard, row, row2, card("Open incidents", overviewTable));
+        return new HBox(14, chartCard, donuts);
     }
 
     /** Areas: table with load bars and levels, a live chart of the chosen area, and the count forms. */
     private Node areas() {
+        setUpAreaTable();
+        setUpAreaChart();
+        GridPane form = countForm();
+        VBox chartCard = card("Live chart", chart);
+        HBox.setHgrow(chartCard, javafx.scene.layout.Priority.ALWAYS);
+        return new VBox(
+                14, card("All areas (busiest first)", areaTable), new HBox(14, chartCard, card("Update counts", form)));
+    }
+
+    /** The areas table: count, load bar, level and trend; choosing a row shows its chart. */
+    private void setUpAreaTable() {
         areaTable.getColumns().add(col("Area", 100, AreaRow::id));
         areaTable.getColumns().add(col("Name", 220, AreaRow::name));
         areaTable.getColumns().add(col("Sector", 120, AreaRow::sector));
@@ -614,7 +642,10 @@ public class FxApp extends Application {
                 refreshChart();
             }
         });
+    }
 
+    /** The chart of the chosen area's sampled readings. */
+    private void setUpAreaChart() {
         chart.setTitle("People in the chosen area (sampled readings)");
         chart.setLegendVisible(false);
         chart.setCreateSymbols(true);
@@ -622,7 +653,10 @@ public class FxApp extends Application {
         chart.setPrefHeight(260);
         ((NumberAxis) chart.getXAxis()).setLabel("minutes ago");
         ((NumberAxis) chart.getYAxis()).setLabel("people");
+    }
 
+    /** Counts, gate counter steps and staff observations for the chosen area, and the sensor feeds. */
+    private GridPane countForm() {
         TextField count = new TextField();
         count.setPromptText("Count");
         TextField step = new TextField("25");
@@ -674,10 +708,7 @@ public class FxApp extends Application {
         form.addRow(2, new Label("Gate counter step"), new HBox(6, step, in, out));
         form.addRow(3, new Label("Staff observation"), new HBox(6, lvl, rec));
         form.addRow(4, new Label("Sensor feeds"), new HBox(6, simB, csv));
-        VBox chartCard = card("Live chart", chart);
-        HBox.setHgrow(chartCard, javafx.scene.layout.Priority.ALWAYS);
-        return new VBox(
-                14, card("All areas (busiest first)", areaTable), new HBox(14, chartCard, card("Update counts", form)));
+        return form;
     }
 
     /** Incidents: table of open and recent incidents; selecting one opens the details panel. */
@@ -1705,69 +1736,8 @@ public class FxApp extends Application {
 
     /** Overview numbers, map tiles, short alert list and the open incidents. */
     private void refreshOverview(IncRow[] inc) {
-        int people = 0, cap = 0, hot = 0, open = 0, critical = 0, waiting = m.waitingCount(), avail = 0, onDuty = 0;
-        for (Area a : m.areaTree().inOrder()) {
-            people += a.occupancy;
-            cap += a.capacity;
-            if (a.level.compareTo(CrowdLevel.HIGH) >= 0) hot++;
-        }
-        for (Incident i : m.openIncidentsByPriority()) {
-            open++;
-            if (i.priority == Priority.CRITICAL) critical++;
-        }
-        for (Unit u : m.unitTree().inOrder()) {
-            if (u.status == UnitStatus.AVAILABLE) avail++;
-            if (u.status != UnitStatus.OFF_DUTY) onDuty++;
-        }
-        setKpi(
-                0,
-                String.format("%,d", people),
-                (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "% of " + String.format("%,d", cap) + " capacity");
-        setKpi(1, String.valueOf(hot), "of " + m.areaTree().size() + " areas");
-        setKpi(2, String.valueOf(open), critical + " critical, " + waiting + " waiting");
-        setKpi(3, String.valueOf(avail), "of " + onDuty + " on duty");
-        setKpi(4, String.valueOf(m.awaitingReview().length), "automatic dispatches");
-        double[] now = {people, hot, open, avail, m.awaitingReview().length};
-        long ms = System.currentTimeMillis();
-        if (histCount == 0 || ms - histAt >= 3000) { // one sample every 3 seconds at most
-            histAt = ms;
-            for (int k = 0; k < 5; k++) {
-                if (histCount == HIST) System.arraycopy(kpiHist[k], 1, kpiHist[k], 0, HIST - 1);
-                kpiHist[k][Math.min(histCount, HIST - 1)] = now[k];
-            }
-            if (histCount < HIST) histCount++;
-        }
-        for (int k = 0; k < 5; k++) {
-            double d = kpiHist[k][histCount - 1] - kpiHist[k][0];
-            String txt = histCount < 2
-                    ? "live"
-                    : d == 0
-                            ? "steady"
-                            : k == 0 && kpiHist[k][0] > 0
-                                    ? (d > 0 ? "+" : "") + Math.round(d * 100 / kpiHist[k][0]) + "%"
-                                    : (d > 0 ? "+" : "") + Math.round(d);
-            kpiDelta[k].setText(txt);
-            kpiSpark[k]
-                    .getChildren()
-                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
-        }
-
-        mapBox.getChildren().clear();
-        LinkedList<String> sectors = new LinkedList<>();
-        for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
-        for (String s : sectors) {
-            FlowPane tiles = new FlowPane(6, 6);
-            tiles.setAlignment(Pos.CENTER_LEFT);
-            LinkedList<Area> lane = walkOrder(s);
-            int k = 0;
-            for (Area a : lane) {
-                tiles.getChildren().add(tile(a));
-                if (++k < lane.size()) tiles.getChildren().add(Vivid.icon(Vivid.I_CHEV, Color.web("#93A4C2"), 16));
-            }
-            Label sl = new Label(s.toUpperCase());
-            sl.getStyleClass().add("lane-name");
-            mapBox.getChildren().addAll(sl, tiles);
-        }
+        refreshKpis();
+        refreshFloorPlan();
         refreshTopChart();
         Node vm = venueMap(m.evacuationZone() != null ? m.evacuationRows(null) : null, 1100);
         mapCard.setVisible(vm != null);
@@ -1792,6 +1762,80 @@ public class FxApp extends Application {
             alertsShort.getChildren().add(alertRow(a));
         }
         keepSelection(overviewTable, openOnly(inc), IncRow::id);
+    }
+
+    /** The five key numbers, their notes, and their trend over the last minute (sparkline and change). */
+    private void refreshKpis() {
+        int people = 0, cap = 0, hot = 0, open = 0, critical = 0, waiting = m.waitingCount(), avail = 0, onDuty = 0;
+        for (Area a : m.areaTree().inOrder()) {
+            people += a.occupancy;
+            cap += a.capacity;
+            if (a.level.compareTo(CrowdLevel.HIGH) >= 0) hot++;
+        }
+        for (Incident i : m.openIncidentsByPriority()) {
+            open++;
+            if (i.priority == Priority.CRITICAL) critical++;
+        }
+        for (Unit u : m.unitTree().inOrder()) {
+            if (u.status == UnitStatus.AVAILABLE) avail++;
+            if (u.status != UnitStatus.OFF_DUTY) onDuty++;
+        }
+        setKpi(
+                0,
+                String.format("%,d", people),
+                (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "% of " + String.format("%,d", cap) + " capacity");
+        setKpi(1, String.valueOf(hot), "of " + m.areaTree().size() + " areas");
+        setKpi(2, String.valueOf(open), critical + " critical, " + waiting + " waiting");
+        setKpi(3, String.valueOf(avail), "of " + onDuty + " on duty");
+        setKpi(4, String.valueOf(m.awaitingReview().length), "automatic dispatches");
+        recordKpis(new double[] {people, hot, open, avail, m.awaitingReview().length});
+        for (int k = 0; k < 5; k++) {
+            double d = kpiHist[k][histCount - 1] - kpiHist[k][0];
+            String txt = histCount < 2
+                    ? "live"
+                    : d == 0
+                            ? "steady"
+                            : k == 0 && kpiHist[k][0] > 0
+                                    ? (d > 0 ? "+" : "") + Math.round(d * 100 / kpiHist[k][0]) + "%"
+                                    : (d > 0 ? "+" : "") + Math.round(d);
+            kpiDelta[k].setText(txt);
+            kpiSpark[k]
+                    .getChildren()
+                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
+        }
+    }
+
+    /** Adds the key numbers to their history: one sample every 3 seconds at most, the last 20 kept. */
+    private void recordKpis(double[] now) {
+        long ms = System.currentTimeMillis();
+        if (histCount == 0 || ms - histAt >= 3000) { // one sample every 3 seconds at most
+            histAt = ms;
+            for (int k = 0; k < 5; k++) {
+                if (histCount == HIST) System.arraycopy(kpiHist[k], 1, kpiHist[k], 0, HIST - 1);
+                kpiHist[k][Math.min(histCount, HIST - 1)] = now[k];
+            }
+            if (histCount < HIST) histCount++;
+        }
+    }
+
+    /** One row of tiles per sector, in walking order. */
+    private void refreshFloorPlan() {
+        mapBox.getChildren().clear();
+        LinkedList<String> sectors = new LinkedList<>();
+        for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
+        for (String s : sectors) {
+            FlowPane tiles = new FlowPane(6, 6);
+            tiles.setAlignment(Pos.CENTER_LEFT);
+            LinkedList<Area> lane = walkOrder(s);
+            int k = 0;
+            for (Area a : lane) {
+                tiles.getChildren().add(tile(a));
+                if (++k < lane.size()) tiles.getChildren().add(Vivid.icon(Vivid.I_CHEV, Color.web("#93A4C2"), 16));
+            }
+            Label sl = new Label(s.toUpperCase());
+            sl.getStyleClass().add("lane-name");
+            mapBox.getChildren().addAll(sl, tiles);
+        }
     }
 
     /** @return the areas of a sector in walking order: start at an end of the chain and follow the links */
