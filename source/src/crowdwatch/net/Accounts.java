@@ -481,21 +481,8 @@ public class Accounts {
     /** @return {@link Login} with a non-null token placeholder if the password and code are right */
     private Login check(String name, String password, String code, LocalDateTime now, String action) {
         User u = user(name);
-        Directory.Check dir = null;
-        if (u == null && name != null && name.trim().matches("[A-Za-z0-9._-]{2,40}") && Directory.groupsSet()) {
-            // a name the directory knows, in a CrowdWatch group: the account is made on first sign-in
-            dir = Directory.check(name.trim(), password);
-            if (dir.ok() && setDirectoryUser(name.trim(), dir.role()) == null) {
-                u = user(name);
-                record(
-                        now,
-                        u.name,
-                        u.role.name(),
-                        action,
-                        "account made from the company directory (group for " + u.role + ")",
-                        true);
-            }
-        }
+        Directory.Check dir = u == null ? fromDirectory(name, password, now, action) : null;
+        if (dir != null) u = user(name);
         if (u == null || !u.active || u.hash == null) {
             record(now, name == null ? "?" : name, "-", action, "unknown or switched-off user", false);
             return new Login(null, false);
@@ -510,43 +497,60 @@ public class Accounts {
                 record(now, u.name, u.role.name(), action, dir.refused(), false);
                 return new Login(null, false);
             }
-            if (dir.ok() && dir.role() != null && dir.role() != u.role) {
-                record(
-                        now,
-                        u.name,
-                        dir.role().name(),
-                        action,
-                        "role from the company directory: " + dir.role() + " (was " + u.role + ")",
-                        true);
-                u.role = dir.role();
-                endSessions(u.name); // sessions opened with the old role end
-                saveQuietly();
-            }
+            followDirectoryRole(u, dir, now, action);
         }
         if (password == null
                 || !(LDAP.equals(u.hash) ? dir.passwordRight() : slowEquals(hash(password, u.salt), u.hash))) {
             fail(u, now, "wrong password", action);
             return new Login(null, false);
         }
-        if (u.totp != null) {
-            if (code == null || code.isBlank()) {
-                record(
-                        now,
-                        u.name,
-                        u.role.name(),
-                        action,
-                        "password right, code from the authenticator app needed",
-                        false);
-                return new Login(null, true);
-            }
-            if (!Totp.verify(u.totp, code, now)) {
-                fail(u, now, "wrong authenticator code", action);
-                return new Login(null, true);
-            }
+        if (u.totp != null && (code == null || code.isBlank())) {
+            record(now, u.name, u.role.name(), action, "password right, code from the authenticator app needed", false);
+            return new Login(null, true);
+        }
+        if (u.totp != null && !Totp.verify(u.totp, code, now)) {
+            fail(u, now, "wrong authenticator code", action);
+            return new Login(null, true);
         }
         u.failures = 0;
         u.lockedUntil = null;
         return new Login("ok", false);
+    }
+
+    /**
+     * A name the company directory knows, in a CrowdWatch group: the account is made on its first sign-in.
+     *
+     * @return the directory's answer, or null if the name is not one to look up
+     */
+    private Directory.Check fromDirectory(String name, String password, LocalDateTime now, String action) {
+        if (name == null || !name.trim().matches("[A-Za-z0-9._-]{2,40}") || !Directory.groupsSet()) return null;
+        Directory.Check dir = Directory.check(name.trim(), password);
+        if (dir.ok() && setDirectoryUser(name.trim(), dir.role()) == null) {
+            User u = user(name);
+            record(
+                    now,
+                    u.name,
+                    u.role.name(),
+                    action,
+                    "account made from the company directory (group for " + u.role + ")",
+                    true);
+        }
+        return dir;
+    }
+
+    // a directory user's role follows their directory group; sessions opened with the old role end
+    private void followDirectoryRole(User u, Directory.Check dir, LocalDateTime now, String action) {
+        if (!dir.ok() || dir.role() == null || dir.role() == u.role) return;
+        record(
+                now,
+                u.name,
+                dir.role().name(),
+                action,
+                "role from the company directory: " + dir.role() + " (was " + u.role + ")",
+                true);
+        u.role = dir.role();
+        endSessions(u.name);
+        saveQuietly();
     }
 
     private void fail(User u, LocalDateTime now, String why, String action) {

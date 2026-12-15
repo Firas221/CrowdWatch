@@ -239,6 +239,56 @@ public class Database {
         upgrade(c);
     }
 
+    // the upgrade steps, oldest first; a new step goes at the end
+    private static final String[] UPGRADE_STEPS = {
+        "ALTER TABLE incidents ADD COLUMN automatic INT",
+        "ALTER TABLE incidents ADD COLUMN reviewed_by VARCHAR(40)",
+        "ALTER TABLE incidents ADD COLUMN notified TIMESTAMP",
+        "ALTER TABLE incidents ADD COLUMN acknowledged TIMESTAMP",
+        "ALTER TABLE incidents ADD COLUMN reminders INT",
+        "ALTER TABLE area_state ADD COLUMN evacuating INT",
+        "ALTER TABLE area_state ADD COLUMN auto_incident INT",
+        "CREATE TABLE state (name VARCHAR(40) PRIMARY KEY, text VARCHAR(400), stamp TIMESTAMP)",
+        // alert kinds such as AUTO_DISPATCH and SUPERVISION are longer than the original 12 characters
+        "ALTER TABLE alerts ALTER COLUMN kind SET DATA TYPE VARCHAR(20)",
+        // archive of resolved incidents: same columns as incidents and history, written once and never deleted by a
+        // save
+        "CREATE TABLE incident_archive (id INT PRIMARY KEY, category VARCHAR(40), priority VARCHAR(10), area VARCHAR(40), details VARCHAR(400), contact VARCHAR(120), language VARCHAR(40), reported TIMESTAMP, status VARCHAR(10), unit_id VARCHAR(20), on_scene TIMESTAMP, resolved TIMESTAMP, queue_pos INT, automatic INT, reviewed_by VARCHAR(40), notified TIMESTAMP, acknowledged TIMESTAMP, reminders INT)",
+        "CREATE TABLE history_archive (owner_type CHAR(1), owner_id VARCHAR(20), seq INT, happened_at TIMESTAMP, text VARCHAR(400))",
+        // lost-person cases and the follow-up rules
+        "ALTER TABLE incidents ADD COLUMN found_at TIMESTAMP",
+        "ALTER TABLE incidents ADD COLUMN found_where VARCHAR(40)",
+        "ALTER TABLE incidents ADD COLUMN found_by VARCHAR(40)",
+        "ALTER TABLE incidents ADD COLUMN search_min INT",
+        "ALTER TABLE incidents ADD COLUMN lost_steps INT",
+        "ALTER TABLE incidents ADD COLUMN follow_ups INT",
+        "ALTER TABLE incidents ADD COLUMN wait_handled INT",
+        "ALTER TABLE incident_archive ADD COLUMN found_at TIMESTAMP",
+        "ALTER TABLE incident_archive ADD COLUMN found_where VARCHAR(40)",
+        "ALTER TABLE incident_archive ADD COLUMN found_by VARCHAR(40)",
+        "ALTER TABLE incident_archive ADD COLUMN search_min INT",
+        "ALTER TABLE incident_archive ADD COLUMN lost_steps INT",
+        "ALTER TABLE incident_archive ADD COLUMN follow_ups INT",
+        "ALTER TABLE incident_archive ADD COLUMN wait_handled INT",
+        // audit log of the network server: written one row at a time, never deleted by a save
+        "CREATE TABLE audit (happened_at TIMESTAMP, username VARCHAR(40), role VARCHAR(12), action VARCHAR(40), summary VARCHAR(400), ok INT)",
+        // personal fields are stored encrypted (longer than the text itself)
+        "ALTER TABLE incidents ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
+        "ALTER TABLE incidents ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
+        "ALTER TABLE incident_archive ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
+        "ALTER TABLE incident_archive ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
+        // every area's count once a minute (replay and reports), and the messages between units and the control
+        // room
+        "CREATE TABLE frames (at_minute TIMESTAMP, area VARCHAR(40), occupancy INT, level VARCHAR(10))",
+        "CREATE INDEX frames_minute ON frames(at_minute)",
+        "CREATE TABLE messages (id INT, sent TIMESTAMP, unit VARCHAR(20), from_unit INT, by_name VARCHAR(40), incident INT, text VARCHAR(1400), photo VARCHAR(80))",
+        // audit entries numbered and linked to the one before (rows written earlier keep these empty)
+        "ALTER TABLE audit ADD COLUMN seq BIGINT",
+        "ALTER TABLE audit ADD COLUMN prev_hash VARCHAR(64)",
+        "ALTER TABLE audit ADD COLUMN hash VARCHAR(64)",
+        "CREATE INDEX audit_seq ON audit(seq)"
+    };
+
     /**
      * Adds what later versions need to a database created by an earlier version: the automation
      * columns and the state table. Each step is skipped when it is already there, so it is safe
@@ -246,56 +296,8 @@ public class Database {
      * databases have the same column order.
      */
     private static void upgrade(Connection c) throws SQLException {
-        String[] steps = {
-            "ALTER TABLE incidents ADD COLUMN automatic INT",
-            "ALTER TABLE incidents ADD COLUMN reviewed_by VARCHAR(40)",
-            "ALTER TABLE incidents ADD COLUMN notified TIMESTAMP",
-            "ALTER TABLE incidents ADD COLUMN acknowledged TIMESTAMP",
-            "ALTER TABLE incidents ADD COLUMN reminders INT",
-            "ALTER TABLE area_state ADD COLUMN evacuating INT",
-            "ALTER TABLE area_state ADD COLUMN auto_incident INT",
-            "CREATE TABLE state (name VARCHAR(40) PRIMARY KEY, text VARCHAR(400), stamp TIMESTAMP)",
-            // alert kinds such as AUTO_DISPATCH and SUPERVISION are longer than the original 12 characters
-            "ALTER TABLE alerts ALTER COLUMN kind SET DATA TYPE VARCHAR(20)",
-            // archive of resolved incidents: same columns as incidents and history, written once and never deleted by a
-            // save
-            "CREATE TABLE incident_archive (id INT PRIMARY KEY, category VARCHAR(40), priority VARCHAR(10), area VARCHAR(40), details VARCHAR(400), contact VARCHAR(120), language VARCHAR(40), reported TIMESTAMP, status VARCHAR(10), unit_id VARCHAR(20), on_scene TIMESTAMP, resolved TIMESTAMP, queue_pos INT, automatic INT, reviewed_by VARCHAR(40), notified TIMESTAMP, acknowledged TIMESTAMP, reminders INT)",
-            "CREATE TABLE history_archive (owner_type CHAR(1), owner_id VARCHAR(20), seq INT, happened_at TIMESTAMP, text VARCHAR(400))",
-            // lost-person cases and the follow-up rules
-            "ALTER TABLE incidents ADD COLUMN found_at TIMESTAMP",
-            "ALTER TABLE incidents ADD COLUMN found_where VARCHAR(40)",
-            "ALTER TABLE incidents ADD COLUMN found_by VARCHAR(40)",
-            "ALTER TABLE incidents ADD COLUMN search_min INT",
-            "ALTER TABLE incidents ADD COLUMN lost_steps INT",
-            "ALTER TABLE incidents ADD COLUMN follow_ups INT",
-            "ALTER TABLE incidents ADD COLUMN wait_handled INT",
-            "ALTER TABLE incident_archive ADD COLUMN found_at TIMESTAMP",
-            "ALTER TABLE incident_archive ADD COLUMN found_where VARCHAR(40)",
-            "ALTER TABLE incident_archive ADD COLUMN found_by VARCHAR(40)",
-            "ALTER TABLE incident_archive ADD COLUMN search_min INT",
-            "ALTER TABLE incident_archive ADD COLUMN lost_steps INT",
-            "ALTER TABLE incident_archive ADD COLUMN follow_ups INT",
-            "ALTER TABLE incident_archive ADD COLUMN wait_handled INT",
-            // audit log of the network server: written one row at a time, never deleted by a save
-            "CREATE TABLE audit (happened_at TIMESTAMP, username VARCHAR(40), role VARCHAR(12), action VARCHAR(40), summary VARCHAR(400), ok INT)",
-            // personal fields are stored encrypted (longer than the text itself)
-            "ALTER TABLE incidents ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
-            "ALTER TABLE incidents ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
-            "ALTER TABLE incident_archive ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
-            "ALTER TABLE incident_archive ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
-            // every area's count once a minute (replay and reports), and the messages between units and the control
-            // room
-            "CREATE TABLE frames (at_minute TIMESTAMP, area VARCHAR(40), occupancy INT, level VARCHAR(10))",
-            "CREATE INDEX frames_minute ON frames(at_minute)",
-            "CREATE TABLE messages (id INT, sent TIMESTAMP, unit VARCHAR(20), from_unit INT, by_name VARCHAR(40), incident INT, text VARCHAR(1400), photo VARCHAR(80))",
-            // audit entries numbered and linked to the one before (rows written earlier keep these empty)
-            "ALTER TABLE audit ADD COLUMN seq BIGINT",
-            "ALTER TABLE audit ADD COLUMN prev_hash VARCHAR(64)",
-            "ALTER TABLE audit ADD COLUMN hash VARCHAR(64)",
-            "CREATE INDEX audit_seq ON audit(seq)"
-        };
         try (Statement s = c.createStatement()) {
-            for (String sql : steps) {
+            for (String sql : UPGRADE_STEPS) {
                 try {
                     s.executeUpdate(sql);
                 } catch (SQLException e) {
@@ -688,32 +690,7 @@ public class Database {
                 if (before == null) for (String t : TABLES) run(c, "DELETE FROM " + t, null, rec, false);
                 for (Table t : tables) written += t.delete(c, before == null, rec);
                 for (int k = tables.length - 1; k >= 0; k--) written += tables[k].write(c, rec);
-                run(
-                        c,
-                        "INSERT INTO incident_archive VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        s.archiveRows,
-                        rec,
-                        false);
-                run(c, "INSERT INTO history_archive VALUES (?,?,?,?,?)", s.archiveHistory, rec, false);
-                LinkedList<Object[]> frameRows = new LinkedList<>();
-                for (crowdwatch.core.Records.Frame f : s.frames)
-                    for (int k = 0; k < f.ids.length; k++)
-                        frameRows.addLast(new Object[] {ts(f.minute), f.ids[k], f.occupancy[k], f.level[k]});
-                run(c, "INSERT INTO frames VALUES (?,?,?,?)", frameRows, rec, false);
-                written += s.archiveRows.size() + s.archiveHistory.size() + frameRows.size();
-                run(
-                        c,
-                        "DELETE FROM frames WHERE at_minute < ?",
-                        one(Timestamp.valueOf(s.now.minusDays(FRAME_DAYS))),
-                        rec,
-                        true);
-                if (s.retentionDays > 0)
-                    s.erased = run(
-                            c,
-                            "UPDATE incident_archive SET details = NULL, contact = NULL WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)",
-                            one(Timestamp.valueOf(s.now.minusDays(s.retentionDays))),
-                            rec,
-                            true);
+                written += writeArchive(c, s, rec);
                 c.commit();
             } catch (SQLException | RuntimeException e) {
                 c.rollback();
@@ -726,6 +703,41 @@ public class Database {
         held = now;
         lastWritten = written;
         lastFull = before == null;
+    }
+
+    /**
+     * Appends the snapshot's archived incidents, their history and the minute frames, drops frames older than
+     * {@link #FRAME_DAYS} and erases personal details past the retention time; part of the save's transaction.
+     *
+     * @return the rows appended
+     */
+    private int writeArchive(Connection c, Snapshot s, StringBuilder rec) throws SQLException {
+        run(
+                c,
+                "INSERT INTO incident_archive VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                s.archiveRows,
+                rec,
+                false);
+        run(c, "INSERT INTO history_archive VALUES (?,?,?,?,?)", s.archiveHistory, rec, false);
+        LinkedList<Object[]> frameRows = new LinkedList<>();
+        for (crowdwatch.core.Records.Frame f : s.frames)
+            for (int k = 0; k < f.ids.length; k++)
+                frameRows.addLast(new Object[] {ts(f.minute), f.ids[k], f.occupancy[k], f.level[k]});
+        run(c, "INSERT INTO frames VALUES (?,?,?,?)", frameRows, rec, false);
+        run(
+                c,
+                "DELETE FROM frames WHERE at_minute < ?",
+                one(Timestamp.valueOf(s.now.minusDays(FRAME_DAYS))),
+                rec,
+                true);
+        if (s.retentionDays > 0)
+            s.erased = run(
+                    c,
+                    "UPDATE incident_archive SET details = NULL, contact = NULL WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)",
+                    one(Timestamp.valueOf(s.now.minusDays(s.retentionDays))),
+                    rec,
+                    true);
+        return s.archiveRows.size() + s.archiveHistory.size() + frameRows.size();
     }
 
     // what the database holds after the last save, per table: row key -> fingerprint of the row

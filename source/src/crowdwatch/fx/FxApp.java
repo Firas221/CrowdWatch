@@ -144,20 +144,8 @@ public class FxApp extends Application {
         "Venue and server"
     };
 
-    // overview
-    private final Label[] kpiValue = new Label[5], kpiNote = new Label[5], kpiDelta = new Label[5];
-    private final StackPane[] kpiSpark = new StackPane[5];
-    private static final String[] KPI_LEVEL = {"NORMAL", "HIGH", "CRITICAL", "LOW", "VIOLET"};
-    private static final int HIST = 20;
-    private final double[][] kpiHist = new double[5][HIST];
-    private int histCount;
-    private long histAt;
-    private final LineChart<Number, Number> topChart = new LineChart<>(new NumberAxis(), new NumberAxis(0, 110, 10));
-    private final Label topLegend = new Label();
-    private final VBox donutBox = new VBox(14);
-    private final VBox mapBox = new VBox(10);
-    private final VBox alertsShort = new VBox();
-    private final TableView<IncRow> overviewTable = new TableView<>();
+    // overview (key numbers, floor plan, charts)
+    private final OverviewScreen overview = new OverviewScreen(this);
 
     // areas
     private final TableView<AreaRow> areaTable = new TableView<>();
@@ -182,7 +170,7 @@ public class FxApp extends Application {
     private final ComboBox<String> sosArea = new ComboBox<>(), zonePick = new ComboBox<>();
     private final VBox planBox = new VBox();
     private final VBox proposalBox = new VBox(8), lostBox = new VBox(10), signsBox = new VBox(8);
-    private final VBox venueMapBox = new VBox(), mapCard = new VBox(10), evacMapBox = new VBox(6);
+    private final VBox evacMapBox = new VBox(6);
     // the venue drawing (see VenueMap), made when first shown
     private VenueMap mapView;
     private String lostSig;
@@ -245,6 +233,14 @@ public class FxApp extends Application {
         }
         buildWindow();
         useGateway(m.venue());
+        startBackgroundWork();
+        venueChanged();
+        stage.show();
+        say(note);
+    }
+
+    /** Starts the watchdog and the autosave, and listens to the monitor: refresh on changes, beep on urgent alerts. */
+    private void startBackgroundWork() {
         watchdog = new Watchdog(m);
         watchdog.start();
         autosave.scheduleAtFixedRate(
@@ -266,9 +262,6 @@ public class FxApp extends Application {
                     });
             }
         });
-        venueChanged();
-        stage.show();
-        say(note);
     }
 
     /** @return the chosen built-in venue or file, or null if the user cancelled */
@@ -314,7 +307,7 @@ public class FxApp extends Application {
     /** Builds the header, navigation, status strip, all views and the toast, and sets the stylesheet. */
     private void buildWindow() {
         views = new Node[] {
-            overview(),
+            overview.build(),
             areas(),
             incidents(),
             units(),
@@ -367,35 +360,6 @@ public class FxApp extends Application {
     private Node header() {
         Label brand = new Label("CrowdWatch");
         brand.getStyleClass().add("brand");
-        MenuButton venueMenu = new MenuButton();
-        venueMenu.textProperty().bind(venueLabel.textProperty());
-        venueMenu.getStyleClass().add("header-button");
-        for (String code : VenueProfile.BUILT_IN) {
-            MenuItem it = new MenuItem("Switch to " + code);
-            it.setOnAction(e -> switchVenue(VenueProfile.builtIn(code)));
-            venueMenu.getItems().add(it);
-        }
-        MenuItem open = new MenuItem("Open venue file...");
-        open.setOnAction(e -> {
-            File f = new FileChooser().showOpenDialog(stage);
-            if (f == null) return;
-            try {
-                switchVenue(VenueProfile.fromFile(f.toPath()));
-            } catch (Exception ex) {
-                say("Venue file not loaded: " + ex.getMessage());
-            }
-        });
-        MenuItem save = new MenuItem("Save now");
-        save.setOnAction(e -> save());
-        MenuItem reset = new MenuItem("Reset to sample data");
-        reset.setOnAction(e -> {
-            if (confirm("Replace all current data with the venue's sample data?")) {
-                m.loadVenue(m.venue(), true);
-                venueChanged();
-            }
-        });
-        venueMenu.getItems().addAll(new SeparatorMenuItem(), open, save, reset);
-
         TextField search = new TextField();
         search.setPromptText("Search an area, unit or incident (e.g. GATE-A, A03, I1001) and press Enter");
         HBox.setHgrow(search, javafx.scene.layout.Priority.ALWAYS);
@@ -424,7 +388,7 @@ public class FxApp extends Application {
         HBox h = new HBox(
                 brand,
                 new Label("|"),
-                venueMenu,
+                venueMenu(),
                 gap,
                 search,
                 theme,
@@ -433,6 +397,39 @@ public class FxApp extends Application {
                 checkIn);
         h.getStyleClass().add("header");
         return h;
+    }
+
+    /** The venue menu in the header: switch venue, open a venue file, save, reset to the sample data. */
+    private MenuButton venueMenu() {
+        MenuButton venueMenu = new MenuButton();
+        venueMenu.textProperty().bind(venueLabel.textProperty());
+        venueMenu.getStyleClass().add("header-button");
+        for (String code : VenueProfile.BUILT_IN) {
+            MenuItem it = new MenuItem("Switch to " + code);
+            it.setOnAction(e -> switchVenue(VenueProfile.builtIn(code)));
+            venueMenu.getItems().add(it);
+        }
+        MenuItem open = new MenuItem("Open venue file...");
+        open.setOnAction(e -> {
+            File f = new FileChooser().showOpenDialog(stage);
+            if (f == null) return;
+            try {
+                switchVenue(VenueProfile.fromFile(f.toPath()));
+            } catch (Exception ex) {
+                say("Venue file not loaded: " + ex.getMessage());
+            }
+        });
+        MenuItem save = new MenuItem("Save now");
+        save.setOnAction(e -> save());
+        MenuItem reset = new MenuItem("Reset to sample data");
+        reset.setOnAction(e -> {
+            if (confirm("Replace all current data with the venue's sample data?")) {
+                m.loadVenue(m.venue(), true);
+                venueChanged();
+            }
+        });
+        venueMenu.getItems().addAll(new SeparatorMenuItem(), open, save, reset);
+        return venueMenu;
     }
 
     /** Left menu of views. */
@@ -470,7 +467,7 @@ public class FxApp extends Application {
     }
 
     /** Switches the centre to a view and selects its menu entry. */
-    private void show(String id) {
+    void show(String id) {
         view = id;
         for (int i = 0; i < viewIds.length; i++)
             if (viewIds[i].equals(id)) {
@@ -483,119 +480,6 @@ public class FxApp extends Application {
     }
 
     // ================================================================ views
-
-    /** Overview: five key numbers, the venue map, live alerts and the open incidents. */
-    private Node overview() {
-        TilePane kpis = kpiTiles();
-        VBox map = floorPlanCard();
-        HBox row2 = occupancyRow();
-        HBox.setHgrow(map, javafx.scene.layout.Priority.ALWAYS);
-        VBox al = card("Live alerts", alertsShort);
-        al.setPrefWidth(360);
-        al.setMinWidth(300);
-        HBox row = new HBox(14, map, al);
-        incidentColumns(overviewTable);
-        overviewTable.setPrefHeight(230);
-        overviewTable.setOnMouseClicked(e -> {
-            IncRow r = overviewTable.getSelectionModel().getSelectedItem();
-            if (r != null) openIncident(r.num());
-        });
-        mapCard.getChildren()
-                .setAll(
-                        sectionLabel("Venue map"),
-                        sub(
-                                "The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."),
-                        venueMapBox);
-        mapCard.getStyleClass().add("card");
-        return new VBox(14, kpis, mapCard, row, row2, card("Open incidents", overviewTable));
-    }
-
-    /** The five key numbers, each a button to the screen behind it. */
-    private TilePane kpiTiles() {
-        String[] labels = {
-            "People on site", "Areas HIGH or CRITICAL", "Open incidents", "Units available", "Awaiting officer review"
-        };
-        String[] targets = {"areas", "areas", "incidents", "units", "incidents"};
-        String[] icons = {Vivid.I_PEOPLE, Vivid.I_AREA, Vivid.I_WARN, Vivid.I_CHECK, Vivid.I_REVIEW};
-        TilePane kpis = new TilePane(14, 14);
-        kpis.setPrefColumns(5);
-        kpis.setPrefTileWidth(214);
-        for (int i = 0; i < 5; i++) {
-            Label l = new Label(labels[i]);
-            l.getStyleClass().add("sub");
-            kpiValue[i] = new Label();
-            kpiValue[i].getStyleClass().add("big-number");
-            kpiNote[i] = new Label();
-            kpiNote[i].getStyleClass().add("sub");
-            kpiDelta[i] = new Label("live");
-            kpiDelta[i].getStyleClass().addAll("pill", "lvl-" + KPI_LEVEL[i]);
-            kpiSpark[i] = new StackPane();
-            kpiSpark[i].setAlignment(Pos.CENTER_LEFT);
-            Region gap = new Region();
-            HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
-            HBox top = new HBox(Vivid.iconChip(icons[i], KPI_LEVEL[i]), gap, kpiDelta[i]);
-            top.setAlignment(Pos.CENTER_LEFT);
-            VBox body = new VBox(3, top, l, kpiValue[i], kpiSpark[i], kpiNote[i]);
-            VBox.setMargin(l, new Insets(8, 0, 0, 0));
-            Button card = new Button();
-            card.setGraphic(body);
-            card.getStyleClass().add("kpi");
-            card.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color(KPI_LEVEL[i]))
-                    + " -cw-border -cw-border -cw-border; -fx-border-width: 3 1 1 1;");
-            card.setMaxWidth(Double.MAX_VALUE);
-            body.setPrefWidth(180);
-            String target = targets[i];
-            card.setOnAction(e -> show(target));
-            kpis.getChildren().add(card);
-        }
-        return kpis;
-    }
-
-    /** The floor plan: one row per sector in walking order, with the crowd-level legend. */
-    private VBox floorPlanCard() {
-        Region mgap = new Region();
-        HBox.setHgrow(mgap, javafx.scene.layout.Priority.ALWAYS);
-        HBox legend = new HBox(10);
-        for (String lv : new String[] {"LOW", "MODERATE", "HIGH", "CRITICAL"}) {
-            Region sw = new Region();
-            sw.setStyle("-fx-background-color: " + Vivid.hex(Vivid.color(lv)) + "; -fx-background-radius: 4;");
-            sw.setMinSize(12, 12);
-            Label t = new Label(lv);
-            t.getStyleClass().add("sub");
-            HBox it = new HBox(5, sw, t);
-            it.setAlignment(Pos.CENTER_LEFT);
-            legend.getChildren().add(it);
-        }
-        Label mapTitle = sectionLabel("Live floor plan");
-        HBox mapHead = new HBox(mapTitle, mgap, legend);
-        mapHead.setAlignment(Pos.CENTER_LEFT);
-        VBox map = new VBox(
-                10,
-                mapHead,
-                sub(
-                        "Each row is a sector in walking order - colour is the crowd level, a glowing outline means act now"),
-                mapBox);
-        map.getStyleClass().add("card");
-        return map;
-    }
-
-    /** The three busiest areas over time, and the units and incidents donuts. */
-    private HBox occupancyRow() {
-        topChart.setLegendVisible(false);
-        topChart.setCreateSymbols(false);
-        topChart.setAnimated(false);
-        topChart.setPrefHeight(250);
-        topChart.getStyleClass().add("top-chart");
-        ((NumberAxis) topChart.getXAxis()).setLabel("minutes ago");
-        ((NumberAxis) topChart.getYAxis()).setLabel("% of capacity");
-        topLegend.getStyleClass().add("sub");
-        VBox chartCard = card("Occupancy - the three busiest areas", topLegend, topChart);
-        HBox.setHgrow(chartCard, javafx.scene.layout.Priority.ALWAYS);
-        VBox donuts = card("Units and open incidents", donutBox);
-        donuts.setMinWidth(300);
-        donuts.setPrefWidth(360);
-        return new HBox(14, chartCard, donuts);
-    }
 
     /** Areas: table with load bars and levels, a live chart of the chosen area, and the count forms. */
     private Node areas() {
@@ -1031,31 +915,7 @@ public class FxApp extends Application {
         PasswordField scout = new PasswordField();
         scout.setPromptText("Scout key (optional)");
         CheckBox https = new CheckBox("HTTPS (encrypted)");
-        Button start = button("Start server", "btn-primary", e -> {
-            if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
-            try {
-                if (api != null) api.stop();
-                boolean logins = accounts != null && accounts.hasUsers();
-                if (ctl.getText().isBlank()
-                        && !logins
-                        && !confirm(
-                                "No users and no control key: anyone on the network can read and change everything. Start anyway (demonstration only)?"))
-                    return;
-                api = new crowdwatch.net.ApiServer(
-                        m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
-                api.setAccounts(accounts);
-                api.setDatabase(db);
-                api.setDataFolder(java.nio.file.Path.of("crowdwatch-data"));
-                int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
-                String sc = https.isSelected() ? "https" : "http";
-                serverState.setText(
-                        "Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts "
-                                + sc + "://<this-computer>:" + p + "/scout" + (logins ? "  - personal logins on" : ""));
-                say("Server started on port " + p + ".");
-            } catch (Exception ex) {
-                say("Server not started: " + ex.getMessage());
-            }
-        });
+        Button start = button("Start server", "btn-primary", e -> startServer(port, ctl, scout, https));
         Button stop = button("Stop server", "btn", e -> {
             if (api != null) api.stop();
             api = null;
@@ -1084,6 +944,32 @@ public class FxApp extends Application {
                 card("Users, scout devices and audit log", accNote, new HBox(6, users, devices, audit)));
     }
 
+    /** Starts (or restarts) the network server for other terminals and scout devices. */
+    private void startServer(TextField port, PasswordField ctl, PasswordField scout, CheckBox https) {
+        if (!allowed(crowdwatch.net.Accounts.Role.OFFICER)) return;
+        try {
+            if (api != null) api.stop();
+            boolean logins = accounts != null && accounts.hasUsers();
+            if (ctl.getText().isBlank()
+                    && !logins
+                    && !confirm(
+                            "No users and no control key: anyone on the network can read and change everything. Start anyway (demonstration only)?"))
+                return;
+            api = new crowdwatch.net.ApiServer(m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
+            api.setAccounts(accounts);
+            api.setDatabase(db);
+            api.setDataFolder(java.nio.file.Path.of("crowdwatch-data"));
+            int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
+            String sc = https.isSelected() ? "https" : "http";
+            serverState.setText(
+                    "Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts " + sc
+                            + "://<this-computer>:" + p + "/scout" + (logins ? "  - personal logins on" : ""));
+            say("Server started on port " + p + ".");
+        } catch (Exception ex) {
+            say("Server not started: " + ex.getMessage());
+        }
+    }
+
     /** Shows content in an OK / Cancel dialog. @return true for OK */
     boolean dialog(String title, Node content) {
         Dialog<ButtonType> d = new Dialog<>();
@@ -1098,7 +984,7 @@ public class FxApp extends Application {
     // ================================================================ incident details panel and dialogs
 
     /** Opens the details panel for an incident. */
-    private void openIncident(int num) {
+    void openIncident(int num) {
         selected = num;
         drawer.setVisible(true);
         refreshDrawer();
@@ -1392,32 +1278,35 @@ public class FxApp extends Application {
             routeTo.setValue(lastPublic == null ? null : lastPublic.id);
             moveTo.setValue(first);
             chartArea = first;
-            VenueProfile v = m.venue();
-            int[] t = m.thresholds();
-            settingsText.setText("Venue: " + v.name + " (code " + v.code + ")\n"
-                    + "Thresholds: MODERATE " + t[0] + "%, HIGH " + t[1] + "%, CRITICAL " + t[2] + "%\n"
-                    + "Automatic dispatch: "
-                    + (v.autoCategory == null
-                            ? "not configured (add an auto: line)"
-                            : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or on a TREND warning" : ""))
-                    + "\n"
-                    + "Officer check-in: every " + v.supervisionMinutes + " min; unit acknowledgement: within "
-                    + v.ackMinutes + " min\n"
-                    + "Exits for evacuation: "
-                    + (v.exits.isEmpty()
-                            ? "none (add an exit: line)"
-                            : String.join(", ", v.exits.toArray(new String[0])))
-                    + "\n"
-                    + "Archive resolved incidents after: "
-                    + (v.archiveMinutes % 60 == 0 ? v.archiveMinutes / 60 + " h" : v.archiveMinutes + " min") + "\n"
-                    + "Radio gateway: " + (v.gateway == null ? "none" : v.gateway) + "\n"
-                    + "Database: "
-                    + (db == null
-                            ? "NONE - running in memory, nothing is saved"
-                            : "crowdwatch-data/" + Database.safeName(v.code) + ", autosave every 60 s"));
+            settingsText.setText(settingsSummary());
             if (officerField.getText().isBlank() && m.officer() != null) officerField.setText(m.officer());
         }
         refresh();
+    }
+
+    /** @return the venue's settings as shown on the Venue and server screen */
+    private String settingsSummary() {
+        VenueProfile v = m.venue();
+        int[] t = m.thresholds();
+        return "Venue: " + v.name + " (code " + v.code + ")\n"
+                + "Thresholds: MODERATE " + t[0] + "%, HIGH " + t[1] + "%, CRITICAL " + t[2] + "%\n"
+                + "Automatic dispatch: "
+                + (v.autoCategory == null
+                        ? "not configured (add an auto: line)"
+                        : v.autoCategory + " at " + v.autoLevel + (v.autoOnTrend ? " or on a TREND warning" : ""))
+                + "\n"
+                + "Officer check-in: every " + v.supervisionMinutes + " min; unit acknowledgement: within "
+                + v.ackMinutes + " min\n"
+                + "Exits for evacuation: "
+                + (v.exits.isEmpty() ? "none (add an exit: line)" : String.join(", ", v.exits.toArray(new String[0])))
+                + "\n"
+                + "Archive resolved incidents after: "
+                + (v.archiveMinutes % 60 == 0 ? v.archiveMinutes / 60 + " h" : v.archiveMinutes + " min") + "\n"
+                + "Radio gateway: " + (v.gateway == null ? "none" : v.gateway) + "\n"
+                + "Database: "
+                + (db == null
+                        ? "NONE - running in memory, nothing is saved"
+                        : "crowdwatch-data/" + Database.safeName(v.code) + ", autosave every 60 s");
     }
 
     /** Redraws everything visible from the monitor's current data, under its lock. */
@@ -1432,7 +1321,7 @@ public class FxApp extends Application {
             alertBadge.setText(String.valueOf(Math.min(99, m.alerts().size())));
             IncRow[] inc = incidentRows();
             switch (view) {
-                case "overview" -> refreshOverview(inc);
+                case "overview" -> overview.refresh(inc);
                 case "areas" -> {
                     keepSelection(areaTable, areaRows(), AreaRow::id);
                     refreshChart();
@@ -1520,276 +1409,6 @@ public class FxApp extends Application {
         for (String ev : m.activeEvents()) chips.getChildren().add(chip("Scheduled peak: " + ev, "chip-neutral", null));
     }
 
-    /** Overview numbers, map tiles, short alert list and the open incidents. */
-    private void refreshOverview(IncRow[] inc) {
-        refreshKpis();
-        refreshFloorPlan();
-        refreshTopChart();
-        Node vm = venueMap(m.evacuationZone() != null ? m.evacuationRows(null) : null, 1100);
-        mapCard.setVisible(vm != null);
-        mapCard.setManaged(vm != null);
-        if (vm != null) venueMapBox.getChildren().setAll(vm);
-        donutBox.getChildren()
-                .setAll(
-                        Vivid.donut(
-                                new String[] {"Available", "Busy", "Unreachable", "Off duty"},
-                                unitCounts(),
-                                new String[] {"LOW", "NORMAL", "CRITICAL", "GRAY"},
-                                "units"),
-                        Vivid.donut(
-                                new String[] {"Critical", "High", "Normal", "Low"},
-                                priorityCounts(),
-                                new String[] {"CRITICAL", "HIGH", "NORMAL", "MODERATE"},
-                                "open"));
-        alertsShort.getChildren().clear();
-        int n = 0;
-        for (Alert a : m.alerts()) {
-            if (n++ == 7) break;
-            alertsShort.getChildren().add(alertRow(a));
-        }
-        keepSelection(overviewTable, openOnly(inc), IncRow::id);
-    }
-
-    /** The five key numbers, their notes, and their trend over the last minute (sparkline and change). */
-    private void refreshKpis() {
-        int people = 0, cap = 0, hot = 0, open = 0, critical = 0, waiting = m.waitingCount(), avail = 0, onDuty = 0;
-        for (Area a : m.areaTree().inOrder()) {
-            people += a.occupancy;
-            cap += a.capacity;
-            if (a.level.compareTo(CrowdLevel.HIGH) >= 0) hot++;
-        }
-        for (Incident i : m.openIncidentsByPriority()) {
-            open++;
-            if (i.priority == Priority.CRITICAL) critical++;
-        }
-        for (Unit u : m.unitTree().inOrder()) {
-            if (u.status == UnitStatus.AVAILABLE) avail++;
-            if (u.status != UnitStatus.OFF_DUTY) onDuty++;
-        }
-        setKpi(
-                0,
-                String.format("%,d", people),
-                (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "% of " + String.format("%,d", cap) + " capacity");
-        setKpi(1, String.valueOf(hot), "of " + m.areaTree().size() + " areas");
-        setKpi(2, String.valueOf(open), critical + " critical, " + waiting + " waiting");
-        setKpi(3, String.valueOf(avail), "of " + onDuty + " on duty");
-        setKpi(4, String.valueOf(m.awaitingReview().length), "automatic dispatches");
-        recordKpis(new double[] {people, hot, open, avail, m.awaitingReview().length});
-        for (int k = 0; k < 5; k++) {
-            double d = kpiHist[k][histCount - 1] - kpiHist[k][0];
-            String txt = histCount < 2
-                    ? "live"
-                    : d == 0
-                            ? "steady"
-                            : k == 0 && kpiHist[k][0] > 0
-                                    ? (d > 0 ? "+" : "") + Math.round(d * 100 / kpiHist[k][0]) + "%"
-                                    : (d > 0 ? "+" : "") + Math.round(d);
-            kpiDelta[k].setText(txt);
-            kpiSpark[k]
-                    .getChildren()
-                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
-        }
-    }
-
-    /** Adds the key numbers to their history: one sample every 3 seconds at most, the last 20 kept. */
-    private void recordKpis(double[] now) {
-        long ms = System.currentTimeMillis();
-        if (histCount == 0 || ms - histAt >= 3000) { // one sample every 3 seconds at most
-            histAt = ms;
-            for (int k = 0; k < 5; k++) {
-                if (histCount == HIST) System.arraycopy(kpiHist[k], 1, kpiHist[k], 0, HIST - 1);
-                kpiHist[k][Math.min(histCount, HIST - 1)] = now[k];
-            }
-            if (histCount < HIST) histCount++;
-        }
-    }
-
-    /** One row of tiles per sector, in walking order. */
-    private void refreshFloorPlan() {
-        mapBox.getChildren().clear();
-        LinkedList<String> sectors = new LinkedList<>();
-        for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
-        for (String s : sectors) {
-            FlowPane tiles = new FlowPane(6, 6);
-            tiles.setAlignment(Pos.CENTER_LEFT);
-            LinkedList<Area> lane = walkOrder(s);
-            int k = 0;
-            for (Area a : lane) {
-                tiles.getChildren().add(tile(a));
-                if (++k < lane.size()) tiles.getChildren().add(Vivid.icon(Vivid.I_CHEV, Color.web("#93A4C2"), 16));
-            }
-            Label sl = new Label(s.toUpperCase());
-            sl.getStyleClass().add("lane-name");
-            mapBox.getChildren().addAll(sl, tiles);
-        }
-    }
-
-    /** @return the areas of a sector in walking order: start at an end of the chain and follow the links */
-    private LinkedList<Area> walkOrder(String sector) {
-        LinkedList<Area> in = new LinkedList<>(), out = new LinkedList<>();
-        for (Area a : m.areaTree().inOrder()) if (a.sector.equals(sector)) in.addLast(a);
-        LinkedList<String> done = new LinkedList<>();
-        while (out.size() < in.size()) {
-            Area cur = null;
-            for (Area a : in)
-                if (!done.contains(a.id) && (cur == null || links(a, sector) < links(cur, sector))) cur = a;
-            while (cur != null) {
-                done.addLast(cur.id);
-                out.addLast(cur);
-                Area next = null;
-                for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(cur.id))) {
-                    Area b = m.findArea(m.map().name(e.to));
-                    if (b != null
-                            && b.sector.equals(sector)
-                            && !done.contains(b.id)
-                            && (next == null || links(b, sector) < links(next, sector))) next = b;
-                }
-                cur = next;
-            }
-        }
-        return out;
-    }
-
-    /** @return how many walking links an area has to areas of the same sector */
-    private int links(Area a, String sector) {
-        int n = 0;
-        for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id))) {
-            Area b = m.findArea(m.map().name(e.to));
-            if (b != null && b.sector.equals(sector)) n++;
-        }
-        return n;
-    }
-
-    /** @return one floor-plan tile: ID and level, percentage, a fill bar and the head count */
-    private Node tile(Area a) {
-        int eta = m.minutesToCritical(a);
-        boolean rising = eta > 0 && eta <= 30 && a.level != CrowdLevel.CRITICAL && m.ratePerMinute(a) > 0;
-        Label id = new Label(a.id);
-        id.setStyle("-fx-font-weight: bold; -fx-font-size: 12px;");
-        id.setMinWidth(0);
-        String doubt = a.staleSince != null ? "STALE" : a.suspect != null ? "CHECK" : null;
-        Label lv = new Label(a.evacuating ? "EVAC" : doubt != null ? doubt : a.level.name());
-        lv.setStyle("-fx-font-weight: bold; -fx-font-size: 10px;");
-        lv.setMinWidth(Region.USE_PREF_SIZE);
-        Region gap = new Region();
-        HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
-        HBox top = new HBox(4, id, gap, lv);
-        top.setAlignment(Pos.BASELINE_LEFT);
-        Label pct = new Label(a.percent() + "%");
-        pct.getStyleClass().add("tile-pct");
-        Label n = new Label(String.format("%,d / %,d", a.occupancy, a.capacity)
-                + (rising ? "  +" + Math.round(m.ratePerMinute(a)) + "/min" : ""));
-        n.setStyle("-fx-font-size: 11px; -fx-opacity: 0.85;");
-        VBox box = new VBox(3, top, pct, Vivid.bar(a.percent() / 100.0, Vivid.color(a.level.name()), 116), n);
-        int wanted = crowdwatch.core.AutoRulesProbe.target(m, a.id);
-        if (wanted > 0) {
-            int here = crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id);
-            Label units = new Label(here + " of " + wanted + " units");
-            units.setStyle(
-                    "-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));
-            box.getChildren().add(units);
-        }
-        box.setPrefWidth(116);
-        Button tile = new Button();
-        tile.setGraphic(box);
-        tile.getStyleClass().addAll("tile", "lvl-" + (doubt != null ? "GRAY" : a.level.name()));
-        if (rising) tile.getStyleClass().add("rising");
-        if (a.evacuating) tile.getStyleClass().add("evac");
-        if (a.level.compareTo(CrowdLevel.HIGH) >= 0) tile.setEffect(Vivid.PULSE_RED);
-        else if (rising) tile.setEffect(Vivid.PULSE_AMBER);
-        Tooltip.install(
-                tile,
-                new Tooltip(a.name
-                        + (rising ? " - CRITICAL in about " + eta + " min" : "")
-                        + (a.staleSince != null ? " - no sensor data: count may be out of date" : "")
-                        + (a.suspect != null ? " - sensor count doubtful: " + a.suspect : "")
-                        + (a.flowHeld ? " - flow held" : "")));
-        String aid = a.id;
-        tile.setOnAction(e -> {
-            show("areas");
-            chartArea = aid;
-            areaPick.setValue(aid);
-            refreshChart();
-        });
-        return tile;
-    }
-
-    /** Fills the overview chart with the three busiest areas (percent of capacity) and the HIGH and CRITICAL lines. */
-    private void refreshTopChart() {
-        Area[] top = new Area[3];
-        for (Area a : m.areaTree().inOrder()) {
-            for (int k = 0; k < 3; k++) {
-                if (top[k] == null || a.percent() > top[k].percent()) {
-                    for (int j = 2; j > k; j--) top[j] = top[j - 1];
-                    top[k] = a;
-                    break;
-                }
-            }
-        }
-        java.time.LocalDateTime now = m.now();
-        java.util.List<XYChart.Series<Number, Number>> list = new java.util.ArrayList<>();
-        double oldest = -5; // at least five minutes wide, like the web console
-        StringBuilder legend = new StringBuilder();
-        String[] names = {"orange", "violet", "blue"};
-        for (int k = 0; k < 3; k++) {
-            XYChart.Series<Number, Number> s = new XYChart.Series<>();
-            Area a = top[k];
-            if (a != null) {
-                for (int r = 0; r < a.readings.size(); r++) {
-                    Reading rd = a.readings.get(r);
-                    double min = -java.time.Duration.between(rd.time, now).getSeconds() / 60.0;
-                    if (min < -60) continue;
-                    oldest = Math.min(oldest, min);
-                    s.getData().add(new XYChart.Data<>(min, a.capacity == 0 ? 0 : rd.occupancy * 100.0 / a.capacity));
-                }
-                s.getData().add(new XYChart.Data<>(0, a.percent()));
-                legend.append(legend.length() > 0 ? "     " : "")
-                        .append(names[k])
-                        .append(": ")
-                        .append(a.id)
-                        .append(' ')
-                        .append(a.percent())
-                        .append('%');
-            }
-            list.add(s);
-        }
-        int[] t = m.thresholds();
-        for (int k = 1; k <= 2; k++) {
-            XYChart.Series<Number, Number> s = new XYChart.Series<>();
-            s.getData().add(new XYChart.Data<>(Math.floor(oldest), t[k]));
-            s.getData().add(new XYChart.Data<>(0, t[k]));
-            list.add(s);
-        }
-        NumberAxis x = (NumberAxis) topChart.getXAxis();
-        x.setAutoRanging(false);
-        x.setLowerBound(Math.floor(oldest));
-        x.setUpperBound(0);
-        x.setTickUnit(Math.max(1, Math.ceil(-oldest / 6)));
-        topLegend.setText(legend + "     dashed: HIGH " + t[1] + "% and CRITICAL " + t[2] + "%");
-        topChart.getData().setAll(list);
-    }
-
-    /** @return units per status: available, busy, unreachable, off duty */
-    private int[] unitCounts() {
-        int[] c = new int[4];
-        for (Unit u : m.unitTree().inOrder())
-            c[
-                    switch (u.status) {
-                        case AVAILABLE -> 0;
-                        case BUSY -> 1;
-                        case UNREACHABLE -> 2;
-                        default -> 3;
-                    }]++;
-        return c;
-    }
-
-    /** @return open incidents per priority: critical, high, normal, low */
-    private int[] priorityCounts() {
-        int[] c = new int[4];
-        for (Incident i : m.openIncidentsByPriority()) c[i.priority.ordinal()]++;
-        return c;
-    }
-
     /**
      * Draws the venue drawing with every area on it in its crowd colour, the number of units there, the
      * exits, and (if rows are given) the evacuation routes as arrows, thicker for more people.
@@ -1799,13 +1418,13 @@ public class FxApp extends Application {
      * @param width width to show it at, in pixels
      * @return the map, or null if the venue has no layout
      */
-    private Node venueMap(LinkedList<String[]> rows, double width) {
+    Node venueMap(LinkedList<String[]> rows, double width) {
         if (mapView == null) mapView = new VenueMap(m, this::openAreaChart);
         return mapView.draw(rows, width);
     }
 
     /** Opens the areas screen with the area's chart (clicking an area on the map). */
-    private void openAreaChart(String areaId) {
+    void openAreaChart(String areaId) {
         show("areas");
         chartArea = areaId;
         areaPick.setValue(areaId);
@@ -2082,7 +1701,7 @@ public class FxApp extends Application {
     }
 
     /** @return the open incidents only */
-    private static IncRow[] openOnly(IncRow[] all) {
+    static IncRow[] openOnly(IncRow[] all) {
         LinkedList<IncRow> out = new LinkedList<>();
         for (IncRow r : all) if (!r.status().equals("RESOLVED")) out.addLast(r);
         return out.toArray(new IncRow[0]);
@@ -2339,7 +1958,7 @@ public class FxApp extends Application {
     }
 
     /** Replaces a table's rows and keeps the selected row (matched by key). */
-    private static <T> void keepSelection(TableView<T> table, T[] rows, Function<T, String> key) {
+    static <T> void keepSelection(TableView<T> table, T[] rows, Function<T, String> key) {
         T sel = table.getSelectionModel().getSelectedItem();
         table.getItems().setAll(rows);
         if (sel == null) return;
@@ -2351,7 +1970,7 @@ public class FxApp extends Application {
     }
 
     /** Adds the incident columns to a table. */
-    private void incidentColumns(TableView<IncRow> t) {
+    void incidentColumns(TableView<IncRow> t) {
         TableColumn<IncRow, IncRow> idc = new TableColumn<>("ID");
         idc.setPrefWidth(110);
         idc.setCellValueFactory(d -> new ReadOnlyObjectWrapper<>(d.getValue()));
@@ -2440,7 +2059,7 @@ public class FxApp extends Application {
     }
 
     /** @return one alert as a row with a coloured dot */
-    private static Node alertRow(Alert a) {
+    static Node alertRow(Alert a) {
         Region dot = new Region();
         String lvl = switch (a.kind) {
             case SOS, NO_ACK, SUPERVISION, DELIVERY, EVACUATION -> "CRITICAL";
@@ -2460,7 +2079,7 @@ public class FxApp extends Application {
     }
 
     /** @return a card with a title and content */
-    private static VBox card(String title, Node... content) {
+    static VBox card(String title, Node... content) {
         VBox v = new VBox(10);
         v.getStyleClass().add("card");
         v.getChildren().add(sectionLabel(title));
@@ -2469,14 +2088,14 @@ public class FxApp extends Application {
     }
 
     /** @return a bold section heading */
-    private static Label sectionLabel(String text) {
+    static Label sectionLabel(String text) {
         Label l = new Label(text);
         l.getStyleClass().add("section-title");
         return l;
     }
 
     /** @return a small grey label */
-    private static Label sub(String text) {
+    static Label sub(String text) {
         Label l = new Label(text);
         l.getStyleClass().add("sub");
         l.setWrapText(true);
@@ -2505,12 +2124,6 @@ public class FxApp extends Application {
         b.getStyleClass().add(style);
         if (action != null) b.setOnAction(action);
         return b;
-    }
-
-    /** Sets one of the overview numbers. */
-    private void setKpi(int k, String value, String note) {
-        kpiValue[k].setText(value);
-        kpiNote[k].setText(note);
     }
 
     /** @return the number in a text field, or -1 if it is not a number (the monitor then refuses it) */

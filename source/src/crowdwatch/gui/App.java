@@ -72,52 +72,45 @@ public class App {
      */
     public static void main(String[] args) throws Exception {
         requireJava();
-        if (args.length > 0 && args[0].equals("--user")) {
-            user(args);
-            return;
+        switch (args.length > 0 ? args[0] : "") {
+            case "--user" -> user(args);
+            case "--site" -> site(args);
+            case "--restore" -> restore(args);
+            case "--check-audit" -> checkAudit(args);
+            case "--witness" -> witness(args);
+            case "--handover" -> handover(args);
+            case "--server", "--drill", "--standby" -> server(args);
+            default -> desktop(args);
         }
-        if (args.length > 0 && args[0].equals("--site")) {
-            site(args);
-            return;
+    }
+
+    /**
+     * --server, --drill and --standby (each may add --https): a server without a window. A drill runs the venue's
+     * sample data and is never saved; a server that steps down for another one goes on as its standby.
+     */
+    private static void server(String[] args) throws Exception {
+        boolean https = false, drill = args[0].equals("--drill");
+        int n = 0;
+        for (String a : args)
+            if (a.equals("--https")) https = true;
+            else n++;
+        String[] rest = new String[n];
+        n = 0;
+        for (String a : args) if (!a.equals("--https")) rest[n++] = a;
+        if (drill) {
+            // --drill <venue> [port] [file.drill]: a training server with the venue's sample data, never saved
+            String script = rest.length > 3 ? rest[3] : null;
+            String[] srv = {"--server", rest.length > 1 ? rest[1] : "airport", rest.length > 2 ? rest[2] : "8081"};
+            headless(srv, https, true, script);
+        } else if (rest[0].equals("--standby")) standby(rest, https);
+        else {
+            String to = headless(rest, https, false, null);
+            if (to != null) standby(follow(rest, to), https);
         }
-        if (args.length > 0 && args[0].equals("--restore")) {
-            restore(args);
-            return;
-        }
-        if (args.length > 0 && args[0].equals("--check-audit")) {
-            checkAudit(args);
-            return;
-        }
-        if (args.length > 0 && args[0].equals("--witness")) {
-            witness(args);
-            return;
-        }
-        if (args.length > 0 && args[0].equals("--handover")) {
-            handover(args);
-            return;
-        }
-        if (args.length > 0
-                && (args[0].equals("--server") || args[0].equals("--drill") || args[0].equals("--standby"))) {
-            boolean https = false, drill = args[0].equals("--drill");
-            int n = 0;
-            for (String a : args)
-                if (a.equals("--https")) https = true;
-                else n++;
-            String[] rest = new String[n];
-            n = 0;
-            for (String a : args) if (!a.equals("--https")) rest[n++] = a;
-            if (drill) {
-                // --drill <venue> [port] [file.drill]: a training server with the venue's sample data, never saved
-                String script = rest.length > 3 ? rest[3] : null;
-                String[] srv = {"--server", rest.length > 1 ? rest[1] : "airport", rest.length > 2 ? rest[2] : "8081"};
-                headless(srv, https, true, script);
-            } else if (rest[0].equals("--standby")) standby(rest, https);
-            else {
-                String to = headless(rest, https, false, null);
-                if (to != null) standby(follow(rest, to), https);
-            }
-            return;
-        }
+    }
+
+    /** The desktop console (JavaFX); without JavaFX on the path, how to start it and the other modes. */
+    private static void desktop(String[] args) throws Exception {
         // the desktop console is the JavaFX one (run.bat / run.sh put JavaFX on the path)
         try {
             Class.forName("javafx.application.Application");
@@ -225,22 +218,8 @@ public class App {
             return;
         }
         VenueProfile p = pick(args[1]);
-        String problem = crowdwatch.net.Standby.setupProblem();
-        if (problem != null) {
-            System.out.println("ERROR: " + problem);
-            System.exit(1);
-        }
+        checkStandbySetup(p);
         String key = crowdwatch.net.Standby.key();
-        Database own = openDatabase(p.code);
-        if (own == null) {
-            System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar).");
-            System.exit(1);
-        }
-        if (!own.hasDataKey()) {
-            System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set "
-                    + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key.");
-            System.exit(1);
-        }
         while (true) {
             java.io.PrintStream out = System.out, err = System.err;
             LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + "-standby");
@@ -273,6 +252,25 @@ public class App {
             String to = headless(srv, https, false, null, args[3]);
             if (to == null) return;
             args = follow(srv, to);
+        }
+    }
+
+    // exits with code 1 unless the standby key, the database driver and the main server's data key are there
+    private static void checkStandbySetup(VenueProfile p) {
+        String problem = crowdwatch.net.Standby.setupProblem();
+        if (problem != null) {
+            System.out.println("ERROR: " + problem);
+            System.exit(1);
+        }
+        Database own = openDatabase(p.code);
+        if (own == null) {
+            System.out.println("ERROR: the database driver is missing (program/lib/derby*.jar).");
+            System.exit(1);
+        }
+        if (!own.hasDataKey()) {
+            System.out.println("ERROR: copy the main server's " + own.keyFile().getPath() + " here, or set "
+                    + crowdwatch.db.FieldCipher.KEY_VARIABLE + " to its key.");
+            System.exit(1);
         }
     }
 
@@ -310,21 +308,7 @@ public class App {
         // console output also goes to daily log files (30 days kept)
         java.io.PrintStream out = System.out, err = System.err;
         LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
-        Database db = drill ? null : openDatabase(p.code);
-        if (drill)
-            System.out.println("DRILL: a training server with the sample data of " + p.name
-                    + " - nothing is saved and the real venue is not touched.");
-        // with a standby set up, nothing leaves this server until it knows it is in charge
-        if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
-        printAlertsAndMessages(m, p);
-        // listeners and channels are connected before loading, so alerts and tasks from the sample data are printed too
-        try {
-            System.out.println(loadOrSeed(m, db, p));
-        } catch (IllegalStateException e) {
-            System.out.println("ERROR: " + e.getMessage());
-            System.out.println("Server not started.");
-            System.exit(1);
-        }
+        Database db = loadForServer(m, p, drill);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         crowdwatch.net.ApiServer api = newApi(m, args, accounts, db, drill);
         crowdwatch.net.Failover failover = null;
@@ -340,12 +324,7 @@ public class App {
                 System.setErr(err);
                 return failover.peer();
             }
-            if (witness == null) api.resume();
-            if (!api.paused()) m.takeCharge();
-            System.out.println("Term " + term
-                    + ": a standby server can follow each change of this venue as it happens with "
-                    + crowdwatch.net.Standby.KEY_VARIABLE
-                    + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
+            takeCharge(api, m, term, witness);
         }
         Watchdog watchdog = new Watchdog(m);
         watchdog.start();
@@ -367,6 +346,41 @@ public class App {
             return null;
         }
         return runUntilStepDown(fo, stop, db, out, err);
+    }
+
+    /**
+     * Opens the venue's database (none for a drill) and loads it, or the sample data; exits with code 1 if the
+     * database cannot be used. Alerts and unit messages are printed from the start.
+     *
+     * @return the database, or null for a drill
+     */
+    private static Database loadForServer(CrowdMonitor m, VenueProfile p, boolean drill) {
+        Database db = drill ? null : openDatabase(p.code);
+        if (drill)
+            System.out.println("DRILL: a training server with the sample data of " + p.name
+                    + " - nothing is saved and the real venue is not touched.");
+        // with a standby set up, nothing leaves this server until it knows it is in charge
+        if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
+        printAlertsAndMessages(m, p);
+        // listeners and channels are connected before loading, so alerts and tasks from the sample data are printed too
+        try {
+            System.out.println(loadOrSeed(m, db, p));
+        } catch (IllegalStateException e) {
+            System.out.println("ERROR: " + e.getMessage());
+            System.out.println("Server not started.");
+            System.exit(1);
+        }
+        return db;
+    }
+
+    /** This server is in charge: the API opens (at once without a witness) and messages go out again. */
+    private static void takeCharge(crowdwatch.net.ApiServer api, CrowdMonitor m, long term, String witness) {
+        if (witness == null) api.resume();
+        if (!api.paused()) m.takeCharge();
+        System.out.println("Term " + term
+                + ": a standby server can follow each change of this venue as it happens with "
+                + crowdwatch.net.Standby.KEY_VARIABLE
+                + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
     }
 
     /** Once per program: Ctrl+C stops whichever server is running and shuts the database down. */

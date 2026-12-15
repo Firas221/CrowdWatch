@@ -139,10 +139,8 @@ final class AccountDialogs {
         Label codeLabel = new Label("Code from the authenticator app");
         Label msg = new Label("");
         msg.setStyle("-fx-text-fill: #FF4D5E;");
-        codeLabel.setVisible(false);
-        codeLabel.setManaged(false);
-        code.setVisible(false);
-        code.setManaged(false);
+        shown(codeLabel, false);
+        shown(code, false);
         while (true) {
             GridPane g = new GridPane();
             g.setHgap(8);
@@ -150,12 +148,7 @@ final class AccountDialogs {
             g.addRow(0, new Label("User name"), user);
             g.addRow(1, new Label("Password"), pw);
             g.addRow(2, codeLabel, code);
-            Dialog<ButtonType> d = new Dialog<>();
-            d.setTitle(title);
-            d.getDialogPane().setContent(new VBox(10, g, msg));
-            d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            Platform.runLater(user.getText().isEmpty() ? user::requestFocus : pw::requestFocus);
-            if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
+            if (!ask(title, new VBox(10, g, msg), user.getText().isEmpty() ? user : pw)) return null;
             Accounts.Who w = app.accounts()
                     .verify(
                             user.getText().trim(),
@@ -178,10 +171,8 @@ final class AccountDialogs {
             if (w != null) return w;
             Accounts.User u = app.accounts().user(user.getText().trim());
             if (u != null && u.twoStep() && !code.isVisible()) {
-                codeLabel.setVisible(true);
-                codeLabel.setManaged(true);
-                code.setVisible(true);
-                code.setManaged(true);
+                shown(codeLabel, true);
+                shown(code, true);
                 msg.setText("Enter the code from your authenticator app.");
             } else msg.setText("Wrong user name, password or code, or the account is locked.");
             pw.clear();
@@ -212,17 +203,28 @@ final class AccountDialogs {
             g.addRow(0, new Label("Key"), key);
             g.addRow(1, new Label("Link"), link);
             g.addRow(2, new Label("Code from the app"), code);
-            Dialog<ButtonType> d = new Dialog<>();
-            d.setTitle("Set up two-step sign-in for " + name);
-            d.getDialogPane().setContent(new VBox(10, msg, g));
-            d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
-            Platform.runLater(code::requestFocus);
-            if (d.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) return null;
+            if (!ask("Set up two-step sign-in for " + name, new VBox(10, msg, g), code)) return null;
             String c = code.getText().trim();
             String r = app.accounts().confirmTwoStep(name, c, app.monitor().now());
             if (r == null) return c;
             msg.setText(r);
             code.clear();
         }
+    }
+
+    // shows the content in an OK / Cancel dialog with the focus in one field; true for OK
+    private static boolean ask(String title, javafx.scene.Node content, Control focus) {
+        Dialog<ButtonType> d = new Dialog<>();
+        d.setTitle(title);
+        d.getDialogPane().setContent(content);
+        d.getDialogPane().getButtonTypes().setAll(ButtonType.OK, ButtonType.CANCEL);
+        Platform.runLater(focus::requestFocus);
+        return d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK;
+    }
+
+    // shows or hides a field and the space it takes
+    private static void shown(Control c, boolean on) {
+        c.setVisible(on);
+        c.setManaged(on);
     }
 }

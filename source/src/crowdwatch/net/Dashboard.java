@@ -54,34 +54,33 @@ final class Dashboard {
 
     // the page itself
     private static String page0(CrowdMonitor m, boolean needsKey) {
-        StringBuilder areas = new StringBuilder(), cats = new StringBuilder();
-        for (Area a : m.areaTree().inOrder())
-            areas.append("<option value='")
-                    .append(esc(a.id))
-                    .append("'>")
-                    .append(esc(a.id + " - " + a.name))
-                    .append("</option>");
-        for (Category c : m.categoryTree().inOrder())
-            cats.append("<option value='")
-                    .append(esc(c.code))
-                    .append("'>")
-                    .append(esc(c.label + " (" + c.priority + ")"))
-                    .append("</option>");
-        String key = needsKey ? "<label>API key<input name='key' type='password'></label>" : "";
-        StringBuilder zones = new StringBuilder();
+        StringBuilder areas = new StringBuilder(), cats = new StringBuilder(), zones = new StringBuilder();
+        for (Area a : m.areaTree().inOrder()) option(areas, a.id, a.id + " - " + a.name);
+        for (Category c : m.categoryTree().inOrder()) option(cats, c.code, c.label + " (" + c.priority + ")");
         LinkedList<String> sectors = new LinkedList<>();
         for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
-        for (String s : sectors)
-            zones.append("<option value='")
-                    .append(esc(s))
-                    .append("'>Sector: ")
-                    .append(esc(s))
-                    .append("</option>");
+        for (String s : sectors) option(zones, s, "Sector: " + s);
         zones.append(areas);
+        String key = needsKey ? "<label>API key<input name='key' type='password'></label>" : "";
         String ctlKey = needsKey
                 ? "<label>API key (needed to see data; kept in this browser)<input id='ckey' type='password'></label>"
                 : "";
-        return """
+        return PAGE.formatted(
+                esc(m.venueName()), esc(m.venueName()), cats, areas, key, areas, key, ctlKey, areas, zones);
+    }
+
+    // one choice of a select list
+    private static void option(StringBuilder sb, String value, String label) {
+        sb.append("<option value='")
+                .append(esc(value))
+                .append("'>")
+                .append(esc(label))
+                .append("</option>");
+    }
+
+    // the classic console page: venue name (twice), categories, areas, key field, areas, key field,
+    // control key field, areas, zones
+    private static final String PAGE = """
 <!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>CrowdWatch - %s</title>
 <style>
@@ -124,9 +123,7 @@ input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#ff
 <section><h2>Alerts</h2><pre id='alerts'></pre></section>
 </div></main>
 <script src='/classic.js'></script></body></html>
-""".formatted(
-                        esc(m.venueName()), esc(m.venueName()), cats, areas, key, areas, key, ctlKey, areas, zones);
-    }
+""";
 
     /** @return the text with &amp;, &lt;, &gt; and ' escaped for HTML */
     private static String esc(String s) {

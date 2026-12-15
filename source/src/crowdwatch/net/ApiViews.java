@@ -521,25 +521,40 @@ final class ApiViews {
                 .put("status", u.status.name())
                 .put("area", u.area.id);
         Incident t = m.activeIncident(u.id);
-        if (t == null) j.raw("task", "null");
-        else {
-            CrowdMonitor.Route r = m.responderRoute(u.area.id, t.area.id);
-            String way = u.area == t.area
-                    ? "you are there"
-                    : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
-            j.object("task")
-                    .put("id", t.id)
-                    .put("category", t.category.code)
-                    .put("label", t.category.label)
-                    .put("priority", t.priority.name())
-                    .put("status", t.status.name())
-                    .put("area", t.area.id)
-                    .put("areaName", t.area.name)
-                    .put("details", t.details)
-                    .put("acknowledged", t.acknowledged != null)
-                    .put("route", way)
-                    .end();
+        task(j, u, t);
+        inboxAndLookouts(j, u);
+        return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
+                .put("evacuation", m.evacuationZone())
+                .end()
+                .toString();
+    }
+
+    // the unit's open task with the route from where it is, or null
+    private void task(Json j, Unit u, Incident t) {
+        if (t == null) {
+            j.raw("task", "null");
+            return;
         }
+        CrowdMonitor.Route r = m.responderRoute(u.area.id, t.area.id);
+        String way = u.area == t.area
+                ? "you are there"
+                : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
+        j.object("task")
+                .put("id", t.id)
+                .put("category", t.category.code)
+                .put("label", t.category.label)
+                .put("priority", t.priority.name())
+                .put("status", t.status.name())
+                .put("area", t.area.id)
+                .put("areaName", t.area.name)
+                .put("details", t.details)
+                .put("acknowledged", t.acknowledged != null)
+                .put("route", way)
+                .end();
+    }
+
+    // the unit's messages (newest first) and the lost persons still being looked for
+    private void inboxAndLookouts(Json j, Unit u) {
         j.array("messages");
         for (int k = u.inbox.size() - 1; k >= 0; k--) {
             UnitMessage msg = u.inbox.get(k);
@@ -560,11 +575,7 @@ final class ApiViews {
                     .put("minutes", l.minutesOpen(m.now()))
                     .end();
         }
-        return j.end()
-                .put("lostTask", t != null && t.lostCase() && t.foundAt == null)
-                .put("evacuation", m.evacuationZone())
-                .end()
-                .toString();
+        j.end();
     }
 
     /** @return the evacuation proposal as JSON, or null */

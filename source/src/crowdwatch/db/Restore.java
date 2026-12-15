@@ -65,15 +65,7 @@ public final class Restore {
                     + String.join(", ", dates(data, code).toArray(new String[0])));
         Path db = data.toPath().resolve(name), users = data.toPath().resolve("accounts.txt");
         Database target = new Database(db.toString());
-        if (Files.exists(db)) {
-            try {
-                target.check();
-            } catch (SQLException e) {
-                throw new IllegalStateException("stop the server first: " + Database.explain(e));
-            } finally {
-                target.close();
-            }
-        }
+        if (Files.exists(db)) notInUse(target);
         Path check = day.toPath().resolve(KEY_CHECK_FILE);
         boolean keyChecked = Files.exists(check);
         if (keyChecked
@@ -86,14 +78,7 @@ public final class Restore {
                 .resolve("restore")
                 .resolve("before-restore-"
                         + LocalDateTime.now().withNano(0).toString().replace(':', '-'));
-        if (Files.exists(db)) {
-            Files.createDirectories(aside);
-            Files.move(db, aside.resolve(name));
-        }
-        if (Files.exists(users)) {
-            Files.createDirectories(aside);
-            Files.move(users, aside.resolve("accounts.txt"));
-        }
+        moveAside(db, users, aside, name);
         Path backupUsers = day.toPath().resolve("accounts.txt");
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         try {
@@ -122,6 +107,29 @@ public final class Restore {
                         : "no users file in this backup (made by an older version)")
                 + (keyChecked ? "" : ", data key not checked (older backup)")
                 + (Files.exists(aside) ? ". The data from before the restore is in " + aside : ".");
+    }
+
+    // refuses to restore while a server has the venue's database open
+    private static void notInUse(Database target) {
+        try {
+            target.check();
+        } catch (SQLException e) {
+            throw new IllegalStateException("stop the server first: " + Database.explain(e));
+        } finally {
+            target.close();
+        }
+    }
+
+    // keeps the current database and users file in the aside folder, so a failed restore can put them back
+    private static void moveAside(Path db, Path users, Path aside, String name) throws IOException {
+        if (Files.exists(db)) {
+            Files.createDirectories(aside);
+            Files.move(db, aside.resolve(name));
+        }
+        if (Files.exists(users)) {
+            Files.createDirectories(aside);
+            Files.move(users, aside.resolve("accounts.txt"));
+        }
     }
 
     private static void putBack(Path db, Path users, Path aside, String name) {

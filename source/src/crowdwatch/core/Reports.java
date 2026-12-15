@@ -214,29 +214,11 @@ public final class Reports {
         StringBuilder sb = new StringBuilder("{");
         pairs(sb, "venue", q(r.venue), "from", q(r.from), "to", q(r.to), "frames", r.frames)
                 .append(",\"areas\":[");
-        int k = 0;
-        for (Object[] a : r.areas)
-            pairs(
-                            sb.append(k++ > 0 ? ",{" : "{"),
-                            "id",
-                            q(a[0]),
-                            "name",
-                            q(a[1]),
-                            "peak",
-                            a[2],
-                            "peakPct",
-                            a[3],
-                            "peakAt",
-                            q(a[4].toString().replace('T', ' ')),
-                            "busiestHour",
-                            q(a[5]),
-                            "busiestPct",
-                            a[6])
-                    .append('}');
+        jsonAreas(sb, r);
         sb.append("],\"hourly\":[");
         for (int h = 0; h < 24; h++) sb.append(h > 0 ? "," : "").append((long) r.hourly[h]);
         sb.append("],\"days\":[");
-        k = 0;
+        int k = 0;
         for (Object[] d : r.days)
             pairs(sb.append(k++ > 0 ? ",{" : "{"), "day", q(d[0]), "incidents", d[1])
                     .append('}');
@@ -272,6 +254,29 @@ public final class Reports {
                         r.sos)
                 .append('}')
                 .toString();
+    }
+
+    // the areas' peaks and busiest hours, as JSON objects separated by commas
+    private static void jsonAreas(StringBuilder sb, Report r) {
+        int k = 0;
+        for (Object[] a : r.areas)
+            pairs(
+                            sb.append(k++ > 0 ? ",{" : "{"),
+                            "id",
+                            q(a[0]),
+                            "name",
+                            q(a[1]),
+                            "peak",
+                            a[2],
+                            "peakPct",
+                            a[3],
+                            "peakAt",
+                            q(a[4].toString().replace('T', ' ')),
+                            "busiestHour",
+                            q(a[5]),
+                            "busiestPct",
+                            a[6])
+                    .append('}');
     }
 
     // writes "key":value pairs separated by commas; the values are already JSON (quoted with q where text)

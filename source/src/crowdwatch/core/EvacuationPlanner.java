@@ -106,15 +106,7 @@ final class EvacuationPlanner {
      */
     private LinkedList<String[]> planArea(
             Area a, boolean capacityAware, AVLTree<String, Integer> exitLoad, AVLTree<String, Integer> linkLoad) {
-        boolean inside = a.evacuating;
-        Graph.Paths p = map.shortestPaths(a.id, (u, v, w) -> {
-            Area next = areas.search(map.name(v));
-            if (next.restricted) return Graph.INF;
-            if (next.evacuating && !inside) return Graph.INF;
-            int[] li = linkInfo.search(CrowdMonitor.linkKey(map.name(u), map.name(v)));
-            if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
-            return w * m.congestionFactor(next.level);
-        });
+        Graph.Paths p = waysOut(a);
         int parts = capacityAware
                 ? Math.max(
                         1,
@@ -127,25 +119,7 @@ final class EvacuationPlanner {
         for (int part = 0; part < parts; part++) {
             int group = part == parts - 1 ? left : a.occupancy / parts;
             left -= group;
-            String[] best = null;
-            LinkedList<String> bestPath = null;
-            for (int pass = 0; pass < 2 && best == null; pass++) {
-                double bestScore = Double.MAX_VALUE;
-                for (String e : exits) {
-                    Area ex = m.findArea(e);
-                    if (ex == null || (pass == 0 && ex.evacuating)) continue;
-                    int cost = p.distanceTo(ex.id);
-                    if (cost >= Graph.INF) continue;
-                    LinkedList<String> path = p.pathTo(ex.id);
-                    double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
-                    if (score < bestScore) {
-                        bestScore = score;
-                        bestPath = path;
-                        best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.walkMinutes(path)), "0", ""
-                        };
-                    }
-                }
-            }
+            String[] best = bestExit(a, p, group, capacityAware, exitLoad, linkLoad);
             if (best == null) {
                 mine.addLast(
                         new String[] {a.id, "-", "no route to an exit: send staff", "-", String.valueOf(group), "-"});
@@ -153,7 +127,7 @@ final class EvacuationPlanner {
             }
             add(exitLoad, best[1], group);
             String prev = null;
-            for (String id : bestPath) {
+            for (String id : p.pathTo(best[1])) {
                 if (prev != null) add(linkLoad, CrowdMonitor.linkKey(prev, id), group);
                 prev = id;
             }
@@ -171,6 +145,52 @@ final class EvacuationPlanner {
         LinkedList<String[]> list = new LinkedList<>();
         for (String[] r : sorted) list.addLast(r);
         return list;
+    }
+
+    /**
+     * @return the shortest ways from an area that never enter restricted areas or lifts, nor the zone from outside
+     *     it, with crowded areas counted as slower
+     */
+    private Graph.Paths waysOut(Area a) {
+        boolean inside = a.evacuating;
+        return map.shortestPaths(a.id, (u, v, w) -> {
+            Area next = areas.search(map.name(v));
+            if (next.restricted) return Graph.INF;
+            if (next.evacuating && !inside) return Graph.INF;
+            int[] li = linkInfo.search(CrowdMonitor.linkKey(map.name(u), map.name(v)));
+            if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
+            return w * m.congestionFactor(next.level);
+        });
+    }
+
+    /**
+     * @return the row {area, exit, path, walk minutes, "0", ""} of the exit where a group of the area's people gets
+     *     out soonest (outside the zone if possible, else any exit), or null if no exit can be reached
+     */
+    private String[] bestExit(
+            Area a,
+            Graph.Paths p,
+            int group,
+            boolean capacityAware,
+            AVLTree<String, Integer> exitLoad,
+            AVLTree<String, Integer> linkLoad) {
+        String[] best = null;
+        for (int pass = 0; pass < 2 && best == null; pass++) {
+            double bestScore = Double.MAX_VALUE;
+            for (String e : exits) {
+                Area ex = m.findArea(e);
+                if (ex == null || (pass == 0 && ex.evacuating)) continue;
+                int cost = p.distanceTo(ex.id);
+                if (cost >= Graph.INF) continue;
+                LinkedList<String> path = p.pathTo(ex.id);
+                double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.walkMinutes(path)), "0", ""};
+                }
+            }
+        }
+        return best;
     }
 
     /**

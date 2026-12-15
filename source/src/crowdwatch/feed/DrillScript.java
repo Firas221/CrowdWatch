@@ -87,6 +87,24 @@ public final class DrillScript implements CrowdFeed {
         }
     }
 
+    // a lost person reported in the venue's lost-person category
+    private static String lost(CrowdMonitor m, String args) {
+        String cat = null;
+        try (var lockHeld = m.write()) {
+            for (crowdwatch.model.Category c : m.categoryTree().inOrder())
+                if ("lost-person".equalsIgnoreCase(c.skill)) {
+                    cat = c.code;
+                    break;
+                }
+        }
+        String[] b = args.split("\\s+", 2);
+        return cat == null
+                ? "no lost-person category"
+                : m.reportIncident(
+                                cat, b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "lost person"), null, null)
+                        .message;
+    }
+
     /** Plays one event (also used by the tests). @return what happened */
     public String run(CrowdMonitor m, String step) {
         String[] p = step.split("\\s+", 2);
@@ -107,26 +125,7 @@ public final class DrillScript implements CrowdFeed {
                         null);
                 result = r.message;
             }
-            case "lost" -> {
-                String cat = null;
-                try (var lockHeld = m.write()) {
-                    for (crowdwatch.model.Category c : m.categoryTree().inOrder())
-                        if ("lost-person".equalsIgnoreCase(c.skill)) {
-                            cat = c.code;
-                            break;
-                        }
-                }
-                String[] b = args.split("\\s+", 2);
-                result = cat == null
-                        ? "no lost-person category"
-                        : m.reportIncident(
-                                        cat,
-                                        b[0].toUpperCase(),
-                                        "[DRILL] " + (b.length > 1 ? b[1] : "lost person"),
-                                        null,
-                                        null)
-                                .message;
-            }
+            case "lost" -> result = lost(m, args);
             case "alarm" -> {
                 String[] b = args.split("\\s+", 2);
                 result = m.alarm(b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "alarm")).message;
