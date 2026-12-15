@@ -103,6 +103,8 @@ public final class CrowdMonitor {
     private final ArchiveQueue archive = new ArchiveQueue();
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
+    // what units report from the field and what the control room sends them
+    private final UnitReports unitReports = new UnitReports(this);
     // people counts, crowd levels, trend warnings and the automatic dispatch they start
     private final Occupancy occupancy = new Occupancy(this, levels, gates, routing);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
@@ -625,19 +627,7 @@ public final class CrowdMonitor {
      */
     public Result messageUnit(String unitId, String text, String by, int incident) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            if (text == null || text.isBlank()) return Result.fail("Message text is required.");
-            if (tooLong("Message", text, 300) != null) return tooLong("Message", text, 300);
-            String who = by == null || by.isBlank() ? "control" : by.trim();
-            records.addMessage(now(), u.id, false, who, incident, text.trim(), null);
-            notifyUnit(
-                    u,
-                    MessageKind.MESSAGE,
-                    incident > 0 ? findIncident(incident) : null,
-                    "FROM CONTROL (" + who + "): " + text.trim());
-            changed();
-            return Result.ok("Message sent to " + u.id + ".");
+            return unitReports.message(unitId, text, by, incident);
         }
     }
 
@@ -648,70 +638,28 @@ public final class CrowdMonitor {
      */
     public Result messageFromUnit(String unitId, String text, int incident, String photo) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            if ((text == null || text.isBlank()) && photo == null)
-                return Result.fail("Write a message or add a photo.");
-            if (text != null && tooLong("Message", text, 500) != null) return tooLong("Message", text, 500);
-            devicePoll(u.id);
-            Records.Message msg =
-                    records.addMessage(now(), u.id, true, u.id, incident, text == null ? "" : text.trim(), photo);
-            alert(
-                    AlertKind.MESSAGE,
-                    u.id,
-                    u.id + (incident > 0 ? " about I" + incident : "") + ": " + (msg.text.isEmpty() ? "" : msg.text)
-                            + (photo != null ? " [photo]" : ""));
-            changed();
-            return Result.ok("Message sent to the control room.");
+            return unitReports.messageFrom(unitId, text, incident, photo);
         }
     }
 
     /** A unit says where it is now (scout phone): it is moved there unless the area is staff-only. */
     public Result reportPosition(String unitId, String areaId) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            Area a = findArea(areaId);
-            if (a == null) return Result.fail("Unknown area: " + areaId);
-            if (a == u.area) return Result.ok(u.id + " is at " + a.id + ".");
-            if (a.restricted) return Result.fail(a.name + " is staff-only: ask the control room to approve the move.");
-            String from = u.area.id;
-            u.area = a;
-            u.history.addLast(new HistoryEntry(now(), "Reported its position: " + from + " -> " + a.id));
-            devicePoll(u.id);
-            changed();
-            return Result.ok(u.id + " is now at " + a.id + ".");
+            return unitReports.position(unitId, areaId);
         }
     }
 
     /** A unit starts or ends its duty from its phone. Going off duty with an open task is refused. */
     public Result duty(String unitId, boolean on) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            if (!on && activeIncident(u.id) != null)
-                return Result.fail(u.id + " still has " + activeIncident(u.id) + ": finish or hand it over first.");
-            devicePoll(u.id);
-            Result r = setUnitStatus(u.id, on ? UnitStatus.AVAILABLE : UnitStatus.OFF_DUTY);
-            if (r.ok) u.history.addLast(new HistoryEntry(now(), on ? "Started duty (phone)" : "Ended duty (phone)"));
-            return r;
+            return unitReports.duty(unitId, on);
         }
     }
 
     /** The battery level a unit's phone reported; one alert when it drops to 15 % or below. */
     public void battery(String unitId, int percent) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null || percent < 0 || percent > 100) return;
-            u.battery = percent;
-            if (percent <= 15 && !u.batteryWarned) {
-                u.batteryWarned = true;
-                alert(
-                        AlertKind.BATTERY,
-                        u.id,
-                        u.id + " phone battery at " + percent
-                                + "%: it may stop receiving tasks - send a charger or use the radio");
-            } else if (percent >= 30) u.batteryWarned = false;
+            unitReports.battery(unitId, percent);
         }
     }
 
@@ -739,18 +687,7 @@ public final class CrowdMonitor {
 
     public Result setUnitStatus(String unitId, UnitStatus status) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            if (u.status == status) return Result.fail("Unit " + u.id + " is already " + status + ".");
-            if (activeIncident(u.id) != null)
-                return Result.fail(
-                        "Unit " + u.id + " is handling " + activeIncident(u.id) + "; resolve or reassign it first.");
-            if (status == UnitStatus.BUSY) return Result.fail("A unit becomes BUSY only through an assignment.");
-            u.status = status;
-            u.history.addLast(new HistoryEntry(now(), "Status " + status));
-            String extra = status == UnitStatus.AVAILABLE ? dispatchWaiting() : "";
-            changed();
-            return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
+            return unitReports.status(unitId, status);
         }
     }
 

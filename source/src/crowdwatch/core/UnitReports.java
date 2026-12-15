@@ -1,0 +1,115 @@
+package crowdwatch.core;
+
+import crowdwatch.model.Area;
+import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.model.Enums.MessageKind;
+import crowdwatch.model.Enums.UnitStatus;
+import crowdwatch.model.HistoryEntry;
+import crowdwatch.model.Unit;
+
+/**
+ * A unit's side of things: messages from the control room and from the unit, its reported position, duty from
+ * its phone, its battery, and its status set by hand. The monitor holds its lock around every call.
+ */
+final class UnitReports {
+    private final CrowdMonitor m;
+
+    UnitReports(CrowdMonitor m) {
+        this.m = m;
+    }
+
+    /** See {@link CrowdMonitor#messageUnit}. */
+    Result message(String unitId, String text, String by, int incident) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        if (text == null || text.isBlank()) return Result.fail("Message text is required.");
+        if (CrowdMonitor.tooLong("Message", text, 300) != null) return CrowdMonitor.tooLong("Message", text, 300);
+        String who = by == null || by.isBlank() ? "control" : by.trim();
+        m.records.addMessage(m.now(), u.id, false, who, incident, text.trim(), null);
+        m.notifyUnit(
+                u,
+                MessageKind.MESSAGE,
+                incident > 0 ? m.findIncident(incident) : null,
+                "FROM CONTROL (" + who + "): " + text.trim());
+        m.changed();
+        return Result.ok("Message sent to " + u.id + ".");
+    }
+
+    /** See {@link CrowdMonitor#messageFromUnit}. */
+    Result messageFrom(String unitId, String text, int incident, String photo) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        if ((text == null || text.isBlank()) && photo == null) return Result.fail("Write a message or add a photo.");
+        if (text != null && CrowdMonitor.tooLong("Message", text, 500) != null)
+            return CrowdMonitor.tooLong("Message", text, 500);
+        m.devicePoll(u.id);
+        Records.Message msg =
+                m.records.addMessage(m.now(), u.id, true, u.id, incident, text == null ? "" : text.trim(), photo);
+        m.alert(
+                AlertKind.MESSAGE,
+                u.id,
+                u.id + (incident > 0 ? " about I" + incident : "") + ": " + (msg.text.isEmpty() ? "" : msg.text)
+                        + (photo != null ? " [photo]" : ""));
+        m.changed();
+        return Result.ok("Message sent to the control room.");
+    }
+
+    /** See {@link CrowdMonitor#reportPosition}. */
+    Result position(String unitId, String areaId) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        Area a = m.findArea(areaId);
+        if (a == null) return Result.fail("Unknown area: " + areaId);
+        if (a == u.area) return Result.ok(u.id + " is at " + a.id + ".");
+        if (a.restricted) return Result.fail(a.name + " is staff-only: ask the control room to approve the move.");
+        String from = u.area.id;
+        u.area = a;
+        u.history.addLast(new HistoryEntry(m.now(), "Reported its position: " + from + " -> " + a.id));
+        m.devicePoll(u.id);
+        m.changed();
+        return Result.ok(u.id + " is now at " + a.id + ".");
+    }
+
+    /** See {@link CrowdMonitor#duty}. */
+    Result duty(String unitId, boolean on) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        if (!on && m.activeIncident(u.id) != null)
+            return Result.fail(u.id + " still has " + m.activeIncident(u.id) + ": finish or hand it over first.");
+        m.devicePoll(u.id);
+        Result r = status(u.id, on ? UnitStatus.AVAILABLE : UnitStatus.OFF_DUTY);
+        if (r.ok) u.history.addLast(new HistoryEntry(m.now(), on ? "Started duty (phone)" : "Ended duty (phone)"));
+        return r;
+    }
+
+    /** See {@link CrowdMonitor#battery}. */
+    void battery(String unitId, int percent) {
+        Unit u = m.findUnit(unitId);
+        if (u == null || percent < 0 || percent > 100) return;
+        u.battery = percent;
+        if (percent <= 15 && !u.batteryWarned) {
+            u.batteryWarned = true;
+            m.alert(
+                    AlertKind.BATTERY,
+                    u.id,
+                    u.id + " phone battery at " + percent
+                            + "%: it may stop receiving tasks - send a charger or use the radio");
+        } else if (percent >= 30) u.batteryWarned = false;
+    }
+
+    /** See {@link CrowdMonitor#setUnitStatus}. */
+    Result status(String unitId, UnitStatus status) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        if (u.status == status) return Result.fail("Unit " + u.id + " is already " + status + ".");
+        if (m.activeIncident(u.id) != null)
+            return Result.fail(
+                    "Unit " + u.id + " is handling " + m.activeIncident(u.id) + "; resolve or reassign it first.");
+        if (status == UnitStatus.BUSY) return Result.fail("A unit becomes BUSY only through an assignment.");
+        u.status = status;
+        u.history.addLast(new HistoryEntry(m.now(), "Status " + status));
+        String extra = status == UnitStatus.AVAILABLE ? m.dispatchWaiting() : "";
+        m.changed();
+        return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
+    }
+}
