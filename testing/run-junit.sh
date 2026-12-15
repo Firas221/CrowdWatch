@@ -9,7 +9,11 @@ rm -rf build/main build/test; mkdir -p $OUT $TOUT build/junit-reports
 CP="$ROOT/source/lib/*:$ROOT/program/lib/javafx/linux/*"
 find $ROOT/source/src -name '*.java' > build/main-sources.txt
 javac -nowarn --release 21 -encoding UTF-8 -cp "$CP" -d $OUT @build/main-sources.txt 2>&1 | grep -v '^Note:' || true
+# the same resources as build.sh: venue files, web console, JavaFX style sheet
+mkdir -p $OUT/crowdwatch/net/web $OUT/crowdwatch/fx
 cp -R $ROOT/source/src/crowdwatch/venues $OUT/crowdwatch/
+cp $ROOT/source/src/crowdwatch/net/web/* $OUT/crowdwatch/net/web/
+cp $ROOT/source/src/crowdwatch/fx/*.css $OUT/crowdwatch/fx/
 find junit -name '*.java' > build/test-sources.txt
 javac -nowarn --release 21 -encoding UTF-8 -cp "$OUT:lib/*:$CP" -d $TOUT @build/test-sources.txt
 java -jar lib/junit-platform-console-standalone-1.11.3.jar execute \

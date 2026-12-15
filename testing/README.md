@@ -9,6 +9,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 | End-to-end testing (Selenium) | Drives the real web console in Chrome: sign in, every view, report an incident, live counts, Arabic, sign out | `python3 selenium/test_web_console.py` |
 | Differential fuzzing | Random inputs to CrowdWatch's structures and to the Java library's, answers compared; mutated venue files checked against the parser's contract | `java -cp "build/main:build/fuzz:../source/lib/*" DiffFuzz [seed] [rounds]` |
 | Mutation testing | PIT changes the compiled code automatically; `line_mutants.py` deletes chosen lines by hand. A good test suite fails for each change | `./run-pit.sh` and `python3 mutation/line_mutants.py` |
+| Coverage | JaCoCo measures which lines and branches the main suite and the JUnit tests reach (the test code itself is left out); `build/coverage/index.html` shows each class line by line | `./run-coverage.sh` |
 | Debugging | Reproducers and a scripted `jdb` session that traced the threshold bug to its cause | `debug/` (see the report) |
 | Seeded faults and wrong tests | 12 realistic bugs planted to measure the suites (Mills' estimate); 8 deliberately wrong tests that must fail | `python3 mutation/seeded_faults.py` and `./run-wrong-tests.sh` |
 | Refactoring | `VenueProfile.parse` restructured in 4 steps (Extract Method, remove duplication); every step checked against the build saved before refactoring on 20,004 venue files, error messages included | `refactor/check.sh` (save `build/main` to `build/pre-refactor` first) |
