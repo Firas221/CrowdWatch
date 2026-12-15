@@ -12,7 +12,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 | Debugging | Reproducers and a scripted `jdb` session that traced the threshold bug to its cause | `debug/` (see the report) |
 | Seeded faults and wrong tests | 12 realistic bugs planted to measure the suites (Mills' estimate); 8 deliberately wrong tests that must fail | `python3 mutation/seeded_faults.py` and `./run-wrong-tests.sh` |
 | Refactoring | `VenueProfile.parse` restructured in 4 steps (Extract Method, remove duplication); every step checked against the build saved before refactoring on 20,004 venue files, error messages included | `refactor/check.sh` (save `build/main` to `build/pre-refactor` first) |
-| Refactoring the HTTP API | `ApiServer.handle` split into named steps; the old and new jars answer the same requests side by side (status, headers, body) | `python3 refactor/api_check.py [seed] [requests]` (save the old jar to `build/api-old/CrowdWatch.jar` first) |
+| Refactoring the HTTP API | `ApiServer` split into `ApiServer`, `ApiViews` and `AccountsApi`; the old jar (twice, as a control) and the new jar answer the same requests side by side (status, headers, body) | `python3 refactor/api_check.py [seed] [requests]` (save the old jar to `build/api-old/CrowdWatch.jar` first) |
 
 Tools in `lib/`: JUnit Platform Console Standalone 1.11.3, PIT 1.17.1 with its JUnit 5 plugin 1.2.1,
 Apache Commons Text 1.12.0 and Lang 3.17.0 (needed by PIT's reports). Selenium is the Python package

@@ -1,78 +1,77 @@
 # CrowdWatch code quality
 
-Rated on 15 December 2026, on `main` after PR #17. The figures come from the code itself (19,000 lines of
-Java in `source/src`), not from impressions.
+First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
+`claude/ecstatic-planck-6r4y3j`. The figures come from the code itself (about 26,500 lines of Java in
+`source/src` after formatting), not from impressions. Method lengths are measured from the compiled
+line tables, on both versions formatted the same way, so they compare fairly.
 
-## Rating: 6.5 out of 10. Good code, too dense in places
+## Rating: 7.5 out of 10 (was 6.5)
 
-| Area | Score | Why |
+| Area | Before | Now | What changed |
+|---|---|---|---|
+| Correctness and tests | 8 | **9** | All 5 defects the testing found are fixed with regression tests. The suite has 190 cases, Selenium passes 10 of 10 with no browser-console errors, and there is a new behaviour checker for the HTTP API. |
+| Naming and comments | 8 | **8** | Unchanged: clear names in the operator's language, and comments that explain *why*. Every new method has one. |
+| Structure | 5 | **6.5** | `TestRunner.main` (4,466 lines) is now 48 named parts and scenarios; the longest is 459 lines. `ApiServer` is split into three classes: `ApiServer`, `ApiViews` and `AccountsApi`. Still weak: `CrowdMonitor` (2,967 lines) and `FxApp` (2,836 lines) are each still one class. |
+| Density | 5 | **8.5** | The whole code base is formatted to one standard (palantir-java-format, 120 columns). Lines over 120 characters: 10% → 1% (what remains are long text strings, deliberately not split). Lines with 3 or more statements: 229 → 82. |
+| Duplication | 6 | **7** | One helper each now replaces the copies in the venue parser (23 → 1), `Database.load` (11 query-and-loop blocks → 1 `eachRow`), the standby peer address, and the accounts change replies. JSON is still built by hand in many places. |
+
+## Long methods (production code)
+
+| | On main | Now |
 |---|---|---|
-| Correctness and tests | 8 | The 189-case suite, 59 JUnit tests, differential fuzzing and mutation testing all pass. The real defects found were small (see `CrowdWatch-Testing-Report.html`). |
-| Naming and comments | 8 | Clear names in the operator's language (area, unit, incident, handover). About 18% of lines are comments, and most explain *why*. |
-| Structure | 5 | The packages are sensible (`ds`, `core`, `net`, `db`, `fx`, `feed`), but there are four very large classes: `CrowdMonitor` (2,180 lines), `FxApp` (2,036), `ApiServer` (1,384 before this change) and `TestRunner` (3,019, almost all of it one `main` method). |
-| Density | 5 | **Yes, it is tightly packed.** 10% of lines are longer than 120 characters, and about 230 lines on main hold 3 or more statements, such as `if (...) { send(...); return; }` on one line. Packing is worst in `net` and `fx`. The core logic and the data structures read well. |
-| Duplication | 6 | JSON is built by hand with `StringBuilder` in many places, and the same check-then-send-error pattern repeats. Fixed in the venue parser (23 copies down to 1) and in the request handler. |
+| Methods over 100 lines | 14 | **9** |
+| Methods over 80 lines | 20 | **15** |
+| Methods over 50 lines | 48 | **45** |
+| Longest test method | 4,467 (`TestRunner.main`) | **459** |
 
-## Longest methods
+Split on this branch:
 
-| Method | Lines on main | Now |
+| Method | Lines before | Now |
 |---|---|---|
-| `TestRunner.main` | 2,905 | 2,905 (test code: the next candidate to split into groups) |
-| `ApiServer.handle` | **171** | **14** (this change) |
-| `VenueProfile.parse` | 170 | 131 (earlier refactor) |
-| `App.headless` | 110 | 110 |
-| `FxApp.venueMap` | 108 | 108 |
-| `Database.load` | 105 | 105 |
-| `CrowdMonitor.buildEvacuationPlan` | 87 | 87 |
+| `ApiServer.handle` | 450 | a 14-line pipeline of named steps |
+| `ApiServer.accountsEndpoint` | 156 | `AccountsApi`: one method per endpoint |
+| `Database.load` | 150 | 20 lines, plus one method per table |
+| `App.headless` | 177 | 112, plus six named steps |
+| `ApiServer.standbyEndpoint` | 111 | 20 lines, plus one method per standby request |
+| `CrowdMonitor.buildEvacuationPlan` | 108 | 20 lines, plus three steps |
+| `VenueProfile.parse` | 170 | 148 (earlier refactor) |
 
-Methods over 100 lines: 7 → 6. Over 60 lines: 17 → 16.
+Still over 100 lines: `VenueProfile.parse` (148), `FxApp.venueMap` (145), `AutoRules.handoverReport`
+(128), `FxApp.emergency` (121), `FxApp.refreshEmergency` (116), `App.headless` (112),
+`FxApp.refreshDrawer` (111), `Reports.build` (106) and `AutoRules.followThrough` (102).
 
-## What was cleaned up: `ApiServer.handle`
+## How each change was checked
 
-Every HTTP request passes through this method. It was 171 dense lines: reading, sign-in, permissions,
-pages, the extras, the map, the cache, a 40-case switch and the reply, all in one place. It is now a
-14-line pipeline of named steps, each of which either answers or passes the request on:
+| Change | Safety net | Result |
+|---|---|---|
+| Formatting every file | Every class compiled before and after, and the bytecode compared (`javap -c -p -constants`) | All 127 classes byte-for-byte identical |
+| `TestRunner` split | The full output of the suite compared line by line | The same, apart from timings, throughput figures and hash codes |
+| `ApiServer`, `ApiViews`, `AccountsApi`, standby | `testing/refactor/api_check.py`: the old jar twice, as a control, and the new jar, answering the same requests | 9,051 requests over 3 seeds, **0 differences** |
+| `App.headless` | Server, drill and drill-with-script started from both jars, with the console output compared | The same |
+| `Database.load`, evacuation plan | The 189-case suite: save and load round trips, evacuation planning with capacities and split crowds | All pass |
+| Everything | 190-case suite, JUnit, Selenium, GitHub CI on Ubuntu and Windows | All pass |
 
-```java
-Call c = readRequest(ex);                                  // parameters, form body, key; 400 / 413
-if (c == null || refusedBeforeSignIn(c)) return;           // rate limit, standby, paused server
-c.who = c.control ? SYSTEM : identify(c.acc, ex, c.given);
-extras.requests.incrementAndGet();
-if (refusedAccess(c) || servedOutsideMonitor(c)) return;   // 401 / 403; pages, extras, map, cache
-answerFromMonitor(c);                                      // under the lock: callMonitor, then reply
-```
+The API checker was tested on itself: changing one character of one error message gave 126
+differences. Two things kept it honest:
 
-The single switch of over 40 cases that set three variables per case is now two switches with one job each:
-`change()` returns the monitor's `Result` for the 22 changes, and `callMonitor()` returns the answer for
-the reads. The content types are named constants. The order of every check is unchanged.
+- **Automation is switched off at the start.** Background rules move units at moments that differ
+  between servers.
+- **A second old copy runs as a control.** Where the two old copies disagree, the request says
+  nothing about the code and is not counted: 3 of 9,051 requests.
 
-## How behaviour was checked
+Endpoints whose body follows the clock (reports, alerts, handover, metrics, replay) are compared on
+status and headers only.
 
-`testing/refactor/api_check.py` starts the jar from before the change and the new jar side by side,
-sends both the same requests in step, and compares the status, the headers that matter (type,
-redirect, download name, cache, framing, content security policy) and the body:
+`.git-blame-ignore-revs` lists the formatting commit. Run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` and `git blame` shows who really wrote each
+line.
 
-- A fixed opening covers the main operator flow: sign in, a sensor count, an incident, on scene,
-  resolved, a dashboard redirect, evacuation. It also covers the refusals: a key in the address, no
-  key, a wrong key, a key in the form body, and a body over the size limit.
-- It then sends 3,000 random requests per seed, spread over every endpoint, with random parameters
-  and callers.
-- Result: **18,096 requests over 6 seeds, 0 differences.** Every status class came up: 200, 303,
-  400, 401, 404, 413, 422 and 429.
-- **The checker itself was tested.** Changing one character in one error message produced 126
-  differences, so it would have caught a real change. A changed rate-limit message was *not* caught,
-  because the check never triggers the rate limiter. That path has the same code as before but is
-  not covered by this check.
-- A few endpoints (`/api/report`, `/api/alerts`, `/api/handover`, `/metrics`, `/api/replay`) change
-  with the background clock: running the old jar against itself differs there and nowhere else. For
-  these, only the status and headers are compared.
-- The 189-case suite passed. JUnit passed 59 of 59. Selenium passed 9 tests plus the 1 known defect.
+## What would raise it further
 
-## Next, in order of value
-
-1. Split `TestRunner.main` into one method per group, so a failure names its group.
-2. `App.headless` and `Database.load`: the same kind of step-by-step split, checked with the
-   restore and handover tests.
-3. A small JSON writer, to replace hand-built `StringBuilder` JSON in `net`.
-4. Unpack the one-line `if (...) { ...; return; }` blocks in `net` and `fx` when those files are next
-   touched, not in one big reformat. A big reformat would hide real changes in the history.
+1. **Split `CrowdMonitor`** (2,967 lines): evacuation, lost persons and shifts are natural classes of
+   their own. The 190-case suite is a good safety net here.
+2. **Split `FxApp`** (2,836 lines) into one class per screen. First add a JavaFX smoke test that opens
+   every screen, because the desktop windows have no automated tests today.
+3. **A small JSON writer** to replace the hand-built `StringBuilder` JSON in `net`.
+4. **The remaining long methods** listed above, starting with `AutoRules.handoverReport` and
+   `Reports.build`.
