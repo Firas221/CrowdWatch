@@ -15,8 +15,9 @@ T="$(pwd)"
 (cd $ROOT/program && java -javaagent:"$T/lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=$T/build/jacoco.exec,append=true" \
   -cp "$T/build/main:lib/*" crowdwatch.test.TestRunner > "$T/build/suite-output.txt" 2>&1) \
   || { echo "The main suite failed: see testing/build/suite-output.txt"; exit 1; }
-java $AGENT -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
-  -cp "build/main:build/test:$CP" --scan-classpath build/test --disable-banner > /dev/null
+rm -rf build/junit-data
+java $AGENT -Dcrowdwatch.data=build/junit-data -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
+  -cp "build/main:build/test:$(ls $ROOT/source/lib/*.jar $ROOT/program/lib/javafx/linux/*.jar | tr '\n' ':')" --scan-classpath build/test --disable-banner > /dev/null
 mkdir -p build/coverage-classes build/coverage
 cp -R build/main/crowdwatch build/coverage-classes/
 rm -rf build/coverage-classes/crowdwatch/test build/coverage-classes/crowdwatch/venues build/coverage-classes/crowdwatch/net/web

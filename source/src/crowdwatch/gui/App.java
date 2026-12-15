@@ -16,11 +16,22 @@ import crowdwatch.db.Database;
  */
 public class App {
     /**
+     * The data folder: databases, logs, accounts, reports, keys. {@code crowdwatch-data} in the working folder, or
+     * the folder given with {@code -Dcrowdwatch.data=...}.
+     */
+    public static final String DATA_DIR = System.getProperty("crowdwatch.data", "crowdwatch-data");
+
+    /** @return a path inside the data folder */
+    public static Path data(String... parts) {
+        return Path.of(DATA_DIR, parts);
+    }
+
+    /**
      * @param code venue code, used as the folder name (unsafe characters replaced)
      * @return the venue's database, or null if the Derby driver is missing
      */
     public static Database openDatabase(String code) {
-        return Database.driverAvailable() ? new Database("crowdwatch-data/" + Database.safeName(code)) : null;
+        return Database.driverAvailable() ? new Database(DATA_DIR + "/" + Database.safeName(code)) : null;
     }
 
     /**
@@ -41,7 +52,7 @@ public class App {
             return "Running in memory with sample data for " + p.name + ": nothing will be saved.";
         }
         // handover reports are written next to the databases, one folder per venue
-        m.setReportFolder(java.nio.file.Path.of("crowdwatch-data", "reports", Database.safeName(p.code)));
+        m.setReportFolder(data("reports", Database.safeName(p.code)));
         try {
             db.check();
             if (db.load(m)) return "Loaded " + m.venueName() + " from the database.";
@@ -143,7 +154,7 @@ public class App {
             return;
         }
         String code = pick(args[1]).code;
-        java.io.File data = new java.io.File("crowdwatch-data");
+        java.io.File data = new java.io.File(DATA_DIR);
         if (args.length < 3) {
             crowdwatch.ds.LinkedList<String> days = crowdwatch.db.Restore.dates(data, code);
             System.out.println(
@@ -182,7 +193,7 @@ public class App {
             System.exit(1);
         }
         int port = args.length > 1 ? Integer.parseInt(args[1]) : 8090;
-        crowdwatch.net.Witness w = new crowdwatch.net.Witness(key, Path.of("crowdwatch-data", "witness-leases.txt"));
+        crowdwatch.net.Witness w = new crowdwatch.net.Witness(key, data("witness-leases.txt"));
         System.out.println(
                 "CrowdWatch witness on port " + w.start(port) + ": set " + crowdwatch.net.Standby.WITNESS_VARIABLE
                         + "=http://<this-pc>:" + port + " on the main server and the standby.");
@@ -222,12 +233,12 @@ public class App {
         String key = crowdwatch.net.Standby.key();
         while (true) {
             java.io.PrintStream out = System.out, err = System.err;
-            LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + "-standby");
+            LogFiles.tee(data("logs"), Database.safeName(p.code) + "-standby");
             String witness = crowdwatch.net.Standby.witness();
             crowdwatch.net.Standby s = new crowdwatch.net.Standby(
                             args[3],
                             key,
-                            Path.of("crowdwatch-data"),
+                            data(),
                             p.code,
                             crowdwatch.net.Standby.COPY_SECONDS * 1000L,
                             crowdwatch.net.Standby.CHECK_SECONDS * 1000L,
@@ -307,13 +318,13 @@ public class App {
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         // console output also goes to daily log files (30 days kept)
         java.io.PrintStream out = System.out, err = System.err;
-        LogFiles.tee(Path.of("crowdwatch-data", "logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
+        LogFiles.tee(data("logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
         Database db = loadForServer(m, p, drill);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         crowdwatch.net.ApiServer api = newApi(m, args, accounts, db, drill);
         crowdwatch.net.Failover failover = null;
         if (db != null && crowdwatch.net.Standby.key() != null) {
-            Path data = Path.of("crowdwatch-data");
+            Path data = data();
             long term = crowdwatch.net.Standby.term(data, p.code);
             String witness = crowdwatch.net.Standby.witness();
             failover = newFailover(api, p, peer, data, term, witness);
@@ -429,7 +440,7 @@ public class App {
                 crowdwatch.net.ApiServer.RATE_LIMIT);
         api.setAccounts(accounts);
         api.setDatabase(db);
-        api.setDataFolder(Path.of("crowdwatch-data"));
+        api.setDataFolder(data());
         api.setDrill(drill);
         return api;
     }
@@ -569,7 +580,7 @@ public class App {
      * console's Sites view shows every site's situation.
      */
     private static void site(String[] args) throws java.io.IOException {
-        Path f = Path.of("crowdwatch-data", "sites.txt");
+        Path f = data("sites.txt");
         java.util.List<String> lines = java.nio.file.Files.exists(f)
                 ? new java.util.ArrayList<>(java.nio.file.Files.readAllLines(f))
                 : new java.util.ArrayList<>();
@@ -599,7 +610,7 @@ public class App {
     }
 
     /** Installation-wide accounts file (password hashes only). */
-    public static final Path ACCOUNTS_FILE = Path.of("crowdwatch-data", "accounts.txt");
+    public static final Path ACCOUNTS_FILE = data("accounts.txt");
 
     /**
      * Opens the accounts file and connects the audit log to the venue's database (table AUDIT)
@@ -638,7 +649,7 @@ public class App {
 
     /** @return the folder of a venue's daily audit files */
     public static Path auditFolder(String code) {
-        return Path.of("crowdwatch-data", "audit", Database.safeName(code));
+        return data("audit", Database.safeName(code));
     }
 
     /** Checks a venue's audit log in its database and its daily files. */
@@ -660,7 +671,7 @@ public class App {
             return;
         }
         VenueProfile p = pick(args[1]);
-        boolean has = new java.io.File("crowdwatch-data", Database.safeName(p.code)).isDirectory();
+        boolean has = new java.io.File(DATA_DIR, Database.safeName(p.code)).isDirectory();
         Database db = has ? openDatabase(p.code) : null;
         crowdwatch.net.AuditChain.Result r;
         try {
@@ -680,8 +691,8 @@ public class App {
      * only by the owner where the file system allows).
      */
     public static javax.net.ssl.SSLContext tls() throws java.io.IOException {
-        java.io.File ks = new java.io.File(System.getProperty("crowdwatch.keystore", "crowdwatch-data/tls/server.p12"));
-        Path pwFile = Path.of("crowdwatch-data", "tls", "keystore-password.txt");
+        java.io.File ks = new java.io.File(System.getProperty("crowdwatch.keystore", DATA_DIR + "/tls/server.p12"));
+        Path pwFile = data("tls", "keystore-password.txt");
         char[] pw = crowdwatch.net.Tls.passwordFromEnvironment();
         if (pw == null && java.nio.file.Files.exists(pwFile))
             pw = java.nio.file.Files.readString(pwFile).trim().toCharArray();

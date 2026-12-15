@@ -33,10 +33,26 @@ jobs:
       - name: Build and test (Linux)
         if: runner.os != 'Windows'
         run: ./build.sh
+      # JUnit (with the desktop console tests on a virtual display) and the coverage report
+      - name: JUnit and coverage (Linux)
+        if: runner.os != 'Windows'
+        env:
+          CROWDWATCH_FX_TESTS: required
+        run: |
+          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-junit.sh --disable-ansi-colors
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-coverage.sh
       - name: Build and test (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: build.bat
+      - name: Keep the coverage report
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v5
+        with:
+          name: coverage
+          path: testing/build/coverage
+          if-no-files-found: ignore
       - name: Keep the test output
         if: always()
         uses: actions/upload-artifact@v5

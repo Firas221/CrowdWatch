@@ -83,6 +83,8 @@ public final class FxApp extends Application {
             String device,
             boolean online) {}
 
+    // the venue given by whoever made this window without the launcher (the tests), or null
+    private final VenueProfile given;
     private CrowdMonitor m;
     private volatile Database db;
     // logins, device codes and the audit log (shared with the network server); null if the accounts file cannot be read
@@ -181,6 +183,16 @@ public final class FxApp extends Application {
 
     // ================================================================ start-up
 
+    /** The console as the launcher makes it: the venue comes from the command line or the chooser. */
+    public FxApp() {
+        this(null);
+    }
+
+    /** A console for the given venue, without the chooser (the desktop tests start it this way). */
+    FxApp(VenueProfile venue) {
+        given = venue;
+    }
+
     /**
      * Chooses the venue (argument or dialog), loads it from its database (or asks whether to run
      * in memory if the database cannot be used), then opens the main window.
@@ -191,9 +203,11 @@ public final class FxApp extends Application {
         VenueProfile p;
         try {
             Parameters ps = getParameters();
-            p = ps == null || ps.getRaw().isEmpty()
-                    ? chooseVenue()
-                    : App.pick(ps.getRaw().get(0));
+            p = given != null
+                    ? given
+                    : ps == null || ps.getRaw().isEmpty()
+                            ? chooseVenue()
+                            : App.pick(ps.getRaw().get(0));
         } catch (Exception e) {
             error("Venue not loaded", String.valueOf(e.getMessage()));
             Platform.exit();
@@ -813,7 +827,7 @@ public final class FxApp extends Application {
             api = new crowdwatch.net.ApiServer(m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
             api.setAccounts(accounts);
             api.setDatabase(db);
-            api.setDataFolder(java.nio.file.Path.of("crowdwatch-data"));
+            api.setDataFolder(App.data());
             int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
             String sc = https.isSelected() ? "https" : "http";
             serverState.setText(
@@ -985,7 +999,7 @@ public final class FxApp extends Application {
                 + "Database: "
                 + (db == null
                         ? "NONE - running in memory, nothing is saved"
-                        : "crowdwatch-data/" + Database.safeName(v.code) + ", autosave every 60 s");
+                        : App.DATA_DIR + "/" + Database.safeName(v.code) + ", autosave every 60 s");
     }
 
     /** Redraws everything visible from the monitor's current data, under its lock. */
