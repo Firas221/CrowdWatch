@@ -324,6 +324,8 @@ class LauncherTest {
     }
 
     private static int freePort() throws IOException {
+        // only asks the system for a free port number; the socket is closed at once and never accepts anything
+        // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
         try (ServerSocket s = new ServerSocket(0)) {
             return s.getLocalPort();
         }
