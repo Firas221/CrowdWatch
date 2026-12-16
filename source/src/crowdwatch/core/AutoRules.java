@@ -410,25 +410,24 @@ public final class AutoRules {
                     m.applyLevel(
                             a, levelNow(a), a.source == null ? Source.OFFICIAL : a.source, a.id + " event thresholds");
                 }
-                if (auto()) {
-                    for (Area a : zone) {
-                        if (a.restricted || staffing.hasUnit(a)) continue;
-                        Unit u = staffing.freeUnitFor(a);
-                        if (u == null) break;
-                        staffing.stage(
-                                u,
-                                a,
-                                "MOVE TO " + a.id + " for " + ev[3] + " at " + ev[0]
-                                        + ": be in position before the peak.");
-                        placed++;
-                    }
+                // (only reached with automation on: see tick)
+                for (Area a : zone) {
+                    if (a.restricted || staffing.hasUnit(a)) continue;
+                    // a unit already standing in the zone covers its own area: it is not moved
+                    Unit u = staffing.freeUnitFor(a, zone);
+                    if (u == null) break;
+                    staffing.stage(
+                            u,
+                            a,
+                            "MOVE TO " + a.id + " for " + ev[3] + " at " + ev[0] + ": be in position before the peak.");
+                    placed++;
                 }
                 m.alert(
                         AlertKind.EVENT,
                         ev[2],
                         "Peak expected: " + ev[3] + " at " + ev[0] + " in " + ev[2] + ". Levels there start "
                                 + v().eventOffset + " points earlier until " + end.toLocalTime()
-                                + (auto() ? "; " + placed + " unit(s) sent ahead" : ""));
+                                + "; " + placed + " unit(s) sent ahead");
                 done.append("EVENT ").append(ev[3]).append(' ');
             }
             if (!t.isBefore(end)

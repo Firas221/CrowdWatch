@@ -250,11 +250,17 @@ final class Staffing {
 
     /** @return the nearest free unit that is not staged and not the last free unit of its own sector, or null */
     Unit freeUnitFor(Area a) {
+        return freeUnitFor(a, null);
+    }
+
+    /** {@link #freeUnitFor(Area)} that also leaves alone units standing in one of {@code keep} (may be null) */
+    Unit freeUnitFor(Area a, LinkedList<Area> keep) {
         Graph.Paths p = m.distancesFrom(a.id);
         Unit best = null;
         int bestD = Graph.INF;
         for (Unit u : m.unitTree().inOrder()) {
             if (u.status != UnitStatus.AVAILABLE || u.stagedFor != null || u.reinforcing != null) continue;
+            if (keep != null && keep.contains(u.area)) continue;
             if (!u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
             int d = p.distanceTo(u.area.id);
             if (d < bestD) {
