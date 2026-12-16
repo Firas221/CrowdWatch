@@ -57,6 +57,7 @@ public final class Witness {
 
     /** @return the port it listens on (0 picks a free one) */
     public synchronized int start(int port) throws IOException {
+        HttpDefaults.apply();
         server = HttpServer.create(new InetSocketAddress(port), 64);
         server.createContext("/", this::handle);
         server.start();

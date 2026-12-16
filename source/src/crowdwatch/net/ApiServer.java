@@ -153,17 +153,7 @@ public final class ApiServer {
     };
 
     static {
-        // read once by the JDK when the first HTTP server is created; an explicit -D setting wins
-        setDefault("sun.net.httpserver.nodelay", "true");
-        setDefault("sun.net.httpserver.maxReqTime", String.valueOf(REQUEST_SECONDS));
-        setDefault("sun.net.httpserver.maxRspTime", "30");
-        // keep more idle keep-alive connections than the JDK default (200), or busy clients get dropped connections
-        setDefault("sun.net.httpserver.maxIdleConnections", "4000");
-    }
-
-    // sets a system property unless it was given on the command line
-    private static void setDefault(String key, String value) {
-        if (System.getProperty(key) == null) System.setProperty(key, value);
+        HttpDefaults.apply(); // before the first HTTP server of the process is created
     }
 
     // true if s is one of the values

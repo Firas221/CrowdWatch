@@ -196,6 +196,30 @@ class LauncherTest {
         assertTrue(Files.isDirectory(standbyData.resolve("airport")), "the standby has the venue's copy");
     }
 
+    /**
+     * The witness answers at once. It used to create its HTTP server before the JDK's settings were made,
+     * so every answer waited about 40 ms (TCP_NODELAY off); a failover asks it several times.
+     */
+    @Test
+    void theWitnessAnswersWithinMilliseconds() throws Exception {
+        int port = freePort();
+        Run witness = start(data("witness-speed"), Map.of("CROWDWATCH_STANDBY_KEY", KEY), "--witness", "" + port);
+        witness.await(l -> l.startsWith("CrowdWatch witness on port"), "the witness starts");
+        java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
+        long total = 0;
+        for (int i = 0; i < 25; i++) {
+            java.net.http.HttpRequest r = java.net.http.HttpRequest.newBuilder(
+                            URI.create("http://127.0.0.1:" + port + "/witness"))
+                    .POST(java.net.http.HttpRequest.BodyPublishers.ofString("server=a"))
+                    .build();
+            long t0 = System.nanoTime();
+            http.send(r, java.net.http.HttpResponse.BodyHandlers.discarding());
+            if (i >= 5) total += System.nanoTime() - t0; // after a warm-up
+        }
+        long meanMs = total / 20 / 1_000_000;
+        assertTrue(meanMs < 20, "the witness took " + meanMs + " ms on average (about 40 ms means TCP_NODELAY is off)");
+    }
+
     @Test
     void aChangeSurvivesTheServerBeingKilledSecondsLater() throws Exception {
         Path d = data("killed");

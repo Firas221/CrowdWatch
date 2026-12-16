@@ -18,7 +18,7 @@ T="$(pwd)"
 rm -rf build/junit-data
 # the programs the launcher tests start get the agent too
 java $AGENT -Dcrowdwatch.test.childAgent="-javaagent:$T/lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=$T/build/jacoco.exec,append=true" \
-  -Dcrowdwatch.data=build/junit-data -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
+  -Dcrowdwatch.data=build/junit-data -Dsun.net.httpserver.nodelay=true -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
   -cp "build/main:build/test:$(ls $ROOT/source/lib/*.jar $ROOT/program/lib/javafx/linux/*.jar lib/openjfx-monocle-*.jar | tr '\n' ':')" --scan-classpath build/test --disable-banner > /dev/null
 mkdir -p build/coverage-classes build/coverage
 cp -R build/main/crowdwatch build/coverage-classes/
