@@ -109,13 +109,21 @@ public class Database {
      * @return the journal's epoch and newest entry number that the copy holds ("epoch:number"), or "" if no journal is kept
      */
     public synchronized String copyMarked(File dir) throws SQLException {
-        copyTo(dir);
-        Journal j = journal;
-        return j == null ? "" : j.epoch + ":" + j.last();
+        synchronized (auditLock) { // no audit row lands between the copy and the mark
+            copyTo(dir);
+            Journal j = journal;
+            return j == null ? "" : j.epoch + ":" + j.last();
+        }
     }
 
     /** Runs a journal entry's statements as one transaction (a standby catching up after it takes over). */
     public synchronized void replay(String entry) throws SQLException {
+        synchronized (auditLock) {
+            replayEntry(entry);
+        }
+    }
+
+    private void replayEntry(String entry) throws SQLException {
         try (Connection c = open()) {
             schema(c);
             c.setAutoCommit(false);
@@ -341,6 +349,8 @@ public class Database {
 
     // true once the tables are known to exist, so an audit row does not re-check the schema
     private volatile boolean auditReady;
+    // held while an audit row is written; taken after the Database lock when both are needed
+    private final Object auditLock = new Object();
 
     /**
      * @return a sink that writes each audit entry to this database's AUDIT table at once (its own
@@ -348,34 +358,46 @@ public class Database {
      */
     public crowdwatch.net.Accounts.Sink auditSink() {
         return e -> {
-            synchronized (this) {
-                try (Connection c = open()) {
-                    if (!auditReady) {
-                        schema(c);
-                        auditReady = true;
+            if (!auditReady)
+                synchronized (this) { // the first row may have to make the tables: not while a save runs
+                    synchronized (auditLock) {
+                        writeAudit(e);
                     }
-                    StringBuilder rec = journal == null ? null : new StringBuilder();
-                    run(
-                            c,
-                            "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)",
-                            one(
-                                    Timestamp.valueOf(e.at),
-                                    e.user,
-                                    e.role,
-                                    e.action,
-                                    e.summary,
-                                    e.ok ? 1 : 0,
-                                    e.seq,
-                                    e.prev,
-                                    e.hash),
-                            rec,
-                            false);
-                    if (rec != null) journal.append(rec.toString());
-                } catch (SQLException ex) {
-                    throw new IllegalStateException(ex);
                 }
-            }
+            else
+                synchronized (auditLock) { // a save never touches the audit table, so it is not waited for
+                    writeAudit(e);
+                }
         };
+    }
+
+    // writes one audit row in its own transaction (and notes it in the journal); the caller holds auditLock
+    private void writeAudit(crowdwatch.net.Accounts.Entry e) {
+        try (Connection c = open()) {
+            if (!auditReady) {
+                schema(c);
+                auditReady = true;
+            }
+            StringBuilder rec = journal == null ? null : new StringBuilder();
+            run(
+                    c,
+                    "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)",
+                    one(
+                            Timestamp.valueOf(e.at),
+                            e.user,
+                            e.role,
+                            e.action,
+                            e.summary,
+                            e.ok ? 1 : 0,
+                            e.seq,
+                            e.prev,
+                            e.hash),
+                    rec,
+                    false);
+            if (rec != null) journal.append(rec.toString());
+        } catch (SQLException ex) {
+            throw new IllegalStateException(ex);
+        }
     }
 
     /** @return the key that links this venue's audit entries, made from its data key */
@@ -1044,9 +1066,14 @@ public class Database {
                 }
                 p.addBatch();
                 // values are bound as parameters; the statement names only fixed tables and columns
-                if (++n % 500 == 0) changed += count(p.executeBatch()); // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
+                if (++n % 500 == 0)
+                    changed += count(
+                            p
+                                    .executeBatch()); // nosemgrep:
+                                                      // java.lang.security.audit.formatted-sql-string.formatted-sql-string
             }
-            changed += count(p.executeBatch()); // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
+            changed += count(
+                    p.executeBatch()); // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
         }
         return changed;
     }

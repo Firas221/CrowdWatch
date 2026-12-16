@@ -179,4 +179,38 @@ class DatabaseTest {
         archived("Boy, 6", "");
         assertEquals(1, restarted().archivedCount());
     }
+
+    private crowdwatch.net.Accounts.Entry entry(long seq, String action) {
+        return new crowdwatch.net.Accounts.Entry(seq, time, "olga", "ADMIN", action, "test", true, null, null);
+    }
+
+    /** A save holds the database lock for its whole write; audit rows (every change request) must not wait for it. */
+    @Test
+    void anAuditRowDoesNotWaitForASaveInProgress() throws Exception {
+        crowdwatch.net.Accounts.Sink sink = db.auditSink();
+        sink.write(entry(1, "first")); // makes the tables
+        Thread writer = new Thread(() -> sink.write(entry(2, "during save")));
+        synchronized (db) { // what save(m) holds while it writes
+            writer.start();
+            writer.join(10_000);
+            assertFalse(writer.isAlive(), "the audit row waited for the save");
+        }
+        String[] rows = db.readAudit(10);
+        assertEquals(2, rows.length);
+    }
+
+    /** The very first audit row may create the tables, so it does wait for a save rather than race it. */
+    @Test
+    void theFirstAuditRowWaitsForASaveInProgress() throws Exception {
+        crowdwatch.net.Accounts.Sink sink = db.auditSink();
+        Thread writer = new Thread(() -> sink.write(entry(1, "first")));
+        synchronized (db) {
+            writer.start();
+            writer.join(300);
+            assertTrue(writer.isAlive());
+        }
+        writer.join(10_000);
+        assertFalse(writer.isAlive());
+        assertEquals(1, db.readAudit(10).length);
+    }
 }
