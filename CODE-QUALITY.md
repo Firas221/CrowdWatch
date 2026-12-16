@@ -1,13 +1,36 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in eight rounds (7.5, 8, 8.5, 9, 9.5, 9.5, 9.5, then 9.5 again). Round 7 measured it with the usual
-quality tools against set targets; round 8 fixed the slow requests it found and tested the rarer paths. The figures come from the code itself
+`claude/ecstatic-planck-6r4y3j` in nine rounds (7.5, 8, 8.5, 9, 9.5, 9.5, 9.5, 9.5, then 9.7). Round 7 measured it with the usual
+quality tools against set targets; round 8 fixed the slow requests it found and tested the rarer paths; round 9 worked through
+the list of what kept it from 10. The figures come from the code itself
 (about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
-## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+## Rating: 9.7 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+
+### Round 9: the list of what kept it from 10
+
+| Item | Before | After | How it was checked |
+|---|---|---|---|
+| Desktop console (`fx`) branches | 60.4% | **66.1%** (lines 90.5%) | JaCoCo; new operator tests for file pickers (report export, CSV import, a broken venue file), switching venue and back, reset to sample data, a fresh console's venue chooser and sign-in with two-step set-up, a cancelled sign-in, and quitting with Cancel and Yes |
+| `CrowdMonitor` | 1,848 lines | **1,670** | Views, officer actions and unit actions moved to `Views`, `OfficerActions` and `UnitReports`; old vs new 0 differences (301,800 model answers, 3,062 web requests) |
+| Planted faults caught in the automatic rules (PIT, core tests) | `AutoRules` 52.9%, `Staffing` 40.9% | **85.3%, 87.4%** | 6 new test classes that pin the exact words and counts: sensor health, scheduled events, reinforcement messages and edges, crowd flow, follow-through messages |
+| Changes lost if a server with no standby is killed | up to 60 s | **about 2 s** | a save 2 s after each change; a test kills the real server 5 s after a change and finds it after the restart (lost with the new save switched off) |
+| Speed limits | a proposal | **set, and checked on every build** | `SpeedLimitsTest` (real server, real HTTP) and `OperationLimitsTest` (the JMH operations) |
+| Review | none | **`REVIEW-NOTES.md`** | an independent pass by the assistant, labelled as such; not a teammate's review |
+| JUnit | 892 | **988**, all passing | `run-junit.sh` |
+
+**Four real faults found and fixed.**
+1. **A deadlock when switching venue in the desktop console.** The switch held the monitor's lock and then loaded from the database. A save takes those two locks in the other order. The new switching test hung about 1 run in 22, and the thread dump showed both threads waiting. The switch now stops the autosave and loads outside the monitor's lock. The test then passed 30 runs in a row.
+2. **The witness answered every request about 40 ms late.** The JDK reads its HTTP settings when a process creates its first server. Only `ApiServer` set TCP_NODELAY, and the witness never loads it. On the real jar: 44 ms a reply before, 1 ms after. A launcher test starts the real witness; it failed at 43 ms without the fix.
+3. **Staging for a scheduled event could pull a unit off another area of the same zone,** which then needed a unit of its own. Units already in the zone now stay where they are.
+4. **Dead code in the event rule:** two automation checks that could never be false. They are gone, and a test pins what really happens with automation off.
+
+Details, and what was noted but left alone with the reasons, are in `REVIEW-NOTES.md`.
+
+**Checked.** Against the round 8 jar: MonitorCheck 0 differences (150,900 answers per seed, 2 seeds), the API checker 0 of 3,034, accounts 0 of 28. Those checkers have no scheduled events, so fault 3 is covered by `ScheduledEventsTest` instead. 190/190, JUnit 988/988, lint clean, and CI on Ubuntu and Windows.
 
 ### Round 8: slow requests, the desktop console and the rare error paths
 
@@ -221,21 +244,17 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 8 it stays at **9.5**. Round 8 fixed a real latency fault and tested more,
-but these are still open:
+Honestly, after round 9 it is **9.7**. Every item on the round 8 list was worked on, and four real faults were found
+along the way. What is left:
 
-1. **The desktop console is still the least tested part.** **60%** of its branches are tested (was 49%).
-   Most of the rest are paths that need a person: file choosers, switching venue with its save
-   question, quitting, and the sign-in at start-up when users exist.
-2. **`CrowdMonitor` is still large.** At 1,847 lines it is a facade by design: 133 public methods, each
-   taking the one lock and handing over to the class that owns that state. Splitting it further would
-   mean more locks or passing the lock around, which is worse than its size.
-3. **Mutants still alive in the automatic rules.** `AutoRules`, `Staffing` and `CrowdMonitor` keep the
-   most surviving mutants; most are in timing and message details of rules that act together.
-4. **Two things that are not mine to settle:** no teammate has reviewed the code yet (`REVIEW-GUIDE.md`
-   is ready for them), and the speed limits in `testing/load/README.md` are still a proposal.
-5. **A server without a standby can lose up to one autosave interval (60 s) of changes** if its
-   process is killed. A standby, which follows each change as it happens, is the protection.
+1. **No person has reviewed the code yet.** `REVIEW-NOTES.md` is an independent pass, not a teammate's review.
+   `REVIEW-GUIDE.md` is ready for one, and the notes end with three questions only a person can answer.
+2. **The desktop console is still the least tested part, at 66% of branches.** The flows that needed a person
+   are now tested through small hooks. Most of what is left is rare dialog wording and error branches.
+3. **`CrowdMonitor` is 1,670 lines.** What remains is mostly the one-line entry points that take the lock.
+   That is the design, not leftover logic.
+4. **The limits were set from one 4-CPU machine.** They leave a wide margin (about 6 times on capacity), but the
+   venues it will really run at may need their own.
 
 None of these is a known bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
 focused tests are what make further work on them safe.
