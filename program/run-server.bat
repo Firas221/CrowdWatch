@@ -1,8 +1,11 @@
 @echo off
+setlocal
 rem usage: run-server.bat [venue] [port] [control-key] [scout-key]
 rem HTTPS: set CROWDWATCH_HTTPS=1 before running (see the guide, section on HTTPS)
 rem Personal logins: add users first with add-user.bat <name> <ROLE>
 cd /d "%~dp0"
+call find-java.bat java
+if errorlevel 1 (pause & exit /b 1)
 set VENUE=%1
 if "%VENUE%"=="" set VENUE=airport
 set PORT=%2

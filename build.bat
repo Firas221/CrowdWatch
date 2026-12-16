@@ -1,6 +1,6 @@
 @echo off
 rem Builds program\CrowdWatch.jar from source\src and runs the automatic tests.
-rem Needs a JDK 21 or newer (javac and jar on the PATH).
+rem Needs a JDK 21 or newer; program\find-java.bat finds one even if an older Java is first on the PATH.
 rem   build.bat              build and test
 rem   build.bat --no-tests   build only
 setlocal
@@ -8,7 +8,10 @@ cd /d "%~dp0"
 rem started by a double-click: keep the window open at the end so the result can be read
 set KEEPOPEN=
 echo %cmdcmdline% | find /i "%~f0" >nul && set KEEPOPEN=1
-where javac >nul 2>nul || (echo javac was not found: building needs a JDK 21 or newer ^(for example Temurin 21 from adoptium.net^), not only Java. & goto failed)
+rem a Java 21 JDK, even when an older Java (often Java 8) comes first on the PATH
+call program\find-java.bat javac
+if errorlevel 1 goto failed
+echo Using Java %CW_JAVA_VERSION% from %CW_JAVA_HOME_BIN%
 set OUT=build\classes
 if exist "%OUT%" rmdir /s /q "%OUT%"
 mkdir "%OUT%"

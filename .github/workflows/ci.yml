@@ -49,6 +49,32 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: build.bat
+      # An older Java first on the PATH, as on many Windows PCs (Java 8's javac does not know --release):
+      # the scripts must pass it over and use Java 21 (here found through JAVA_HOME).
+      - name: Install Java 8 first on the PATH (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Build and run with Java 8 first on the PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          javac -version
+          set "JAVA_HOME=%JAVA_HOME_21_X64%"
+          call build.bat --no-tests
+          if errorlevel 1 exit /b 1
+          call program\run-service.bat --check
+          if errorlevel 1 exit /b 1
+          call program\add-user.bat list
+          if errorlevel 1 exit /b 1
+          set "JAVA_HOME="
+          set "PATH=%JAVA_HOME_8_X64%\bin;%SystemRoot%\system32;%SystemRoot%"
+          call program\find-java.bat javac
+          if not errorlevel 1 echo A Java 21 was found in an install folder: %CW_JAVA_HOME_BIN%
+          rem with only Java 8 the message above says what to install; either way this step passes
+          exit /b 0
       - name: Keep the coverage report
         if: runner.os != 'Windows'
         uses: actions/upload-artifact@v5
