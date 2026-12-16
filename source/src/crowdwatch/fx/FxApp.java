@@ -24,6 +24,7 @@ import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.util.Duration;
 import crowdwatch.core.*;
 import crowdwatch.db.Database;
@@ -105,6 +106,36 @@ public final class FxApp extends Application {
     private UnitChannel gateway;
     private Watchdog watchdog;
     private crowdwatch.db.Autosave autosave;
+
+    /** Asks the user for a file. The console uses JavaFX's file chooser; the tests give the file themselves. */
+    interface FilePicker {
+        /** @return the file to open, or null if cancelled */
+        File open(Window owner);
+
+        /** @return the file to save to, or null if cancelled */
+        File save(Window owner, String suggestedName);
+    }
+
+    FilePicker files = new FilePicker() {
+        public File open(Window owner) {
+            return new FileChooser().showOpenDialog(owner);
+        }
+
+        public File save(Window owner, String suggestedName) {
+            FileChooser fc = new FileChooser();
+            fc.setInitialFileName(suggestedName);
+            return fc.showSaveDialog(owner);
+        }
+    };
+
+    /** Ends the program (the tests replace it, so the test run carries on). */
+    Runnable endProcess = () -> {
+        Platform.exit();
+        System.exit(0);
+    };
+
+    /** Stops the database engine on exit (the tests replace it: other tests in the same run still use it). */
+    Runnable stopDatabases = Database::shutdown;
     // true while a refresh is queued on the JavaFX thread
     private final java.util.concurrent.atomic.AtomicBoolean refreshPending =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -230,8 +261,7 @@ public final class FxApp extends Application {
         if (accounts != null && accounts.hasUsers()) {
             me = accountDialogs.signIn("CrowdWatch - sign in", "desktop sign-in");
             if (me == null) {
-                Platform.exit();
-                System.exit(0);
+                endProcess.run();
                 return;
             }
             officerField.setText(me.name);
@@ -249,8 +279,7 @@ public final class FxApp extends Application {
     private void startBackgroundWork() {
         watchdog = new Watchdog(m);
         watchdog.start();
-        autosave = crowdwatch.db.Autosave.start(
-                m, () -> db, why -> Platform.runLater(() -> say("Autosave: save failed: " + why)));
+        startAutosave();
         m.addListener(new MonitorListener() {
             public void onChange() {
                 scheduleRefresh();
@@ -279,7 +308,7 @@ public final class FxApp extends Application {
         String c = d.showAndWait().orElse(null);
         if (c == null) return null;
         if (c.startsWith("Open")) {
-            File f = new FileChooser().showOpenDialog(null);
+            File f = files.open(null);
             return f == null ? null : VenueProfile.fromFile(f.toPath());
         }
         return VenueProfile.builtIn(
@@ -417,7 +446,7 @@ public final class FxApp extends Application {
         }
         MenuItem open = new MenuItem("Open venue file...");
         open.setOnAction(e -> {
-            File f = new FileChooser().showOpenDialog(stage);
+            File f = files.open(stage);
             if (f == null) return;
             try {
                 switchVenue(VenueProfile.fromFile(f.toPath()));
@@ -579,7 +608,7 @@ public final class FxApp extends Application {
             }
         });
         Button csv = button("Import counts from CSV...", "btn", e -> {
-            File f = new FileChooser().showOpenDialog(stage);
+            File f = files.open(stage);
             if (f == null) return;
             CsvFeed feed = new CsvFeed(f.toPath());
             feed.start(m);
@@ -719,9 +748,7 @@ public final class FxApp extends Application {
                         "INCIDENT LOG - by time reported (last 24 hours; older ones are archived)",
                         () -> ScreenTexts.incidentLog(m)));
         Button x = button("Export to text file...", "btn-primary", e -> {
-            FileChooser fc = new FileChooser();
-            fc.setInitialFileName(m.venue().code + "-report.txt");
-            File f = fc.showSaveDialog(stage);
+            File f = files.save(stage, m.venue().code + "-report.txt");
             if (f == null) return;
             try {
                 Files.writeString(f.toPath(), reportOut.getText());
@@ -1429,6 +1456,11 @@ public final class FxApp extends Application {
         if (gateway != null) m.addChannel(gateway);
     }
 
+    private void startAutosave() {
+        autosave = crowdwatch.db.Autosave.start(
+                m, () -> db, why -> Platform.runLater(() -> say("Autosave: save failed: " + why)));
+    }
+
     /** Switches to another venue (checks its database first, offers to save the current one). */
     private void switchVenue(VenueProfile p) {
         Database next = App.openDatabase(p.code);
@@ -1445,17 +1477,22 @@ public final class FxApp extends Application {
             if (!r.ok && !confirm(r.message + "\nSwitch anyway and lose the unsaved changes?")) return;
         }
         sim.stop();
+        // no save may run during the switch: it could write the old venue into the new folder, and
+        // Database.load takes the database's lock before the monitor's, so the monitor's lock is not
+        // held around it here (that order, against a save, could deadlock)
+        if (autosave != null) autosave.stop(30);
         String note;
         try (var lockHeld = m.write()) {
             db = next;
             useGateway(p);
-            try {
-                note = App.loadOrSeed(m, next, p);
-            } catch (IllegalStateException e) {
-                db = null;
-                note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
-            }
         }
+        try {
+            note = App.loadOrSeed(m, next, p);
+        } catch (IllegalStateException e) {
+            db = null;
+            note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
+        }
+        if (autosave != null) startAutosave();
         openAccounts();
         venueChanged();
         say(note);
@@ -1483,9 +1520,8 @@ public final class FxApp extends Application {
         sim.stop();
         if (api != null) api.stop();
         if (m != null) m.awaitListeners(1000);
-        if (db != null) Database.shutdown();
-        Platform.exit();
-        System.exit(0);
+        if (db != null) stopDatabases.run();
+        endProcess.run();
     }
 
     /** @return true if the user answers OK to a question */

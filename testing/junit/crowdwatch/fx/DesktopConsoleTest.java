@@ -9,6 +9,8 @@ import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.model.Enums.Priority;
 import crowdwatch.model.Incident;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -39,6 +41,18 @@ import org.junit.jupiter.api.TestMethodOrder;
  */
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class) // the account tests add users, so they run last
 class DesktopConsoleTest {
+    // the order of the tests that change what later tests see (the others run first, in any order)
+    private static final int VENUES = Integer.MAX_VALUE - 30,
+            ACCOUNTS = Integer.MAX_VALUE - 20,
+            SECOND_CONSOLE = Integer.MAX_VALUE - 10,
+            QUIT = Integer.MAX_VALUE;
+    private static FxApp second;
+    private static Stage secondStage;
+    private static final List<String> ended = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    @org.junit.jupiter.api.io.TempDir
+    Path tmp;
+
     private static FxApp app;
     private static Stage stage;
 
@@ -84,6 +98,225 @@ class DesktopConsoleTest {
     }
 
     // ------------------------------------------------------------------ the tests
+
+    // ---------------------------------------------------------------- files, venues, a second console, quitting
+
+    /** A file picker that answers with the given file (null: the user cancelled). */
+    private static FxApp.FilePicker picking(java.io.File f) {
+        return new FxApp.FilePicker() {
+            public java.io.File open(Window owner) {
+                return f;
+            }
+
+            public java.io.File save(Window owner, String suggestedName) {
+                return f;
+            }
+        };
+    }
+
+    private static void use(java.io.File f) throws Exception {
+        fx(() -> {
+            app.files = picking(f);
+            return null;
+        });
+    }
+
+    @Test
+    void aReportIsExportedToTheChosenFileOrSaysWhyNot() throws Exception {
+        nav("Reports");
+        press("Units");
+        Path out = tmp.resolve("units.txt");
+        use(out.toFile());
+        press("Export to text file...");
+        assertTrue(Files.readString(out).startsWith("SAMPLE INTERNATIONAL AIRPORT - UNITS"), Files.readString(out));
+        assertTrue(texts().contains("Report saved to " + out));
+
+        use(tmp.toFile()); // a folder cannot be written as a file
+        press("Export to text file...");
+        assertTrue(texts().stream().anyMatch(t -> t.startsWith("Not saved: ")), texts().toString());
+
+        use(null); // cancelled
+        Files.delete(out);
+        press("Export to text file...");
+        assertFalse(Files.exists(out));
+    }
+
+    @Test
+    void countsAreImportedFromACsvFileAndBadLinesAreListed() throws Exception {
+        Path csv = tmp.resolve("counts.csv");
+        Files.writeString(csv, "area,count\nGATE-C,321\nNOWHERE,5\n");
+        search("GATE-C");
+        use(csv.toFile());
+        press("Import counts from CSV...");
+        assertEquals(321, fx(() -> m().findArea("GATE-C").occupancy));
+        assertTrue(texts().stream().anyMatch(t -> t.startsWith("Refused: 1 imported; problems: ")), texts().toString());
+
+        Files.writeString(csv, "GATE-C,300\n");
+        press("Import counts from CSV...");
+        assertTrue(texts().contains("1 readings imported."));
+        use(null);
+        press("Import counts from CSV..."); // cancelled: nothing happens
+        assertEquals(300, fx(() -> m().findArea("GATE-C").occupancy));
+    }
+
+    private static void menu(String item) throws Exception {
+        MenuItem it = fx(() -> {
+            for (Node n : root().lookupAll(".menu-button"))
+                if (n instanceof MenuButton b) for (MenuItem i : b.getItems()) if (item.equals(i.getText())) return i;
+            return null;
+        });
+        assertNotNull(it, "menu item " + item);
+        answerAfter(it::fire, null);
+    }
+
+    /** Fires the item; if a dialog opens, act on it. */
+    private static void menuAnswering(String item, Consumer<DialogPane> act) throws Exception {
+        MenuItem it = fx(() -> {
+            for (Node n : root().lookupAll(".menu-button"))
+                if (n instanceof MenuButton b) for (MenuItem i : b.getItems()) if (item.equals(i.getText())) return i;
+            return null;
+        });
+        assertNotNull(it, "menu item " + item);
+        answerAfter(it::fire, act);
+    }
+
+    @Test
+    @Order(VENUES)
+    void aBrokenVenueFileIsNotOpenedAndSaysWhy() throws Exception {
+        Path bad = tmp.resolve("bad.venue");
+        Files.writeString(bad, "venue: Broken\nthis is not a venue line\n");
+        use(bad.toFile());
+        menu("Open venue file...");
+        assertTrue(texts().stream().anyMatch(t -> t.startsWith("Venue file not loaded: ")), texts().toString());
+        assertEquals("airport", fx(() -> m().venue().code));
+        use(null);
+        menu("Open venue file..."); // cancelled
+        assertEquals("airport", fx(() -> m().venue().code));
+    }
+
+    @Test
+    @Order(VENUES + 1)
+    void switchingVenueOffersToSaveFirstAndComesBackToWhatWasSaved() throws Exception {
+        fx(() -> m().updateOccupancy("GATE-B", 555, crowdwatch.model.Enums.Source.STAFF));
+        menuAnswering("Switch to umrah", d -> ((Button) d.lookupButton(ButtonType.OK)).fire()); // save first
+        waitFor(() -> m().venue().code.equals("umrah"), "the umrah venue");
+        assertTrue(fx(() -> stage.getTitle()).length() > 0);
+
+        menuAnswering("Switch to airport", d -> ((Button) d.lookupButton(ButtonType.CANCEL)).fire()); // no save
+        waitFor(() -> m().venue().code.equals("airport"), "back to the airport");
+        assertEquals(555, fx(() -> m().findArea("GATE-B").occupancy), "loaded from its database, as saved");
+    }
+
+    @Test
+    @Order(VENUES + 2)
+    void resetToSampleDataAsksFirst() throws Exception {
+        fx(() -> m().updateOccupancy("GATE-B", 556, crowdwatch.model.Enums.Source.STAFF));
+        menuAnswering("Reset to sample data", d -> ((Button) d.lookupButton(ButtonType.CANCEL)).fire());
+        assertEquals(556, fx(() -> m().findArea("GATE-B").occupancy));
+        menuAnswering("Reset to sample data", d -> ((Button) d.lookupButton(ButtonType.OK)).fire());
+        assertNotEquals(556, fx(() -> m().findArea("GATE-B").occupancy));
+    }
+
+    /**
+     * A second console started as a person starts it: the venue chooser, then (users exist since the account
+     * tests) the sign-in, with the two-step set-up an administrator needs.
+     */
+    @Test
+    @Order(SECOND_CONSOLE)
+    void aConsoleStartsWithTheVenueChooserAndASignInWithTwoStepSetUp() throws Exception {
+        Platform.runLater(() -> {
+            second = new FxApp();
+            second.endProcess = () -> ended.add("ended");
+            second.stopDatabases = () -> ended.add("databases stopped");
+            secondStage = new Stage();
+            second.start(secondStage); // waits in its dialogs until the test answers them
+        });
+        DialogPane choose = nextDialog(null);
+        fx(() -> {
+            ((ComboBox<String>) cast(choose.lookup(".combo-box"))).setValue("Stadium");
+            ((Button) choose.lookupButton(ButtonType.OK)).fire();
+            return null;
+        });
+
+        DialogPane signIn = nextDialog(choose);
+        fx(() -> {
+            fields(signIn).get(0).setText("dana");
+            passwords(signIn).get(0).setText("wrong password");
+            ((Button) signIn.lookupButton(ButtonType.OK)).fire();
+            return null;
+        });
+        DialogPane again = nextDialog(signIn);
+        assertTrue(
+                fx(() -> dialogLabels(again)).contains("Wrong user name, password or code, or the account is locked."));
+        fx(() -> {
+            passwords(again).get(0).setText("a long pass phrase 1");
+            ((Button) again.lookupButton(ButtonType.OK)).fire();
+            return null;
+        });
+
+        DialogPane setUp = nextDialog(again);
+        String secret = fx(() -> fields(setUp).get(0).getText());
+        fx(() -> {
+            fields(setUp).get(2).setText("000000");
+            ((Button) setUp.lookupButton(ButtonType.OK)).fire();
+            return null;
+        });
+        DialogPane setUpAgain = nextDialog(setUp);
+        fx(() -> {
+            fields(setUpAgain).get(2).setText(crowdwatch.net.Totp.code(secret, java.time.LocalDateTime.now()));
+            ((Button) setUpAgain.lookupButton(ButtonType.OK)).fire();
+            return null;
+        });
+        waitFor(() -> secondStage.isShowing(), "the second console opens");
+        assertEquals("stadium", fx(() -> second.monitor().venue().code));
+        TextField officer = fx(() -> {
+            for (Node n : secondStage.getScene().getRoot().lookupAll(".text-field"))
+                if (n instanceof TextField t && "Officer name".equals(t.getPromptText())) return t;
+            return null;
+        });
+        assertEquals("dana", fx(officer::getText));
+        assertFalse(fx(officer::isEditable), "the signed-in user acts in their own name");
+        assertTrue(ended.isEmpty());
+    }
+
+    @Test
+    @Order(SECOND_CONSOLE + 1)
+    void aCancelledSignInEndsTheProgram() throws Exception {
+        int before = ended.size();
+        Platform.runLater(() -> {
+            FxApp third = new FxApp(crowdwatch.core.VenueProfile.builtIn("umrah"));
+            third.endProcess = () -> ended.add("ended by the sign-in");
+            third.start(new Stage());
+        });
+        DialogPane signIn = nextDialog(null);
+        fx(() -> {
+            ((Button) signIn.lookupButton(ButtonType.CANCEL)).fire();
+            return null;
+        });
+        waitFor(() -> ended.size() == before + 1, "the program ends");
+        assertEquals("ended by the sign-in", ended.get(ended.size() - 1));
+    }
+
+    @Test
+    @Order(QUIT)
+    void quittingAsksToSaveAndCanBeCancelled() throws Exception {
+        assertNotNull(second, "the second console is open");
+        java.time.LocalDateTime saved = fx(() -> second.monitor().lastSaved());
+        Runnable close = () -> secondStage.fireEvent(
+                new javafx.stage.WindowEvent(secondStage, javafx.stage.WindowEvent.WINDOW_CLOSE_REQUEST));
+        answerAfter(close, d -> ((Button) d.lookupButton(ButtonType.CANCEL)).fire());
+        assertFalse(ended.contains("ended"), "cancelled: the console stays open");
+        fx(() -> second.monitor().updateOccupancy("PITCH", 0, crowdwatch.model.Enums.Source.STAFF));
+
+        answerAfter(close, d -> ((Button) d.lookupButton(ButtonType.YES)).fire());
+        waitFor(() -> ended.contains("ended"), "the program ends");
+        assertEquals(List.of("databases stopped", "ended"), ended.subList(ended.size() - 2, ended.size()));
+        assertNotEquals(saved, fx(() -> second.monitor().lastSaved()), "saved before it ended");
+        fx(() -> {
+            secondStage.hide();
+            return null;
+        });
+    }
 
     @Test
     void theReportButtonsFillTheReportWithLiveData() throws Exception {
@@ -224,7 +457,7 @@ class DesktopConsoleTest {
     }
 
     @Test
-    @Order(Integer.MAX_VALUE)
+    @Order(ACCOUNTS)
     void anAdminIsAddedInUsersAndRolesButNotWithTwoDifferentPasswords() throws Exception {
         nav("Venue and server");
         pressAndAnswer("Users and roles...", d -> {
@@ -255,7 +488,7 @@ class DesktopConsoleTest {
     }
 
     @Test
-    @Order(Integer.MAX_VALUE)
+    @Order(ACCOUNTS)
     void aScoutDeviceCodeIsIssuedShownAndCancelled() throws Exception {
         nav("Venue and server");
         pressAndAnswer("Scout device codes...", d -> choose(d, 0, "A03"));
@@ -277,7 +510,7 @@ class DesktopConsoleTest {
     }
 
     @Test
-    @Order(Integer.MAX_VALUE)
+    @Order(ACCOUNTS)
     void theAuditLogShowsTheChecksAndTheNewestEntries() throws Exception {
         nav("Venue and server");
         press("Save now"); // writes nothing to the audit, but makes sure the tables exist
@@ -448,7 +681,26 @@ class DesktopConsoleTest {
                 f.completeExceptionally(t);
             }
         });
-        return f.get(20, TimeUnit.SECONDS);
+        try {
+            return f.get(20, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            throw new AssertionError("the JavaFX thread did not answer in 20 s; threads:\n" + threadDump(), e);
+        }
+    }
+
+    /** What every thread is doing, to see what holds up the JavaFX thread. */
+    private static String threadDump() {
+        StringBuilder sb = new StringBuilder();
+        for (var e : Thread.getAllStackTraces().entrySet()) {
+            sb.append('"')
+                    .append(e.getKey().getName())
+                    .append("\" ")
+                    .append(e.getKey().getState())
+                    .append('\n');
+            for (StackTraceElement f : e.getValue())
+                sb.append("    at ").append(f).append('\n');
+        }
+        return sb.toString();
     }
 
     private static void waitFor(BooleanSupplier ok, String what) throws Exception {
@@ -703,5 +955,47 @@ class DesktopConsoleTest {
                         && w.getScene().getRoot() instanceof DialogPane p) return p;
             return null;
         });
+    }
+
+    /** Runs the trigger on the JavaFX thread (it may wait in a dialog) and acts on the dialog it opens, if any. */
+    private static void answerAfter(Runnable trigger, Consumer<DialogPane> act) throws Exception {
+        if (act == null) {
+            fx(() -> {
+                trigger.run();
+                return null;
+            });
+            fx(() -> null);
+            return;
+        }
+        Platform.runLater(trigger);
+        DialogPane d = nextDialog(null);
+        fx(() -> {
+            act.accept(d);
+            return null;
+        });
+        fx(() -> null);
+    }
+
+    /** Waits for an open dialog other than {@code previous}. */
+    private static DialogPane nextDialog(DialogPane previous) throws Exception {
+        for (int k = 0; k < 200; k++) {
+            DialogPane d = fx(() -> {
+                for (Window w : Window.getWindows())
+                    if (w.isShowing()
+                            && w.getScene() != null
+                            && w.getScene().getRoot() instanceof DialogPane p
+                            && p != previous) return p;
+                return null;
+            });
+            if (d != null) return d;
+            Thread.sleep(50);
+        }
+        return fail("no dialog opened");
+    }
+
+    private static List<String> dialogLabels(DialogPane d) {
+        List<String> t = new ArrayList<>();
+        for (Node n : d.lookupAll(".label")) if (n instanceof Label l && l.getText() != null) t.add(l.getText());
+        return t;
     }
 }
