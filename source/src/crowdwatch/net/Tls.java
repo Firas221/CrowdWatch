@@ -38,6 +38,8 @@ public final class Tls {
             ks.load(in, password);
             KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
             kmf.init(ks, password);
+            // the server limits it to TLS 1.3 and 1.2 (ApiServer.start)
+            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(kmf.getKeyManagers(), null, null);
             return c;
@@ -56,6 +58,8 @@ public final class Tls {
             ks.load(in, password);
             TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             tmf.init(ks);
+            // "TLS" offers only TLS 1.3 and 1.2 on Java 17+
+            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(null, tmf.getTrustManagers(), null);
             return c;

@@ -3,3 +3,4 @@ crowdwatch-data/
 build/
 classes/
 *.log
+testing/integration/target/

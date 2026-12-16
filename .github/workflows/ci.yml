@@ -39,6 +39,10 @@ jobs:
         run: |
           ./testing/run-junit.sh --disable-ansi-colors
           ./testing/run-coverage.sh
+      # the real jar in Docker containers (Testcontainers): main paths, restart, crash, standby taking over
+      - name: Integration tests in containers (Linux)
+        if: runner.os != 'Windows'
+        run: mvn -B -f testing/integration/pom.xml verify
       - name: Desktop console tests on a real (virtual) display
         if: runner.os != 'Windows'
         run: |

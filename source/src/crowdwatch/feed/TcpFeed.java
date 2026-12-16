@@ -46,6 +46,8 @@ public class TcpFeed implements CrowdFeed {
     public synchronized void start(CrowdMonitor m) {
         if (server != null) return;
         try {
+            // sensors on the venue's own network send plain lines (see the class comment)
+            // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket.unencrypted-socket
             server = new ServerSocket(port);
         } catch (IOException e) {
             note("cannot listen on port " + port + ": " + e.getMessage());

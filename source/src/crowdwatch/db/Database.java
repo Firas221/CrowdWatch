@@ -882,6 +882,8 @@ public class Database {
         if (cols != null) return cols;
         LinkedList<String> names = new LinkedList<>();
         try (Statement st = c.createStatement();
+                // the table name is one of TABLES, never input
+                // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
                 ResultSet rs = st.executeQuery("SELECT * FROM " + table + " WHERE 1 = 0")) {
             ResultSetMetaData md = rs.getMetaData();
             for (int k = 1; k <= md.getColumnCount(); k++) names.addLast(md.getColumnName(k));
@@ -1041,9 +1043,10 @@ public class Database {
                     else p.setString(k + 1, (String) v);
                 }
                 p.addBatch();
-                if (++n % 500 == 0) changed += count(p.executeBatch());
+                // values are bound as parameters; the statement names only fixed tables and columns
+                if (++n % 500 == 0) changed += count(p.executeBatch()); // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
             }
-            changed += count(p.executeBatch());
+            changed += count(p.executeBatch()); // nosemgrep: java.lang.security.audit.formatted-sql-string.formatted-sql-string
         }
         return changed;
     }
