@@ -5,3 +5,4 @@ classes/
 *.log
 testing/integration/target/
 testing/perf/target/
+testing/perf/dependency-reduced-pom.xml
