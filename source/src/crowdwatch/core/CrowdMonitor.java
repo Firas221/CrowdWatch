@@ -112,11 +112,15 @@ public final class CrowdMonitor {
     // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
     private final ArchiveQueue archive = new ArchiveQueue();
     // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
+    // read-only views: sorted lists, the summary, zones and meeting points (called under the lock)
+    private final Views views = new Views(this, areas, units, incidents, archive, evacuation);
     private final TimedChecks timedChecks = new TimedChecks(this, supervision, archive);
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
     // what units report from the field and what the control room sends them
     private final UnitReports unitReports = new UnitReports(this);
+    // the officer's own actions: check-in, review, messages to all units, count-check reset
+    private final OfficerActions officerActions = new OfficerActions(this, supervision, gates);
     // people counts, crowd levels, trend warnings and the automatic dispatch they start
     private final Occupancy occupancy = new Occupancy(this, levels, gates, routing);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
@@ -486,24 +490,7 @@ public final class CrowdMonitor {
      */
     public Result moveUnit(String unitId, String areaId, String approvedBy) {
         try (Hold lockHeld = write()) {
-            boolean approved = approvedBy != null && !approvedBy.isBlank();
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            Area a = findArea(areaId);
-            if (a == null) return Result.fail("Unknown area: " + areaId);
-            if (a == u.area) return Result.fail("Unit " + u.id + " is already at " + a.id + ".");
-            if (a.restricted && !approved)
-                return Result.fail(a.name + " is restricted: supervisor approval is required.");
-            if (distancesFrom(u.area.id).distanceTo(a.id) >= Graph.INF)
-                return Result.fail(a.id + " cannot be reached from " + u.area.id + ".");
-            String from = u.area.id;
-            u.area = a;
-            u.history.addLast(new HistoryEntry(
-                    now(),
-                    "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
-            changed();
-            return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id
-                    + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
+            return unitReports.move(unitId, areaId, approvedBy);
         }
     }
 
@@ -536,16 +523,7 @@ public final class CrowdMonitor {
     /** @return the outdoor areas: the venue's outdoor: line, else COURTYARD, PLAZA and ENTRANCE areas */
     public String[] outdoorAreas() {
         try (Hold lockHeld = read()) {
-            LinkedList<String> out = new LinkedList<>();
-            for (Area a : areas.inOrder()) {
-                boolean o = venue != null && !venue.outdoor.isEmpty()
-                        ? venue.outdoor.contains(a.id)
-                        : a.type.equalsIgnoreCase("COURTYARD")
-                                || a.type.equalsIgnoreCase("PLAZA")
-                                || a.type.equalsIgnoreCase("ENTRANCE");
-                if (o && !a.restricted) out.addLast(a.id);
-            }
-            return out.toArray(new String[0]);
+            return views.outdoorAreas();
         }
     }
 
@@ -738,15 +716,7 @@ public final class CrowdMonitor {
     /** After a full recount by hand: the areas' total becomes the starting point for the gate counts again. */
     public Result resetCountCheck(String by) {
         try (Hold lockHeld = write()) {
-            Result in = officerCheckIn(by);
-            if (!in.ok) return in;
-            gates.restart();
-            alert(
-                    AlertKind.SENSOR,
-                    "count",
-                    "Count check reset by " + supervision.officer() + " at " + gates.baseline + " people on site");
-            changed();
-            return Result.ok("Count check reset: " + gates.baseline + " people on site is the new starting point.");
+            return officerActions.resetCountCheck(by);
         }
     }
 
@@ -1118,51 +1088,28 @@ public final class CrowdMonitor {
     /** @return open incidents sorted by priority, then oldest first (merge sort, stable) */
     public Incident[] openIncidentsByPriority() {
         try (Hold lockHeld = read()) {
-            LinkedList<Incident> open = new LinkedList<>();
-            for (Incident i : incidents.inOrder()) if (i.open()) open.addLast(i);
-            Incident[] a = open.toArray(new Incident[0]);
-            MergeSort.sort(a, (x, y) -> {
-                int c = x.priority.compareTo(y.priority);
-                return c != 0 ? c : x.reported.compareTo(y.reported);
-            });
-            return a;
+            return views.openIncidentsByPriority();
         }
     }
 
     /** @return all incidents sorted by time reported (merge sort) */
     public Incident[] incidentsByTime() {
         try (Hold lockHeld = read()) {
-            Incident[] a = incidents.inOrder().toArray(new Incident[0]);
-            MergeSort.sort(a, (x, y) -> x.reported.compareTo(y.reported));
-            return a;
+            return views.incidentsByTime();
         }
     }
 
     /** @return areas sorted by level (CRITICAL first), then occupancy %, then ID (merge sort) */
     public Area[] areasByLoad() {
         try (Hold lockHeld = read()) {
-            Area[] a = areas.inOrder().toArray(new Area[0]);
-            MergeSort.sort(a, (x, y) -> {
-                int c = y.level.compareTo(x.level);
-                if (c != 0) return c;
-                c = Integer.compare(y.percent(), x.percent());
-                return c != 0 ? c : x.id.compareTo(y.id);
-            });
-            return a;
+            return views.areasByLoad();
         }
     }
 
     /** @return units sorted by status, then sector, then ID (merge sort) */
     public Unit[] unitsSorted() {
         try (Hold lockHeld = read()) {
-            Unit[] a = units.inOrder().toArray(new Unit[0]);
-            MergeSort.sort(a, (x, y) -> {
-                int c = x.status.compareTo(y.status);
-                if (c != 0) return c;
-                c = x.area.sector.compareTo(y.area.sector);
-                return c != 0 ? c : x.id.compareTo(y.id);
-            });
-            return a;
+            return views.unitsSorted();
         }
     }
 
@@ -1171,54 +1118,7 @@ public final class CrowdMonitor {
      */
     public String summary() {
         try (Hold lockHeld = read()) {
-            int avail = 0, busy = 0, off = 0, open = 0, done = 0, people = 0, cap = 0, hot = 0;
-            long total = 0;
-            int unreachable = 0;
-            for (Unit u : units.inOrder()) {
-                if (u.status == UnitStatus.AVAILABLE) avail++;
-                else if (u.status == UnitStatus.BUSY) busy++;
-                else if (u.status == UnitStatus.UNREACHABLE) unreachable++;
-                else off++;
-            }
-            for (Incident i : incidents.inOrder()) {
-                if (i.open()) open++;
-                else {
-                    done++;
-                    total += i.minutesOpen(now());
-                }
-            }
-            for (Area a : areas.inOrder()) {
-                people += a.occupancy;
-                cap += a.capacity;
-                if (a.level.compareTo(ALERT_LEVEL) >= 0) hot++;
-            }
-            StringBuilder q = new StringBuilder();
-            for (Priority p : Priority.values())
-                q.append(q.length() == 0 ? "" : ", ").append(p).append(' ').append(queue(p).size());
-            return "Venue: " + venueName() + "\n"
-                    + "People on site: " + people + " of " + cap + " capacity ("
-                    + (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "%)\n"
-                    + "Areas at HIGH or CRITICAL: " + hot + " of " + areas.size() + "\n"
-                    + "Units: " + units.size() + " (" + avail + " available, " + busy + " busy, " + off + " off duty"
-                    + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "") + ")\n"
-                    + "Incidents: " + open + " open, " + done + " resolved"
-                    + (done > 0 ? ", average " + total / done + " min to resolve" : "")
-                    + (archive.count() > 0 ? ", " + archive.count() + " archived" : "") + "\n"
-                    + "Waiting queues: " + q + "\n"
-                    + "Automatic dispatch: "
-                    + (venue == null || venue.autoCategory == null
-                            ? "not configured"
-                            : automation
-                                    ? "ON (" + venue.autoCategory + " at " + venue.autoLevel
-                                            + (venue.autoOnTrend ? " or TREND" : "") + ")"
-                                    : "OFF")
-                    + "\n"
-                    + "Security officer: " + officerStatus() + "; automatic incidents awaiting review: "
-                    + awaitingReview().length
-                    + (evacuation.zone == null
-                            ? ""
-                            : "\nEVACUATION IN PROGRESS: " + evacuation.zone + " (ordered by " + evacuation.by + " at "
-                                    + evacuation.started.format(HistoryEntry.FORMAT) + ")");
+            return views.summary();
         }
     }
 
@@ -1268,15 +1168,7 @@ public final class CrowdMonitor {
      */
     public Result officerCheckIn(String name) {
         try (Hold lockHeld = write()) {
-            if (name == null || name.isBlank()) return Result.fail("Officer name is required.");
-            if (tooLong("Officer name", name, 40) != null) return tooLong("Officer name", name, 40);
-            supervision.checkIn(name.trim(), now());
-            changed();
-            int waiting = awaitingReview().length;
-            return Result.ok(supervision.officer() + " checked in at "
-                    + supervision.checkInTime().format(HistoryEntry.FORMAT)
-                    + ". Next check-in due within " + supervisionMinutes() + " min."
-                    + (waiting > 0 ? " " + waiting + " automatic incident(s) await your review." : ""));
+            return officerActions.checkIn(name);
         }
     }
 
@@ -1317,23 +1209,7 @@ public final class CrowdMonitor {
      */
     public Result review(int id, String officerName, boolean confirmed, String note) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return Result.fail("No incident I" + id + ".");
-            if (!i.automatic)
-                return Result.fail(i + " was reported by a person; only automatic incidents need review.");
-            if (i.reviewedBy != null) return Result.fail(i + " was already reviewed by " + i.reviewedBy + ".");
-            Result in = officerCheckIn(officerName);
-            if (!in.ok) return in;
-            if (tooLong("Note", note, 200) != null) return tooLong("Note", note, 200);
-            i.reviewedBy = supervision.officer();
-            String extra = note == null || note.isBlank() ? "" : ": " + note.trim();
-            i.history.addLast(new HistoryEntry(
-                    now(),
-                    "Reviewed by " + supervision.officer() + " - " + (confirmed ? "dispatch confirmed" : "false alarm")
-                            + extra));
-            if (!confirmed) return resolve(id, "False alarm (" + supervision.officer() + ")" + extra);
-            changed();
-            return Result.ok(i + " confirmed by " + supervision.officer() + ".");
+            return officerActions.review(id, officerName, confirmed, note);
         }
     }
 
@@ -1343,19 +1219,7 @@ public final class CrowdMonitor {
      */
     public Result acknowledge(String unitId) {
         try (Hold lockHeld = write()) {
-            Unit u = findUnit(unitId);
-            if (u == null) return Result.fail("No unit " + unitId + ".");
-            contact(u);
-            Incident i = activeIncident(u.id);
-            if (i == null) {
-                changed();
-                return Result.ok(u.id + " has no open task.");
-            }
-            if (i.acknowledged != null) return Result.ok(i + " was already acknowledged.");
-            i.acknowledged = now();
-            i.history.addLast(new HistoryEntry(now(), u.id + " acknowledged the task"));
-            changed();
-            return Result.ok(u.id + " acknowledged " + i + ".");
+            return unitReports.acknowledge(unitId);
         }
     }
 
@@ -1579,23 +1443,7 @@ public final class CrowdMonitor {
      */
     public Result broadcast(String text, String by) {
         try (Hold lockHeld = write()) {
-            if (text == null || text.isBlank()) return Result.fail("Message text is required.");
-            if (tooLong("Message", text, 300) != null) return tooLong("Message", text, 300);
-            Result in = officerCheckIn(by);
-            if (!in.ok) return in;
-            int n = 0;
-            for (Unit u : units.inOrder())
-                if (u.status != UnitStatus.OFF_DUTY) {
-                    notifyUnit(
-                            u,
-                            MessageKind.BROADCAST,
-                            null,
-                            "FROM CONTROL (" + supervision.officer() + "): " + text.trim());
-                    n++;
-                }
-            alert(AlertKind.BROADCAST, "all", supervision.officer() + " to all units: " + text.trim());
-            changed();
-            return Result.ok("Message sent to " + n + " unit(s).");
+            return officerActions.broadcast(text, by);
         }
     }
 
@@ -1618,28 +1466,14 @@ public final class CrowdMonitor {
     /** @return the areas of a zone: the area with that ID, or every area of the sector with that name */
     public LinkedList<Area> zoneAreas(String zone) {
         try (Hold lockHeld = read()) {
-            LinkedList<Area> out = new LinkedList<>();
-            if (zone == null || zone.isBlank()) return out;
-            for (Area a : areas.inOrder())
-                if (a.id.equalsIgnoreCase(zone.trim()) || a.sector.equalsIgnoreCase(zone.trim())) out.addLast(a);
-            if (out.isEmpty() && venue != null)
-                for (String[] z : venue.fireZones)
-                    if (z[0].equalsIgnoreCase(zone.trim()))
-                        for (int k = 1; k < z.length; k++) {
-                            Area a = areas.search(z[k]);
-                            if (a != null && !out.contains(a)) out.addLast(a);
-                        }
-            return out;
+            return views.zoneAreas(zone);
         }
     }
 
     /** @return the name of the fire zone an area belongs to, or null */
     public String fireZoneOf(String areaId) {
         try (Hold lockHeld = read()) {
-            if (venue == null) return null;
-            for (String[] z : venue.fireZones)
-                for (int k = 1; k < z.length; k++) if (z[k].equalsIgnoreCase(areaId)) return z[0];
-            return null;
+            return views.fireZoneOf(areaId);
         }
     }
 
@@ -1830,19 +1664,7 @@ public final class CrowdMonitor {
      */
     public String meetingFor(String areaId) {
         try (Hold lockHeld = read()) {
-            Area a = findArea(areaId);
-            if (a == null || venue == null || venue.meetingPoint == null) return areaId;
-            Graph.Paths p = distancesFrom(a.id);
-            String best = null;
-            int bestD = Graph.INF;
-            for (String mp : venue.meetingPoint.split("\\s+")) {
-                int d = p.distanceTo(mp);
-                if (d < bestD) {
-                    bestD = d;
-                    best = mp;
-                }
-            }
-            return best == null ? a.id : best;
+            return views.meetingFor(areaId);
         }
     }
 }

@@ -1,10 +1,12 @@
 package crowdwatch.core;
 
+import crowdwatch.ds.Graph;
 import crowdwatch.model.Area;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.HistoryEntry;
+import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
 
 /**
@@ -111,5 +113,42 @@ final class UnitReports {
         String extra = status == UnitStatus.AVAILABLE ? m.dispatchWaiting() : "";
         m.changed();
         return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
+    }
+
+    /** See {@link CrowdMonitor#moveUnit}. */
+    Result move(String unitId, String areaId, String approvedBy) {
+        boolean approved = approvedBy != null && !approvedBy.isBlank();
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        Area a = m.findArea(areaId);
+        if (a == null) return Result.fail("Unknown area: " + areaId);
+        if (a == u.area) return Result.fail("Unit " + u.id + " is already at " + a.id + ".");
+        if (a.restricted && !approved) return Result.fail(a.name + " is restricted: supervisor approval is required.");
+        if (m.distancesFrom(u.area.id).distanceTo(a.id) >= Graph.INF)
+            return Result.fail(a.id + " cannot be reached from " + u.area.id + ".");
+        String from = u.area.id;
+        u.area = a;
+        u.history.addLast(new HistoryEntry(
+                m.now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
+        m.changed();
+        return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id
+                + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
+    }
+
+    /** See {@link CrowdMonitor#acknowledge}. */
+    Result acknowledge(String unitId) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        m.contact(u);
+        Incident i = m.activeIncident(u.id);
+        if (i == null) {
+            m.changed();
+            return Result.ok(u.id + " has no open task.");
+        }
+        if (i.acknowledged != null) return Result.ok(i + " was already acknowledged.");
+        i.acknowledged = m.now();
+        i.history.addLast(new HistoryEntry(m.now(), u.id + " acknowledged the task"));
+        m.changed();
+        return Result.ok(u.id + " acknowledged " + i + ".");
     }
 }
