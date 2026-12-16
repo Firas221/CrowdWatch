@@ -1,13 +1,51 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in seven rounds (7.5, 8, 8.5, 9, 9.5, 9.5, then 9.5 again). Round 7 measured it with the usual
-quality tools against set targets. The figures come from the code itself
+`claude/ecstatic-planck-6r4y3j` in eight rounds (7.5, 8, 8.5, 9, 9.5, 9.5, 9.5, then 9.5 again). Round 7 measured it with the usual
+quality tools against set targets; round 8 fixed the slow requests it found and tested the rarer paths. The figures come from the code itself
 (about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
 ## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+
+### Round 8: slow requests, the desktop console and the rare error paths
+
+| Item | Before | After | How it was checked |
+|---|---|---|---|
+| Slowest request under stress | 2,474-3,009 ms | **286 ms** | JMeter stress run again (100 consoles, 50 sensors, 10 operators, no waits, 60 s, a save every 20 s): 399,309 requests, 0 errors, p95 57 ms |
+| Desktop console (`fx`) branches | 49.5% | **60.4%** (lines 83.7%) | JaCoCo; 11 new operator tests, the class run 6 times in a row without a failure |
+| `db` / `net` branches | 79.9% / 77.7% | **86.8% / 79.4%** | JaCoCo |
+| Whole program | 78.2% branches, 88.9% lines | **81.1%, 92.3%** | JaCoCo; core logic 91.4% |
+| JUnit | 849 | **892**, all passing | `run-junit.sh` |
+
+**The slow requests were the autosave.** In round 7 the slowest requests (up to 2.5 s) were all
+changes and all in one second, which was the first autosave. A thread dump showed every change
+waiting in `Database.auditSink`: each change writes an audit row, and that write took the same lock
+that `save` holds for its whole database write. Reads never waited. Audit rows now have their own lock.
+A save never touches the audit table, so the two do not need to wait for each other. The first audit
+row may have to create the tables, so it still waits for a save. `copyMarked` (a standby's starting copy)
+and `replay` take both locks, so a copy and its journal mark still agree. The lock order is always the
+database first, then the audit lock, so they cannot deadlock. A new test holds the save's lock and checks an audit row is still written.
+
+**Rare error paths tested.** `ApiErrorPathsTest` calls the less used endpoints over HTTP with bad
+input: words where numbers go, an unknown source, unknown areas and incidents, missing text, the account
+endpoints with no logins, the classic page's redirect, and the health check failing when saving
+stops. `StorageFailureTest`: a save that cannot write hands its records to the next save; a backup
+copy that cannot be written is reported and the save still works; a broken backup is not restored and
+the current data is put back; a standby replay that fails halfway is rolled back; the journal drops its
+oldest entries past its limit. `VenueFileTest`: missing, non-text and broken venue files, and a map
+drawing that is deleted or is a folder.
+
+**Two error messages changed, nothing else.** A word in a number field answered
+`For input string: "bc"` for `abc` (the first letter was cut off as if it were the I of I1001). It
+now says `not a number: abc`. An unknown source now lists the allowed ones instead of naming the Java
+enum. Both are still HTTP 400.
+
+**Checked as before.** Against the round 7 jar: MonitorCheck 0 differences (150,900 answers per seed,
+2 seeds); accounts 28 of 28 the same; the API checker 7 differences in 3,034 requests, every one the
+`not a number` message above (same status, same headers). 190/190, JUnit 892/892, lint clean, and CI
+on Ubuntu and Windows.
 
 ### Round 7: measured against targets
 
@@ -183,18 +221,21 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 7:
+Honestly, after round 8 it stays at **9.5**. Round 8 fixed a real latency fault and tested more,
+but these are still open:
 
-1. **The desktop console is the least tested part.** 70% of its lines but only **49% of its branches**
-   are tested; most of the untested branches are display details and error messages. It is a quarter
-   of all untested branches.
+1. **The desktop console is still the least tested part.** **60%** of its branches are tested (was 49%).
+   Most of the rest are paths that need a person: file choosers, switching venue with its save
+   question, quitting, and the sign-in at start-up when users exist.
 2. **`CrowdMonitor` is still large.** At 1,847 lines it is a facade by design: 133 public methods, each
    taking the one lock and handing over to the class that owns that state. Splitting it further would
    mean more locks or passing the lock around, which is worse than its size.
-3. **Some error handling is untested.** `net` (516 untested branches) and `core` (472) are mostly
-   rare failures: bad input on uncommon endpoints, full disks, broken files.
-4. **Mutants still alive in the automatic rules.** `AutoRules` (42%), `Staffing` (40%) and `CrowdMonitor`
-   (50%) keep the most surviving mutants; most are in timing and message details of rules that act together.
+3. **Mutants still alive in the automatic rules.** `AutoRules`, `Staffing` and `CrowdMonitor` keep the
+   most surviving mutants; most are in timing and message details of rules that act together.
+4. **Two things that are not mine to settle:** no teammate has reviewed the code yet (`REVIEW-GUIDE.md`
+   is ready for them), and the speed limits in `testing/load/README.md` are still a proposal.
+5. **A server without a standby can lose up to one autosave interval (60 s) of changes** if its
+   process is killed. A standby, which follows each change as it happens, is the protection.
 
-None of these is a bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
+None of these is a known bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
 focused tests are what make further work on them safe.

@@ -62,6 +62,10 @@ can never deadlock by locking in different orders. The parts are package-private
 try-with-resources guard, and PMD flags it). Listeners run on `EventDispatcher`'s thread *outside* the
 lock, so a slow SMS gateway never holds up the sensors.
 
+`db/Database` has two more locks of its own: the object itself (held by a save for its whole write) and
+`auditLock` (held while one audit row is written). They are separate so a change, which writes an
+audit row, never waits for a save. Where both are needed the order is always the database first.
+
 **Tests:** every test in `testing/junit/crowdwatch/core/` goes through this entry point.
 
 ### 2. Standby, terms and the witness (`net/Standby`, `Failover`, `Witness`, `StandbyLink`)

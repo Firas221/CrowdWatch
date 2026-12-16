@@ -23,12 +23,19 @@ Other properties: `host`, `consoles`, `sensors`, `operators`, `ramp` (s), `durat
 | Run | Load | Requests | Throughput | Errors | p50 | p95 | p99 | max |
 |---|---|---|---|---|---|---|---|---|
 | Control room | defaults, 120 s | 4,742 | 40/s | 0 | 3 ms | 9 ms | 13 ms | 438 ms |
-| Stress | 100 consoles, 50 sensors, 10 operators, no waits, 60 s | 393,105 | 6,540/s | 0 | 19 ms | 59 ms | 91 ms | 2,474 ms |
+| Stress (round 7) | 100 consoles, 50 sensors, 10 operators, no waits, 60 s | 393,105 | 6,540/s | 0 | 19 ms | 59 ms | 91 ms | 2,474 ms |
+| Stress (round 8, after the fix below; autosave every 20 s instead of 60 s) | the same | 399,309 | 6,622/s | 0 | - | 57 ms | 94 ms | 286 ms |
 
 Under stress, reads (p95 41-46 ms) are faster than changes (p95 91 ms). Changes take the monitor's write
-lock and run one at a time. The few slowest requests (up to 2.5 s) all came in the same moments. They
-are probably a garbage collection or a save holding the lock; this was not investigated further.
-JMeter itself used much of the CPU, so the server alone would do better.
+lock and run one at a time. JMeter itself used much of the CPU, so the server alone would do better.
+
+**The slow requests of round 7 (up to 2.5-3 s) were the autosave.** All of them were changes, all in
+the same second, and that second was the first autosave. A thread dump showed why: every change writes
+an audit row, and that write waited for the database lock that a save holds while it writes everything.
+Reads never waited. Audit rows now have their own lock (a save never touches the audit table), so a
+change no longer waits for a save. Run again with a save every 20 s: the slowest request was 286 ms.
+`DatabaseTest.anAuditRowDoesNotWaitForASaveInProgress` holds the save's lock and checks an audit row
+still gets written.
 
 ## Proposed limits (a proposal: no limits were set for this project)
 
@@ -36,6 +43,6 @@ JMeter itself used much of the CPU, so the server alone would do better.
 |---|---|---|
 | Control-room load (defaults): every request | p95 ≤ 50 ms, p99 ≤ 200 ms, no errors | 9 ms, 13 ms, 0 |
 | Spare capacity | ≥ 1,000 requests/s with p95 ≤ 100 ms and no errors | 6,540/s at 59 ms |
-| Slowest single request under stress | ≤ 3 s (an operator still sees the change) | 2.5 s |
+| Slowest single request under stress | ≤ 3 s (an operator still sees the change) | 286 ms (was 2.5 s before the round 8 fix) |
 
 The JMH limits for single operations are in `testing/perf/README.md`.
