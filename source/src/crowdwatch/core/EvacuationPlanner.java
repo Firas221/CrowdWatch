@@ -19,6 +19,14 @@ final class EvacuationPlanner {
     private final LinkedList<String[]> plan = new LinkedList<>();
     // minutes until the last person of the zone is out
     private int clear;
+    // per node of the map, worked out once per plan (one search per area reads them for every link):
+    // the area, and how many times slower its crowd makes walking through it
+    private Area[] node;
+    private int[] slower;
+    // whether the link between two nodes is a lift, filled in as the searches meet it: 0 not known yet,
+    // 1 no, 2 yes; indexed from * size + to (only for venues of up to LIFT_CACHE_NODES areas)
+    private byte[] lift;
+    static final int LIFT_CACHE_NODES = 2000;
 
     EvacuationPlanner(
             CrowdMonitor m,
@@ -88,11 +96,15 @@ final class EvacuationPlanner {
      *     Makkah is evacuated) is not affected
      */
     private AVLTree<String, Boolean> connectedToZone() {
+        if (node == null) readNodes();
         AVLTree<String, Boolean> connected = new AVLTree<>();
         for (Area z : areas.inOrder()) {
             if (!z.evacuating) continue;
             Graph.Paths zp = m.distancesFrom(z.id);
-            for (Area b : areas.inOrder()) if (zp.distanceTo(b.id) < Graph.INF) connected.insert(b.id, true);
+            // by node index (the distances are on the same map), not by a name lookup per area
+            for (int i = 0; i < Math.min(node.length, zp.dist.length); i++)
+                if (node[i] != null && zp.dist[i] < Graph.INF && connected.search(node[i].id) == null)
+                    connected.insert(node[i].id, true);
         }
         return connected;
     }
@@ -152,15 +164,36 @@ final class EvacuationPlanner {
      *     it, with crowded areas counted as slower
      */
     private Graph.Paths waysOut(Area a) {
+        if (node == null) readNodes();
         boolean inside = a.evacuating;
         return map.shortestPaths(a.id, (u, v, w) -> {
-            Area next = areas.search(map.name(v));
+            Area next = node[v];
             if (next.restricted) return Graph.INF;
             if (next.evacuating && !inside) return Graph.INF;
-            int[] li = linkInfo.search(CrowdMonitor.linkKey(map.name(u), map.name(v)));
-            if (li != null && li[1] == 1) return Graph.INF; // lifts are never used in an evacuation
-            return w * m.congestionFactor(next.level);
+            if (isLift(u, v)) return Graph.INF; // lifts are never used in an evacuation
+            return w * slower[v];
         });
+    }
+
+    // looks up each node's area and crowd factor once, instead of on every link of every search
+    private void readNodes() {
+        int n = map.size();
+        node = new Area[n];
+        slower = new int[n];
+        for (int i = 0; i < n; i++) {
+            node[i] = areas.search(map.name(i));
+            if (node[i] != null) slower[i] = Routing.congestionFactor(node[i].level);
+        }
+        if (n <= LIFT_CACHE_NODES) lift = new byte[n * n];
+    }
+
+    private boolean isLift(int u, int v) {
+        int k = lift == null ? -1 : u * node.length + v;
+        if (k >= 0 && lift[k] != 0) return lift[k] == 2;
+        int[] li = linkInfo.search(CrowdMonitor.linkKey(map.name(u), map.name(v)));
+        boolean yes = li != null && li[1] == 1;
+        if (k >= 0) lift[k] = (byte) (yes ? 2 : 1);
+        return yes;
     }
 
     /**
