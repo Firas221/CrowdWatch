@@ -9,7 +9,7 @@ public final class AutoRulesProbe {
     public static int unitsAt(CrowdMonitor m, String areaId) {
         try (var lockHeld = m.read()) {
             crowdwatch.model.Area a = m.findArea(areaId);
-            return a == null ? 0 : m.rules.unitsAt(a);
+            return a == null ? 0 : m.rules.staffing.unitsAt(a);
         }
     }
 
@@ -17,7 +17,7 @@ public final class AutoRulesProbe {
     public static int target(CrowdMonitor m, String areaId) {
         try (var lockHeld = m.read()) {
             crowdwatch.model.Area a = m.findArea(areaId);
-            return a == null ? 0 : m.rules.target(a);
+            return a == null ? 0 : m.rules.staffing.target(a);
         }
     }
 }
