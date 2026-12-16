@@ -19,7 +19,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 | Desktop console smoke test | `FxApp` started for real under a virtual display in an empty folder; each of the ten screens and the incident drawer is opened, then an officer checks in, evacuates a zone, reports a lost child, approves a public message and marks the child found; each screen's scene graph (numbers masked) written out with a picture, and any exception fails it. Two runs of the same jar give identical scene graphs and, apart from the clock and the pulsing glow on busy areas, identical pictures, so the old and new jars can be compared | `xvfb-run -a java -Dprism.order=sw -cp CrowdWatch.jar:javafx/*:out FxSmoke airport OUT` (compile `refactor/FxSmoke.java` against the jar first) |
 
 Tools in `lib/`: JUnit Platform Console Standalone 1.11.3, PIT 1.17.1 with its JUnit 5 plugin 1.2.1,
-Apache Commons Text 1.12.0 and Lang 3.17.0 (needed by PIT's reports). Selenium is the Python package
+Apache Commons Text 1.12.0 and Lang 3.18.0 (needed by PIT's reports). Selenium is the Python package
 (`pip install selenium`); set `CHROMEDRIVER` to a driver that matches your Chrome's major version, and
 `CHROME` to the browser if it is not the default one.
 
