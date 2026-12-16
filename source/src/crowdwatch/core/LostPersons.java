@@ -1,0 +1,296 @@
+package crowdwatch.core;
+
+import crowdwatch.ds.Graph;
+import crowdwatch.ds.LinkedList;
+import crowdwatch.model.*;
+import crowdwatch.model.Enums.*;
+import java.time.Duration;
+import java.time.LocalDateTime;
+
+/**
+ * Lost persons: a lookout goes to every unit, the search area widens with time, the case is escalated at 15 and
+ * 30 minutes, and a found person is brought to the meeting point. The monitor holds its lock around every call.
+ */
+final class LostPersons {
+    private final CrowdMonitor m;
+    private final PublicSigns signs;
+
+    LostPersons(CrowdMonitor m, PublicSigns signs) {
+        this.m = m;
+        this.signs = signs;
+    }
+
+    /** Called for every new incident; starts the lost-person workflow for lost-person categories. @return text for the result */
+    String onReported(Incident i) {
+        if (!i.lostCase() || i.foundAt != null || !m.automation()) return "";
+        i.searchMinutes = m.venue().lostRadius;
+        String extra = "";
+        if (vulnerable(i.details) && i.priority != Priority.CRITICAL) {
+            m.raise(i, Priority.CRITICAL, "child or vulnerable person");
+            extra = " Raised to CRITICAL (child or vulnerable person).";
+        }
+        int n = lookout(i, "LOOKOUT");
+        String meet = meeting(i);
+        i.history.addLast(new HistoryEntry(
+                m.now(),
+                "Lookout sent to " + n + " unit(s); search " + AutoRules.join(searchAreas(i)) + "; reporter to wait at "
+                        + meet));
+        m.alert(
+                AlertKind.LOST,
+                i.toString(),
+                "Lost person " + i + " last seen at " + i.area.id + ": lookout sent to " + n + " unit(s), search area "
+                        + AutoRules.join(searchAreas(i)) + ", reporter to wait at " + meet);
+        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra;
+    }
+
+    /** Sends the description to every unit on duty except the one on the case; units at exits are asked to check people leaving. */
+    private int lookout(Incident i, String head) {
+        LinkedList<String> search = searchAreas(i);
+        int n = 0;
+        for (Unit u : m.unitTree().inOrder()) {
+            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId)) continue;
+            boolean atExit = m.venue().exits.contains(u.area.id);
+            boolean inSearch = search.contains(u.area.id);
+            m.notifyUnit(
+                    u,
+                    MessageKind.LOOKOUT,
+                    i,
+                    head + " " + i + ": " + i.details + " - last seen at " + i.area.id + " "
+                            + i.reported.toLocalTime().withNano(0).withSecond(0)
+                            + (inSearch ? ". YOU ARE IN THE SEARCH AREA: search around " + u.area.id : "")
+                            + (atExit ? ". YOU ARE AT AN EXIT: check everyone leaving" : "")
+                            + ". If found, press Found on your device or call the control room; bring the person to "
+                            + meeting(i) + ".");
+            n++;
+        }
+        return n;
+    }
+
+    /** @return the meeting point for a case: the venue's, or the area where the person was reported */
+    private String meeting(Incident i) {
+        return m.meetingFor(i.area.id);
+    }
+
+    /** @return areas within the case's search radius of where the person was last seen, nearest first */
+    LinkedList<String> searchAreas(Incident i) {
+        LinkedList<String> out = new LinkedList<>();
+        if (i.searchMinutes <= 0) return out;
+        Graph.Paths p = m.distancesFrom(i.area.id);
+        for (int d = 0; d <= i.searchMinutes; d++)
+            for (Area a : m.areaTree().inOrder()) if (p.distanceTo(a.id) == d && !a.restricted) out.addLast(a.id);
+        return out;
+    }
+
+    /** Widens the search and escalates lost-person cases that are still open. */
+    void tick(LocalDateTime t, StringBuilder done) {
+        for (Incident i : m.incidentTree().inOrder()) {
+            if (!i.open() || !i.lostCase() || i.foundAt != null || i.searchMinutes <= 0) continue;
+            long min = Duration.between(i.reported, t).toMinutes();
+            int wanted = m.venue().lostRadius + (int) (min / m.venue().lostWiden) * m.venue().lostWiden;
+            if (wanted > i.searchMinutes) {
+                int before = searchAreas(i).size();
+                i.searchMinutes = wanted;
+                if (searchAreas(i).size() > before) {
+                    lookout(i, "LOOKOUT UPDATE (missing " + min + " min, search widened)");
+                    i.history.addLast(new HistoryEntry(
+                            t, "Search widened to " + wanted + " min walk: " + AutoRules.join(searchAreas(i))));
+                    done.append("WIDENED ").append(i).append(' ');
+                }
+            }
+            if (i.lostSteps == 0 && min >= AutoRules.LOST_ESCALATE_MINUTES) {
+                i.lostSteps = 1;
+                if (i.priority != Priority.CRITICAL)
+                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
+                m.alert(
+                        AlertKind.LOST,
+                        i.toString(),
+                        i + " still missing after " + min + " min: search widened to "
+                                + searchAreas(i).size() + " areas; ask every exit to check");
+                done.append("LOST15 ").append(i).append(' ');
+            } else if (i.lostSteps == 1 && min >= AutoRules.LOST_AUTHORITIES_MINUTES) {
+                i.lostSteps = 2;
+                m.alert(
+                        AlertKind.LOST,
+                        i.toString(),
+                        i + " missing for " + min
+                                + " min: consider calling the police / authorities and a public announcement");
+                if (m.venue().signs)
+                    signs.draft(
+                            i.toString(),
+                            "Attention please: we are looking for " + i.details + ", last seen near " + i.area.name
+                                    + ". If you see this person, please tell any member of staff.");
+                done.append("LOST30 ").append(i).append(' ');
+            }
+        }
+    }
+
+    /**
+     * @return the unit that stays with a found person: the finder if on duty, else the unit on the case; if nobody
+     *         was on the case yet, the finder (when free) or the nearest free unit takes it
+     */
+    private Unit escortFor(Incident i, Area a, Unit finder) {
+        Unit escort = finder != null && finder.status != UnitStatus.OFF_DUTY
+                ? finder
+                : i.unitId != null ? m.findUnit(i.unitId) : null;
+        if (i.unitId == null) {
+            Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
+                    ? finder
+                    : m.bestUnit(a, null, i.language, null);
+            if (u != null) {
+                if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
+                m.assign(i, u);
+                escort = u;
+            }
+        }
+        return escort;
+    }
+
+    // the unit on the case goes to the meeting point; the escort brings the person there
+    private void tellCaseUnits(Incident i, Area a, String meet, Unit escort) {
+        Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
+        if (onCase != null && onCase != escort)
+            m.notifyUnit(
+                    onCase,
+                    MessageKind.TASK,
+                    i,
+                    i + " FOUND at " + a.id + " by " + i.foundBy + ": go to " + meet
+                            + " to reunite the person with the reporter, then resolve.");
+        if (escort == null) return;
+        CrowdMonitor.Route r = m.route(a.id, meet, false, false);
+        m.notifyUnit(
+                escort,
+                MessageKind.TASK,
+                i,
+                "FOUND " + i + " at " + a.id + ": stay with the person and bring them to " + meet
+                        + (a.id.equals(meet) ? "" : r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
+                        + ". Check who they are with the reporter, then resolve.");
+    }
+
+    /** Records that a lost person was found; tells every unit and brings the person to the meeting point. */
+    Result found(int id, String areaId, String by) {
+        Incident i = m.findIncident(id);
+        if (i == null) return Result.fail("No incident I" + id + ".");
+        if (!i.lostCase()) return Result.fail(i + " is not a lost-person case.");
+        if (!i.open()) return Result.fail(i + " is already closed.");
+        if (i.foundAt != null) return Result.fail(i + " was already found at " + i.foundWhere + ".");
+        Unit finder = by == null ? null : m.findUnit(by);
+        Area a = areaId == null || areaId.isBlank() ? (finder != null ? finder.area : i.area) : m.findArea(areaId);
+        if (a == null) return Result.fail("Unknown area: " + areaId);
+        if (CrowdMonitor.tooLong("Found by", by, 40) != null) return CrowdMonitor.tooLong("Found by", by, 40);
+        i.foundAt = m.now();
+        i.foundWhere = a.id;
+        i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
+        String meet = meeting(i);
+        i.history.addLast(new HistoryEntry(
+                m.now(),
+                "FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(m.now()) + " min; bring to "
+                        + meet));
+        for (Unit u : m.unitTree().inOrder())
+            if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
+                m.notifyUnit(
+                        u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
+        Unit escort = escortFor(i, a, finder);
+        tellCaseUnits(i, a, meet, escort);
+        signs.expireAbout(i.toString());
+        m.alert(
+                AlertKind.LOST,
+                i.toString(),
+                i + " FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(m.now()) + " min"
+                        + (escort != null ? "; " + escort.id + " brings them to " + meet : "; send a unit to " + a.id));
+        m.changed();
+        return Result.ok(i + " found at " + a.id + ". Lookout stopped"
+                + (escort != null ? "; " + escort.id + " brings the person to " + meet : "")
+                + ". Resolve the case when they are reunited.");
+    }
+
+    /** Someone found an unaccompanied person: a lost-person case is opened as already found, and open cases are listed to compare. */
+    Result foundPerson(String areaId, String details, String contact, String by) {
+        Unit finder = by == null ? null : m.findUnit(by);
+        Area a = (areaId == null || areaId.isBlank()) && finder != null ? finder.area : m.findArea(areaId);
+        if (a == null) return Result.fail("Where was the person found? Choose an area.");
+        if (details == null || details.isBlank()) return Result.fail("Describe the person who was found.");
+        Category c = null;
+        for (Category k : m.categoryTree().inOrder())
+            if (k.skill != null && k.skill.equalsIgnoreCase("lost-person")) {
+                c = k;
+                break;
+            }
+        if (c == null) return Result.fail("This venue has no lost-person category.");
+        if (CrowdMonitor.tooLong("Details", details, 380) != null) return CrowdMonitor.tooLong("Details", details, 380);
+        if (CrowdMonitor.tooLong("Contact", contact, 120) != null) return CrowdMonitor.tooLong("Contact", contact, 120);
+        Incident i = m.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
+        i.foundAt = m.now();
+        i.foundWhere = a.id;
+        i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
+        String outcome = m.dispatchNew(i);
+        StringBuilder open = new StringBuilder();
+        for (Incident o : cases())
+            if (o != i && o.foundAt == null)
+                open.append(open.length() == 0 ? "" : "; ")
+                        .append(o)
+                        .append(" (")
+                        .append(o.details)
+                        .append(", last seen ")
+                        .append(o.area.id)
+                        .append(')');
+        i.history.addLast(new HistoryEntry(
+                m.now(),
+                "Unaccompanied person found at " + a.id + "; open lost cases to compare: "
+                        + (open.length() == 0 ? "none" : open)));
+        m.alert(
+                AlertKind.LOST,
+                i.toString(),
+                "Unaccompanied person found at " + a.id + ": " + details.trim() + ". Compare with "
+                        + (open.length() == 0 ? "no open lost case" : open));
+        m.changed();
+        return Result.ok(i + " recorded" + outcome
+                + (open.length() == 0 ? " No open lost-person case to compare with." : " Compare with: " + open + "."));
+    }
+
+    /** @return open lost-person cases, oldest first */
+    Incident[] cases() {
+        LinkedList<Incident> out = new LinkedList<>();
+        for (Incident i : m.incidentTree().inOrder()) if (i.open() && i.lostCase()) out.addLast(i);
+        return out.toArray(new Incident[0]);
+    }
+
+    /**
+     * @return true if a description mentions a child or a vulnerable adult: words such as child, boy,
+     *         girl, baby, elderly, dementia or wheelchair, or an age of 12 or under or 75 or over
+     */
+    static boolean vulnerable(String text) {
+        if (text == null) return false;
+        String t = " " + text.toLowerCase().replaceAll("[^a-z0-9]+", " ") + " ";
+        for (String w : new String[] {
+            " child ",
+            " children ",
+            " kid ",
+            " boy ",
+            " girl ",
+            " baby ",
+            " toddler ",
+            " infant ",
+            " son ",
+            " daughter ",
+            " elderly ",
+            " old man ",
+            " old woman ",
+            " dementia ",
+            " alzheimer ",
+            " disabled ",
+            " wheelchair ",
+            " autistic ",
+            " autism ",
+            " blind "
+        }) if (t.contains(w)) return true;
+        // ages written as "7 years", "7yo", "7 y" or "age 7" / "aged 80"
+        for (String re : new String[] {" (\\d{1,3}) ?(?:y|yo|yr|yrs|year|years) ", " aged? (\\d{1,3}) "}) {
+            java.util.regex.Matcher age = java.util.regex.Pattern.compile(re).matcher(t);
+            while (age.find()) {
+                int n = Integer.parseInt(age.group(1));
+                if (n <= 12 || n >= 75 && n < 120) return true;
+            }
+        }
+        return false;
+    }
+}

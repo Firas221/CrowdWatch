@@ -38,7 +38,9 @@ import crowdwatch.model.Enums.*;
  * <li><b>Public signs</b>: messages for screens and the PA are drafted and sent only after an officer approves.</li>
  * </ol>
  * Rules that send or move units only act while automatic dispatch is ON; sensor health, shifts and
- * handover reports always run.
+ * handover reports always run. Rules 1 to 5 are here; lost persons are in {@link LostPersons}, shifts in
+ * {@link Shifts}, the handover report in {@link HandoverReport} and public signs in {@link PublicSigns}, and this
+ * class passes the monitor's calls on to them.
  */
 public final class AutoRules {
     /** A message for public screens or the PA, drafted by the system or written by an officer. */
@@ -75,38 +77,35 @@ public final class AutoRules {
     public static final int MAX_ANNOUNCEMENTS = 100;
 
     private final CrowdMonitor m;
-    private final LinkedList<Announcement> announcements = new LinkedList<>();
-    private int nextAnnouncement = 1;
+    final PublicSigns signs;
+    final LostPersons lost;
+    final HandoverReport handover;
+    private final Shifts shifts;
     private String proposedZone, proposalReason;
     private LocalDateTime proposedAt;
     // sector -> last time a unit was sent to cover it
     private final AVLTree<String, LocalDateTime> covered = new AVLTree<>();
     // "event index|date|phase" -> done, so each event phase acts once a day
     private final AVLTree<String, String> eventsDone = new AVLTree<>();
-    // "date time" of shift changes already handled
-    private final AVLTree<String, String> shiftsDone = new AVLTree<>();
-    // handover reports {time, text}, newest first (at most 20)
-    private final LinkedList<String[]> handovers = new LinkedList<>();
-    // folder for handover report files, or null
-    Path reportFolder;
-    // alerts counted for the next handover report start after this time
-    private LocalDateTime lastHandover;
 
     AutoRules(CrowdMonitor m) {
         this.m = m;
+        signs = new PublicSigns(m);
+        lost = new LostPersons(m, signs);
+        handover = new HandoverReport(m, this);
+        shifts = new Shifts(m, handover);
     }
 
     /** Forgets everything (a new venue was loaded). */
     void reset() {
-        announcements.clear();
+        signs.reset();
         proposedZone = null;
         proposalReason = null;
         proposedAt = null;
         covered.clear();
         eventsDone.clear();
-        shiftsDone.clear();
-        handovers.clear();
-        lastHandover = null;
+        shifts.reset();
+        handover.reset();
     }
 
     private VenueProfile v() {
@@ -340,7 +339,7 @@ public final class AutoRules {
                         a.id,
                         "Flow into " + a.id + " held: " + join(told) + " told to slow people coming in");
             if (v().signs)
-                draft(
+                signs.draft(
                         a.id,
                         a.name + " is very busy. Please wait here or follow staff directions" + alternative(a) + ".");
             return told.isEmpty() ? "" : " FLOW: " + told.size() + " unit(s) told to hold people back.";
@@ -354,11 +353,7 @@ public final class AutoRules {
                         null,
                         "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.");
             m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " back to normal (" + level + ")");
-            for (Announcement an : announcements)
-                if (an.status.equals("PROPOSED") && a.id.equals(an.ref)) {
-                    an.status = "EXPIRED";
-                    an.decided = now();
-                }
+            signs.expireAbout(a.id);
         }
         return "";
     }
@@ -854,248 +849,37 @@ public final class AutoRules {
         proposalReason = null;
         proposedAt = null;
         if (v().signs)
-            draft(
+            signs.draft(
                     zone,
                     "Attention please. For your safety, please leave " + zone + " calmly by the nearest exit ("
                             + m.exits() + "). Follow staff directions. Do not use lifts.");
     }
 
-    // ================================================================ 6. lost persons
+    // ================================================================ 6-8. lost persons, handover, public signs
 
-    /** Called for every new incident; starts the lost-person workflow for lost-person categories. @return text for the result */
+    /** See {@link LostPersons#onReported}. */
     String onReported(Incident i) {
-        if (!i.lostCase() || i.foundAt != null || !auto()) return "";
-        i.searchMinutes = v().lostRadius;
-        String extra = "";
-        if (vulnerable(i.details) && i.priority != Priority.CRITICAL) {
-            m.raise(i, Priority.CRITICAL, "child or vulnerable person");
-            extra = " Raised to CRITICAL (child or vulnerable person).";
-        }
-        int n = lookout(i, "LOOKOUT");
-        String meet = meeting(i);
-        i.history.addLast(new HistoryEntry(
-                now(),
-                "Lookout sent to " + n + " unit(s); search " + join(searchAreas(i)) + "; reporter to wait at " + meet));
-        m.alert(
-                AlertKind.LOST,
-                i.toString(),
-                "Lost person " + i + " last seen at " + i.area.id + ": lookout sent to " + n + " unit(s), search area "
-                        + join(searchAreas(i)) + ", reporter to wait at " + meet);
-        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra;
+        return lost.onReported(i);
     }
 
-    /** Sends the description to every unit on duty except the one on the case; units at exits are asked to check people leaving. */
-    private int lookout(Incident i, String head) {
-        LinkedList<String> search = searchAreas(i);
-        int n = 0;
-        for (Unit u : m.unitTree().inOrder()) {
-            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId)) continue;
-            boolean atExit = v().exits.contains(u.area.id);
-            boolean inSearch = search.contains(u.area.id);
-            m.notifyUnit(
-                    u,
-                    MessageKind.LOOKOUT,
-                    i,
-                    head + " " + i + ": " + i.details + " - last seen at " + i.area.id + " "
-                            + i.reported.toLocalTime().withNano(0).withSecond(0)
-                            + (inSearch ? ". YOU ARE IN THE SEARCH AREA: search around " + u.area.id : "")
-                            + (atExit ? ". YOU ARE AT AN EXIT: check everyone leaving" : "")
-                            + ". If found, press Found on your device or call the control room; bring the person to "
-                            + meeting(i) + ".");
-            n++;
-        }
-        return n;
-    }
-
-    /** @return the meeting point for a case: the venue's, or the area where the person was reported */
-    private String meeting(Incident i) {
-        return m.meetingFor(i.area.id);
-    }
-
-    /** @return areas within the case's search radius of where the person was last seen, nearest first */
+    /** See {@link LostPersons#searchAreas}. */
     LinkedList<String> searchAreas(Incident i) {
-        LinkedList<String> out = new LinkedList<>();
-        if (i.searchMinutes <= 0) return out;
-        Graph.Paths p = m.distancesFrom(i.area.id);
-        for (int d = 0; d <= i.searchMinutes; d++)
-            for (Area a : m.areaTree().inOrder()) if (p.distanceTo(a.id) == d && !a.restricted) out.addLast(a.id);
-        return out;
+        return lost.searchAreas(i);
     }
 
-    /** Widens the search and escalates lost-person cases that are still open. */
-    private void lostCasesTick(LocalDateTime t, StringBuilder done) {
-        for (Incident i : m.incidentTree().inOrder()) {
-            if (!i.open() || !i.lostCase() || i.foundAt != null || i.searchMinutes <= 0) continue;
-            long min = Duration.between(i.reported, t).toMinutes();
-            int wanted = v().lostRadius + (int) (min / v().lostWiden) * v().lostWiden;
-            if (wanted > i.searchMinutes) {
-                int before = searchAreas(i).size();
-                i.searchMinutes = wanted;
-                if (searchAreas(i).size() > before) {
-                    lookout(i, "LOOKOUT UPDATE (missing " + min + " min, search widened)");
-                    i.history.addLast(
-                            new HistoryEntry(t, "Search widened to " + wanted + " min walk: " + join(searchAreas(i))));
-                    done.append("WIDENED ").append(i).append(' ');
-                }
-            }
-            if (i.lostSteps == 0 && min >= LOST_ESCALATE_MINUTES) {
-                i.lostSteps = 1;
-                if (i.priority != Priority.CRITICAL)
-                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
-                m.alert(
-                        AlertKind.LOST,
-                        i.toString(),
-                        i + " still missing after " + min + " min: search widened to "
-                                + searchAreas(i).size() + " areas; ask every exit to check");
-                done.append("LOST15 ").append(i).append(' ');
-            } else if (i.lostSteps == 1 && min >= LOST_AUTHORITIES_MINUTES) {
-                i.lostSteps = 2;
-                m.alert(
-                        AlertKind.LOST,
-                        i.toString(),
-                        i + " missing for " + min
-                                + " min: consider calling the police / authorities and a public announcement");
-                if (v().signs)
-                    draft(
-                            i.toString(),
-                            "Attention please: we are looking for " + i.details + ", last seen near " + i.area.name
-                                    + ". If you see this person, please tell any member of staff.");
-                done.append("LOST30 ").append(i).append(' ');
-            }
-        }
-    }
-
-    /**
-     * @return the unit that stays with a found person: the finder if on duty, else the unit on the case; if nobody
-     *         was on the case yet, the finder (when free) or the nearest free unit takes it
-     */
-    private Unit escortFor(Incident i, Area a, Unit finder) {
-        Unit escort = finder != null && finder.status != UnitStatus.OFF_DUTY
-                ? finder
-                : i.unitId != null ? m.findUnit(i.unitId) : null;
-        if (i.unitId == null) {
-            Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
-                    ? finder
-                    : m.bestUnit(a, null, i.language, null);
-            if (u != null) {
-                if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
-                m.assign(i, u);
-                escort = u;
-            }
-        }
-        return escort;
-    }
-
-    // the unit on the case goes to the meeting point; the escort brings the person there
-    private void tellCaseUnits(Incident i, Area a, String meet, Unit escort) {
-        Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
-        if (onCase != null && onCase != escort)
-            m.notifyUnit(
-                    onCase,
-                    MessageKind.TASK,
-                    i,
-                    i + " FOUND at " + a.id + " by " + i.foundBy + ": go to " + meet
-                            + " to reunite the person with the reporter, then resolve.");
-        if (escort == null) return;
-        CrowdMonitor.Route r = m.route(a.id, meet, false, false);
-        m.notifyUnit(
-                escort,
-                MessageKind.TASK,
-                i,
-                "FOUND " + i + " at " + a.id + ": stay with the person and bring them to " + meet
-                        + (a.id.equals(meet) ? "" : r.found() ? " via " + r.path + " (" + r.walk + " min)" : "")
-                        + ". Check who they are with the reporter, then resolve.");
-    }
-
-    /** Records that a lost person was found; tells every unit and brings the person to the meeting point. */
+    /** See {@link LostPersons#found}. */
     Result found(int id, String areaId, String by) {
-        Incident i = m.findIncident(id);
-        if (i == null) return Result.fail("No incident I" + id + ".");
-        if (!i.lostCase()) return Result.fail(i + " is not a lost-person case.");
-        if (!i.open()) return Result.fail(i + " is already closed.");
-        if (i.foundAt != null) return Result.fail(i + " was already found at " + i.foundWhere + ".");
-        Unit finder = by == null ? null : m.findUnit(by);
-        Area a = areaId == null || areaId.isBlank() ? (finder != null ? finder.area : i.area) : m.findArea(areaId);
-        if (a == null) return Result.fail("Unknown area: " + areaId);
-        if (CrowdMonitor.tooLong("Found by", by, 40) != null) return CrowdMonitor.tooLong("Found by", by, 40);
-        i.foundAt = now();
-        i.foundWhere = a.id;
-        i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String meet = meeting(i);
-        i.history.addLast(new HistoryEntry(
-                now(),
-                "FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(now()) + " min; bring to " + meet));
-        for (Unit u : m.unitTree().inOrder())
-            if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
-                m.notifyUnit(
-                        u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
-        Unit escort = escortFor(i, a, finder);
-        tellCaseUnits(i, a, meet, escort);
-        for (Announcement an : announcements)
-            if (an.status.equals("PROPOSED") && i.toString().equals(an.ref)) {
-                an.status = "EXPIRED";
-                an.decided = now();
-            }
-        m.alert(
-                AlertKind.LOST,
-                i.toString(),
-                i + " FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(now()) + " min"
-                        + (escort != null ? "; " + escort.id + " brings them to " + meet : "; send a unit to " + a.id));
-        m.changed();
-        return Result.ok(i + " found at " + a.id + ". Lookout stopped"
-                + (escort != null ? "; " + escort.id + " brings the person to " + meet : "")
-                + ". Resolve the case when they are reunited.");
+        return lost.found(id, areaId, by);
     }
 
-    /** Someone found an unaccompanied person: a lost-person case is opened as already found, and open cases are listed to compare. */
+    /** See {@link LostPersons#foundPerson}. */
     Result foundPerson(String areaId, String details, String contact, String by) {
-        Unit finder = by == null ? null : m.findUnit(by);
-        Area a = (areaId == null || areaId.isBlank()) && finder != null ? finder.area : m.findArea(areaId);
-        if (a == null) return Result.fail("Where was the person found? Choose an area.");
-        if (details == null || details.isBlank()) return Result.fail("Describe the person who was found.");
-        Category c = null;
-        for (Category k : m.categoryTree().inOrder())
-            if (k.skill != null && k.skill.equalsIgnoreCase("lost-person")) {
-                c = k;
-                break;
-            }
-        if (c == null) return Result.fail("This venue has no lost-person category.");
-        if (CrowdMonitor.tooLong("Details", details, 380) != null) return CrowdMonitor.tooLong("Details", details, 380);
-        if (CrowdMonitor.tooLong("Contact", contact, 120) != null) return CrowdMonitor.tooLong("Contact", contact, 120);
-        Incident i = m.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
-        i.foundAt = now();
-        i.foundWhere = a.id;
-        i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String outcome = m.dispatchNew(i);
-        StringBuilder open = new StringBuilder();
-        for (Incident o : lostCases())
-            if (o != i && o.foundAt == null)
-                open.append(open.length() == 0 ? "" : "; ")
-                        .append(o)
-                        .append(" (")
-                        .append(o.details)
-                        .append(", last seen ")
-                        .append(o.area.id)
-                        .append(')');
-        i.history.addLast(new HistoryEntry(
-                now(),
-                "Unaccompanied person found at " + a.id + "; open lost cases to compare: "
-                        + (open.length() == 0 ? "none" : open)));
-        m.alert(
-                AlertKind.LOST,
-                i.toString(),
-                "Unaccompanied person found at " + a.id + ": " + details.trim() + ". Compare with "
-                        + (open.length() == 0 ? "no open lost case" : open));
-        m.changed();
-        return Result.ok(i + " recorded" + outcome
-                + (open.length() == 0 ? " No open lost-person case to compare with." : " Compare with: " + open + "."));
+        return lost.foundPerson(areaId, details, contact, by);
     }
 
     /** @return open lost-person cases, oldest first */
     Incident[] lostCases() {
-        LinkedList<Incident> out = new LinkedList<>();
-        for (Incident i : m.incidentTree().inOrder()) if (i.open() && i.lostCase()) out.addLast(i);
-        return out.toArray(new Incident[0]);
+        return lost.cases();
     }
 
     /**
@@ -1103,394 +887,42 @@ public final class AutoRules {
      *         girl, baby, elderly, dementia or wheelchair, or an age of 12 or under or 75 or over
      */
     public static boolean vulnerable(String text) {
-        if (text == null) return false;
-        String t = " " + text.toLowerCase().replaceAll("[^a-z0-9]+", " ") + " ";
-        for (String w : new String[] {
-            " child ",
-            " children ",
-            " kid ",
-            " boy ",
-            " girl ",
-            " baby ",
-            " toddler ",
-            " infant ",
-            " son ",
-            " daughter ",
-            " elderly ",
-            " old man ",
-            " old woman ",
-            " dementia ",
-            " alzheimer ",
-            " disabled ",
-            " wheelchair ",
-            " autistic ",
-            " autism ",
-            " blind "
-        }) if (t.contains(w)) return true;
-        // ages written as "7 years", "7yo", "7 y" or "age 7" / "aged 80"
-        for (String re : new String[] {" (\\d{1,3}) ?(?:y|yo|yr|yrs|year|years) ", " aged? (\\d{1,3}) "}) {
-            java.util.regex.Matcher age = java.util.regex.Pattern.compile(re).matcher(t);
-            while (age.find()) {
-                int n = Integer.parseInt(age.group(1));
-                if (n <= 12 || n >= 75 && n < 120) return true;
-            }
-        }
-        return false;
-    }
-
-    // ================================================================ 7. shifts and handover
-
-    /** Puts units on and off duty with their working hours and writes a handover report at shift changes. */
-    private void shifts(LocalDateTime t, StringBuilder done) {
-        LocalTime now = t.toLocalTime();
-        for (String[] row : v().units) {
-            if (row.length < 5 || row[4].isBlank()) continue;
-            Unit u = m.findUnit(row[0]);
-            if (u == null) continue;
-            u.shift = row[4].trim();
-            followShift(u, inShift(u.shift, now), t, done);
-        }
-        shiftChanges(t, done);
-    }
-
-    // signs a unit off when its shift is over (after its task if busy) and on again when it starts
-    private void followShift(Unit u, boolean on, LocalDateTime t, StringBuilder done) {
-        if (!on && u.status == UnitStatus.AVAILABLE) {
-            u.status = UnitStatus.OFF_DUTY;
-            u.shiftOff = true;
-            u.stagedFor = null;
-            u.history.addLast(new HistoryEntry(t, "Shift " + u.shift + " over: OFF_DUTY"));
-            m.notifyUnit(
-                    u,
-                    MessageKind.SHIFT,
-                    null,
-                    "Your shift (" + u.shift + ") is over. Thank you - you are signed off.");
-            m.alert(AlertKind.SHIFT, u.id, u.id + " signed off: shift " + u.shift + " over");
-            done.append("OFF ").append(u.id).append(' ');
-        } else if (!on && u.status == UnitStatus.BUSY && !u.offAfterTask) {
-            u.offAfterTask = true;
-            m.notifyUnit(
-                    u,
-                    MessageKind.SHIFT,
-                    null,
-                    "Your shift (" + u.shift + ") is over: finish your current task, then you will be signed off.");
-            done.append("OFF_AFTER_TASK ").append(u.id).append(' ');
-        } else if (on && u.status == UnitStatus.OFF_DUTY && u.shiftOff) {
-            u.shiftOff = false;
-            u.status = UnitStatus.AVAILABLE;
-            u.history.addLast(new HistoryEntry(t, "Shift " + u.shift + " started: AVAILABLE"));
-            m.notifyUnit(
-                    u,
-                    MessageKind.SHIFT,
-                    null,
-                    "Your shift (" + u.shift + ") has started. You are on duty at " + u.area.id + ".");
-            m.alert(AlertKind.SHIFT, u.id, u.id + " on duty: shift " + u.shift);
-            m.dispatchWaiting();
-            done.append("ON ").append(u.id).append(' ');
-        } else if (on && u.offAfterTask) u.offAfterTask = false;
-    }
-
-    // at each shift change (once, within 30 minutes after its time) the handover report is written
-    private void shiftChanges(LocalDateTime t, StringBuilder done) {
-        for (String s : v().shiftChanges) {
-            LocalDateTime at = LocalDateTime.of(t.toLocalDate(), LocalTime.parse(s));
-            String key = t.toLocalDate() + " " + s;
-            // handle a change once, within 30 minutes after its time (not again after a restart later in the day)
-            if (t.isBefore(at) || Duration.between(at, t).toMinutes() > 30 || shiftsDone.search(key) != null) continue;
-            shiftsDone.insert(key, "done");
-            String text = handoverReport();
-            handovers.addFirst(new String[] {t.withNano(0).toString(), text});
-            while (handovers.size() > 20) handovers.removeLast();
-            lastHandover = t;
-            String file = writeReport(t, text);
-            m.alert(
-                    AlertKind.SHIFT,
-                    "handover",
-                    "Shift change " + s + ": handover report ready" + (file == null ? "" : " (" + file + ")"));
-            done.append("HANDOVER ").append(s).append(' ');
-        }
+        return LostPersons.vulnerable(text);
     }
 
     /** @return true if a time is inside "HH:MM-HH:MM" (a shift may run past midnight) */
     static boolean inShift(String shift, LocalTime t) {
-        try {
-            String[] p = shift.split("-");
-            LocalTime a = LocalTime.parse(VenueProfile.time(p[0])), b = LocalTime.parse(VenueProfile.time(p[1]));
-            return a.isBefore(b) ? !t.isBefore(a) && t.isBefore(b) : !t.isBefore(a) || t.isBefore(b);
-        } catch (RuntimeException e) {
-            return true; // a shift we cannot read never signs a unit off
-        }
+        return Shifts.inShift(shift, t);
     }
 
-    /** Writes a report to the report folder. @return the file name, or null */
-    private String writeReport(LocalDateTime t, String text) {
-        if (reportFolder == null) return null;
-        try {
-            Files.createDirectories(reportFolder);
-            Path f = reportFolder.resolve("handover-" + t.toLocalDate() + "-"
-                    + String.format("%02d%02d", t.getHour(), t.getMinute()) + ".txt");
-            Files.writeString(f, text, StandardCharsets.UTF_8);
-            return f.getFileName().toString();
-        } catch (Exception e) {
-            m.alert(AlertKind.SYSTEM, "handover", "Handover report not written: " + e.getMessage());
-            return null;
-        }
-    }
-
-    /** @return the handover report for now: situation, open incidents, lost persons, units, alerts since the last handover */
+    /** @return the handover report for now */
     String handoverReport() {
-        LocalDateTime t = now();
-        StringBuilder sb = new StringBuilder();
-        sb.append("CROWDWATCH HANDOVER REPORT - ")
-                .append(m.venueName())
-                .append(" - ")
-                .append(t.toLocalDate())
-                .append(' ')
-                .append(t.toLocalTime().withNano(0))
-                .append("\n\n");
-        sb.append(m.summary()).append("\n\n");
-        reportHotAreas(sb);
-        reportCountCheck(sb);
-        reportSensors(sb);
-        reportOpenIncidents(sb, t);
-        reportLostPersons(sb, t);
-        reportUnits(sb);
-        reportAwaitingDecisions(sb);
-        reportAlertCounts(sb);
-        return sb.toString();
-    }
-
-    /** Handover report section: areas at HIGH or CRITICAL, with held flows. */
-    private void reportHotAreas(StringBuilder sb) {
-        sb.append("AREAS AT HIGH OR CRITICAL\n");
-        int hot = 0;
-        for (Area a : m.areasByLoad()) {
-            if (a.level.compareTo(CrowdMonitor.ALERT_LEVEL) < 0) continue;
-            hot++;
-            sb.append("  ")
-                    .append(a.id)
-                    .append("  ")
-                    .append(a.percent())
-                    .append("%  ")
-                    .append(a.level)
-                    .append(a.flowHeld ? "  flow held" : "")
-                    .append('\n');
-        }
-        if (hot == 0) sb.append("  none\n");
-    }
-
-    /** Handover report section: the gate count check, if gates are counted. */
-    private void reportCountCheck(StringBuilder sb) {
-        long[] cc = m.countCheck();
-        if (cc != null)
-            sb.append("\nCOUNT CHECK: areas ")
-                    .append(cc[1])
-                    .append(", gates ")
-                    .append(cc[0])
-                    .append(", difference ")
-                    .append(cc[2])
-                    .append('\n');
-    }
-
-    /** Handover report section: sensors that are silent or suspect. */
-    private void reportSensors(StringBuilder sb) {
-        sb.append("\nSENSORS\n");
-        int bad = 0;
-        for (Area a : m.areaTree().inOrder()) {
-            if (a.staleSince == null && a.suspect == null) continue;
-            bad++;
-            sb.append("  ")
-                    .append(a.id)
-                    .append(
-                            a.staleSince != null
-                                    ? "  no data since "
-                                            + a.lastSensor.toLocalTime().withNano(0)
-                                    : "")
-                    .append(a.suspect != null ? "  suspect: " + a.suspect : "")
-                    .append('\n');
-        }
-        if (bad == 0) sb.append("  all reporting\n");
-    }
-
-    /** Handover report section: open incidents, most urgent first. */
-    private void reportOpenIncidents(StringBuilder sb, LocalDateTime t) {
-        sb.append("\nOPEN INCIDENTS (most urgent first)\n");
-        Incident[] open = m.openIncidentsByPriority();
-        for (Incident i : open)
-            sb.append("  ")
-                    .append(i)
-                    .append("  ")
-                    .append(i.priority)
-                    .append("  ")
-                    .append(i.category.label)
-                    .append(" at ")
-                    .append(i.area.id)
-                    .append("  ")
-                    .append(i.status)
-                    .append(i.unitId == null ? "" : " (" + i.unitId + ")")
-                    .append("  open ")
-                    .append(i.minutesOpen(t))
-                    .append(" min")
-                    .append(i.automatic && i.reviewedBy == null ? "  NEEDS REVIEW" : "")
-                    .append('\n');
-        if (open.length == 0) sb.append("  none\n");
-    }
-
-    /** Handover report section: lost persons, missing or found. */
-    private void reportLostPersons(StringBuilder sb, LocalDateTime t) {
-        sb.append("\nLOST PERSONS\n");
-        Incident[] lost = lostCases();
-        for (Incident i : lost)
-            sb.append("  ")
-                    .append(i)
-                    .append("  ")
-                    .append(
-                            i.foundAt != null
-                                    ? "FOUND at " + i.foundWhere + ", to be reunited"
-                                    : "MISSING " + i.minutesOpen(t) + " min, last seen " + i.area.id)
-                    .append('\n');
-        if (lost.length == 0) sb.append("  none\n");
-    }
-
-    /** Handover report section: every unit, its status and task. */
-    private void reportUnits(StringBuilder sb) {
-        sb.append("\nUNITS\n");
-        for (Unit u : m.unitsSorted()) {
-            Incident task = m.activeIncident(u.id);
-            sb.append("  ")
-                    .append(u.id)
-                    .append("  ")
-                    .append(u.status)
-                    .append(" at ")
-                    .append(u.area.id)
-                    .append(u.shift != null ? "  shift " + u.shift : "")
-                    .append(task != null ? "  on " + task : "")
-                    .append('\n');
-        }
-    }
-
-    /** Handover report section: a proposed evacuation, messages awaiting approval and scheduled peaks. */
-    private void reportAwaitingDecisions(StringBuilder sb) {
-        if (proposedZone != null)
-            sb.append("\nEVACUATION PROPOSED for ")
-                    .append(proposedZone)
-                    .append(": ")
-                    .append(proposalReason)
-                    .append(" - awaiting a decision\n");
-        Announcement[] p = pending();
-        if (p.length > 0) {
-            sb.append("\nPUBLIC MESSAGES AWAITING APPROVAL\n");
-            for (Announcement a : p)
-                sb.append("  #").append(a.id).append("  ").append(a.text).append('\n');
-        }
-        LinkedList<String> ev = activeEvents();
-        if (!ev.isEmpty()) sb.append("\nSCHEDULED PEAKS NOW: ").append(join(ev)).append('\n');
-    }
-
-    /** Handover report section: alerts since the last handover, counted by kind. */
-    private void reportAlertCounts(StringBuilder sb) {
-        AVLTree<String, Integer> kinds = new AVLTree<>();
-        int total = 0;
-        for (Alert a : m.alerts()) {
-            if (lastHandover != null && !a.time.isAfter(lastHandover)) break;
-            Integer n = kinds.search(a.kind.name());
-            kinds.insert(a.kind.name(), n == null ? 1 : n + 1);
-            total++;
-        }
-        sb.append("\nALERTS ")
-                .append(
-                        lastHandover == null
-                                ? "IN MEMORY"
-                                : "SINCE " + lastHandover.toLocalTime().withNano(0))
-                .append(": ")
-                .append(total);
-        for (String k : kinds.keysInOrder())
-            sb.append("  ").append(k).append(' ').append(kinds.search(k));
-        sb.append('\n');
+        return handover.text();
     }
 
     /** @return handover reports written at shift changes, newest first */
     LinkedList<String[]> handovers() {
-        return handovers;
+        return handover.all();
     }
 
-    // ================================================================ 8. public signs and PA
-
-    /** Drafts a public message for an officer to approve (no duplicate of a pending draft about the same thing). */
-    private void draft(String ref, String text) {
-        for (Announcement a : announcements) if (a.status.equals("PROPOSED") && a.ref.equals(ref)) return;
-        Announcement a = new Announcement(nextAnnouncement++, now(), ref, text);
-        announcements.addFirst(a);
-        while (announcements.size() > MAX_ANNOUNCEMENTS) announcements.removeLast();
-        m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message drafted (#" + a.id + "), approve or reject: " + text);
-    }
-
-    /** Expires drafts nobody decided on. */
-    private void expireDrafts(LocalDateTime t) {
-        for (Announcement a : announcements)
-            if (a.status.equals("PROPOSED") && Duration.between(a.time, t).toMinutes() >= ANNOUNCEMENT_MINUTES) {
-                a.status = "EXPIRED";
-                a.decided = t;
-            }
-    }
-
-    /** The officer approves (sends) or rejects a drafted message. */
+    /** See {@link PublicSigns#decide}. */
     Result decideAnnouncement(int id, boolean approve, String by) {
-        Announcement a = null;
-        for (Announcement x : announcements) if (x.id == id) a = x;
-        if (a == null) return Result.fail("No public message #" + id + ".");
-        if (!a.status.equals("PROPOSED")) return Result.fail("Message #" + id + " is already " + a.status + ".");
-        Result in = m.officerCheckIn(by);
-        if (!in.ok) return in;
-        a.decidedBy = m.officer();
-        a.decided = now();
-        if (!approve) {
-            a.status = "REJECTED";
-            m.changed();
-            return Result.ok("Message #" + id + " rejected.");
-        }
-        a.status = "SENT";
-        send(a.text);
-        m.alert(
-                AlertKind.ANNOUNCE,
-                "#" + a.id,
-                "Public message #" + a.id + " approved by " + a.decidedBy + " and sent: " + a.text);
-        m.changed();
-        return Result.ok("Message #" + id + " sent to the public signs and PA.");
+        return signs.decide(id, approve, by);
     }
 
-    /** The officer sends a message of their own. */
+    /** See {@link PublicSigns#announce}. */
     Result announce(String text, String by) {
-        if (text == null || text.isBlank()) return Result.fail("Message text is required.");
-        if (CrowdMonitor.tooLong("Message", text, 300) != null) return CrowdMonitor.tooLong("Message", text, 300);
-        Result in = m.officerCheckIn(by);
-        if (!in.ok) return in;
-        Announcement a = new Announcement(nextAnnouncement++, now(), "officer", text.trim());
-        a.status = "SENT";
-        a.decidedBy = m.officer();
-        a.decided = now();
-        announcements.addFirst(a);
-        send(a.text);
-        m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message by " + a.decidedBy + ": " + a.text);
-        m.changed();
-        return Result.ok("Message sent to the public signs and PA.");
-    }
-
-    /** Hands a public message to every channel (radio gateway, console relay) on the event thread. */
-    private void send(String text) {
-        m.announceToChannels(text);
+        return signs.announce(text, by);
     }
 
     /** @return drafts waiting for a decision, oldest first */
     Announcement[] pending() {
-        LinkedList<Announcement> out = new LinkedList<>();
-        for (Announcement a : announcements) if (a.status.equals("PROPOSED")) out.addFirst(a);
-        return out.toArray(new Announcement[0]);
+        return signs.pending();
     }
 
     /** @return all announcements in memory, newest first */
     LinkedList<Announcement> announcements() {
-        return announcements;
+        return signs.all();
     }
 
     // ================================================================ the 15-second check
@@ -1499,11 +931,11 @@ public final class AutoRules {
     void tick(LocalDateTime t, StringBuilder done) {
         if (v() == null) return;
         checkSensors(t, done);
-        shifts(t, done);
-        expireDrafts(t);
+        shifts.tick(t, done);
+        signs.expire(t);
         if (!auto()) return;
         followThrough(t, done);
-        lostCasesTick(t, done);
+        lost.tick(t, done);
         events(t, done);
         releaseReinforcements(t, done);
         for (Area a : m.areaTree().inOrder())
@@ -1517,7 +949,7 @@ public final class AutoRules {
     }
 
     /** @return the items separated by commas, or "none" for an empty list */
-    private static String join(LinkedList<String> list) {
+    static String join(LinkedList<String> list) {
         StringBuilder sb = new StringBuilder();
         for (String s : list) sb.append(sb.length() == 0 ? "" : ", ").append(s);
         return sb.length() == 0 ? "none" : sb.toString();

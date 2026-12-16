@@ -1983,7 +1983,7 @@ public final class CrowdMonitor {
     /** Folder where handover reports are written as text files (null: memory only). */
     public void setReportFolder(java.nio.file.Path folder) {
         try (Hold lockHeld = write()) {
-            rules.reportFolder = folder;
+            rules.handover.folder = folder;
         }
     }
     /** @return names of the scheduled events whose preparation or peak is running now */
