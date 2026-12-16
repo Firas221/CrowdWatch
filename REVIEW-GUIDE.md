@@ -120,9 +120,10 @@ entries small that the standby follows through the `Journal`, one per committed 
 * **Can two different rows share a fingerprint?** In theory yes: FNV-1a gives 64 bits, so the chance is
   about one in 10^19 per changed row. If it happened, that one change would wait for the next full
   save. A full save runs after every start and after any failed save (`forgetSaved`).
-* **How much is lost in a crash?** Up to one autosave interval (60 s by default) on a server without a
-  standby; the integration test `whatWasSavedSurvivesTheProcessBeingKilled` shows this. With a standby,
-  each change is copied as it happens.
+* **How much is lost in a crash?** On a server without a standby, the last 2 seconds or so: `db/Autosave`
+  saves 2 s after a change or an alert (as well as every 60 s). `LauncherTest` and the integration test
+  `aChangeSurvivesTheProcessBeingKilledSecondsLater` kill the process with SIGKILL 5 s after a change and
+  find it after the restart. With a standby, each change is copied as it happens.
 
 **Tests:** `DatabaseTest`, the integration tests.
 

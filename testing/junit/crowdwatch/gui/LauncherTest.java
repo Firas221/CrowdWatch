@@ -60,7 +60,8 @@ class LauncherTest {
         // in Turkish, "officer".toUpperCase() gives "OFFİCER" (dotted capital I), which is no role
         Path d = data("turkish");
         String opts = System.getenv().getOrDefault("JAVA_TOOL_OPTIONS", "") + " -Duser.language=tr -Duser.country=TR";
-        Result add = run(d, Map.of("CROWDWATCH_PASSWORD", PASSWORD, "JAVA_TOOL_OPTIONS", opts), "--user", "irem", "officer");
+        Result add =
+                run(d, Map.of("CROWDWATCH_PASSWORD", PASSWORD, "JAVA_TOOL_OPTIONS", opts), "--user", "irem", "officer");
         assertEquals(0, add.code, add.out);
         assertTrue(run(d, Map.of(), "--user", "list").out.contains("irem  OFFICER"));
     }
@@ -193,6 +194,27 @@ class LauncherTest {
         standby.await(l -> l.startsWith("CrowdWatch server for"), "the standby takes over");
         assertEquals(200, status("http://127.0.0.1:" + standbyPort + "/health"));
         assertTrue(Files.isDirectory(standbyData.resolve("airport")), "the standby has the venue's copy");
+    }
+
+    @Test
+    void aChangeSurvivesTheServerBeingKilledSecondsLater() throws Exception {
+        Path d = data("killed");
+        int port = freePort();
+        Run first = start(d, Map.of(), "--server", "airport", "" + port);
+        first.await(l -> l.startsWith("CrowdWatch server for"), "the server starts");
+        assertTrue(first.text().contains("and 2 s after each change"), first.text());
+        String made = send(
+                "POST",
+                "http://127.0.0.1:" + port + "/api/incidents?category=MEDICAL&area=GATE-A&details=before+the+crash");
+        java.util.regex.Matcher id = java.util.regex.Pattern.compile("I(\\d+)").matcher(made);
+        assertTrue(id.find(), made);
+        Thread.sleep(5000); // the save 2 s after the change; the regular one is 60 s away
+        first.p.destroyForcibly().waitFor(); // SIGKILL: no shutdown hook runs, as when the power fails
+
+        Run second = start(d, Map.of(), "--server", "airport", "" + port);
+        second.await(l -> l.startsWith("CrowdWatch server for"), "the server starts again");
+        String back = send("GET", "http://127.0.0.1:" + port + "/api/incident?id=" + id.group(1));
+        assertTrue(back.contains("before the crash"), back);
     }
 
     // ------------------------------------------------------------------ running the program
@@ -337,6 +359,18 @@ class LauncherTest {
         c.setReadTimeout(5000);
         try {
             return c.getResponseCode();
+        } finally {
+            c.disconnect();
+        }
+    }
+
+    private static String send(String method, String url) throws IOException {
+        HttpURLConnection c = (HttpURLConnection) URI.create(url).toURL().openConnection();
+        c.setRequestMethod(method);
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(5000);
+        try (var in = c.getResponseCode() < 400 ? c.getInputStream() : c.getErrorStream()) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } finally {
             c.disconnect();
         }

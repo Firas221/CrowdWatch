@@ -36,7 +36,8 @@ class ServerContainersTest {
     static final String STANDBY_KEY = "integration-standby-key-0123456789";
     static final Path PROGRAM = Path.of(System.getProperty("crowdwatch.program", "../../program"));
 
-    final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     final List<GenericContainer<?>> started = new ArrayList<>();
     final List<String> volumes = new ArrayList<>();
     Network network;
@@ -68,7 +69,8 @@ class ServerContainersTest {
     @Test
     void anIncidentIsReportedSeenAndResolved() throws Exception {
         GenericContainer<?> s = server(volume(), "--server", "airport", "8080", KEY);
-        HttpResponse<String> made = post(s, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=fainted+passenger");
+        HttpResponse<String> made =
+                post(s, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=fainted+passenger");
         assertEquals(200, made.statusCode(), made.body());
         int id = firstNumberAfter(made.body(), "I");
         assertTrue(get(s, "/api/incidents", KEY).body().contains("\"id\":" + id + ","), "on the open list");
@@ -84,9 +86,14 @@ class ServerContainersTest {
         String data = volume();
         GenericContainer<?> first = server(data, "--server", "airport", "8080", KEY);
         int id = firstNumberAfter(
-                post(first, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=before+restart").body(), "I");
+                post(first, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=before+restart")
+                        .body(),
+                "I");
         // docker stop: SIGTERM, so the program saves and shuts the database down (Testcontainers' stop() kills)
-        first.getDockerClient().stopContainerCmd(first.getContainerId()).withTimeout(30).exec();
+        first.getDockerClient()
+                .stopContainerCmd(first.getContainerId())
+                .withTimeout(30)
+                .exec();
         first.stop();
         GenericContainer<?> second = server(data, "--server", "airport", "8080", KEY);
         assertTrue(get(second, "/api/incident?id=" + id, KEY).body().contains("\"details\":\"before restart\""));
@@ -97,15 +104,21 @@ class ServerContainersTest {
     @Test
     void changesWithoutTheKeyAreRefused() throws Exception {
         GenericContainer<?> s = server(volume(), "--server", "airport", "8080", KEY);
-        assertEquals(401, post(s, "/api/incidents", null, "category=MEDICAL&area=GATE-A").statusCode());
-        assertEquals(401, post(s, "/api/incidents", "wrong-key", "category=MEDICAL&area=GATE-A").statusCode());
+        assertEquals(
+                401,
+                post(s, "/api/incidents", null, "category=MEDICAL&area=GATE-A").statusCode());
+        assertEquals(
+                401,
+                post(s, "/api/incidents", "wrong-key", "category=MEDICAL&area=GATE-A")
+                        .statusCode());
         assertFalse(get(s, "/api/incidents", KEY).body().contains("\"area\":\"GATE-A\""), "nothing was reported");
     }
 
     @Test
     void badInputIsRefusedAndTheServerCarriesOn() throws Exception {
         GenericContainer<?> s = server(volume(), "--server", "airport", "8080", KEY);
-        int unknownArea = post(s, "/api/incidents", KEY, "category=MEDICAL&area=NOWHERE").statusCode();
+        int unknownArea =
+                post(s, "/api/incidents", KEY, "category=MEDICAL&area=NOWHERE").statusCode();
         assertTrue(unknownArea == 400 || unknownArea == 422, "unknown area: " + unknownArea);
         assertEquals(404, get(s, "/api/no-such-thing", KEY).statusCode());
         String big = "details=" + "x".repeat(70 * 1024);
@@ -114,15 +127,19 @@ class ServerContainersTest {
     }
 
     @Test
-    void whatWasSavedSurvivesTheProcessBeingKilled() throws Exception {
-        String data = volume();
-        autosave = "10"; // the shortest interval allowed (60 s by default)
+    void aChangeSurvivesTheProcessBeingKilledSecondsLater() throws Exception {
+        String data = volume(); // the regular save is every 60 s: only the save after the change can keep it
         GenericContainer<?> first = server(data, "--server", "airport", "8080", KEY);
         int id = firstNumberAfter(
-                post(first, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=before+the+crash").body(), "I");
-        Thread.sleep(15_000); // one save
+                post(first, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=before+the+crash")
+                        .body(),
+                "I");
+        Thread.sleep(5_000); // the save 2 s after the change
         // SIGKILL: no shutdown hook runs, as when the power fails
-        first.getDockerClient().killContainerCmd(first.getContainerId()).withSignal("KILL").exec();
+        first.getDockerClient()
+                .killContainerCmd(first.getContainerId())
+                .withSignal("KILL")
+                .exec();
         first.stop();
         GenericContainer<?> second = server(data, "--server", "airport", "8080", KEY);
         assertTrue(get(second, "/api/incident?id=" + id, KEY).body().contains("\"details\":\"before the crash\""));
@@ -142,7 +159,9 @@ class ServerContainersTest {
                 .waitingFor(Wait.forHttp("/health").forPort(8080));
         start(main);
         int id = firstNumberAfter(
-                post(main, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=seen+by+the+standby").body(), "I");
+                post(main, "/api/incidents", KEY, "category=MEDICAL&area=GATE-A&details=seen+by+the+standby")
+                        .body(),
+                "I");
 
         // the standby needs the main server's data key to read the copies it fetches
         byte[] dataKey = main.copyFileFromContainer("/data/data.key", in -> in.readAllBytes());
@@ -151,25 +170,37 @@ class ServerContainersTest {
                 .withExposedPorts(8080)
                 .waitingFor(Wait.forLogMessage(".*STANDBY for.*", 1));
         start(standby);
-        waitFor(() -> {
-            try {
-                return standby.execInContainer("test", "-f", "/data/standby/airport.zip").getExitCode() == 0;
-            } catch (Exception e) {
-                return false;
-            }
-        }, () -> "the standby has a copy of the main server's venue:\n" + standby.getLogs());
+        waitFor(
+                () -> {
+                    try {
+                        return standby.execInContainer("test", "-f", "/data/standby/airport.zip")
+                                        .getExitCode()
+                                == 0;
+                    } catch (Exception e) {
+                        return false;
+                    }
+                },
+                () -> "the standby has a copy of the main server's venue:\n" + standby.getLogs());
 
-        main.getDockerClient().killContainerCmd(main.getContainerId()).withSignal("KILL").exec();
-        waitFor(() -> standby.getLogs().contains("CrowdWatch server for"), () -> "the standby takes over:\n"
-                + standby.getLogs() + "\nwitness:\n" + witness.getLogs());
-        waitFor(() -> {
-            try {
-                return get(standby, "/health", null).statusCode() == 200;
-            } catch (Exception e) {
-                return false;
-            }
-        }, () -> "the standby answers");
-        assertTrue(get(standby, "/api/incident?id=" + id, KEY).body().contains("\"details\":\"seen by the standby\""), standby.getLogs());
+        main.getDockerClient()
+                .killContainerCmd(main.getContainerId())
+                .withSignal("KILL")
+                .exec();
+        waitFor(
+                () -> standby.getLogs().contains("CrowdWatch server for"),
+                () -> "the standby takes over:\n" + standby.getLogs() + "\nwitness:\n" + witness.getLogs());
+        waitFor(
+                () -> {
+                    try {
+                        return get(standby, "/health", null).statusCode() == 200;
+                    } catch (Exception e) {
+                        return false;
+                    }
+                },
+                () -> "the standby answers");
+        assertTrue(
+                get(standby, "/api/incident?id=" + id, KEY).body().contains("\"details\":\"seen by the standby\""),
+                standby.getLogs());
     }
 
     // ------------------------------------------------------------------ containers
@@ -195,11 +226,13 @@ class ServerContainersTest {
                 "/app/CrowdWatch.jar"));
         cmd.addAll(List.of(args));
         GenericContainer<?> c = new GenericContainer<>(IMAGE)
-                .withCopyFileToContainer(MountableFile.forHostPath(PROGRAM.resolve("CrowdWatch.jar")), "/app/CrowdWatch.jar")
+                .withCopyFileToContainer(
+                        MountableFile.forHostPath(PROGRAM.resolve("CrowdWatch.jar")), "/app/CrowdWatch.jar")
                 .withCopyFileToContainer(MountableFile.forHostPath(PROGRAM.resolve("lib")), "/app/lib")
                 .withEnv("CROWDWATCH_STANDBY_KEY", STANDBY_KEY)
                 .withEnv("CROWDWATCH_WITNESS", "http://witness:9000")
-                .withCreateContainerCmdModifier(m -> m.getHostConfig().withBinds(new Bind(dataVolume, new Volume("/data"))))
+                .withCreateContainerCmdModifier(
+                        m -> m.getHostConfig().withBinds(new Bind(dataVolume, new Volume("/data"))))
                 .withCommand(cmd.toArray(new String[0]))
                 .withStartupTimeout(Duration.ofMinutes(2));
         if (network != null) c.withNetwork(network);
@@ -227,7 +260,8 @@ class ServerContainersTest {
     }
 
     private HttpResponse<String> get(GenericContainer<?> c, String path, String key) throws Exception {
-        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(base(c) + path)).timeout(Duration.ofSeconds(10));
+        HttpRequest.Builder b =
+                HttpRequest.newBuilder(URI.create(base(c) + path)).timeout(Duration.ofSeconds(10));
         if (key != null) b.header("X-Api-Key", key);
         return http.send(b.build(), HttpResponse.BodyHandlers.ofString());
     }
@@ -242,12 +276,14 @@ class ServerContainersTest {
     }
 
     private static int firstNumberAfter(String text, String prefix) {
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile(prefix + "(\\d+)").matcher(text);
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile(prefix + "(\\d+)").matcher(text);
         assertTrue(m.find(), "an id in " + text);
         return Integer.parseInt(m.group(1));
     }
 
-    private static void waitFor(BooleanSupplier ok, java.util.function.Supplier<String> what) throws InterruptedException {
+    private static void waitFor(BooleanSupplier ok, java.util.function.Supplier<String> what)
+            throws InterruptedException {
         for (int k = 0; k < 120; k++) {
             if (ok.getAsBoolean()) return;
             Thread.sleep(500);

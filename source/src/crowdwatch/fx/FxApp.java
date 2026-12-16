@@ -104,12 +104,7 @@ public final class FxApp extends Application {
     private crowdwatch.net.ApiServer api;
     private UnitChannel gateway;
     private Watchdog watchdog;
-    private final java.util.concurrent.ScheduledExecutorService autosave =
-            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-                Thread t = new Thread(r, "autosave");
-                t.setDaemon(true);
-                return t;
-            });
+    private crowdwatch.db.Autosave autosave;
     // true while a refresh is queued on the JavaFX thread
     private final java.util.concurrent.atomic.AtomicBoolean refreshPending =
             new java.util.concurrent.atomic.AtomicBoolean();
@@ -254,8 +249,8 @@ public final class FxApp extends Application {
     private void startBackgroundWork() {
         watchdog = new Watchdog(m);
         watchdog.start();
-        autosave.scheduleAtFixedRate(
-                this::autosaveTick, App.AUTOSAVE_SECONDS, App.AUTOSAVE_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+        autosave = crowdwatch.db.Autosave.start(
+                m, () -> db, why -> Platform.runLater(() -> say("Autosave: save failed: " + why)));
         m.addListener(new MonitorListener() {
             public void onChange() {
                 scheduleRefresh();
@@ -1000,7 +995,8 @@ public final class FxApp extends Application {
                 + "Database: "
                 + (db == null
                         ? "NONE - running in memory, nothing is saved"
-                        : App.DATA_DIR + "/" + Database.safeName(v.code) + ", autosave every 60 s");
+                        : App.DATA_DIR + "/" + Database.safeName(v.code) + ", saved every " + App.AUTOSAVE_SECONDS
+                                + " s and " + crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after each change");
     }
 
     /** Redraws everything visible from the monitor's current data, under its lock. */
@@ -1420,13 +1416,6 @@ public final class FxApp extends Application {
         }
     }
 
-    /** Autosave: quiet unless it fails. */
-    private void autosaveTick() {
-        if (db == null) return;
-        Result r = saveNow();
-        if (!r.ok) Platform.runLater(() -> say("Autosave: " + r.message));
-    }
-
     /** Connects the venue's radio gateway, replacing the previous one. */
     private void useGateway(VenueProfile p) {
         crowdwatch.feed.Feeds.stopAll(feeds);
@@ -1489,7 +1478,7 @@ public final class FxApp extends Application {
                 if (!r.ok && !confirm(r.message + "\nExit anyway and lose the unsaved changes?")) return;
             }
         }
-        autosave.shutdownNow();
+        if (autosave != null) autosave.stopNow();
         if (watchdog != null) watchdog.stop();
         sim.stop();
         if (api != null) api.stop();

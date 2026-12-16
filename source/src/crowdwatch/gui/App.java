@@ -348,7 +348,7 @@ public class App {
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
                 + "://localhost:" + bound + "/  (Ctrl+C to stop)");
         if (db != null) printStorage(db);
-        java.util.concurrent.ScheduledExecutorService saver = startAutosave(db, m);
+        crowdwatch.db.Autosave saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
         Runnable stop = stopAction(fo, api, feeds, watchdog, saver, m, db);
         STOP.set(stop);
@@ -514,29 +514,20 @@ public class App {
         if (Database.backupCopyFolder() != null)
             System.out.println("Daily backups are also copied to "
                     + Database.backupCopyFolder().getAbsolutePath());
-        System.out.println("Saved every " + AUTOSAVE_SECONDS + " s; personal fields are encrypted with "
+        System.out.println("Saved every " + AUTOSAVE_SECONDS + " s"
+                + (crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS > 0
+                        ? " and " + crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after each change"
+                        : "")
+                + "; personal fields are encrypted with "
                 + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
                         ? crowdwatch.db.FieldCipher.KEY_VARIABLE
                         : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
     }
 
-    /** Saves every {@link #AUTOSAVE_SECONDS} seconds (nothing in a drill, which has no database). */
-    private static java.util.concurrent.ScheduledExecutorService startAutosave(Database db, CrowdMonitor m) {
-        java.util.concurrent.ScheduledExecutorService saver =
-                java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
-        if (db != null)
-            saver.scheduleAtFixedRate(
-                    () -> {
-                        try {
-                            db.save(m);
-                        } catch (Exception e) {
-                            System.out.println(m.now() + "  AUTOSAVE FAILED: " + Database.explain(e));
-                        }
-                    },
-                    AUTOSAVE_SECONDS,
-                    AUTOSAVE_SECONDS,
-                    java.util.concurrent.TimeUnit.SECONDS);
-        return saver;
+    /** Saves every {@link #AUTOSAVE_SECONDS} seconds and soon after each change (nothing in a drill, which has no database). */
+    private static crowdwatch.db.Autosave startAutosave(Database db, CrowdMonitor m) {
+        return crowdwatch.db.Autosave.start(
+                m, () -> db, why -> System.out.println(m.now() + "  AUTOSAVE FAILED: " + why));
     }
 
     /** Stops everything in order and saves a last time (on Ctrl+C, or when this server steps down). */
@@ -545,7 +536,7 @@ public class App {
             crowdwatch.net.ApiServer api,
             crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds,
             Watchdog watchdog,
-            java.util.concurrent.ScheduledExecutorService saver,
+            crowdwatch.db.Autosave saver,
             CrowdMonitor m,
             Database db) {
         return () -> {
@@ -553,11 +544,7 @@ public class App {
             api.stop();
             crowdwatch.feed.Feeds.stopAll(feeds);
             watchdog.stop();
-            saver.shutdown();
-            try {
-                saver.awaitTermination(30, java.util.concurrent.TimeUnit.SECONDS);
-            } catch (InterruptedException ignored) {
-            }
+            saver.stop(30);
             m.awaitListeners(2000);
             if (db == null) {
                 System.out.println("Stopped (memory only, nothing saved).");
@@ -573,7 +560,7 @@ public class App {
     }
 
     /** Seconds between automatic saves (property crowdwatch.autosave, at least 10; default 60). */
-    public static final int AUTOSAVE_SECONDS = Math.max(10, Integer.getInteger("crowdwatch.autosave", 60));
+    public static final int AUTOSAVE_SECONDS = crowdwatch.db.Autosave.SECONDS;
 
     /**
      * Head office sites: {@code --site add <name> <address> [control-key]}, {@code --site remove <name>},
