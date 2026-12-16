@@ -216,17 +216,12 @@ class DesktopConsoleTest {
         fx(() -> m().endEvacuation("Test Officer"));
         nav("Alerts");
         pressChip("EVACUATION");
-        List<String> kinds = fx(() -> {
-            List<String> k = new ArrayList<>();
-            for (Node n : stage.getScene().getRoot().lookupAll(".label"))
-                if (n instanceof Label l
-                        && l.getStyleClass().contains("sub")
-                        && l.getText().matches(".+  -  [A-Z_]+"))
-                    k.add(l.getText().replaceAll(".*  -  ", ""));
-            return k;
-        });
         int evac = 0;
         for (Alert a : m().alerts()) if (a.kind == AlertKind.EVACUATION) evac++;
+        // the rows sit in a scroll pane, so (as with the buttons) they are found only after a layout pass
+        int shown = evac;
+        waitFor(() -> alertKinds().size() == shown, shown + " alert rows");
+        List<String> kinds = fx(DesktopConsoleTest::alertKinds);
         assertFalse(kinds.isEmpty());
         assertEquals(evac, kinds.size(), kinds.toString());
         assertTrue(kinds.stream().allMatch("EVACUATION"::equals), kinds.toString());
@@ -270,6 +265,15 @@ class DesktopConsoleTest {
             Thread.sleep(50);
         }
         return fail("no button " + text + "; the window shows " + texts() + "; state: " + fx(state::get));
+    }
+
+    /** The kind shown on each alert row of the Alerts screen. */
+    private static List<String> alertKinds() {
+        List<String> k = new ArrayList<>();
+        for (Node n : root().lookupAll(".label"))
+            if (n instanceof Label l && l.getStyleClass().contains("sub") && l.getText().matches(".+  -  [A-Z_]+"))
+                k.add(l.getText().replaceAll(".*  -  ", ""));
+        return k;
     }
 
     private static Parent root() {
