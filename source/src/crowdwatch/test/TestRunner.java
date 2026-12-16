@@ -49,8 +49,10 @@ public class TestRunner {
         String script = win ? "run-service.bat" : "run-service.sh";
         java.nio.file.Path dir = java.nio.file.Path.of("build", "test-service").toAbsolutePath();
         java.nio.file.Files.createDirectories(dir);
-        java.nio.file.Files.copy(
-                java.nio.file.Path.of(script), dir.resolve(script), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        // the launcher with what lies next to it in the program folder (on Windows, the helper that finds Java 21)
+        for (String f : win ? new String[] {script, "find-java.bat"} : new String[] {script})
+            java.nio.file.Files.copy(
+                    java.nio.file.Path.of(f), dir.resolve(f), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         java.nio.file.Files.writeString(
                 dir.resolve("service.conf"), String.join(System.lineSeparator(), conf) + System.lineSeparator());
         ProcessBuilder pb =

@@ -4,8 +4,6 @@ rem server, the standby or the witness running, as ROLE says.
 rem   run-service.bat --check   checks service.conf and shows what would start
 setlocal
 cd /d "%~dp0"
-call find-java.bat java
-if errorlevel 1 exit /b 1
 for /f "usebackq eol=# tokens=1,* delims==" %%a in ("service.conf") do set "%%a=%%b"
 if "%ROLE%"=="" set ROLE=server
 if "%VENUE%"=="" set VENUE=airport
@@ -43,6 +41,9 @@ if not "%SCOUT_KEY%"=="" set ARGS=%ARGS% %SCOUT_KEY%& set SHOW=%SHOW% [scout-key
 if not "%HTTPS%"=="" set ARGS=%ARGS% %HTTPS%& set SHOW=%SHOW% %HTTPS%
 
 :run
+rem a Java 21 or newer, even if an older Java comes first on the PATH (also checked by --check)
+call find-java.bat java
+if errorlevel 1 exit /b 1
 if /i "%~1"=="--check" (echo would start: java -jar CrowdWatch.jar %SHOW%& exit /b 0)
 :again
 java -jar CrowdWatch.jar %ARGS%

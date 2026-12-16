@@ -54,24 +54,11 @@ public final class ApiServer {
     // the venue's database (reports, replay, data-protection search) and the data folder (photos, sites, venue edits)
     private volatile crowdwatch.db.Database database;
     private volatile java.nio.file.Path dataFolder;
-    private volatile byte[] standbyKey;
-    private volatile java.nio.file.Path standbyAccounts;
-    private volatile java.time.LocalDateTime standbySince, standbyCopied;
-    // failover: this server's term, why changes are paused (null: taking changes), whether it hands over or stepped
-    // down, and the other server
-    private volatile long term = 1;
-    private volatile String pausedBy, standbyPeer;
-    private volatile boolean handingOver, steppedDown;
-    private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
-    private final Object changeSignal = new Object();
-    // saves soon after each change while a standby follows, so the change reaches it as it happens
-    private volatile Thread saver;
+    // the standby, the term and whether this server takes changes (main, paused, handing over, stepped down)
+    private final StandbyLink link;
 
     /** Milliseconds from a change to the save that sends it to the standby (property crowdwatch.standbySaveMillis, 0 to 5000; default 200). */
-    public static final long STANDBY_SAVE_MILLIS =
-            Math.min(5000, Math.max(0, Long.getLong("crowdwatch.standbySaveMillis", 200)));
-    // most characters of journal entries in one answer to the standby
-    private static final long ENTRY_CHARS = 4L << 20;
+    public static final long STANDBY_SAVE_MILLIS = StandbyLink.SAVE_MILLIS;
     // true when this server runs a drill (training, nothing saved)
     private volatile boolean drill;
     private final ApiExtras extras;
@@ -271,6 +258,7 @@ public final class ApiServer {
         this.apiKey = apiKey == null || apiKey.isBlank() ? null : apiKey;
         this.scoutKey = scoutKey == null || scoutKey.isBlank() ? null : scoutKey;
         this.limiter = new RateLimiter(perSecond);
+        this.link = new StandbyLink(monitor, this);
         this.extras = new ApiExtras(monitor, this);
         this.views = new ApiViews(monitor, this);
         this.accountsApi = new AccountsApi(monitor, this);
@@ -308,159 +296,67 @@ public final class ApiServer {
      * server is in charge with the given term (see {@link Failover}).
      */
     public void setStandby(String key, java.nio.file.Path accountsFile, long term) {
-        boolean first = standbyKey == null;
-        standbyKey = key == null || key.isBlank() ? null : key.getBytes(StandardCharsets.UTF_8);
-        standbyAccounts = accountsFile;
-        standbySince = m.now();
-        this.term = Math.max(1, term);
-        if (first && standbyKey != null)
-            m.addListener(new crowdwatch.core.MonitorListener() {
-                @Override
-                public void onChange() {
-                    changed();
-                }
-
-                @Override
-                public void onAlert(crowdwatch.model.Alert a) {
-                    changed();
-                }
-            });
+        link.set(key, accountsFile, term);
         follow();
     }
 
     // once the server runs with a standby key and a database: keep a journal and save soon after each change
     private synchronized void follow() {
-        crowdwatch.db.Database db = database;
-        if (server == null || standbyKey == null || db == null || saver != null) return;
-        db.keepJournal().onAppend(() -> {
-            synchronized (changeSignal) {
-                changeSignal.notifyAll();
-            }
-        });
-        Thread t = new Thread(() -> saveChanges(db), "standby-save");
-        t.setDaemon(true);
-        saver = t;
-        t.start();
-    }
-
-    private void saveChanges(crowdwatch.db.Database db) {
-        Thread self = Thread.currentThread();
-        long saved = changes.get();
-        String seen = accountsStamp();
-        try {
-            while (saver == self) {
-                synchronized (changeSignal) {
-                    if (changes.get() == saved && saver == self) changeSignal.wait(5000);
-                }
-                if (saver != self) return;
-                if (changes.get() != saved) {
-                    Thread.sleep(STANDBY_SAVE_MILLIS);
-                    long at = changes.get();
-                    try {
-                        db.save(m);
-                        saved = at;
-                    } catch (Exception e) {
-                        Thread.sleep(1000);
-                    }
-                }
-                String now = accountsStamp();
-                if (!now.equals(seen) && db.journal() != null) {
-                    try {
-                        db.journal()
-                                .append(crowdwatch.db.Journal.accounts(
-                                        java.nio.file.Files.readAllBytes(standbyAccounts)));
-                        seen = now;
-                    } catch (IOException e) {
-                        seen = now;
-                    }
-                }
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
-    }
-
-    // when and how big the accounts file is, "" if there is none
-    private String accountsStamp() {
-        java.nio.file.Path f = standbyAccounts;
-        try {
-            return f == null || !java.nio.file.Files.exists(f)
-                    ? ""
-                    : java.nio.file.Files.getLastModifiedTime(f).toMillis() + ":" + java.nio.file.Files.size(f);
-        } catch (IOException e) {
-            return "";
-        }
+        if (server != null) link.follow(database);
     }
 
     private void changed() {
-        changes.incrementAndGet();
-        synchronized (changeSignal) {
-            changeSignal.notifyAll();
-        }
+        link.changed();
     }
 
     /** @return the term this server is in charge with */
     public long term() {
-        return term;
+        return link.term();
+    }
+
+    /** @return true while changes are refused (paused, handing over or stepped down) */
+    public boolean paused() {
+        return link.paused();
+    }
+
+    /** @return true after a handover was asked for */
+    public boolean handingOver() {
+        return link.handingOver();
+    }
+
+    /** @return true after this server stepped down */
+    public boolean steppedDown() {
+        return link.steppedDown();
+    }
+
+    /** @return the address of the standby or of the server this one stepped down to, or null */
+    public String standbyPeer() {
+        return link.peer();
+    }
+
+    /** Refuses changes until {@link #resume}; signing in and reading go on. */
+    public void pause(String why) {
+        link.pause(why);
+    }
+
+    /** Takes changes again after {@link #pause}. */
+    public void resume() {
+        link.resume();
+    }
+
+    /** Refuses changes for good: another server is in charge. */
+    public void stepDown(String why, String to) {
+        link.stepDown(why, to);
+    }
+
+    // "main", "changes paused", "handing over" or "stepped down"
+    private String role() {
+        return link.role();
     }
 
     /** @return the port it listens on, or 0 while stopped */
     public synchronized int port() {
         return server == null ? 0 : server.getAddress().getPort();
-    }
-
-    /** @return true while changes are refused (paused, handing over or stepped down) */
-    public boolean paused() {
-        return pausedBy != null || handingOver || steppedDown;
-    }
-
-    /** @return true after a handover was asked for */
-    public boolean handingOver() {
-        return handingOver;
-    }
-
-    /** @return true after this server stepped down */
-    public boolean steppedDown() {
-        return steppedDown;
-    }
-
-    /** @return the address of the standby or of the server this one stepped down to, or null */
-    public String standbyPeer() {
-        return standbyPeer;
-    }
-
-    /** Refuses changes until {@link #resume}; signing in and reading go on. */
-    public void pause(String why) {
-        pausedBy = why;
-        sync();
-    }
-
-    /** Takes changes again after {@link #pause}. */
-    public void resume() {
-        pausedBy = null;
-        sync();
-    }
-
-    /** Refuses changes for good: another server is in charge. */
-    public void stepDown(String why, String to) {
-        pausedBy = why;
-        if (to != null) standbyPeer = to;
-        steppedDown = true;
-        sync();
-        changed();
-    }
-
-    // the venue's own checks, feeds and outgoing messages run only while this server takes changes
-    private void sync() {
-        if (paused()) m.standBy(role());
-        else m.takeCharge();
-    }
-
-    // "main", "changes paused", "handing over" or "stepped down"
-    private String role() {
-        return steppedDown
-                ? "stepped down"
-                : handingOver ? "handing over" : pausedBy != null ? "changes paused" : "main";
     }
 
     /** @return true when this server runs a drill */
@@ -537,18 +433,7 @@ public final class ApiServer {
     public synchronized void stop() {
         if (server != null) server.stop(0);
         server = null;
-        Thread t = saver;
-        saver = null;
-        if (t != null) {
-            synchronized (changeSignal) {
-                changeSignal.notifyAll();
-            }
-            try {
-                t.join(10_000);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            }
-        }
+        link.stopSaving();
     }
 
     /** @return true while the server is listening */
@@ -670,18 +555,18 @@ public final class ApiServer {
             return true;
         }
         if (c.path.startsWith("/api/standby/")) {
-            standbyEndpoint(c.ex, c.endpoint, c.q);
+            link.endpoint(c.ex, c.endpoint, c.q);
             return true;
         }
         if (c.post() && paused() && !in(c.endpoint, WHILE_PAUSED)) {
-            String to = standbyPeer;
-            String why = role() + (pausedBy != null && !handingOver ? ": " + pausedBy : "");
+            String to = link.peer();
+            String why = link.why();
             send(
                     c.ex,
                     503,
                     JSON,
                     err("this server is not taking changes (" + why + ")"
-                            + (steppedDown && to != null ? "; use " + to : "")));
+                            + (link.steppedDown() && to != null ? "; use " + to : "")));
             return true;
         }
         return false;
@@ -1016,130 +901,6 @@ public final class ApiServer {
     }
 
     /**
-     * The standby's requests, all with the standby key: GET copy, GET changes (the long poll),
-     * POST handover and POST stepdown. 404 if no standby key is set, 401 for a wrong key.
-     */
-    private void standbyEndpoint(HttpExchange ex, String endpoint, AVLTree<String, String> q) throws IOException {
-        byte[] k = standbyKey;
-        if (k == null || database == null || dataFolder == null) {
-            send(ex, 404, JSON, err("no standby is set up on this server"));
-            return;
-        }
-        String given = header(ex, Standby.HEADER);
-        if (!sameKey(new String(k, StandardCharsets.UTF_8), given)) {
-            send(ex, 401, JSON, err("missing or wrong standby key"));
-            return;
-        }
-        String caller = ex.getRemoteAddress().getAddress().getHostAddress();
-        switch (endpoint) {
-            case "GET /api/standby/copy" -> standbyCopy(ex);
-            case "GET /api/standby/changes" -> standbyChanges(ex, q, caller);
-            case "POST /api/standby/handover" -> standbyHandover(ex);
-            case "POST /api/standby/stepdown" -> standbyStepDown(ex, q, caller);
-            default -> send(ex, 404, JSON, err("unknown standby request"));
-        }
-    }
-
-    /** @return the address of the standby that called, from its port and https flag; null without a valid port */
-    private static String peerAddress(AVLTree<String, String> q, String caller, long port) {
-        return port > 0 && port < 65536
-                ? ("1".equals(q.search("https")) ? "https://" : "http://") + host(caller) + ":" + port
-                : null;
-    }
-
-    /**
-     * The standby asks for the changes after the ones it has, and waits up to 30 s for one (long poll).
-     * The answer carries the change counter, the term and role, and the journal entries it has not seen.
-     */
-    private void standbyChanges(HttpExchange ex, AVLTree<String, String> q, String caller) throws IOException {
-        long since = parseLong(q.search("since"), -1),
-                wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
-        String peer = peerAddress(q, caller, parseLong(q.search("port"), 0));
-        if (peer != null && !steppedDown) standbyPeer = peer;
-        crowdwatch.db.Journal j = database.journal();
-        String epoch = q.search("epoch");
-        long from = parseLong(q.search("from"), -1);
-        boolean follows = j != null && epoch != null && from >= 1;
-        long until = System.currentTimeMillis() + wait;
-        synchronized (changeSignal) {
-            for (long left = wait;
-                    (follows ? !j.ready(epoch, from) : changes.get() <= since)
-                            && !handingOver
-                            && !steppedDown
-                            && left > 0;
-                    left = until - System.currentTimeMillis())
-                try {
-                    changeSignal.wait(left);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-        }
-        Json out = new Json()
-                .object()
-                .put("changes", changes.get())
-                .put("term", term)
-                .put("role", role())
-                .put("handover", handingOver);
-        if (j != null) out.put("epoch", j.epoch);
-        if (follows) putEntries(out, j.from(epoch, from, ENTRY_CHARS));
-        send(ex, 200, JSON, out.end().toString());
-    }
-
-    /** Adds journal entries (Base64) to a changes answer, or "gone" when they are no longer kept. */
-    private static void putEntries(Json out, crowdwatch.ds.LinkedList<crowdwatch.db.Journal.Entry> es) {
-        if (es == null) {
-            out.put("gone", true);
-            return;
-        }
-        if (es.isEmpty()) return;
-        out.put("next", es.getFirst().seq()).array("entries");
-        for (crowdwatch.db.Journal.Entry e : es)
-            out.value(java.util.Base64.getEncoder().encodeToString(e.text().getBytes(StandardCharsets.UTF_8)));
-        out.end();
-    }
-
-    /** Hands over to the connected standby: pauses changes and saves, so the standby has everything. */
-    private void standbyHandover(HttpExchange ex) throws IOException {
-        if (steppedDown) {
-            send(ex, 409, JSON, err("this server already stepped down"));
-            return;
-        }
-        if (standbyPeer == null) {
-            send(ex, 409, JSON, err("no standby is connected to take over"));
-            return;
-        }
-        handingOver = true;
-        sync();
-        try {
-            database.save(m);
-        } catch (Exception e) {
-            handingOver = false;
-            sync();
-            send(ex, 503, JSON, err("save failed, not handing over: " + crowdwatch.db.Database.explain(e)));
-            return;
-        }
-        changed();
-        send(
-                ex,
-                200,
-                JSON,
-                answer(true, "changes paused; the standby at " + standbyPeer + " takes over with term " + (term + 1)));
-    }
-
-    /** A server with a higher term is in charge: this one steps down and remembers where that server is. */
-    private void standbyStepDown(HttpExchange ex, AVLTree<String, String> q, String caller) throws IOException {
-        long t = parseLong(q.search("term"), 0);
-        if (t <= term) {
-            send(ex, 409, JSON, err("this server's term is " + term));
-            return;
-        }
-        String to = peerAddress(q, caller, parseLong(q.search("port"), 0));
-        stepDown("the server at " + (to == null ? caller : to) + " is in charge with term " + t, to);
-        send(ex, 200, JSON, "{\"ok\":true,\"message\":\"stepped down\"}");
-    }
-
-    /**
      * Compares a key in constant time: both are hashed first, so neither the matching prefix nor
      * the key's length shows in how long the comparison takes.
      */
@@ -1153,54 +914,6 @@ public final class ApiServer {
                     b.digest(given.getBytes(StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
-        }
-    }
-
-    private static long parseLong(String s, long otherwise) {
-        try {
-            return s == null ? otherwise : Long.parseLong(s.trim());
-        } catch (NumberFormatException e) {
-            return otherwise;
-        }
-    }
-
-    private static String host(String address) {
-        return address.contains(":") ? "[" + address + "]" : address;
-    }
-
-    /**
-     * GET /api/standby/copy: saves the venue and sends a copy of its database and accounts as a zip,
-     * only to a caller with the standby key. 404 if no standby key is set, 401 for a wrong key, 503
-     * if the copy could not be made.
-     */
-    private void standbyCopy(HttpExchange ex) throws IOException {
-        crowdwatch.db.Database db = database;
-        java.nio.file.Path tmp = null;
-        try {
-            long at = changes.get();
-            try {
-                tmp = Standby.prepare(db, m, dataFolder);
-            } catch (Exception e) {
-                send(ex, 503, "application/json", err("copy failed: " + crowdwatch.db.Database.explain(e)));
-                return;
-            }
-            ex.getResponseHeaders().set("Content-Type", "application/zip");
-            ex.getResponseHeaders().set(Standby.TERM_HEADER, Long.toString(term));
-            ex.getResponseHeaders().set(Standby.CHANGES_HEADER, Long.toString(at));
-            ex.sendResponseHeaders(200, 0);
-            OutputStream o = ex.getResponseBody();
-            try {
-                Standby.write(tmp, db, standbyAccounts, o);
-            } catch (RuntimeException e) {
-                throw new IOException(e);
-            }
-            Standby.delete(tmp);
-            tmp = null;
-            standbyCopied = m.now();
-            o.close();
-        } finally {
-            Standby.delete(tmp);
-            ex.close();
         }
     }
 
@@ -1371,7 +1084,7 @@ public final class ApiServer {
     /** Writes one change to the audit log: who, which endpoint, its parameters, the result. */
     void audit(Accounts.Who who, String endpoint, AVLTree<String, String> q, boolean ok, String result) {
         Accounts acc = accounts;
-        if (ok && standbyKey != null) changed();
+        if (ok && link.on()) changed();
         if (acc == null) return;
         StringBuilder sb = new StringBuilder();
         for (String k : q.keysInOrder())
@@ -1467,7 +1180,7 @@ public final class ApiServer {
     }
 
     /** @return the first value of a request header, or null */
-    private static String header(HttpExchange ex, String name) {
+    static String header(HttpExchange ex, String name) {
         return ex.getRequestHeaders().getFirst(name);
     }
 
@@ -1517,7 +1230,7 @@ public final class ApiServer {
         ex.close();
     }
 
-    private static void send(HttpExchange ex, int code, String type, String body) throws IOException {
+    static void send(HttpExchange ex, int code, String type, String body) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         if (ex instanceof com.sun.net.httpserver.HttpsExchange)
             ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
@@ -1556,11 +1269,10 @@ public final class ApiServer {
                 problems.addLast("not saved for "
                         + java.time.Duration.between(saved, m.now()).toMinutes() + " min");
             }
-            java.time.LocalDateTime copied = standbyCopied != null ? standbyCopied : standbySince;
-            if (standbyKey != null
-                    && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
+            java.time.LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
+            if (link.on() && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
                 problems.addLast("standby has no recent copy");
-            if (paused()) problems.addLast(role() + (pausedBy != null && !handingOver ? ": " + pausedBy : ""));
+            if (paused()) problems.addLast(link.why());
         }
         Json out = new Json()
                 .object()
@@ -1572,14 +1284,14 @@ public final class ApiServer {
                 .put(
                         "lastSaved",
                         m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString());
-        if (standbyKey != null)
+        if (link.on())
             out.put(
                             "standbyCopied",
-                            standbyCopied == null
+                            link.copied() == null
                                     ? null
-                                    : standbyCopied.withNano(0).toString())
+                                    : link.copied().withNano(0).toString())
                     .put("role", role())
-                    .put("term", term);
+                    .put("term", link.term());
         return out.end().toString();
     }
 }
