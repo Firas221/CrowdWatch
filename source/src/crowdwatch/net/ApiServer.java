@@ -876,7 +876,13 @@ public final class ApiServer {
     /** @return the source parameter as an enum, SENSOR if missing */
     private static Source source(AVLTree<String, String> q) {
         String s = q.search("source");
-        return s == null ? Source.SENSOR : Source.valueOf(s.trim().toUpperCase(Locale.ROOT));
+        if (s == null) return Source.SENSOR;
+        try {
+            return Source.valueOf(s.trim().toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(
+                    "unknown source " + s.trim() + " (one of " + java.util.Arrays.toString(Source.values()) + ")", e);
+        }
     }
 
     /**
@@ -886,7 +892,11 @@ public final class ApiServer {
      */
     static int num(String s) {
         if (s == null) throw new IllegalArgumentException("missing number");
-        return Integer.parseInt(s.trim().replaceAll("^[A-Za-z]", ""));
+        try {
+            return Integer.parseInt(s.trim().replaceAll("^[A-Za-z]", ""));
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("not a number: " + s.trim(), e);
+        }
     }
 
     /** Switches on personal logins, device codes and the audit log (null switches them off). */

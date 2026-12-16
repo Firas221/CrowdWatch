@@ -1,0 +1,162 @@
+package crowdwatch.db;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.VenueProfile;
+import crowdwatch.ds.LinkedList;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * What happens when the disk or the files fail: a save that cannot write, a backup copy that cannot be made, a
+ * restore from a broken backup, a standby replay that fails halfway. In each case nothing is lost and the
+ * reason is clear.
+ */
+class StorageFailureTest {
+    @TempDir
+    Path dir;
+
+    LocalDateTime time = LocalDateTime.of(2026, 12, 16, 10, 0);
+    CrowdMonitor m;
+    Database db;
+
+    @BeforeEach
+    void open() {
+        m = new CrowdMonitor(() -> time);
+        m.setAutomation(false);
+        m.loadVenue(VenueProfile.parse(DatabaseTest.VENUE), true);
+        db = new Database(dir.resolve("stored").toString());
+    }
+
+    @AfterEach
+    void close() {
+        db.close();
+        System.clearProperty(Database.COPY_PROPERTY);
+    }
+
+    private CrowdMonitor restarted(Database from) throws Exception {
+        CrowdMonitor again = new CrowdMonitor(() -> time);
+        assertTrue(from.load(again));
+        return again;
+    }
+
+    @Test
+    void aSaveThatCannotWriteKeepsItsRecordsForTheNextSave() throws Exception {
+        Path blocker = dir.resolve("blocker");
+        Files.writeString(blocker, "a file where the database folder should go");
+        Database broken = new Database(blocker.resolve("stored").toString());
+        m.messageUnit("M1", "Go to the gate", "Olga", 0);
+        try {
+            Exception e = assertThrows(Exception.class, () -> broken.save(m));
+            assertTrue(e instanceof SQLException || e instanceof IllegalStateException, e.toString());
+        } finally {
+            broken.close();
+        }
+        assertNull(m.lastSaved(), "a failed save is not noted as saved");
+
+        db.save(m); // the message was handed back, so this save still writes it
+        assertEquals(1, restarted(db).records.allMessages().size());
+        assertEquals(time, m.lastSaved());
+    }
+
+    @Test
+    void theReasonForAnErrorLooksThroughTheCauses() {
+        SQLException top = new SQLException("Failed to start database");
+        top.setNextException(new SQLException("Another instance of Derby may have already booted the database"));
+        RuntimeException wrapped = new RuntimeException("load failed", top);
+        assertTrue(Database.explain(wrapped).startsWith("the database is already in use by another CrowdWatch"));
+        assertEquals("disk full", Database.explain(new SQLException("disk full")));
+        assertEquals("null", Database.explain(new RuntimeException((String) null)));
+    }
+
+    @Test
+    void aBackupCopyThatCannotBeWrittenIsReportedAndTheSaveStillSucceeds() throws Exception {
+        Path notAFolder = dir.resolve("copy-target");
+        Files.writeString(notAFolder, "a file, not a folder");
+        System.setProperty(Database.COPY_PROPERTY, notAFolder.toString());
+        db.save(m);
+        assertNotNull(m.lastSaved());
+        assertTrue(db.lastBackupCopy().startsWith("FAILED: "), db.lastBackupCopy());
+        assertTrue(Files.isDirectory(dir.resolve("backups").resolve("stored")), "the backup on this computer was made");
+    }
+
+    @Test
+    void aBackupCopyToASecondFolderIsMade() throws Exception {
+        Path second = dir.resolve("second");
+        System.setProperty(Database.COPY_PROPERTY, second.toString());
+        db.save(m);
+        assertTrue(db.lastBackupCopy().startsWith(second.toString()), db.lastBackupCopy());
+        assertEquals(1, Restore.dates(dir.toFile(), "stored").size());
+    }
+
+    @Test
+    void aBrokenBackupIsNotRestoredAndTheCurrentDataIsPutBack() throws Exception {
+        m.messageUnit("M1", "Kept through the failed restore", "Olga", 0);
+        db.save(m);
+        db.close(); // as after stopping the server
+        Path day =
+                dir.resolve("backups").resolve("stored").resolve("2026-01-01").resolve("stored");
+        Files.createDirectories(day);
+        Files.writeString(day.resolve("service.properties"), "not a Derby database");
+
+        IllegalStateException e =
+                assertThrows(IllegalStateException.class, () -> Restore.run(dir.toFile(), "stored", "2026-01-01"));
+        assertTrue(
+                e.getMessage().startsWith("the backup of 2026-01-01 could not be restored, nothing was changed"),
+                e.getMessage());
+        db = new Database(dir.resolve("stored").toString());
+        assertEquals(
+                "Kept through the failed restore",
+                restarted(db).records.allMessages().get(0).text);
+    }
+
+    @Test
+    void aRestoreFromADayWithoutABackupListsTheDaysThereAre() {
+        IllegalArgumentException e =
+                assertThrows(IllegalArgumentException.class, () -> Restore.run(dir.toFile(), "stored", "1999-01-01"));
+        assertEquals("no backup of stored from 1999-01-01; backups: ", e.getMessage());
+    }
+
+    @Test
+    void aReplayedEntryThatFailsHalfwayChangesNothing() throws Exception {
+        db.save(m); // makes the tables
+        StringBuilder entry = new StringBuilder();
+        LinkedList<Object[]> row = new LinkedList<>();
+        row.addLast(new Object[] {Timestamp.valueOf(time), "olga", "OPERATOR", "test", "first half", 1, 7L});
+        Journal.statement(
+                entry,
+                "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq) VALUES (?,?,?,?,?,?,?)",
+                row);
+        Journal.statement(entry, "INSERT INTO no_such_table VALUES (1)", null);
+        assertThrows(SQLException.class, () -> db.replay(entry.toString()));
+        assertEquals(0, db.readAudit(10).length, "the first statement was rolled back");
+    }
+
+    @Test
+    void aJournalEntryThatIsNotOneIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> Journal.statements("hello\n"));
+    }
+
+    @Test
+    void theJournalDropsItsOldestEntriesPastItsLimitAndAStandbyThenNeedsANewCopy() {
+        Journal j = new Journal();
+        String big = "x".repeat((int) (Journal.LIMIT / 3) + 1);
+        j.append(big);
+        j.append(big);
+        j.append(big);
+        assertEquals(3, j.last());
+        assertNull(j.from(j.epoch, 1, Long.MAX_VALUE), "entry 1 is gone");
+        assertEquals(2, j.from(j.epoch, 2, Long.MAX_VALUE).size(), "entries 2 and 3 are kept");
+        assertEquals(1, j.from(j.epoch, 2, 10).size(), "at least one entry, even past maxChars");
+        assertNull(j.from("another epoch", 2, 10));
+        assertTrue(j.ready("another epoch", 99));
+    }
+}
