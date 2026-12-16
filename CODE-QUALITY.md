@@ -1,12 +1,45 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in six rounds (7.5, 8, 8.5, 9, 9.5, then 9.5 again). The figures come from the code itself
+`claude/ecstatic-planck-6r4y3j` in seven rounds (7.5, 8, 8.5, 9, 9.5, 9.5, then 9.5 again). Round 7 measured it with the usual
+quality tools against set targets. The figures come from the code itself
 (about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
 ## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+
+### Round 7: measured against targets
+
+| Check | Tool | Target | Result | Met |
+|---|---|---|---|---|
+| Branch coverage of the core logic | JaCoCo 0.8.12 | ≥ 80% | **90.5%** of branches in `core`, `ds`, `model`, `util` (whole program 78.2%, lines 88.9%) | yes |
+| Mutation score | PIT 1.17.1, default mutators | ≥ 70% killed | **75.7%** (2,103 of 2,779; test strength 80%) on `core`, `model`, `ds`, `util`; was 41.9% | yes |
+| Static analysis | SpotBugs 4.8.6 + FindSecBugs 1.13, PMD 7.7 | no serious issues | none in SpotBugs' "scariest" rank; one "scary" (lazy init on the FX thread only); every security finding triaged as a false positive with its reason. Fixed: locale bug, a field read without the lock, a dead parameter, default charset | yes |
+| Integration tests | Testcontainers 2.0.5 (Docker) | main paths and failures | 7 tests on the real jar in containers: start, incident life, restart, wrong key, bad input, process killed, standby takeover. In CI (Ubuntu) | yes |
+| Dependencies | OWASP Dependency-Check 11.1.1 | no open high/critical | none in what ships (Derby 10.17.1.0, JavaFX 21.0.5). Test tools: commons-lang3 upgraded to 3.18.0 (a medium CVE); the rest are false matches (monocle matched as the JDK, "LINE" app) | yes |
+| Code scan | Semgrep (java, owasp-top-ten, security-audit, secrets) | no open high/critical | **0 findings** in 141 files; 7 reviewed and suppressed with the reason above each | yes |
+| Speed | JMH 1.37, JMeter 5.6.3 | none set: proposal | `testing/perf/README.md`, `testing/load/README.md`: 6,540 requests/s at p95 59 ms, no errors | proposal |
+
+**A real bug fixed: Turkish locale.** On a computer set to Turkish, `"critical".toUpperCase()` gives
+"CRİTİCAL", so a venue file with lower-case priorities was refused and `--user name officer` failed.
+Every case conversion now uses `Locale.ROOT`; two tests run under a Turkish locale.
+
+**Faster evacuation planning.** The planner reads each area once per plan instead of once per link of
+every search: a 400-area plan went from about 270 ms to 65 ms while holding the write lock. Same plans
+(old and new jars identical on six venues at three seeds), 190/190, and the checkers show 0 differences.
+
+**Tests.** 289 more focused JUnit tests (849 in all, all passing): occupancy and trend, evacuation,
+an incident's life, SOS and the gate count, message delivery, crowd levels, routes, the handover
+report, lost persons found, records and reports. Each was written against the rule, and PIT confirms
+it: the classes it covers went from 0-55% to 72-100% of mutants killed.
+
+**Found, not changed:** a server with no standby loses up to one autosave interval (60 s) of changes
+if its process is killed (shown by an integration test). A standby follows each change as it happens,
+so it is the protection against this.
+
+**For the reviewer:** `REVIEW-GUIDE.md` gives a reading order and the five parts hardest to explain.
+
 
 ### Round 6
 
@@ -150,7 +183,7 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 6:
+Honestly, after round 7:
 
 1. **The desktop console is the least tested part.** 70% of its lines but only **49% of its branches**
    are tested; most of the untested branches are display details and error messages. It is a quarter
@@ -160,6 +193,8 @@ Honestly, after round 6:
    mean more locks or passing the lock around, which is worse than its size.
 3. **Some error handling is untested.** `net` (516 untested branches) and `core` (472) are mostly
    rare failures: bad input on uncommon endpoints, full disks, broken files.
+4. **Mutants still alive in the automatic rules.** `AutoRules` (42%), `Staffing` (40%) and `CrowdMonitor`
+   (50%) keep the most surviving mutants; most are in timing and message details of rules that act together.
 
 None of these is a bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
 focused tests are what make further work on them safe.
