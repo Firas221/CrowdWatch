@@ -37,12 +37,20 @@ change no longer waits for a save. Run again with a save every 20 s: the slowest
 `DatabaseTest.anAuditRowDoesNotWaitForASaveInProgress` holds the save's lock and checks an audit row
 still gets written.
 
-## Proposed limits (a proposal: no limits were set for this project)
+## Speed limits (set in round 9, checked on every build)
 
-| What | Proposed limit | Measured |
-|---|---|---|
-| Control-room load (defaults): every request | p95 ≤ 50 ms, p99 ≤ 200 ms, no errors | 9 ms, 13 ms, 0 |
-| Spare capacity | ≥ 1,000 requests/s with p95 ≤ 100 ms and no errors | 6,540/s at 59 ms |
-| Slowest single request under stress | ≤ 3 s (an operator still sees the change) | 286 ms (was 2.5 s before the round 8 fix) |
+These were a proposal until round 9; they are now the project's limits. `testing/junit/crowdwatch/net/SpeedLimitsTest.java`
+checks them on every build, on Ubuntu and Windows in CI: a real server (the airport venue, a database, a save 2 s after
+each change) answers real HTTP requests from many threads, the same mix as the JMeter plan, and the test fails if a limit
+is broken. JMeter stays the tool for longer and heavier runs.
+
+| What | Limit | JMeter (above) | SpeedLimitsTest, this machine |
+|---|---|---|---|
+| Control-room load (the JMeter defaults: 40 consoles every 2 s, 20 sensors every 1 s, 5 operators every 3 s): every request | p95 ≤ 50 ms, p99 ≤ 200 ms, no errors | 9 ms, 13 ms, 0 | 8 ms, 25 ms, 0 |
+| Spare capacity (no waits) | ≥ 1,000 requests/s with p95 ≤ 100 ms and no errors | 6,622/s at 57 ms | 6,327/s at 7 ms |
+| Slowest single request, in any run | ≤ 3 s (an operator still sees the change) | 286 ms | 37 ms |
+
+The test's own numbers are better than JMeter's because its client is lighter; the limits leave a wide margin for slower
+CI machines (about 6 times on capacity).
 
 The JMH limits for single operations are in `testing/perf/README.md`.
