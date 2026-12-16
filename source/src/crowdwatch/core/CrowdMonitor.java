@@ -31,6 +31,13 @@ import crowdwatch.model.Enums.*;
  * similar accessors) must hold the lock too, i.e. use {@code try (var h = monitor.read()) { ... }},
  * or {@link #write()} if it changes anything. Listeners are called on a separate event
  * thread, outside the lock (see {@link MonitorListener}).
+ * <p>
+ * <b>Why one lock and one entry point:</b> the work itself lives in package-private parts (Dispatch, Occupancy,
+ * Evacuation, AutoRules, TimedChecks, VenueLoader and others), but they share the same trees and one action often
+ * touches several of them: a count can raise a level, dispatch a unit, hold a flow and draft a sign. Under one lock
+ * such an action is atomic, so a screen or an API request never sees half of it and the parts never wait on each
+ * other in different orders (no deadlock). That is why callers go through this class, which takes the lock and
+ * passes the call on, and why the parts are not reached directly.
  */
 public final class CrowdMonitor {
     // rising to this level or above raises a CROWD alert; dropping below it raises an all-clear
@@ -97,10 +104,14 @@ public final class CrowdMonitor {
     private final SosResponse sosResponse = new SosResponse(this);
     // the evacuation in progress, if any, and its plan
     private final Evacuation evacuation = new Evacuation(this, linkInfo, exitFlow);
+    // builds areas, links and categories from a venue profile, checking the names it uses
+    private final VenueLoader loader = new VenueLoader(this, levels, linkInfo, exitFlow);
     // delivery channels for unit messages (radio gateway, console relay), and stand-by
     private final UnitDelivery delivery = new UnitDelivery(this, events);
     // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
     private final ArchiveQueue archive = new ArchiveQueue();
+    // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
+    private final TimedChecks timedChecks = new TimedChecks(this, supervision, archive);
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
     // what units report from the field and what the control room sends them
@@ -317,10 +328,7 @@ public final class CrowdMonitor {
     public void loadVenue(VenueProfile p, boolean seed) {
         try (Hold lockHeld = write()) {
             reset(p);
-            loadAreas(p);
-            loadLinks(p);
-            loadCategories(p);
-            checkAreaNames(p);
+            loader.load(p);
             if (seed) {
                 alert(AlertKind.SYSTEM, p.code, "Venue loaded: " + p.name);
                 for (String[] u : p.units) addUnit(u[0], u[1], u[2], u.length > 3 ? u[3].split(",") : new String[0]);
@@ -347,77 +355,6 @@ public final class CrowdMonitor {
         rules.reset();
         records.reset();
         gates.reset();
-    }
-
-    /** The venue's areas, density thresholds and floor sizes; drawing positions must name areas. */
-    private void loadAreas(VenueProfile p) {
-        for (String[] a : p.areas) {
-            boolean restricted = a.length > 5 && a[5].equalsIgnoreCase("restricted");
-            addArea(a[0], a[1], a[2], a[3], Integer.parseInt(a[4]), restricted);
-        }
-        levels.setDensity(p.density);
-        for (String[] sz : p.sizes) {
-            Area a = findArea(sz[0]);
-            if (a == null) throw new IllegalArgumentException("size: unknown area " + sz[0]);
-            a.sizeM2 = Double.parseDouble(sz[1]);
-        }
-        for (String[] pos : p.positions)
-            if (findArea(pos[0]) == null) throw new IllegalArgumentException("pos: unknown area " + pos[0]);
-    }
-
-    /** Walking links between areas (with people per minute, stairs or lift) and the exits' flow. */
-    private void loadLinks(VenueProfile p) {
-        linkInfo.clear();
-        exitFlow.clear();
-        for (String[] l : p.links) {
-            int minutes = l[2].equalsIgnoreCase("auto") ? autoMinutes(p, l[0], l[1]) : Integer.parseInt(l[2]);
-            if (!connect(l[0], l[1], minutes))
-                throw new IllegalArgumentException("link: cannot link " + l[0] + " and " + l[1]);
-            int capacity = 0, lift = 0;
-            for (int k = 3; k < l.length; k++) {
-                if (l[k].equalsIgnoreCase("lift")) lift = 1;
-                else if (l[k].matches("\\d+")) capacity = Integer.parseInt(l[k]);
-                else if (!l[k].equalsIgnoreCase("stairs") && !l[k].isEmpty())
-                    throw new IllegalArgumentException("link " + l[0] + " " + l[1] + ": unknown option '" + l[k]
-                            + "' (people per minute, stairs or lift)");
-            }
-            if (capacity > 0 || lift > 0) linkInfo.insert(linkKey(l[0], l[1]), new int[] {capacity, lift});
-        }
-        for (String[] f : p.exitFlows) {
-            if (!p.exits.contains(f[0]))
-                throw new IllegalArgumentException("exitflow: " + f[0] + " is not on the exit: line");
-            exitFlow.insert(f[0], Integer.parseInt(f[1]));
-        }
-    }
-
-    /** Incident categories; the automatic-dispatch category must be one of them. */
-    private void loadCategories(VenueProfile p) {
-        for (String[] c : p.categories) {
-            addCategory(
-                    c[0],
-                    c.length > 1 ? c[1] : c[0],
-                    Priority.valueOf(c[2].toUpperCase()),
-                    c.length > 3 ? c[3] : null,
-                    c.length > 4 && c[4].equalsIgnoreCase("personal"));
-        }
-        if (p.autoCategory != null && categories.search(p.autoCategory) == null)
-            throw new IllegalArgumentException(
-                    "auto: category " + p.autoCategory + " is not defined in the venue file");
-    }
-
-    /** Exits, meeting points, fire zones and events must name areas (or sectors) of the venue. */
-    private void checkAreaNames(VenueProfile p) {
-        for (String e : p.exits) if (findArea(e) == null) throw new IllegalArgumentException("exit: unknown area " + e);
-        if (p.meetingPoint != null)
-            for (String mp : p.meetingPoint.split("\\s+"))
-                if (findArea(mp) == null) throw new IllegalArgumentException("meeting: unknown area " + mp);
-        for (String[] z : p.fireZones)
-            for (int k = 1; k < z.length; k++)
-                if (findArea(z[k]) == null)
-                    throw new IllegalArgumentException("zone " + z[0] + ": unknown area " + z[k]);
-        for (String[] ev : p.events)
-            if (zoneAreas(ev[2]).isEmpty())
-                throw new IllegalArgumentException("event: no area or sector called " + ev[2]);
     }
 
     /**
@@ -1357,7 +1294,7 @@ public final class CrowdMonitor {
     }
 
     // minutes between required officer check-ins
-    private int supervisionMinutes() {
+    int supervisionMinutes() {
         return venue == null ? 15 : venue.supervisionMinutes;
     }
 
@@ -1466,99 +1403,12 @@ public final class CrowdMonitor {
             LocalDateTime t = now();
             records.sample(t);
             StringBuilder done = new StringBuilder();
-            checkSupervision(t, done);
-            chaseAcknowledgements(t, done);
-            archiveResolved(t, done);
+            timedChecks.run(t, done);
             done.append(checkCounts(t));
             rules.tick(t, done);
             if (done.length() > 0) changed();
             return done.toString().trim();
         }
-    }
-
-    /** A SUPERVISION alert when no officer has checked in for the supervision time (once per period). */
-    private void checkSupervision(LocalDateTime t, StringBuilder done) {
-        if (supervision.alertDue(t, supervisionMinutes())) {
-            LocalDateTime officerCheckIn = supervision.checkInTime();
-            int waiting = awaitingReview().length;
-            alert(
-                    AlertKind.SUPERVISION,
-                    "officer",
-                    (officerCheckIn == null
-                                    ? "No security officer has checked in"
-                                    : "The security officer on watch (" + supervision.officer()
-                                            + ") has not checked in for "
-                                            + Duration.between(officerCheckIn, t)
-                                                    .toMinutes() + " min")
-                            + (waiting > 0 ? "; " + waiting + " automatic incident(s) await review" : "")
-                            + ". An officer must check in now.");
-            done.append("SUPERVISION ");
-        }
-    }
-
-    /** Tasks not acknowledged in time: a reminder first, then the unit is marked UNREACHABLE. */
-    private void chaseAcknowledgements(LocalDateTime t, StringBuilder done) {
-        long ackSeconds = (venue.ackMinutes) * 60L;
-        for (Incident i : incidents.inOrder()) {
-            if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null || i.notified == null) continue;
-            if (Duration.between(i.notified, t).getSeconds() < ackSeconds) continue;
-            Unit u = findUnit(i.unitId);
-            if (u == null) continue;
-            if (i.reminders == 0) remindUnacknowledged(i, u, t, done);
-            else markUnreachable(i, u, t, done);
-        }
-    }
-
-    /** First miss: the task is sent again as a reminder. */
-    private void remindUnacknowledged(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
-        i.reminders = 1;
-        i.notified = t;
-        notifyUnit(u, MessageKind.REMINDER, i, "REMINDER - not acknowledged: " + taskText(i, u));
-        i.history.addLast(new HistoryEntry(
-                t, "No acknowledgement from " + u.id + " after " + venue.ackMinutes + " min: reminder sent"));
-        alert(
-                AlertKind.NO_ACK,
-                i.toString(),
-                u.id + " has not acknowledged " + i + " at " + i.area.id + " - reminder sent; call the unit by radio");
-        done.append("REMINDER ").append(i).append(' ');
-    }
-
-    /** Second miss: the unit is UNREACHABLE and the task goes to the next best unit, or back to its queue. */
-    private void markUnreachable(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
-        release(i, "No answer");
-        u.status = UnitStatus.UNREACHABLE;
-        u.history.addLast(new HistoryEntry(t, "Marked UNREACHABLE: did not acknowledge " + i));
-        i.unitId = null;
-        i.onScene = null;
-        i.status = IncidentStatus.WAITING;
-        i.history.addLast(new HistoryEntry(t, u.id + " did not answer twice: marked UNREACHABLE, task reassigned"));
-        Unit next = bestUnit(i.area, i.category.skill, i.language, u);
-        String where;
-        if (next != null) {
-            assign(i, next);
-            where = "reassigned to " + next.id;
-        } else {
-            queue(i.priority).enqueue(i);
-            where = "no other unit free, waiting in the " + i.priority + " queue";
-        }
-        alert(AlertKind.NO_ACK, i.toString(), u.id + " did not answer " + i + " twice: marked UNREACHABLE, " + where);
-        done.append("REASSIGNED ").append(i).append(' ');
-    }
-
-    /** Incidents resolved longer ago than the archive time leave memory for the next save. */
-    private void archiveResolved(LocalDateTime t, StringBuilder done) {
-        int moved = 0;
-        long archiveSeconds = venue.archiveMinutes * 60L;
-        for (Incident i : incidents.inOrder()) {
-            if (i.open()
-                    || i.resolved == null
-                    || Duration.between(i.resolved, t).getSeconds() < archiveSeconds) continue;
-            incidents.delete(i.id);
-            archive.add(i);
-            moved++;
-        }
-        archive.trim();
-        if (moved > 0) done.append("ARCHIVED ").append(moved).append(' ');
     }
 
     /**
@@ -1834,33 +1684,6 @@ public final class CrowdMonitor {
         try (Hold lockHeld = read()) {
             return !exitFlow.isEmpty() || linkInfo.size() > 0;
         }
-    }
-
-    /**
-     * Walking minutes between two areas worked out from the drawing: the straight distance between the
-     * centres of their positions, times the venue's scale, at {@link VenueProfile#WALK_METRES_PER_MINUTE}
-     * (rounded up, at least 1 minute).
-     */
-    private static int autoMinutes(VenueProfile p, String a, String b) {
-        if (p.scale <= 0)
-            throw new IllegalArgumentException(
-                    "link " + a + " " + b + " auto: add a 'scale:' line (metres per map unit)");
-        double[] ca = centre(p, a), cb = centre(p, b);
-        if (ca == null || cb == null)
-            throw new IllegalArgumentException("link " + a + " " + b + " auto: both areas need a 'pos:' line");
-        double metres = Math.hypot(ca[0] - cb[0], ca[1] - cb[1]) * p.scale;
-        return Math.max(1, (int) Math.ceil(metres / VenueProfile.WALK_METRES_PER_MINUTE));
-    }
-
-    /** @return the centre of an area's position on the drawing, or null */
-    private static double[] centre(VenueProfile p, String id) {
-        for (String[] pos : p.positions)
-            if (pos[0].equalsIgnoreCase(id))
-                return new double[] {
-                    Double.parseDouble(pos[1]) + Double.parseDouble(pos[3]) / 2,
-                    Double.parseDouble(pos[2]) + Double.parseDouble(pos[4]) / 2
-                };
-        return null;
     }
 
     /** @return the built-in SOS category */
