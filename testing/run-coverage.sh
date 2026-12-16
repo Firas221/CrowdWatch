@@ -14,7 +14,7 @@ AGENT="-javaagent:lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=build/jacoco.
 T="$(pwd)"
 (cd $ROOT/program && java -javaagent:"$T/lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=$T/build/jacoco.exec,append=true" \
   -cp "$T/build/main:lib/*" crowdwatch.test.TestRunner > "$T/build/suite-output.txt" 2>&1) \
-  || { echo "The main suite failed: see testing/build/suite-output.txt"; exit 1; }
+  || { grep -v "^Picked up" "$T/build/suite-output.txt" | grep -iE "fail|exception|error" | head -40; tail -5 "$T/build/suite-output.txt"; echo "The main suite failed: see testing/build/suite-output.txt"; exit 1; }
 rm -rf build/junit-data
 # the programs the launcher tests start get the agent too
 java $AGENT -Dcrowdwatch.test.childAgent="-javaagent:$T/lib/org.jacoco.agent-0.8.12-runtime.jar=destfile=$T/build/jacoco.exec,append=true" \
