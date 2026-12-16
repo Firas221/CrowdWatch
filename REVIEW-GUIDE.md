@@ -1,0 +1,160 @@
+# Guide for the reviewer
+
+This is for the teammate who reviews CrowdWatch's code for readability. The review is yours. This page
+says where to start, how to run things, and which parts are hardest to explain, so the time goes on the
+parts that need it most. The measured results (coverage, mutation score, static analysis, speed) are
+in `CODE-QUALITY.md`.
+
+## What it is, in one paragraph
+
+CrowdWatch watches how full each area of a venue is (an airport, a stadium, the Umrah sites), raises
+alerts, and sends the nearest suitable unit (steward, medic) to each incident. Counts come from sensors,
+staff and feeds. Operators use a JavaFX desktop console or a web console. A server mode serves the web
+console and an HTTP API. A second computer can run as a standby that takes over if the main server is
+lost. Everything specific to a venue (areas, links, exits, categories, units, rules) is in a plain
+`.venue` text file. The code knows nothing about airports or mosques.
+
+## Reading order (about 2 hours)
+
+| # | Read | Why |
+|---|---|---|
+| 1 | `examples/template.venue` | Every venue option, with comments. The rest of the code reads these. |
+| 2 | `model/` (`Area`, `Unit`, `Incident`, `Alert`) | Plain data with public fields; no logic to speak of. |
+| 3 | `ds/` (`AVLTree`, `Graph`, `Queue`, `LinkedList`, `MinHeap`) | Own data structures (a course requirement), used everywhere instead of `java.util`. |
+| 4 | `core/CrowdMonitor` class comment, then its public methods | The single entry point and the lock (see "hardest parts" 1 below). |
+| 5 | `core/Dispatch`, `core/Occupancy` | The main rules: an incident's life, and what a count sets off. |
+| 6 | `core/AutoRules` class comment | A map of the automatic rules and which class holds each. |
+| 7 | `net/ApiServer` (routes at the top), `net/Accounts` class comment | The HTTP API, roles, sessions, audit log. |
+| 8 | `db/Database` class comment, `db/Journal` | Saving, and what the standby follows. |
+| 9 | `net/Standby`, `net/Failover`, `net/Witness` class comments | Taking over safely. |
+
+Skip `test/TestRunner` (4,951 lines, the original 190-case suite kept as a regression check) and `fx/`
+(screens) unless you are reviewing the UI.
+
+## How to run it
+
+```
+./build.sh                    # builds program/CrowdWatch.jar and runs the 190-case suite
+./testing/run-junit.sh        # the JUnit tests (each one checks one rule)
+./testing/run-coverage.sh     # JaCoCo, report in testing/build/coverage/index.html
+mvn -f testing/integration/pom.xml verify   # the server in Docker containers (needs Docker)
+```
+
+To try it: `java -jar program/CrowdWatch.jar` opens the desktop console with the airport sample.
+
+## The parts hardest to explain, hardest first
+
+These are the places where the code is correct and tested but the *why* takes the most words. If the
+review finds them unclear, that is useful feedback. They are also the places most worth reading slowly.
+
+### 1. One lock, one entry point (`core/CrowdMonitor`)
+
+**What a reader sees:** a 1,850-line class where almost every public method is three lines: take the lock,
+call a part (`dispatch`, `occupancy`, `evacuation`, `rules`...), return. It looks like needless indirection.
+
+**Why it is so:** one action touches several parts. A count can raise a level, start an automatic
+incident, send a unit, tell units upstream to hold people back, and draft a public sign. Under one
+read/write lock that whole chain is atomic: a screen or API request never sees half of it, and the parts
+can never deadlock by locking in different orders. The parts are package-private, so nothing outside
+`core` can call them without the lock. The cost is the long list of pass-through methods.
+
+**Look for:** `try (Hold lockHeld = write())` (the variable is unused on purpose: it is the
+try-with-resources guard, and PMD flags it). Listeners run on `EventDispatcher`'s thread *outside* the
+lock, so a slow SMS gateway never holds up the sensors.
+
+**Tests:** every test in `testing/junit/crowdwatch/core/` goes through this entry point.
+
+### 2. Standby, terms and the witness (`net/Standby`, `Failover`, `Witness`, `StandbyLink`)
+
+**What a reader sees:** three cooperating programs (main, standby, witness), leases, "terms", pausing,
+stepping down, handing back.
+
+**Why it is so:** the one rule that matters is *two servers must never both take changes*. If they did,
+two officers could be told different things about the same incident. Terms are a counter that only goes
+up: the server in charge with the higher term wins, and the lower one steps down. The witness is a third
+vote for when main and standby cannot see each other. It grants the venue to the standby only after the
+main server's lease has run out. The main server pauses itself *before* that can happen ("the length of
+the lease less one check"). Without a witness the standby takes over after `MISSES` health checks get
+no answer at all; an error answer still counts as alive.
+
+**Look for:** the class comments first; they hold the whole design. Then `Failover`'s timing.
+
+**Tests:** `testing/integration/.../ServerContainersTest.aStandbyTakesOver...` (real containers: the
+main server is killed and the standby takes over with its incidents), `LauncherTest`, and the standby
+parts of the 190-case suite.
+
+### 3. The evacuation plan (`core/EvacuationPlanner`)
+
+**What a reader sees:** Dijkstra with a weight function that returns infinity for some links, a
+"capacity-aware" mode, crowds split into up to four groups, and queueing times.
+
+**Why it is so:** the rules are safety rules. People are never routed *into* the zone from outside it,
+never through restricted areas, never by lift, and crowded areas count as slower. When the venue gives
+exit flows or link capacities, the nearest exit is not always the best: 8,000 people at a 100-a-minute
+exit take 80 minutes, so the planner sends each group to the exit where it gets out soonest given who is
+already going there. Areas are planned biggest crowd first.
+
+**Hard bits:** the "last resort" second pass (exits inside the zone are used only if nothing else can be
+reached), and that the clear time counts only the zone, not the whole venue.
+
+**Note:** a venue whose only link option is a lift also turns the capacity-aware mode on.
+`linkInfo` is not empty then, so clear times are shown, all from walking time alone. This is harmless and
+left as it is; `EvacuationTest.aLiftIsNeverUsed` uses it.
+
+**Tests:** `EvacuationTest` (27 tests, one rule each), `EvacuationProposalTest`.
+
+### 4. Saving only what changed (`db/Database`, `db/Journal`)
+
+**What a reader sees:** a save that builds every table's rows in memory, then compares them with a map of
+64-bit fingerprints of what the database holds, and writes only inserts, updates and deletes.
+
+**Why it is so:** writing only what changed keeps a save quick on a large venue. It also keeps the
+entries small that the standby follows through the `Journal`, one per committed transaction.
+
+**What a reviewer will ask:**
+
+* **Can two different rows share a fingerprint?** In theory yes: FNV-1a gives 64 bits, so the chance is
+  about one in 10^19 per changed row. If it happened, that one change would wait for the next full
+  save. A full save runs after every start and after any failed save (`forgetSaved`).
+* **How much is lost in a crash?** Up to one autosave interval (60 s by default) on a server without a
+  standby; the integration test `whatWasSavedSurvivesTheProcessBeingKilled` shows this. With a standby,
+  each change is copied as it happens.
+
+**Tests:** `DatabaseTest`, the integration tests.
+
+### 5. The automatic rules (`core/AutoRules` and the classes it passes calls to)
+
+**What a reader sees:** many small time-based rules (stale sensors, follow-through, holding the flow,
+sending units ahead, sector cover, lost persons, shifts, public signs) run every 15 seconds.
+
+**Why it is hard:** each rule is simple, but they interact. A unit sent ahead to an area may be taken for
+an incident; a reinforcement goes home only when its area has calmed. Hysteresis (`CrowdLevels`, 2 %
+below a threshold) and cooldowns stop alerts flickering. Rules that move units act only while automatic
+dispatch is on. Sensor health, shifts and handover reports always run.
+
+**Look for:** the numbered list in the `AutoRules` class comment. Each item names its class.
+
+**Tests:** `StaffingTest`, `FollowThroughTest`, `LostPersonsTest`, `ShiftsTest`, `PublicSignsTest`,
+`TimedChecksTest`, `OccupancyTest` (trend warning).
+
+## Smaller things a reviewer may trip over
+
+* **Own data structures instead of `java.util`:** a course requirement. `ds/` is tested on its own,
+  including differential fuzzing against `java.util`.
+* **`Result` instead of exceptions** for anything a user can get wrong: every refusal has a sentence
+  that tells the user what to do. Tests check the exact sentences, because they are the user interface.
+* **Identity comparisons (`==`) on model objects:** deliberate. There is exactly one `Area`/`Unit`
+  object per ID.
+* **`Locale.ROOT` on every `toUpperCase`/`toLowerCase`:** fixes a real bug on Turkish-language
+  computers, where "critical" upper-cased to "CRİTİCAL" and was refused.
+  See `VenueLoaderTest.aLowerCasePriorityLoadsOnAComputerSetToTurkish`.
+* **`// nosemgrep` comments:** each has the reason on the line above it (constant SQL table names,
+  TLS limited to 1.2/1.3 in `ApiServer.start`, the plain sensor socket).
+
+## Questions worth asking in the review
+
+* Is the `CrowdMonitor` pass-through layer worth its length, or would a reader prefer the parts to be
+  public with a documented "hold the lock" rule?
+* Are the class comments in `net/Standby` and `core/AutoRules` enough to understand the design without
+  the code?
+* Do the result sentences read well to an operator? They are what users see.
