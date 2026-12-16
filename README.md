@@ -24,7 +24,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Check the audit log | `java -jar CrowdWatch.jar --check-audit airport` in `program`, or Check audit log in the web console (officers) |
 | Tests (189 cases) | `program/run-tests.bat` or `program/run-tests.sh` |
 | Testing project | JUnit 5, Selenium, differential fuzzing, mutation testing (PIT), debugging, seeded faults and refactoring in `testing/` (see `testing/README.md`); results in `CrowdWatch-Testing-Report.html` |
-| Code quality | Rating (9.5/10, was 6.5), test coverage (85.9% of lines), what still keeps it from 10, how each refactor was checked against the old jar, and what to clean up next in `CODE-QUALITY.md` |
+| Code quality | Rating (9.5/10, was 6.5), test coverage (88.0% of lines, 75.1% of branches), what still keeps it from 10, how each refactor was checked against the old jar, and what to clean up next in `CODE-QUALITY.md` |
 | Build from source | `build.bat` or `./build.sh` (JDK 21+): makes `program/CrowdWatch.jar` and runs the tests |
 | VS Code | open the top `CrowdWatch` folder with the Extension Pack for Java; Run and Debug has the desktop console, the server and the tests (settings in `.vscode`, JavaFX for Windows) |
 

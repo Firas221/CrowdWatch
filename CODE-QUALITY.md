@@ -1,12 +1,35 @@
 # CrowdWatch code quality
 
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
-`claude/ecstatic-planck-6r4y3j` in five rounds (7.5, 8, 8.5, 9, then 9.5). The figures come from the code itself
+`claude/ecstatic-planck-6r4y3j` in six rounds (7.5, 8, 8.5, 9, 9.5, then 9.5 again). The figures come from the code itself
 (about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
-## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5 and 9)
+## Rating: 9.5 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+
+### Round 6
+
+| Area | Round 5 | Now | What changed |
+|---|---|---|---|
+| Structure | 9 | **9.5** | The three large classes are split, with no change in behaviour. `ApiServer` 1,585 → **1,021** lines (`SignIn` takes sign-in, sessions and permissions). `AutoRules` 1,530 → **664** (`PublicSigns`, `LostPersons`, `HandoverReport`, `Shifts`, `Staffing`). `CrowdMonitor` 2,024 → **1,847** (`VenueLoader`, `TimedChecks`). |
+| Tests | scenarios | **one behaviour each** | 14 new JUnit classes with **248 focused tests**, each checking one rule: timed checks, venue loading, public signs, shifts, lost persons, follow-through, evacuation proposals, the control room, venue profiles, accounts, the database, staffing, sign-in and the API extras. JUnit **560 tests** (was 312), all passing. |
+| Coverage | 85.9% / 70.5% | **88.0% / 75.1%** | Lines / branches. `core` branches are at 82%, `net` 78%, `db` 80%. |
+
+**Why `CrowdMonitor` keeps one lock.** It is still right. One action (an SOS, a unit report, a
+resolve) changes several parts at once: the incident, the unit, the occupancy and the audit trail.
+Under one lock each action is all-or-nothing: a screen or API answer never sees half of it, and there
+can be no deadlock between parts. The class comment now says this.
+
+**The tests find faults.** Every new test class was tried against planted faults (a changed limit, a
+missing check, a reversed comparison): **47 of 50** were caught. The 3 that were not all behave like
+the correct code in real use, for example a second guard behind one that already stops the case.
+
+**Checked as before.** After each split: lint clean, the 190-case suite 190/190, and the checkers
+against the jar from before it, **0 differences** (MonitorCheck 150,900 answers per seed, the API
+1,517 requests per seed, accounts 28). A fault planted in the `AutoRules` move (drafts not withdrawn
+when a person is found) was caught by MonitorCheck, the suite and JUnit. CI passes on Ubuntu and Windows.
+
 
 ### Round 5
 
@@ -127,16 +150,16 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 5:
+Honestly, after round 6:
 
-1. **Large classes remain.** `CrowdMonitor` is a 2,024-line facade: every public method takes the one
-   lock and hands over to the class that owns that state, and it still holds the venue's areas, units
-   and incidents. The one lock is a deliberate choice (screens and API never see half an update).
-   `ApiServer` (1,585 lines) and `AutoRules` (1,530) are the next largest; neither has been split.
-2. **The cases within a part are scenarios.** The parts are proven independent, but inside a part a case
-   builds on the ones before it, so one failure can take the rest of its part with it.
-3. **Branch coverage is 70.5%.** Lines are at 85.9%, but the desktop console (71% of lines) and the
-   database layer (83%) have untested branches, mostly error handling.
+1. **The desktop console is the least tested part.** 70% of its lines but only **49% of its branches**
+   are tested; most of the untested branches are display details and error messages. It is a quarter
+   of all untested branches.
+2. **`CrowdMonitor` is still large.** At 1,847 lines it is a facade by design: 133 public methods, each
+   taking the one lock and handing over to the class that owns that state. Splitting it further would
+   mean more locks or passing the lock around, which is worse than its size.
+3. **Some error handling is untested.** `net` (516 untested branches) and `core` (472) are mostly
+   rare failures: bad input on uncommon endpoints, full disks, broken files.
 
-None of these is a bug. The checkers in `testing/refactor` and the per-part proof in `SuiteTest` are
-what make further work on them safe.
+None of these is a bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
+focused tests are what make further work on them safe.
