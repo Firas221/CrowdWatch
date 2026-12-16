@@ -6,6 +6,7 @@ import static crowdwatch.net.ApiServer.err;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.model.Unit;
+import java.util.Locale;
 
 /**
  * The endpoints for personal logins: users, device codes, two-step sign-in, password reset codes
@@ -75,7 +76,7 @@ final class AccountsApi {
         if (pw != null && pw.isEmpty()) pw = null;
         Accounts.Role role;
         try {
-            role = Accounts.Role.valueOf(String.valueOf(q.search("role")).trim().toUpperCase());
+            role = Accounts.Role.valueOf(String.valueOf(q.search("role")).trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException e) {
             role = acc.user(name) == null ? null : acc.user(name).role;
         }

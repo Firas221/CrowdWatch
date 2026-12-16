@@ -2,6 +2,7 @@ package crowdwatch.fx;
 
 import java.io.File;
 import java.nio.file.Files;
+import java.util.Locale;
 import java.util.function.Function;
 import javafx.animation.PauseTransition;
 import javafx.application.Application;
@@ -909,7 +910,7 @@ public final class FxApp extends Application {
 
     /** Jumps to an area, unit or incident by ID. */
     private void search(String text) {
-        String q = text == null ? "" : text.trim().toUpperCase();
+        String q = text == null ? "" : text.trim().toUpperCase(Locale.ROOT);
         if (q.isEmpty()) return;
         try (var lockHeld = m.write()) {
             if (m.findArea(q) != null) {
@@ -1383,7 +1384,7 @@ public final class FxApp extends Application {
     /** Fills a report under the monitor's lock. */
     private void report(String title, java.util.function.Supplier<String> body) {
         try (var lockHeld = m.write()) {
-            reportOut.setText(m.venueName().toUpperCase() + " - " + title + "\nGenerated "
+            reportOut.setText(m.venueName().toUpperCase(Locale.ROOT) + " - " + title + "\nGenerated "
                     + m.now().format(HistoryEntry.FORMAT) + "\n\n" + body.get());
         }
     }

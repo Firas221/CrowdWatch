@@ -3,6 +3,7 @@ package crowdwatch.feed;
 import java.nio.file.Path;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.LinkedList;
+import java.util.Locale;
 
 /** Makes and starts the sensor connections named in a venue file's {@code feed:} lines. */
 public final class Feeds {
@@ -16,7 +17,7 @@ public final class Feeds {
      */
     public static CrowdFeed fromLine(String line) {
         String[] f = line.trim().split("\\s+");
-        switch (f[0].toLowerCase()) {
+        switch (f[0].toLowerCase(Locale.ROOT)) {
             case "folder":
                 return new FolderFeed(Path.of(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 10);
             case "poll": {

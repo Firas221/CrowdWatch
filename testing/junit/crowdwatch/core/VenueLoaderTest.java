@@ -29,6 +29,20 @@ class VenueLoaderTest {
     }
 
     @Test
+    void aLowerCasePriorityLoadsOnAComputerSetToTurkish() {
+        // in Turkish, "critical".toUpperCase() gives "CRİTİCAL" (dotted capital I), which is no priority
+        java.util.Locale before = java.util.Locale.getDefault();
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+        try {
+            CrowdMonitor m = load("category: FIRE | Fire | critical | fire\ncategory: LIFT | Lift | high | tech\n");
+            assertEquals(crowdwatch.model.Enums.Priority.CRITICAL, m.findCategory("FIRE").priority);
+            assertEquals(crowdwatch.model.Enums.Priority.HIGH, m.findCategory("LIFT").priority);
+        } finally {
+            java.util.Locale.setDefault(before);
+        }
+    }
+
+    @Test
     void aLinkWithPeoplePerMinuteAndALiftIsKept() {
         CrowdMonitor m = load("link: A B 2 60 lift\nlink: B C 3 stairs\n");
         assertEquals(60, m.linkCapacity("A", "B"));

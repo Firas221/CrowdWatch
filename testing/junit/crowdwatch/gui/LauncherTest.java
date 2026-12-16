@@ -56,6 +56,16 @@ class LauncherTest {
     }
 
     @Test
+    void aRoleInLowerCaseIsAcceptedOnAComputerSetToTurkish() throws Exception {
+        // in Turkish, "officer".toUpperCase() gives "OFFİCER" (dotted capital I), which is no role
+        Path d = data("turkish");
+        String opts = System.getenv().getOrDefault("JAVA_TOOL_OPTIONS", "") + " -Duser.language=tr -Duser.country=TR";
+        Result add = run(d, Map.of("CROWDWATCH_PASSWORD", PASSWORD, "JAVA_TOOL_OPTIONS", opts), "--user", "irem", "officer");
+        assertEquals(0, add.code, add.out);
+        assertTrue(run(d, Map.of(), "--user", "list").out.contains("irem  OFFICER"));
+    }
+
+    @Test
     void usersAreAddedListedSwitchedOffAndRefusedWithoutAPassword() throws Exception {
         Path d = data("users");
         Map<String, String> pw = Map.of("CROWDWATCH_PASSWORD", PASSWORD);

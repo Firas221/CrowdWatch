@@ -8,6 +8,7 @@ import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import java.util.Locale;
 
 /**
  * Saves and loads the complete state of one venue in an embedded Apache Derby database.
@@ -164,7 +165,7 @@ public class Database {
      * @return the folder name used for that venue's database
      */
     public static String safeName(String code) {
-        return code.toLowerCase().replaceAll("[^a-z0-9_-]", "_");
+        return code.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_-]", "_");
     }
 
     /**
@@ -782,7 +783,7 @@ public class Database {
         void compare(java.util.HashMap<String, Long> before) {
             for (Object[] r : rows) {
                 String k = key(r, keys);
-                long fp = fingerprint(r, 0);
+                long fp = fingerprint(r);
                 now.put(k, fp);
                 Long was = before == null ? null : before.get(k);
                 if (was == null) inserts.addLast(r);
@@ -857,8 +858,8 @@ public class Database {
         }
 
         // 64-bit FNV-1a over the row's values, with a separator between them
-        private static long fingerprint(Object[] r, long h) {
-            h = 0xcbf29ce484222325L;
+        private static long fingerprint(Object[] r) {
+            long h = 0xcbf29ce484222325L;
             for (Object v : r) {
                 String t = v == null ? "\u0000" : v.toString();
                 for (int k = 0; k < t.length(); k++) {

@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.ds.LinkedList;
+import java.util.Locale;
 
 /**
  * A venue described in a plain text file (.venue): its areas, walking links, incident
@@ -166,7 +167,7 @@ public class VenueProfile {
             if (line.isEmpty() || line.startsWith("#")) continue;
             int colon = line.indexOf(':');
             if (colon < 0) throw bad(i, "expected 'keyword: value'");
-            String key = line.substring(0, colon).trim().toLowerCase();
+            String key = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
             keyword(p, key, line.substring(colon + 1).trim(), i);
         }
         if (p.areas.isEmpty()) throw new IllegalArgumentException("A venue needs at least one area");
@@ -177,7 +178,7 @@ public class VenueProfile {
     private static void keyword(VenueProfile p, String key, String value, int i) {
         switch (key) {
             case "venue" -> p.name = value;
-            case "code" -> p.code = value.toLowerCase();
+            case "code" -> p.code = value.toLowerCase(Locale.ROOT);
             case "thresholds" -> thresholds(p, value, i);
             case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
             case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
@@ -196,7 +197,7 @@ public class VenueProfile {
             case "camera" -> camera(p, value, i);
             case "size" -> areaSize(p, value, i);
             case "retention" ->
-                p.retentionDays = minutes(value.trim().toLowerCase().replaceAll("d$", ""), i);
+                p.retentionDays = minutes(value.trim().toLowerCase(Locale.ROOT).replaceAll("d$", ""), i);
             case "gateway" -> p.gateway = value;
             case "stale" -> p.staleMinutes = minutes(value, i);
             case "jump" -> p.jumpPercent = minutes(value, i);
@@ -213,7 +214,7 @@ public class VenueProfile {
             case "reconcile" -> p.reconcilePercent = minutesOrOff(value, i);
             case "reinforcemax" -> p.reinforceMax = minutesOrOff(value, i);
             case "signs" -> p.signs = onOff(value, i);
-            case "meeting" -> p.meetingPoint = value.trim().toUpperCase();
+            case "meeting" -> p.meetingPoint = value.trim().toUpperCase(Locale.ROOT);
             case "lost" -> lost(p, value, i);
             case "event" -> event(p, value, i);
             case "eventlead" -> p.eventLead = minutes(value, i);
@@ -232,8 +233,8 @@ public class VenueProfile {
     /** Reads an {@code auto:} line. */
     private static void auto(VenueProfile p, String value, int i) {
         String[] f = need(fields(value, "\\s+"), 2, i);
-        p.autoCategory = f[0].toUpperCase();
-        p.autoLevel = f[1].toUpperCase();
+        p.autoCategory = f[0].toUpperCase(Locale.ROOT);
+        p.autoLevel = f[1].toUpperCase(Locale.ROOT);
         if (!p.autoLevel.equals("HIGH") && !p.autoLevel.equals("CRITICAL"))
             throw bad(i, "auto level must be HIGH or CRITICAL");
         p.autoOnTrend = f.length > 2 && f[2].equalsIgnoreCase("trend");
@@ -241,12 +242,12 @@ public class VenueProfile {
 
     /** Reads an {@code exit:} line. */
     private static void exits(VenueProfile p, String value, int i) {
-        for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase());
+        for (String e : fields(value, "\\s+")) if (!e.isEmpty()) p.exits.addLast(e.toUpperCase(Locale.ROOT));
     }
 
     /** Reads a {@code archive:} line. */
     private static void archive(VenueProfile p, String value, int i) {
-        String v = value.trim().toLowerCase();
+        String v = value.trim().toLowerCase(Locale.ROOT);
         int f = v.endsWith("m") ? 1 : 60;
         p.archiveMinutes = minutes(v.replaceAll("[hm]$", ""), i) * f;
     }
@@ -264,7 +265,7 @@ public class VenueProfile {
 
     /** Reads an {@code outdoor:} line. */
     private static void outdoor(VenueProfile p, String value, int i) {
-        for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase());
+        for (String o : fields(value, "\\s+")) if (!o.isEmpty()) p.outdoor.addLast(o.toUpperCase(Locale.ROOT));
     }
 
     /** Reads a {@code notify:} line. */
@@ -281,14 +282,14 @@ public class VenueProfile {
         String[] f = need(fields(value, "\\s+"), 2, i);
         if (!f[1].matches("(?i)https?://\\S+"))
             throw bad(i, "camera needs an http:// or https:// address of the camera's web view");
-        p.cameras.addLast(new String[] {f[0].toUpperCase(), f[1]});
+        p.cameras.addLast(new String[] {f[0].toUpperCase(Locale.ROOT), f[1]});
     }
 
     /** Reads a {@code size:} line. */
     private static void areaSize(VenueProfile p, String value, int i) {
         String[] f = need(fields(value, "\\s+"), 2, i);
         if (number(f[1], i) <= 0) throw bad(i, "size must be a positive number of square metres");
-        p.sizes.addLast(new String[] {f[0].toUpperCase(), f[1]});
+        p.sizes.addLast(new String[] {f[0].toUpperCase(Locale.ROOT), f[1]});
     }
 
     /** Reads a {@code reinforceskills:} line. */
@@ -332,13 +333,14 @@ public class VenueProfile {
         String[] f = need(fields(value, "\\s+"), 5, i);
         for (int k = 1; k <= 4; k++) number(f[k], i);
         if (p.shapeOf(f[0]) == null)
-            p.positions.addLast(new String[] {f[0].toUpperCase(), f[1], f[2], f[3], f[4]}); // a shape: line wins
+            p.positions.addLast(
+                    new String[] {f[0].toUpperCase(Locale.ROOT), f[1], f[2], f[3], f[4]}); // a shape: line wins
     }
 
     /** Reads an {@code exitflow:} line. */
     private static void exitFlow(VenueProfile p, String value, int i) {
         String[] f = need(fields(value, "\\s+"), 2, i);
-        p.exitFlows.addLast(new String[] {f[0].toUpperCase(), String.valueOf(minutes(f[1], i))});
+        p.exitFlows.addLast(new String[] {f[0].toUpperCase(Locale.ROOT), String.valueOf(minutes(f[1], i))});
     }
 
     /** Reads a {@code zone:} line. */
@@ -347,7 +349,7 @@ public class VenueProfile {
         String[] areas = fields(f[1], "\\s+");
         String[] z = new String[areas.length + 1];
         z[0] = f[0];
-        for (int k = 0; k < areas.length; k++) z[k + 1] = areas[k].toUpperCase();
+        for (int k = 0; k < areas.length; k++) z[k + 1] = areas[k].toUpperCase(Locale.ROOT);
         p.fireZones.addLast(z);
     }
 
@@ -389,7 +391,7 @@ public class VenueProfile {
         StringBuilder sb = new StringBuilder();
         for (String line : text.split("\\r?\\n", -1)) {
             String t = line.trim();
-            if (t.toLowerCase().startsWith("map:")) {
+            if (t.toLowerCase(Locale.ROOT).startsWith("map:")) {
                 String[] f = t.substring(4).trim().split("\\s+");
                 Path img = file.toAbsolutePath().getParent().resolve(f[0]);
                 if (f.length >= 3 && !Path.of(f[0]).isAbsolute() && Files.exists(img))
@@ -420,7 +422,7 @@ public class VenueProfile {
 
     /** @return the content type of the map drawing, from its file name */
     public String mapType() {
-        String f = mapFile == null ? "" : mapFile.toLowerCase();
+        String f = mapFile == null ? "" : mapFile.toLowerCase(Locale.ROOT);
         return f.endsWith(".png") ? "image/png" : f.endsWith(".svg") ? "image/svg+xml" : "image/jpeg";
     }
 
@@ -473,7 +475,7 @@ public class VenueProfile {
             y1 = Math.max(y1, y);
             pts.append(k > 1 ? " " : "").append(f[k]).append(' ').append(f[k + 1]);
         }
-        String id = f[0].toUpperCase();
+        String id = f[0].toUpperCase(Locale.ROOT);
         for (String[] old : p.positions)
             if (old[0].equals(id)) {
                 p.positions.remove(old);
@@ -551,7 +553,7 @@ public class VenueProfile {
 
     /** @return true for on/yes/true, false for off/no/false; anything else is an error naming the line */
     private static boolean onOff(String value, int line) {
-        String v = value.trim().toLowerCase();
+        String v = value.trim().toLowerCase(Locale.ROOT);
         if (v.equals("on") || v.equals("yes") || v.equals("true")) return true;
         if (v.equals("off") || v.equals("no") || v.equals("false")) return false;
         throw bad(line, "expected on or off");

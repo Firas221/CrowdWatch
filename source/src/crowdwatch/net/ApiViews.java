@@ -10,6 +10,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
+import java.util.Locale;
 
 import static crowdwatch.net.ApiServer.deviceText;
 import static crowdwatch.net.ApiServer.err;
@@ -493,8 +494,8 @@ final class ApiViews {
         j.end().array("links");
         for (String[] l : v.links)
             j.object()
-                    .put("a", l[0].toUpperCase())
-                    .put("b", l[1].toUpperCase())
+                    .put("a", l[0].toUpperCase(Locale.ROOT))
+                    .put("b", l[1].toUpperCase(Locale.ROOT))
                     .put("capacity", m.linkCapacity(l[0], l[1]))
                     .put("lift", m.isLift(l[0], l[1]))
                     .end();

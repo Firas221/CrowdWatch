@@ -8,6 +8,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import java.util.Locale;
 
 /**
  * Imports people counts from a CSV file, e.g. an export from a counting system.
@@ -64,14 +65,16 @@ public class CsvFeed implements CrowdFeed {
         String[] lines = csv.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
-            if (line.isEmpty() || line.startsWith("#") || line.toLowerCase().startsWith("area")) continue;
+            if (line.isEmpty()
+                    || line.startsWith("#")
+                    || line.toLowerCase(Locale.ROOT).startsWith("area")) continue;
             String[] f = line.split(",");
             if (f.length < 2) {
                 log.addLast("Line " + (i + 1) + ": expected area,count");
                 continue;
             }
             try {
-                Source src = f.length > 2 ? Source.valueOf(f[2].trim().toUpperCase()) : Source.IMPORT;
+                Source src = f.length > 2 ? Source.valueOf(f[2].trim().toUpperCase(Locale.ROOT)) : Source.IMPORT;
                 Result r = monitor.updateOccupancy(f[0].trim(), Integer.parseInt(f[1].trim()), src);
                 if (r.ok) ok++;
                 else log.addLast("Line " + (i + 1) + ": " + r.message);

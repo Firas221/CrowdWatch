@@ -3,6 +3,7 @@ package crowdwatch.core;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.model.Area;
 import crowdwatch.model.Enums.Priority;
+import java.util.Locale;
 
 /**
  * Builds a venue into an emptied monitor: areas with their sizes, walking links (minutes worked out from the drawing
@@ -79,7 +80,7 @@ final class VenueLoader {
             m.addCategory(
                     c[0],
                     c.length > 1 ? c[1] : c[0],
-                    Priority.valueOf(c[2].toUpperCase()),
+                    Priority.valueOf(c[2].toUpperCase(Locale.ROOT)),
                     c.length > 3 ? c[3] : null,
                     c.length > 4 && c[4].equalsIgnoreCase("personal"));
         }

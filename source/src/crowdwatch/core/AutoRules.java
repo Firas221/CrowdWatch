@@ -12,6 +12,7 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import java.util.Locale;
 
 /**
  * The further automatic rules of {@link CrowdMonitor}, kept in their own class so each rule is
@@ -513,7 +514,7 @@ public final class AutoRules {
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (CrowdMonitor.tooLong("Alarm text", what, 120) != null) return CrowdMonitor.tooLong("Alarm text", what, 120);
         String kind = what == null || what.isBlank() ? "Fire alarm" : what.trim();
-        m.alert(AlertKind.ALARM, a.id, kind.toUpperCase() + " at " + a.id + " (" + a.name + ")");
+        m.alert(AlertKind.ALARM, a.id, kind.toUpperCase(Locale.ROOT) + " at " + a.id + " (" + a.name + ")");
         Result r = m.sos(a.id, null, kind + " - check and report");
         // the fire zone (compartment) the alarm is in, if the layout defines one; otherwise the whole sector
         String zone = m.fireZoneOf(a.id) != null ? m.fireZoneOf(a.id) : a.sector;

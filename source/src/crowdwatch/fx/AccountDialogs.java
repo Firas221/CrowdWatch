@@ -112,6 +112,7 @@ final class AccountDialogs {
             try {
                 lines = d.readAudit(300);
             } catch (Exception ignored) {
+                // the database could not be read: fall back to the entries held in memory below
             }
         if (lines == null && app.accounts() != null) {
             Accounts.Entry[] e = app.accounts().recentAudit(300);

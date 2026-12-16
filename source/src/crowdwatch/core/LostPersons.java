@@ -6,6 +6,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 
 /**
  * Lost persons: a lookout goes to every unit, the search area widens with time, the case is escalated at 15 and
@@ -260,7 +261,7 @@ final class LostPersons {
      */
     static boolean vulnerable(String text) {
         if (text == null) return false;
-        String t = " " + text.toLowerCase().replaceAll("[^a-z0-9]+", " ") + " ";
+        String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ") + " ";
         for (String w : new String[] {
             " child ",
             " children ",

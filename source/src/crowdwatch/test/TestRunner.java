@@ -8,6 +8,7 @@ import crowdwatch.feed.CsvFeed;
 import crowdwatch.feed.SimulatedFeed;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import java.util.Locale;
 
 /**
  * Runs the 190 test cases and prints the evidence: for each case the expected and actual result, PASS or FAIL, and
@@ -1080,7 +1081,7 @@ public class TestRunner {
                                             : old.findIncident(1001)
                                                     .status
                                                     .name()
-                                                    .toLowerCase())
+                                                    .toLowerCase(Locale.ROOT))
                                     + ", saved again"
                             : oldLoad);
         }
@@ -3716,7 +3717,7 @@ public class TestRunner {
         crowdwatch.net.Accounts ksAcc = new crowdwatch.net.Accounts(ksAccFile);
         String ksCode = ksAcc.issueDevice("A03");
         boolean ksPlain = java.nio.file.Files.readString(ksAccFile).contains(ksCode);
-        String ksWorks = ksAcc.device(ksCode.toLowerCase()) != null ? "works" : "refused";
+        String ksWorks = ksAcc.device(ksCode.toLowerCase(Locale.ROOT)) != null ? "works" : "refused";
         java.nio.file.Files.writeString(ksAccFile, "device|OLDCODE234|A05\n");
         crowdwatch.net.Accounts ksOld = new crowdwatch.net.Accounts(ksAccFile);
         String ksOldWorks = ksOld.device("oldcode234") != null && "A05".equals(ksOld.device("OLDCODE234").unit)

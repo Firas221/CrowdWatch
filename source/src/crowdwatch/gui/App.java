@@ -3,6 +3,7 @@ package crowdwatch.gui;
 import java.nio.file.Path;
 import crowdwatch.core.*;
 import crowdwatch.db.Database;
+import java.util.Locale;
 
 /**
  * Program entry point.
@@ -748,7 +749,7 @@ public class App {
             done = a.setActive(args[1], args[2].equalsIgnoreCase("on"));
         else if (args[2].equalsIgnoreCase("reset-two-step")) done = a.stopTwoStep(args[1]);
         else {
-            crowdwatch.net.Accounts.Role role = crowdwatch.net.Accounts.Role.valueOf(args[2].toUpperCase());
+            crowdwatch.net.Accounts.Role role = crowdwatch.net.Accounts.Role.valueOf(args[2].toUpperCase(Locale.ROOT));
             if (args.length > 3 && args[3].equalsIgnoreCase("directory")) {
                 done = a.setDirectoryUser(args[1], role);
                 System.out.println(

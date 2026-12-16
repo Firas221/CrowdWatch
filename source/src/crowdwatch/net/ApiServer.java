@@ -8,6 +8,7 @@ import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.Executors;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
@@ -172,8 +173,8 @@ public final class ApiServer {
     }
     /** Largest request body accepted (64 KB). Bigger requests get 413, so a client cannot exhaust memory. */
     static final int MAX_BODY = 64 * 1024;
-    // null while stopped
-    private HttpServer server;
+    // null while stopped; volatile because running() reads it without the lock start() and stop() hold
+    private volatile HttpServer server;
     // true while serving HTTPS
     private volatile boolean secure;
 
@@ -875,7 +876,7 @@ public final class ApiServer {
     /** @return the source parameter as an enum, SENSOR if missing */
     private static Source source(AVLTree<String, String> q) {
         String s = q.search("source");
-        return s == null ? Source.SENSOR : Source.valueOf(s.trim().toUpperCase());
+        return s == null ? Source.SENSOR : Source.valueOf(s.trim().toUpperCase(Locale.ROOT));
     }
 
     /**

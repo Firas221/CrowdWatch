@@ -1,9 +1,11 @@
 package crowdwatch.net;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -32,7 +34,8 @@ public final class Totp {
         long step = now.atZone(ZoneId.systemDefault()).toEpochSecond() / 30;
         boolean ok = false;
         for (long d = -1; d <= 1; d++)
-            ok |= java.security.MessageDigest.isEqual(code(secret, step + d).getBytes(), c.getBytes());
+            ok |= java.security.MessageDigest.isEqual(
+                    code(secret, step + d).getBytes(StandardCharsets.US_ASCII), c.getBytes(StandardCharsets.US_ASCII));
         return ok;
     }
 
@@ -71,7 +74,7 @@ public final class Totp {
     }
 
     static byte[] unbase32(String s) {
-        s = s.replaceAll("[\\s=-]", "").toUpperCase();
+        s = s.replaceAll("[\\s=-]", "").toUpperCase(Locale.ROOT);
         ByteBuffer out = ByteBuffer.allocate(s.length() * 5 / 8);
         int buf = 0, bits = 0;
         for (char ch : s.toCharArray()) {

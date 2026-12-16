@@ -8,6 +8,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import java.util.Locale;
 
 /**
  * A training exercise: a list of timed events played into a drill server (started with
@@ -52,7 +53,7 @@ public final class DrillScript implements CrowdFeed {
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile("^(\\d{1,3}):(\\d{2})\\s+(\\w+)(?:\\s+(.*))?$")
                     .matcher(line);
             if (!mt.find()) throw new IllegalArgumentException("Drill line " + n + ": expected MM:SS command ...");
-            String cmd = mt.group(3).toLowerCase();
+            String cmd = mt.group(3).toLowerCase(Locale.ROOT);
             if (!cmd.matches("count|move|incident|lost|alarm|sos|weather|say"))
                 throw new IllegalArgumentException("Drill line " + n + ": unknown command " + cmd);
             d.times.addLast(new long[] {Long.parseLong(mt.group(1)) * 60 + Long.parseLong(mt.group(2))});
@@ -101,7 +102,11 @@ public final class DrillScript implements CrowdFeed {
         return cat == null
                 ? "no lost-person category"
                 : m.reportIncident(
-                                cat, b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "lost person"), null, null)
+                                cat,
+                                b[0].toUpperCase(Locale.ROOT),
+                                "[DRILL] " + (b.length > 1 ? b[1] : "lost person"),
+                                null,
+                                null)
                         .message;
     }
 
@@ -118,8 +123,8 @@ public final class DrillScript implements CrowdFeed {
             }
             case "incident" -> {
                 Result r = m.reportIncident(
-                        a[0].toUpperCase(),
-                        a.length > 1 ? a[1].toUpperCase() : "",
+                        a[0].toUpperCase(Locale.ROOT),
+                        a.length > 1 ? a[1].toUpperCase(Locale.ROOT) : "",
                         "[DRILL] " + (a.length > 2 ? a[2] : "exercise"),
                         null,
                         null);
@@ -128,11 +133,11 @@ public final class DrillScript implements CrowdFeed {
             case "lost" -> result = lost(m, args);
             case "alarm" -> {
                 String[] b = args.split("\\s+", 2);
-                result = m.alarm(b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "alarm")).message;
+                result = m.alarm(b[0].toUpperCase(Locale.ROOT), "[DRILL] " + (b.length > 1 ? b[1] : "alarm")).message;
             }
             case "sos" -> {
                 String[] b = args.split("\\s+", 2);
-                result = m.sos(b[0].toUpperCase(), null, "[DRILL] " + (b.length > 1 ? b[1] : "SOS")).message;
+                result = m.sos(b[0].toUpperCase(Locale.ROOT), null, "[DRILL] " + (b.length > 1 ? b[1] : "SOS")).message;
             }
             case "weather" -> result = m.weather(Double.parseDouble(a[0]), Double.parseDouble(a[1])).message;
             case "say" -> result = m.broadcast("[DRILL] " + args, "drill").message;

@@ -1,5 +1,6 @@
 package crowdwatch.fx;
 
+import java.util.Locale;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
@@ -259,7 +260,7 @@ final class OverviewScreen {
                 tiles.getChildren().add(tile(a));
                 if (++k < lane.size()) tiles.getChildren().add(Vivid.icon(Vivid.I_CHEV, Color.web("#93A4C2"), 16));
             }
-            Label sl = new Label(s.toUpperCase());
+            Label sl = new Label(s.toUpperCase(Locale.ROOT));
             sl.getStyleClass().add("lane-name");
             mapBox.getChildren().addAll(sl, tiles);
         }

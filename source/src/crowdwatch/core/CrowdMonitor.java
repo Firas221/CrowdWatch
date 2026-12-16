@@ -2,6 +2,7 @@ package crowdwatch.core;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 import crowdwatch.ds.*;
@@ -365,10 +366,10 @@ public final class CrowdMonitor {
     public Area addArea(String id, String name, String sector, String type, int capacity, boolean restricted) {
         try (Hold lockHeld = write()) {
             Area a = new Area(
-                    id.trim().toUpperCase(),
+                    id.trim().toUpperCase(Locale.ROOT),
                     name.trim(),
                     sector.trim(),
-                    type.trim().toUpperCase(),
+                    type.trim().toUpperCase(Locale.ROOT),
                     capacity,
                     restricted);
             areas.insert(a.id, a);
@@ -395,7 +396,7 @@ public final class CrowdMonitor {
      */
     public Category addCategory(String code, String label, Priority priority, String skill, boolean personal) {
         try (Hold lockHeld = write()) {
-            Category c = new Category(code.trim().toUpperCase(), label.trim(), priority, skill, personal);
+            Category c = new Category(code.trim().toUpperCase(Locale.ROOT), label.trim(), priority, skill, personal);
             categories.insert(c.code, c);
             return c;
         }
@@ -1611,7 +1612,7 @@ public final class CrowdMonitor {
 
     // IDs and codes are compared in upper case without surrounding spaces
     static String norm(String s) {
-        return s == null ? null : s.trim().toUpperCase();
+        return s == null ? null : s.trim().toUpperCase(Locale.ROOT);
     }
 
     /** @return the areas of a zone: the area with that ID, or every area of the sector with that name */

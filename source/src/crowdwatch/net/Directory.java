@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import java.util.Hashtable;
+import java.util.Locale;
 import javax.naming.Context;
 import javax.naming.NamingEnumeration;
 import javax.naming.NamingException;
@@ -207,7 +208,7 @@ public final class Directory {
         StringBuilder sb = new StringBuilder();
         if (principal.contains("=")) {
             for (String part : principal.split(","))
-                if (part.trim().toLowerCase().startsWith("dc="))
+                if (part.trim().toLowerCase(Locale.ROOT).startsWith("dc="))
                     sb.append(sb.length() == 0 ? "" : ",").append(part.trim());
         } else if (principal.contains("@")) {
             for (String part : principal.substring(principal.indexOf('@') + 1).split("\\."))
