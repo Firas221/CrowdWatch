@@ -56,6 +56,8 @@ public final class ApiServer {
     private volatile java.nio.file.Path dataFolder;
     // the standby, the term and whether this server takes changes (main, paused, handing over, stepped down)
     private final StandbyLink link;
+    // who is calling, what they may do, signing in and the audit log
+    private final SignIn signIn;
 
     /** Milliseconds from a change to the save that sends it to the standby (property crowdwatch.standbySaveMillis, 0 to 5000; default 200). */
     public static final long STANDBY_SAVE_MILLIS = StandbyLink.SAVE_MILLIS;
@@ -64,42 +66,6 @@ public final class ApiServer {
     private final ApiExtras extras;
     private final ApiViews views;
     private final AccountsApi accountsApi;
-    // the caller when the control key is used (or the server is open): full rights
-    private static final Accounts.Who SYSTEM = accountsWho("control key", Accounts.Role.ADMIN, null);
-    // what each role may change (each role also has the rights of the roles below it); every signed-in user may read
-    private static final String[] OPERATOR_POSTS = {
-        "POST /api/message",
-        "POST /api/position",
-        "POST /api/duty",
-        "POST /api/weather",
-        "POST /api/password",
-        "POST /api/twostep/start",
-        "POST /api/twostep/confirm",
-        "POST /api/twostep/off",
-        "POST /api/occupancy",
-        "POST /api/move",
-        "POST /api/incidents",
-        "POST /api/resolve",
-        "POST /api/onscene",
-        "POST /api/ack",
-        "POST /api/sos",
-        "POST /api/found",
-        "POST /api/foundperson",
-        "POST /api/reassign",
-        "POST /api/escalate",
-        "POST /api/alarm"
-    };
-    private static final String[] ADMIN_ONLY = {
-        "GET /api/users",
-        "POST /api/users",
-        "POST /api/users/reset",
-        "GET /api/privacy",
-        "GET /api/privacy/export",
-        "POST /api/privacy/erase",
-        "GET /api/venuefile",
-        "POST /api/venuefile"
-    };
-    private static final String[] OFFICER_GETS = {"GET /api/audit", "GET /api/audit/check", "GET /api/report"};
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
     private final java.util.concurrent.Semaphore turns = new java.util.concurrent.Semaphore(WORKING, true);
     /** Requests allowed to work on the monitor at the same time; the others queue fairly. */
@@ -148,31 +114,8 @@ public final class ApiServer {
         "GET /metrics"
     };
     // changes still allowed while this server is paused or stepped down
-    // all a user may do before setting up the two-step sign-in their role requires
-    private static final String[] SET_UP = {"POST /api/twostep/start", "POST /api/twostep/confirm", "POST /api/password"
-    };
-    private static final String SET_UP_FIRST =
-            "set up two-step sign-in first: your role needs a code from an authenticator app";
     private static final String[] WHILE_PAUSED = {
         "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout"
-    };
-    // the venue drawing: needs a key (it shows the building), sent as an image
-    // what a scout device may do with the scout key
-    private static final String[] SCOUT = {
-        "GET /api/unit",
-        "POST /api/ack",
-        "POST /api/onscene",
-        "POST /api/resolve",
-        "POST /api/sos",
-        "POST /api/found",
-        "POST /api/foundperson",
-        "GET /api/layout",
-        "GET /api/map",
-        "POST /api/message",
-        "GET /api/messages",
-        "GET /api/photo",
-        "POST /api/position",
-        "POST /api/duty"
     };
     // replies built under the shared read lock: they read the monitor and change nothing in it
     private static final String[] READS = {
@@ -223,7 +166,7 @@ public final class ApiServer {
     }
 
     // true if s is one of the values
-    private static boolean in(String s, String[] values) {
+    static boolean in(String s, String[] values) {
         for (String v : values) if (v.equals(s)) return true;
         return false;
     }
@@ -259,6 +202,7 @@ public final class ApiServer {
         this.scoutKey = scoutKey == null || scoutKey.isBlank() ? null : scoutKey;
         this.limiter = new RateLimiter(perSecond);
         this.link = new StandbyLink(monitor, this);
+        this.signIn = new SignIn(monitor, this, this.apiKey, this.scoutKey);
         this.extras = new ApiExtras(monitor, this);
         this.views = new ApiViews(monitor, this);
         this.accountsApi = new AccountsApi(monitor, this);
@@ -305,8 +249,9 @@ public final class ApiServer {
         if (server != null) link.follow(database);
     }
 
-    private void changed() {
-        link.changed();
+    // a change the standby must hear about (signed-in users' changes go through here)
+    void changedIfFollowed() {
+        if (link.on()) link.changed();
     }
 
     /** @return the term this server is in charge with */
@@ -441,7 +386,7 @@ public final class ApiServer {
         return server != null;
     }
 
-    private static final String JSON = "application/json";
+    static final String JSON = "application/json";
     private static final String HTML = "text/html; charset=utf-8";
     private static final String TEXT = "text/plain; charset=utf-8";
     private static final String SCRIPT = "application/javascript; charset=utf-8";
@@ -501,7 +446,7 @@ public final class ApiServer {
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
             Call c = readRequest(ex);
             if (c == null || refusedBeforeSignIn(c)) return;
-            c.who = c.control ? SYSTEM : identify(c.acc, ex, c.given);
+            c.who = c.control ? SignIn.SYSTEM : signIn.identify(c.acc, ex, c.given);
             extras.requests.incrementAndGet();
             if (refusedAccess(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
@@ -576,18 +521,18 @@ public final class ApiServer {
     private boolean refusedAccess(Call c) throws IOException {
         if (c.endpoint.equals("GET /metrics")) {
             String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
-            boolean ok = c.control || (mk != null && !mk.isBlank() && sameKey(mk, bearer(c.ex)));
+            boolean ok = c.control || (mk != null && !mk.isBlank() && sameKey(mk, SignIn.bearer(c.ex)));
             if (!ok) {
                 send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
                 return true;
             }
         }
         if (c.endpoint.equals("POST /api/login")) {
-            login(c.ex, c.acc, c.q);
+            signIn.login(c.ex, c.acc, c.q);
             return true;
         }
         if (c.endpoint.equals("GET /api/me")) {
-            send(c.ex, 200, JSON, me(c.who, c.acc));
+            send(c.ex, 200, JSON, signIn.me(c.who, c.acc));
             return true;
         }
         if (in(c.endpoint, PUBLIC)) return false;
@@ -599,7 +544,7 @@ public final class ApiServer {
                     err(c.acc != null && c.acc.hasUsers() ? "please sign in" : "missing or wrong API key"));
             return true;
         }
-        String refused = permit(c.who, c.endpoint, c.q);
+        String refused = signIn.permit(c.who, c.endpoint, c.q);
         if (refused == null) return false;
         if (c.post()) audit(c.who, c.endpoint, c.q, false, refused);
         send(c.ex, 403, JSON, err(refused));
@@ -611,12 +556,12 @@ public final class ApiServer {
         HttpExchange ex = c.ex;
         String endpoint = c.endpoint;
         if (endpoint.equals("POST /api/logout")) {
-            if (c.acc != null) c.acc.logout(bearer(ex));
+            if (c.acc != null) c.acc.logout(SignIn.bearer(ex));
             send(ex, 200, JSON, "{\"ok\":true,\"message\":\"signed out\"}");
             return true;
         }
         if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) {
-            classicSign(ex, c.acc, endpoint, c.q);
+            signIn.classicSign(ex, c.acc, endpoint, c.q);
             return true;
         }
         if (endpoint.equals("GET /classic")
@@ -627,7 +572,8 @@ public final class ApiServer {
                     ex,
                     200,
                     HTML,
-                    Dashboard.loginPage(c.who == null ? c.q.search("msg") : SET_UP_FIRST + " (in the web console)"));
+                    Dashboard.loginPage(
+                            c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)"));
             return true;
         }
         if (ApiExtras.handles(endpoint)) {
@@ -779,8 +725,8 @@ public final class ApiServer {
                         HTML,
                         Dashboard.page(
                                 m,
-                                apiKey != null && (c.who == null || c.who == SYSTEM),
-                                c.who != null && c.who != SYSTEM),
+                                apiKey != null && (c.who == null || c.who == SignIn.SYSTEM),
+                                c.who != null && c.who != SignIn.SYSTEM),
                         null);
             case "GET /api/overview" -> Answer.of(views.overview());
             case "GET /api/units" -> Answer.of(views.units());
@@ -952,231 +898,9 @@ public final class ApiServer {
         return accounts;
     }
 
-    private static Accounts.Who accountsWho(String name, Accounts.Role role, String unit) {
-        // Who has a package-private constructor; this keeps SYSTEM a constant
-        return new Accounts.Who(name, role, unit);
-    }
-
-    /** @return the token of an {@code Authorization: Bearer} header, or null */
-    private static String bearer(HttpExchange ex) {
-        String a = header(ex, "Authorization");
-        return a != null && a.regionMatches(true, 0, "Bearer ", 0, 7)
-                ? a.substring(7).trim()
-                : null;
-    }
-
-    // name of the session cookie of the plain dashboard
-    static final String COOKIE = "cw_session";
-
-    /** @return the value of a cookie, or null */
-    private static String cookie(HttpExchange ex, String name) {
-        for (String h : ex.getRequestHeaders().getOrDefault("Cookie", java.util.List.of()))
-            for (String part : h.split(";")) {
-                String t = part.trim();
-                if (t.startsWith(name + "=")) return t.substring(name.length() + 1);
-            }
-        return null;
-    }
-
-    /**
-     * Sign-in and sign-out of the plain dashboard (no JavaScript needed): a form post that sets or
-     * clears an HttpOnly, SameSite=Strict session cookie (Secure with HTTPS) and goes back to /classic.
-     */
-    private void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q)
-            throws IOException {
-        String flags = "; Path=/; HttpOnly; SameSite=Strict"
-                + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : "");
-        String back = "/classic";
-        if (endpoint.equals("POST /classic/logout")) {
-            if (acc != null) acc.logout(cookie(ex, COOKIE));
-            ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Max-Age=0" + flags);
-        } else if (acc != null) {
-            Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-            if (in.setUpOnly) {
-                acc.logout(in.token);
-                back = "/classic?msg="
-                        + java.net.URLEncoder.encode(
-                                "Your role needs two-step sign-in: set it up in the web console first",
-                                StandardCharsets.UTF_8);
-            } else if (in.token != null)
-                ex.getResponseHeaders()
-                        .add(
-                                "Set-Cookie",
-                                COOKIE + "=" + in.token + "; Max-Age=" + Accounts.SESSION_HOURS * 3600 + flags);
-            else
-                back = "/classic?msg="
-                        + java.net.URLEncoder.encode(
-                                in.needCode
-                                        ? "Enter the code from your authenticator app"
-                                        : "Wrong user name or password, or the account is locked",
-                                StandardCharsets.UTF_8);
-        }
-        ex.getResponseHeaders().add("Location", back);
-        send(ex, 303, "text/plain", "");
-    }
-
-    /** @return who is calling: a signed-in user, a scout device code, the scout key, or null */
-    private Accounts.Who identify(Accounts acc, HttpExchange ex, String given) {
-        if (acc != null) {
-            boolean active = !"1".equals(ex.getRequestHeaders().getFirst(BACKGROUND));
-            Accounts.Who w = acc.session(bearer(ex), m.now(), active);
-            if (w != null) return w;
-            w = acc.session(cookie(ex, COOKIE), m.now(), active); // the plain dashboard signs in with a cookie
-            if (w != null) return w;
-            w = acc.device(given);
-            if (w != null) return w;
-        }
-        if (scoutKey != null && sameKey(scoutKey, given)) return new Accounts.Who("scout key", null, null);
-        return null;
-    }
-
-    /**
-     * Checks the caller's rights for an endpoint. For a signed-in user the officer name is
-     * always the user's own (a typed name is ignored), so nobody can act in someone else's
-     * name. A device code may act only for its own unit.
-     *
-     * @return null if allowed, otherwise the reason for 403
-     */
-    private String permit(Accounts.Who who, String endpoint, AVLTree<String, String> q) {
-        if (who.role == null) { // scout key or device code
-            if (!in(endpoint, SCOUT)) return "a scout device cannot use " + endpoint;
-            if (who.unit == null) return null;
-            switch (endpoint) {
-                case "GET /api/unit" -> q.insert("id", who.unit);
-                case "POST /api/ack",
-                        "POST /api/sos",
-                        "POST /api/foundperson",
-                        "POST /api/message",
-                        "POST /api/position",
-                        "POST /api/duty" -> {
-                    q.insert("unit", who.unit);
-                    q.delete("officer");
-                }
-                case "GET /api/messages" -> q.insert("unit", who.unit);
-                case "POST /api/onscene", "POST /api/resolve", "POST /api/found" -> {
-                    Incident i;
-                    try (var lockHeld = m.read()) {
-                        i = m.findIncident(num(q.search("id")));
-                    }
-                    if (i == null || !who.unit.equalsIgnoreCase(i.unitId))
-                        return "this device belongs to " + who.unit + " and can only act on its own tasks";
-                    q.insert("unit", who.unit);
-                    q.delete("officer");
-                }
-                default -> {}
-            }
-            return null;
-        }
-        if (who.setUpOnly && !in(endpoint, SET_UP)) return SET_UP_FIRST;
-        if (who != SYSTEM) q.insert("officer", who.name);
-        Accounts.Role need;
-        if (in(endpoint, ADMIN_ONLY)) need = Accounts.Role.ADMIN;
-        else if (in(endpoint, OFFICER_GETS)) need = Accounts.Role.OFFICER;
-        else if (endpoint.startsWith("GET ")) need = Accounts.Role.OPERATOR;
-        else if (in(endpoint, OPERATOR_POSTS)) need = Accounts.Role.OPERATOR;
-        else need = Accounts.Role.OFFICER;
-        return who.atLeast(need) ? null : "your role " + who.role + " cannot use " + endpoint + " (needs " + need + ")";
-    }
-
-    // parameters that are never written to the audit log
-    private static final String[] SECRET = {"password", "key", "token", "back"};
-
     /** Writes one change to the audit log: who, which endpoint, its parameters, the result. */
     void audit(Accounts.Who who, String endpoint, AVLTree<String, String> q, boolean ok, String result) {
-        Accounts acc = accounts;
-        if (ok && link.on()) changed();
-        if (acc == null) return;
-        StringBuilder sb = new StringBuilder();
-        for (String k : q.keysInOrder())
-            if (!in(k, SECRET)) sb.append(k).append('=').append(q.search(k)).append(' ');
-        String role = who == null ? "-" : who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
-        acc.record(
-                m.now(),
-                who == null ? "?" : who.name,
-                role,
-                endpoint.substring(endpoint.indexOf(' ') + 1).replaceFirst("^/api/", ""),
-                sb.toString().trim() + " -> " + result,
-                ok);
-    }
-
-    /** POST /api/login: user and password; replies with a session token, or 401. */
-    private void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q) throws IOException {
-        String type = "application/json";
-        if (acc == null || !acc.hasUsers()) {
-            send(ex, 404, type, err("personal logins are not switched on for this server"));
-            return;
-        }
-        Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-        if (in.needCode) {
-            send(
-                    ex,
-                    401,
-                    type,
-                    new Json()
-                            .object()
-                            .put("ok", false)
-                            .put("needCode", true)
-                            .put(
-                                    "message",
-                                    q.search("code") == null
-                                            ? "enter the 6-digit code from your authenticator app"
-                                            : "wrong code from the authenticator app")
-                            .end()
-                            .toString());
-            return;
-        }
-        String token = in.token;
-        if (token == null) {
-            send(ex, 401, type, err("wrong user name or password, or the account is locked or switched off"));
-            return;
-        }
-        Accounts.Who w = acc.session(token, m.now());
-        send(
-                ex,
-                200,
-                type,
-                new Json()
-                        .object()
-                        .put("ok", true)
-                        .put("token", token)
-                        .put("name", w.name)
-                        .put("role", w.role.name())
-                        .put("hours", Accounts.SESSION_HOURS)
-                        .put("idleMinutes", acc.idleMinutes())
-                        .put("twoStepSetUp", in.setUpOnly)
-                        .end()
-                        .toString());
-    }
-
-    /** GET /api/me: who the caller is, and whether the server asks for a login. */
-    private String me(Accounts.Who who, Accounts acc) {
-        boolean logins = acc != null && acc.hasUsers();
-        if (who == null)
-            return new Json()
-                    .object()
-                    .put("signedIn", false)
-                    .put("logins", logins)
-                    .put("keyRequired", apiKey != null)
-                    .end()
-                    .toString();
-        String role = who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
-        return new Json()
-                .object()
-                .put("signedIn", true)
-                .put("logins", logins)
-                .put("name", who.name)
-                .put("role", role)
-                .put("unit", who.unit)
-                .put("system", who == SYSTEM)
-                .put(
-                        "twoStep",
-                        acc != null
-                                && acc.user(who.name) != null
-                                && acc.user(who.name).twoStep())
-                .put("twoStepRequired", acc != null && acc.twoStepRequired(who.name))
-                .put("twoStepSetUp", who.setUpOnly)
-                .end()
-                .toString();
+        signIn.audit(who, endpoint, q, ok, result);
     }
 
     /** @return the first value of a request header, or null */
