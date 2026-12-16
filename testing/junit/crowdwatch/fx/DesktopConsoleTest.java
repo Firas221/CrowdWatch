@@ -24,7 +24,10 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 
 /**
  * The desktop console, used the way an operator uses it: the tests press its buttons, fill its fields and answer
@@ -34,6 +37,7 @@ import org.junit.jupiter.api.Test;
  * <p>Runs with or without a display. Without one (or with CROWDWATCH_FX_HEADLESS=1) JavaFX's headless platform,
  * Monocle, draws the console in memory; its jar is in testing/lib.
  */
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class) // the account tests add users, so they run last
 class DesktopConsoleTest {
     private static FxApp app;
     private static Stage stage;
@@ -80,6 +84,210 @@ class DesktopConsoleTest {
     }
 
     // ------------------------------------------------------------------ the tests
+
+    @Test
+    void theReportButtonsFillTheReportWithLiveData() throws Exception {
+        nav("Reports");
+        press("Open incidents by priority");
+        assertTrue(monoText("OPEN INCIDENTS").contains("SAMPLE INTERNATIONAL AIRPORT"));
+        press("Areas by crowd load");
+        assertTrue(monoText("AREAS - highest").contains("GATE-A"));
+        press("Units");
+        assertTrue(monoText("UNITS - status").contains("A01"));
+        press("Incident log");
+        assertTrue(monoText("INCIDENT LOG").contains("by time reported"));
+        press("Handover report");
+        assertFalse(monoText("").isBlank());
+    }
+
+    @Test
+    void theDataStructureButtonsShowTheLiveStructures() throws Exception {
+        nav("Data structures");
+        press("AVL trees");
+        assertTrue(monoText("Unit AVL tree").contains("Incident AVL tree"));
+        press("Distance cache and trends");
+        assertTrue(monoText("Distance cache").contains("Sampled readings per area"));
+        press("Queues");
+        assertTrue(monoText("CRITICAL").contains("Dispatch serves CRITICAL first"));
+        press("Area graph");
+        assertTrue(monoText("Adjacency lists").contains("GATE-A"));
+        press("Min-heap demo");
+        assertTrue(monoText("Insert every area").contains("Poll order:"));
+        press("Merge-sort trace");
+        assertFalse(monoText("").isBlank());
+    }
+
+    @Test
+    void aUnitFoundBySearchCanBeTakenOffDutyMovedAndAdded() throws Exception {
+        String id = fx(() -> {
+            for (crowdwatch.model.Unit u : m().unitsSorted())
+                if (u.status == crowdwatch.model.Enums.UnitStatus.AVAILABLE) return u.id;
+            return null;
+        });
+        assertNotNull(id, "a free unit");
+        search(id); // opens Units and scouts with the unit chosen
+        assertTrue(texts().stream().anyMatch(t -> t.startsWith(id + " - ")), "a card per unit");
+        press("Set OFF DUTY");
+        assertEquals(crowdwatch.model.Enums.UnitStatus.OFF_DUTY, fx(() -> m().findUnit(id).status));
+        press("Set AVAILABLE");
+        assertEquals(crowdwatch.model.Enums.UnitStatus.AVAILABLE, fx(() -> m().findUnit(id).status));
+        fx(() -> {
+            for (Node n : root().lookupAll(".combo-box"))
+                if (n.getParent() instanceof javafx.scene.layout.HBox h
+                        && h.getChildren().stream().anyMatch(c -> c instanceof Button b && "Move".equals(b.getText())))
+                    cast(n).setValue("CURB-1");
+            return null;
+        });
+        press("Move");
+        assertEquals("CURB-1", fx(() -> m().findUnit(id).area.id));
+
+        pressAndAnswer("Add unit...", d -> {
+            fields(d).get(0).setText("Z9");
+            fields(d).get(1).setText("Extra Steward");
+            fields(d).get(2).setText("first-aid,arabic");
+        });
+        waitFor(() -> m().findUnit("Z9") != null, "the new unit");
+        assertEquals("Extra Steward", fx(() -> m().findUnit("Z9").name));
+    }
+
+    @Test
+    void aSearchForNothingSaysSo() throws Exception {
+        search("NO-SUCH-THING");
+        waitFor(() -> labelTexts().contains("Nothing called NO-SUCH-THING."), "the message");
+    }
+
+    @Test
+    void gateCounterStepsAndAStaffObservationChangeTheArea() throws Exception {
+        search("SEC-2");
+        typeInto("Count", "300");
+        press("Set count");
+        press("+ entered"); // step 25
+        assertEquals(325, fx(() -> m().findArea("SEC-2").occupancy));
+        press("- left");
+        press("- left");
+        assertEquals(275, fx(() -> m().findArea("SEC-2").occupancy));
+        press("Record observed level");
+        waitFor(() -> labelTexts().stream().anyMatch(t -> t.contains("SEC-2")), "a message about SEC-2");
+        press("Start simulated sensors");
+        waitFor(() -> findButton(root(), "Stop simulated sensors") != null, "the button turns into Stop");
+        press("Stop simulated sensors");
+        waitFor(() -> labelTexts().contains("Simulated sensors stopped."), "stopped");
+    }
+
+    @Test
+    void theThemeButtonSwitchesBetweenLightAndDark() throws Exception {
+        boolean dark = fx(() -> root().getStyleClass().contains("dark"));
+        press(dark ? "Light" : "Dark");
+        assertEquals(!dark, fx(() -> root().getStyleClass().contains("dark")));
+        press(dark ? "Dark" : "Light");
+        assertEquals(dark, fx(() -> root().getStyleClass().contains("dark")));
+    }
+
+    @Test
+    void theServerStartsAndStopsAndTheVenueIsSavedOnRequest() throws Exception {
+        nav("Venue and server");
+        fx(() -> {
+            for (Node n : root().lookupAll(".text-field"))
+                if (n instanceof TextField t && "8080".equals(t.getText())) t.setText("0"); // any free port
+            return null;
+        });
+        typeInto("Control key", "desk-key");
+        press("Start server");
+        waitFor(() -> labelTexts().stream().anyMatch(t -> t.startsWith("Server started on port")), "the server starts");
+        press("Stop server");
+        waitFor(() -> labelTexts().contains("Server stopped."), "the server stops");
+
+        press("Save now");
+        waitFor(() -> labelTexts().contains("Saved Sample International Airport."), "saved");
+    }
+
+    @Test
+    void automaticDispatchIsSwitchedFromTheSettingsScreen() throws Exception {
+        nav("Venue and server");
+        boolean was = fx(() -> m().automation());
+        CheckBox box = fx(() -> {
+            for (Node n : root().lookupAll(".check-box"))
+                if (n instanceof CheckBox c && c.getText().startsWith("Automatic dispatch")) return c;
+            return null;
+        });
+        assertNotNull(box);
+        fx(() -> {
+            box.fire();
+            return null;
+        });
+        assertEquals(!was, fx(() -> m().automation()));
+        fx(() -> {
+            box.fire();
+            return null;
+        });
+        assertEquals(was, fx(() -> m().automation()));
+    }
+
+    @Test
+    @Order(Integer.MAX_VALUE)
+    void anAdminIsAddedInUsersAndRolesButNotWithTwoDifferentPasswords() throws Exception {
+        nav("Venue and server");
+        pressAndAnswer("Users and roles...", d -> {
+            fields(d).get(0).setText("dana");
+            passwords(d).get(0).setText("a long pass phrase 1");
+            passwords(d).get(1).setText("a different one");
+        });
+        assertNull(fx(() -> app.accounts().user("dana")), "nothing changed");
+        assertTrue(texts().contains("Refused: The two passwords differ - nothing changed."));
+
+        pressAndAnswer("Users and roles...", d -> {
+            fields(d).get(0).setText("dana");
+            List<ComboBox<crowdwatch.net.Accounts.Role>> roles = new ArrayList<>();
+            for (Node n : d.lookupAll(".combo-box")) roles.add(castRole(n));
+            roles.get(0).setValue(crowdwatch.net.Accounts.Role.ADMIN);
+            passwords(d).get(0).setText("a long pass phrase 1");
+            passwords(d).get(1).setText("a long pass phrase 1");
+        });
+        assertEquals(crowdwatch.net.Accounts.Role.ADMIN, fx(() -> app.accounts().user("dana").role));
+        assertTrue(texts().contains("User dana saved as ADMIN."));
+
+        // the list in the dialog now shows her
+        answer("Users and roles...", d -> {
+            String list = ((TextArea) d.lookup(".text-area")).getText();
+            assertTrue(list.startsWith("dana  ADMIN"), list);
+            ((Button) d.lookupButton(ButtonType.CANCEL)).fire();
+        });
+    }
+
+    @Test
+    @Order(Integer.MAX_VALUE)
+    void aScoutDeviceCodeIsIssuedShownAndCancelled() throws Exception {
+        nav("Venue and server");
+        pressAndAnswer("Scout device codes...", d -> choose(d, 0, "A03"));
+        String code = shownDialogField(); // the second dialog shows the code
+        assertFalse(code.isBlank());
+        assertTrue(fx(() -> app.accounts().hasDevice("A03")));
+
+        pressAndAnswer("Scout device codes...", d -> {
+            choose(d, 0, "A03");
+            ((CheckBox) d.lookup(".check-box")).setSelected(true);
+        });
+        assertFalse(fx(() -> app.accounts().hasDevice("A03")));
+        assertTrue(texts().contains("Device code of A03 cancelled."));
+        pressAndAnswer("Scout device codes...", d -> {
+            choose(d, 0, "A03");
+            ((CheckBox) d.lookup(".check-box")).setSelected(true);
+        });
+        assertTrue(texts().contains("Refused: A03 has no device code."));
+    }
+
+    @Test
+    @Order(Integer.MAX_VALUE)
+    void theAuditLogShowsTheChecksAndTheNewestEntries() throws Exception {
+        nav("Venue and server");
+        press("Save now"); // writes nothing to the audit, but makes sure the tables exist
+        waitFor(() -> labelTexts().contains("Saved Sample International Airport."), "saved");
+        answer("Audit log...", d -> {
+            String t = ((TextArea) d.getContent()).getText();
+            assertFalse(t.isBlank());
+            ((Button) d.lookupButton(ButtonType.OK)).fire();
+        });
+    }
 
     @Test
     void opensOnTheVenueWithItsTenScreens() throws Exception {
@@ -271,8 +479,9 @@ class DesktopConsoleTest {
     private static List<String> alertKinds() {
         List<String> k = new ArrayList<>();
         for (Node n : root().lookupAll(".label"))
-            if (n instanceof Label l && l.getStyleClass().contains("sub") && l.getText().matches(".+  -  [A-Z_]+"))
-                k.add(l.getText().replaceAll(".*  -  ", ""));
+            if (n instanceof Label l
+                    && l.getStyleClass().contains("sub")
+                    && l.getText().matches(".+  -  [A-Z_]+")) k.add(l.getText().replaceAll(".*  -  ", ""));
         return k;
     }
 
@@ -440,5 +649,59 @@ class DesktopConsoleTest {
             return null;
         });
         fx(() -> null);
+    }
+
+    /** @return the text of the read-only report area (on the screen shown) that starts with {@code start} */
+    private static String monoText(String start) throws Exception {
+        return fx(() -> {
+            for (Node n : root().lookupAll(".text-area"))
+                if (n instanceof TextArea t
+                        && t.getStyleClass().contains("mono")
+                        && t.isVisible()
+                        && t.getScene() != null
+                        && !t.getText().isEmpty()
+                        && (t.getText().startsWith(start)
+                                || t.getText().contains("\n" + start)
+                                || t.getText().contains(" - " + start))) return t.getText();
+            return "";
+        });
+    }
+
+    private static List<PasswordField> passwords(DialogPane d) {
+        List<PasswordField> f = new ArrayList<>();
+        for (Node n : d.lookupAll(".password-field")) f.add((PasswordField) n);
+        return f;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ComboBox<crowdwatch.net.Accounts.Role> castRole(Node n) {
+        return (ComboBox<crowdwatch.net.Accounts.Role>) n;
+    }
+
+    /** Waits for a dialog that opened by itself, reads its first text field and closes it. */
+    private static String shownDialogField() throws Exception {
+        DialogPane d = null;
+        for (int k = 0; k < 200 && d == null; k++) {
+            Thread.sleep(50);
+            d = openDialog();
+        }
+        assertNotNull(d, "a dialog opens");
+        DialogPane dialog = d;
+        return fx(() -> {
+            String t = fields(dialog).get(0).getText();
+            ((Button) dialog.lookupButton(ButtonType.OK)).fire();
+            return t;
+        });
+    }
+
+    private static DialogPane openDialog() throws Exception {
+        return fx(() -> {
+            for (Window w : Window.getWindows())
+                if (w != stage
+                        && w.isShowing()
+                        && w.getScene() != null
+                        && w.getScene().getRoot() instanceof DialogPane p) return p;
+            return null;
+        });
     }
 }
