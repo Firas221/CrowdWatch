@@ -1,0 +1,182 @@
+package crowdwatch.db;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.Records;
+import crowdwatch.core.VenueProfile;
+import crowdwatch.ds.LinkedList;
+import crowdwatch.model.Enums.Source;
+import crowdwatch.model.Incident;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** What the database keeps across a restart, and the data-protection searches and erasure. */
+class DatabaseTest {
+    static final String VENUE = """
+        venue: Stored
+        code: stored
+        archive: 30m
+        area: HALL | Hall | Ground | HALL | 200
+        area: GATE | Gate | Ground | ENTRANCE | 100
+        link: HALL GATE 2
+        category: LOST | Lost person | HIGH | lost-person | personal
+        category: MED | Medical | CRITICAL | first-aid
+        unit: M1 | Medic | HALL | first-aid,lost-person
+        """;
+
+    @TempDir Path dir;
+    LocalDateTime time = LocalDateTime.of(2026, 12, 16, 10, 0);
+    CrowdMonitor m;
+    Database db;
+
+    @BeforeEach
+    void open() {
+        m = new CrowdMonitor(() -> time);
+        m.setAutomation(false);
+        m.loadVenue(VenueProfile.parse(VENUE), true);
+        db = new Database(dir.resolve("stored").toString());
+    }
+
+    @AfterEach
+    void close() {
+        db.close();
+    }
+
+    /** A fresh monitor loaded from the database, as after a restart. */
+    private CrowdMonitor restarted() throws Exception {
+        CrowdMonitor again = new CrowdMonitor(() -> time);
+        assertTrue(db.load(again));
+        return again;
+    }
+
+    @Test
+    void anEmptyDatabaseLoadsNothing() throws Exception {
+        assertFalse(db.load(new CrowdMonitor(() -> time)));
+    }
+
+    @Test
+    void messagesWithUnitsSurviveARestart() throws Exception {
+        assertTrue(m.messageUnit("M1", "Go to the gate", "Olga", 0).ok);
+        db.save(m);
+        LinkedList<Records.Message> kept = restarted().records.allMessages();
+        assertEquals(1, kept.size());
+        Records.Message x = kept.get(0);
+        assertEquals("Go to the gate", x.text);
+        assertEquals("M1", x.unit);
+        assertEquals("Olga", x.by);
+        assertFalse(x.fromUnit);
+    }
+
+    @Test
+    void messageTextIsNotStoredInTheClear() throws Exception {
+        m.messageUnit("M1", "Meet the mother of Sami Haddad at the gate", "Olga", 0);
+        db.save(m);
+        db.close();
+        try (var files = Files.walk(dir.resolve("stored"))) {
+            for (Path f : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator)
+                assertFalse(
+                        new String(Files.readAllBytes(f), java.nio.charset.StandardCharsets.ISO_8859_1)
+                                .contains("Sami Haddad"),
+                        f.toString());
+        }
+    }
+
+    @Test
+    void gateCountsSurviveARestart() throws Exception {
+        m.restoreGateCounts(120, 40, 15, true);
+        db.save(m);
+        assertArrayEquals(new long[] {120, 40, 15, 1}, restarted().gateCounts());
+    }
+
+    @Test
+    void gateCountsNotInUseStayOff() throws Exception {
+        db.save(m);
+        assertEquals(0, restarted().gateCounts()[3]);
+    }
+
+    @Test
+    void theMinuteFramesAreKeptForReplay() throws Exception {
+        for (int k = 0; k < 3; k++) {
+            m.updateOccupancy("HALL", 50 + 10 * k, Source.SENSOR);
+            m.tick();
+            time = time.plusMinutes(1);
+        }
+        db.save(m);
+        LinkedList<Records.Frame> frames = db.frames(time.minusMinutes(10), time);
+        assertEquals(3, frames.size());
+        Records.Frame last = frames.get(2);
+        assertEquals(LocalDateTime.of(2026, 12, 16, 10, 2), last.minute);
+        int hall = java.util.Arrays.asList(last.ids).indexOf("HALL");
+        assertEquals(70, last.occupancy[hall]);
+        assertTrue(db.frames(time.plusHours(1), time.plusHours(2)).isEmpty());
+    }
+
+    /** A medical incident, resolved and moved to the archive table. */
+    private int archived(String details, String contact) throws Exception {
+        return archived("MED", details, contact);
+    }
+
+    private int archived(String category, String details, String contact) throws Exception {
+        assertTrue(m.reportIncident(category, "HALL", details, contact, null).ok);
+        Incident i = m.findIncident(m.nextIncidentId() - 1);
+        m.acknowledge("M1");
+        assertTrue(m.resolve(i.id, "reunited").ok);
+        time = time.plusMinutes(31);
+        assertTrue(m.tick().contains("ARCHIVED"));
+        db.save(m);
+        return i.id;
+    }
+
+    @Test
+    void archivedIncidentsKeepTheirTimesForTheReport() throws Exception {
+        int id = archived("Boy, 6", "+966 500 000 001");
+        LinkedList<Object[]> rows = db.incidentTimes(time.minusHours(1), time);
+        assertEquals(1, rows.size());
+        assertEquals(id, rows.get(0)[0]);
+        assertEquals("MED", rows.get(0)[1]);
+        assertNotNull(rows.get(0)[6], "resolved time");
+        assertEquals(false, rows.get(0)[7], "reported by a person");
+    }
+
+    @Test
+    void aDataProtectionSearchFindsArchivedDetailsOrContactsInAnyCase() throws Exception {
+        int id = archived("Boy, 6, red shirt", "+966 500 000 001");
+        assertEquals(id, db.searchArchive("RED SHIRT").get(0)[0]);
+        assertEquals(1, db.searchArchive("500 000").size());
+        assertTrue(db.searchArchive("blue coat").isEmpty());
+    }
+
+    @Test
+    void erasingAnArchivedIncidentRemovesItsPersonalData() throws Exception {
+        int id = archived("Boy, 6, red shirt", "+966 500 000 001");
+        assertTrue(db.eraseArchived(id));
+        assertTrue(db.searchArchive("red shirt").isEmpty());
+        assertTrue(db.searchArchive("500 000").isEmpty());
+        assertEquals(1, db.incidentTimes(time.minusHours(1), time).size(), "the times stay for the report");
+    }
+
+    @Test
+    void aPersonalCategoryReachesTheArchiveAlreadyErased() throws Exception {
+        archived("LOST", "Boy, 6, red shirt", "+966 500 000 001");
+        assertTrue(db.searchArchive("red shirt").isEmpty());
+        assertEquals("[erased on resolve]", db.searchArchive("erased").get(0)[4]);
+    }
+
+    @Test
+    void erasingAnUnknownIncidentChangesNothing() throws Exception {
+        archived("Boy, 6", "");
+        assertFalse(db.eraseArchived(424242));
+    }
+
+    @Test
+    void theArchivedCountSurvivesARestart() throws Exception {
+        archived("Boy, 6", "");
+        assertEquals(1, restarted().archivedCount());
+    }
+}
