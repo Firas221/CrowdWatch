@@ -6,6 +6,6 @@ rem        add-user.bat <name> reset-two-step                    clear a lost au
 rem        add-user.bat list                                     list the users
 rem The password is asked twice (or taken from CROWDWATCH_PASSWORD in scripts).
 cd /d "%~dp0"
-call find-java.bat java
+call "%~dp0find-java.bat" java
 if errorlevel 1 exit /b 1
 java -jar CrowdWatch.jar --user %*

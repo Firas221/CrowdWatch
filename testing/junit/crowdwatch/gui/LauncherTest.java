@@ -226,7 +226,8 @@ class LauncherTest {
         int port = freePort();
         Run first = start(d, Map.of(), "--server", "airport", "" + port);
         first.await(l -> l.startsWith("CrowdWatch server for"), "the server starts");
-        assertTrue(first.text().contains("and 2 s after each change"), first.text());
+        // printed just after the line above: read once it is there, not straight after the first line
+        first.await(l -> l.contains("and 2 s after each change"), "the server says it saves soon after a change");
         String made = send(
                 "POST",
                 "http://127.0.0.1:" + port + "/api/incidents?category=MEDICAL&area=GATE-A&details=before+the+crash");
@@ -309,7 +310,13 @@ class LauncherTest {
 
     /** Starts a command that runs until stopped (a server, standby or witness); its output is collected. */
     private Run start(Path data, Map<String, String> env, String... args) throws IOException {
-        Run r = new Run(builder(data, env, args).start());
+        // a server, a drill and a standby that took over all stop on their stop request (see App.stopRequest)
+        Path request = null;
+        if (args.length > 1 && (args[0].equals("--server") || args[0].equals("--standby")))
+            request = data.resolve("stop-" + args[1].toLowerCase(java.util.Locale.ROOT));
+        else if (args.length > 1 && args[0].equals("--drill"))
+            request = data.resolve("stop-" + args[1].toLowerCase(java.util.Locale.ROOT) + "-drill");
+        Run r = new Run(builder(data, env, args).start(), request);
         running.add(r);
         return r;
     }
@@ -318,8 +325,12 @@ class LauncherTest {
         final Process p;
         final List<String> lines = new ArrayList<>();
 
-        Run(Process p) {
+        // the file that asks it to save and stop, or null (a witness has nothing to save)
+        final Path request;
+
+        Run(Process p, Path request) {
             this.p = p;
+            this.request = request;
             Thread t = new Thread(() -> {
                 try (BufferedReader in =
                         new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8))) {
@@ -355,6 +366,17 @@ class LauncherTest {
 
         /** Stops the program as Ctrl+C or a service stop does (its shutdown hook saves). */
         int stop() throws InterruptedException {
+            // by its stop request when it has one: it saves and ends normally on every system (ending the process
+            // does not on Windows); otherwise, or if it does not answer as long as stop-server.bat waits, as a task
+            if (request != null && p.isAlive()) {
+                try {
+                    Files.writeString(request, "stop\n");
+                    if (p.waitFor(60, TimeUnit.SECONDS)) return p.exitValue();
+                    Files.deleteIfExists(request);
+                } catch (IOException e) {
+                    // the folder is gone: end the task below
+                }
+            }
             if (p.isAlive()) p.destroy();
             if (!p.waitFor(60, TimeUnit.SECONDS)) p.destroyForcibly().waitFor();
             return p.exitValue() == 143 ? 0 : p.exitValue(); // 143: ended by SIGTERM after the hooks ran

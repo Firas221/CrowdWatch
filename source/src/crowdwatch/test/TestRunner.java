@@ -25,12 +25,39 @@ import java.util.Locale;
  * on its own as well ({@code TestRunner <part>}), with the same results as in the whole run (SuiteTest checks this).
  */
 public class TestRunner {
+    // before the HTTP client below is made: the Java check and the socket folder (App.useSocketFolder)
+    static {
+        crowdwatch.gui.App.requireJava();
+    }
+
     // counts of passed and failed cases, and the number of the last case
     private static int passed, failed, n;
     // the fixed clock's current time
     private static LocalDateTime time;
 
     /** Compares a result with the expected text, counts it and prints the case. */
+    /** Cases a full run has: if fewer ran, a scenario stopped early and the run says how many are missing. */
+    static final int EXPECTED_CASES = 190;
+
+    /**
+     * Runs a part or a scenario of a part in a guard: an exception it throws is reported as one failure, naming the
+     * scenario and the last case before it, and the run goes on with the next scenario, so one broken scenario
+     * cannot hide the others. With -Dcrowdwatch.test.breakScenario=NAME that scenario throws at once (to prove this).
+     */
+    private static void scenario(String name, Part body) {
+        int before = n;
+        try {
+            if (name.equals(System.getProperty("crowdwatch.test.breakScenario")))
+                throw new IllegalStateException("broken on purpose (crowdwatch.test.breakScenario)");
+            body.run();
+        } catch (Throwable t) {
+            failed++;
+            System.out.printf(
+                    "SCENARIO STOPPED  %s, after %d of its cases (last case TC-%02d): %s%n  Result:   FAIL%n%n",
+                    name, n - before, n, t);
+        }
+    }
+
     private static void check(String title, String expected, Object actual) {
         String a = String.valueOf(actual);
         boolean ok = expected.equals(a);
@@ -57,7 +84,8 @@ public class TestRunner {
         java.nio.file.Files.writeString(
                 dir.resolve("service.conf"), String.join(System.lineSeparator(), conf) + System.lineSeparator());
         ProcessBuilder pb =
-                win ? new ProcessBuilder("cmd", "/c", script, "--check") : new ProcessBuilder("sh", script, "--check");
+                // ".\" so cmd finds the script even when NoDefaultCurrentDirectoryInExePath is set
+                win ? new ProcessBuilder("cmd", "/c", ".\\" + script, "--check") : new ProcessBuilder("sh", script, "--check");
         Process p = pb.directory(dir.toFile()).redirectErrorStream(true).start();
         String out = new String(p.getInputStream().readAllBytes()).trim().replaceAll("\\s+", " ");
         return p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)
@@ -214,12 +242,18 @@ public class TestRunner {
         for (String name : args.length == 0 ? PARTS.keySet().toArray(new String[0]) : args) {
             Part part = PARTS.get(name);
             if (part == null) throw new IllegalArgumentException("no part " + name + "; --list lists them");
-            part.run();
+            scenario(name, part);
         }
 
         if (Database.driverAvailable()) Database.shutdown();
 
         System.out.println("=====================================");
+        // a full run must have every case: one a stopped scenario did not reach is counted as failed, not lost
+        if (args.length == 0 && n < EXPECTED_CASES) {
+            System.out.println("NOT RUN: " + (EXPECTED_CASES - n) + " case(s) of " + EXPECTED_CASES
+                    + " (a scenario stopped early, see SCENARIO STOPPED above)");
+            failed += EXPECTED_CASES - n;
+        }
         System.out.println("TOTAL: " + passed + " passed, " + failed + " failed");
         if (failed > 0) System.exit(1);
     }
@@ -733,13 +767,13 @@ public class TestRunner {
     private static void automationScoutsSosAndEvacuation() throws Exception {
         System.out.println("PART G - AUTOMATION, SCOUT DEVICES, SOS AND EVACUATION\n");
 
-        automaticDispatch();
-        officerSupervision();
-        acknowledgement();
-        sos();
-        evacuation();
-        radioGateway();
-        scoutDevices();
+        scenario("automaticDispatch", TestRunner::automaticDispatch);
+        scenario("officerSupervision", TestRunner::officerSupervision);
+        scenario("acknowledgement", TestRunner::acknowledgement);
+        scenario("sos", TestRunner::sos);
+        scenario("evacuation", TestRunner::evacuation);
+        scenario("radioGateway", TestRunner::radioGateway);
+        scenario("scoutDevices", TestRunner::scoutDevices);
     }
 
     /** Automatic dispatch: the airport's sample counts already put SEC-1 at 88% (HIGH). */
@@ -1106,10 +1140,10 @@ public class TestRunner {
                 "1 alert by minute 5, 2 by minute 13",
                 trends1 + " alert by minute 5, " + trends2 + " by minute 13");
 
-        hysteresis();
-        archiveInMemory();
-        networkHardening();
-        consoleRelay();
+        scenario("hysteresis", TestRunner::hysteresis);
+        scenario("archiveInMemory", TestRunner::archiveInMemory);
+        scenario("networkHardening", TestRunner::networkHardening);
+        scenario("consoleRelay", TestRunner::consoleRelay);
     }
 
     /** Hysteresis. */
@@ -1297,10 +1331,10 @@ public class TestRunner {
                 printed.split("\n").length + "x " + printed.split(" \\(")[0] + " printed once, " + relay.skipped()
                         + " skipped");
 
-        webConsole();
-        furtherAutomation();
-        venueLayoutAndEvacuationPlanning();
-        peopleMovingBetweenZones();
+        scenario("webConsole", TestRunner::webConsole);
+        scenario("furtherAutomation", TestRunner::furtherAutomation);
+        scenario("venueLayoutAndEvacuationPlanning", TestRunner::venueLayoutAndEvacuationPlanning);
+        scenario("peopleMovingBetweenZones", TestRunner::peopleMovingBetweenZones);
     }
 
     /** I. web console. */
@@ -1454,15 +1488,15 @@ public class TestRunner {
         System.out.println(
                 "--- J. Further automation (sensor health, follow-up, flow, events, proposals, lost persons, shifts, signs) ---");
 
-        sensorHealth();
-        followThrough();
-        crowdFlow();
-        scheduledEvent();
-        evacuationProposal();
-        fireAlarm();
-        lostPerson();
-        shiftsAndHandover();
-        backupHealthAndApi();
+        scenario("sensorHealth", TestRunner::sensorHealth);
+        scenario("followThrough", TestRunner::followThrough);
+        scenario("crowdFlow", TestRunner::crowdFlow);
+        scenario("scheduledEvent", TestRunner::scheduledEvent);
+        scenario("evacuationProposal", TestRunner::evacuationProposal);
+        scenario("fireAlarm", TestRunner::fireAlarm);
+        scenario("lostPerson", TestRunner::lostPerson);
+        scenario("shiftsAndHandover", TestRunner::shiftsAndHandover);
+        scenario("backupHealthAndApi", TestRunner::backupHealthAndApi);
     }
 
     /** Sensor health: stale data. */
@@ -2654,7 +2688,7 @@ public class TestRunner {
                     "after 1 day: " + kept + ", after 31 days: " + erased);
         }
 
-        sensorFeeds();
+        scenario("sensorFeeds", TestRunner::sensorFeeds);
     }
 
     /** Sensor feeds. */
@@ -2774,11 +2808,11 @@ public class TestRunner {
         System.out.println(
                 "PART O - DENSITY, REPORTS, REPLAY, MESSAGES, HEAT, ALERTS TO PHONES, DRILLS, SITES, PRIVACY, HELP PAGE, QR\n");
         time = LocalDateTime.of(2026, 12, 1, 9, 0); // its own start, not the time the part before it left
-        density();
-        minuteFramesAndReport();
-        serverExtras();
-        qrCodesReadBack();
-        camerasAndWeather();
+        scenario("density", TestRunner::density);
+        scenario("minuteFramesAndReport", TestRunner::minuteFramesAndReport);
+        scenario("serverExtras", TestRunner::serverExtras);
+        scenario("qrCodesReadBack", TestRunner::qrCodesReadBack);
+        scenario("camerasAndWeather", TestRunner::camerasAndWeather);
     }
 
     /** O 1. Density: the level also follows people per square metre. */

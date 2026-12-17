@@ -67,13 +67,59 @@ public class App {
     /** Lowest Java version: the database (Apache Derby 10.17) needs Java 21. */
     public static final int JAVA_NEEDED = 21;
 
-    /** Stops with a clear message on a Java older than {@link #JAVA_NEEDED}. */
+    /**
+     * Stops with a clear message on a Java older than {@link #JAVA_NEEDED}, and sets up the socket folder
+     * ({@link #useSocketFolder()}). Call it first, before anything opens a network connection.
+     */
     public static void requireJava() {
+        useSocketFolder();
         int v = Runtime.version().feature();
         if (v >= JAVA_NEEDED) return;
         System.err.println("ERROR: CrowdWatch needs Java " + JAVA_NEEDED + " or later; this is Java " + v
                 + ". Install a Java " + JAVA_NEEDED + " JDK (for example Eclipse Temurin 21) and run it again.");
         System.exit(1);
+    }
+
+    /**
+     * On Windows Java opens a small local socket file for every network selector (the web server, HTTP
+     * clients, feeds, the standby). It puts it in the user's Temp folder, and where that folder refuses it
+     * (seen with some user profiles and security software) every network part fails with "Unable to
+     * establish loopback connection". Seen on a PC where every socket file inside the user's profile
+     * folder was made but could not be opened, whatever the folder. So the files go to
+     * {@code crowdwatch-data\sockets} when that is outside the profile and short enough for a socket name
+     * (Windows allows about 100 characters with the file name), else to {@code %ProgramData%\CrowdWatch\sockets}.
+     * It does nothing if {@code -Djdk.net.unixdomain.tmpdir} was given or on other systems; if no folder can be
+     * made Java uses Temp as before. Java reads the setting once, so this must run before the first network use.
+     */
+    static void useSocketFolder() {
+        if (System.getProperty("jdk.net.unixdomain.tmpdir") != null
+                || !System.getProperty("os.name", "").startsWith("Windows")) return;
+        String programData = System.getenv("ProgramData");
+        for (Path dir : new Path[] {
+            data("sockets"), programData == null ? null : Path.of(programData, "CrowdWatch", "sockets")
+        }) {
+            try {
+                if (dir == null) continue;
+                java.nio.file.Files.createDirectories(dir);
+                // the real path: no short 8.3 names, so the profile check below sees the same spelling
+                Path real = dir.toRealPath();
+                if (real.toString().length() > 80 || insideProfile(real)) continue;
+                System.setProperty("jdk.net.unixdomain.tmpdir", real.toString());
+                return;
+            } catch (Exception e) {
+                // cannot be made or read here: try the next folder
+            }
+        }
+    }
+
+    // true if the folder is inside the user's profile folder (C:\Users\<name>)
+    private static boolean insideProfile(Path dir) {
+        try {
+            // whole folder names, ignoring case on Windows
+            return dir.startsWith(Path.of(System.getProperty("user.home")).toRealPath());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
@@ -353,6 +399,7 @@ public class App {
         Runnable stop = stopAction(fo, api, feeds, watchdog, saver, m, db);
         STOP.set(stop);
         hookShutdown();
+        watchForStopRequest(stopRequest(p.code, drill));
         if (fo == null) {
             Thread.currentThread().join();
             return null;
@@ -393,6 +440,61 @@ public class App {
                 + ": a standby server can follow each change of this venue as it happens with "
                 + crowdwatch.net.Standby.KEY_VARIABLE
                 + (witness == null ? "." : "; the witness at " + witness + " decides which server is in charge."));
+    }
+
+    /**
+     * The file that asks the server of a venue to save and stop: {@code crowdwatch-data/stop-<venue>}
+     * ({@code stop-<venue>-drill} for a drill). The stop-server scripts make it.
+     */
+    public static Path stopRequest(String venueCode, boolean drill) {
+        return data("stop-" + Database.safeName(venueCode) + (drill ? "-drill" : ""));
+    }
+
+    /**
+     * Watches for the stop request: when it appears the server removes it and stops as Ctrl+C would, saving first.
+     * This is the way to stop a server gracefully on Windows, where ending a task or a process (the service's
+     * "end task", closing the window) gives the program no chance to save. A request left over from before is
+     * removed at the start, so it cannot stop a new server.
+     */
+    private static void watchForStopRequest(Path request) {
+        try {
+            java.nio.file.Files.deleteIfExists(request);
+            java.nio.file.Files.deleteIfExists(request.resolveSibling(request.getFileName() + ".done"));
+        } catch (java.io.IOException e) {
+            crowdwatch.util.Log.warn("an old stop request could not be removed: " + request + " (" + e.getMessage()
+                    + ")");
+        }
+        Thread t = new Thread(
+                () -> {
+                    while (true) {
+                        try {
+                            Thread.sleep(1000);
+                            if (java.nio.file.Files.deleteIfExists(request)) {
+                                System.out.println("Stop requested (" + request.getFileName()
+                                        + "): saving and stopping.");
+                                // save here, then say so: the script waiting for it may end the task right after
+                                Runnable stop = STOP.getAndSet(null);
+                                if (stop != null) stop.run();
+                                Path done = request.resolveSibling(request.getFileName() + ".done");
+                                try {
+                                    java.nio.file.Files.writeString(done, "stopped\n");
+                                } catch (java.io.IOException e) {
+                                    crowdwatch.util.Log.warn("could not write " + done + ": " + e.getMessage());
+                                }
+                                // exit is called from this thread, which nothing waits for;
+                                // the hook closes the database
+                                System.exit(0);
+                            }
+                        } catch (InterruptedException e) {
+                            return;
+                        } catch (java.io.IOException e) {
+                            // cannot be read now (antivirus, a share): look again in a second
+                        }
+                    }
+                },
+                "stop-request");
+        t.setDaemon(true);
+        t.start();
     }
 
     /** Once per program: Ctrl+C stops whichever server is running and shuts the database down. */
@@ -757,8 +859,14 @@ public class App {
                     System.exit(1);
                     return;
                 }
-                char[] p1 = c.readPassword("Password for %s: ", args[1]), p2 = c.readPassword("Again: ");
-                if (p1 == null || !java.util.Arrays.equals(p1, p2)) {
+                char[] p1 = c.readPassword("Password for %s: ", args[1]), p2 = p1 == null ? null : c.readPassword("Again: ");
+                // since Java 22 there is a console object even with no terminal; nothing to read is then no console
+                if (p1 == null) {
+                    System.out.println("No console: set CROWDWATCH_PASSWORD to give the password.");
+                    System.exit(1);
+                    return;
+                }
+                if (!java.util.Arrays.equals(p1, p2)) {
                     System.out.println("The passwords differ - nothing changed.");
                     System.exit(1);
                     return;

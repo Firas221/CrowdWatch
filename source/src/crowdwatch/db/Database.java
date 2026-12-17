@@ -38,7 +38,10 @@ public class Database {
     public Database(String folder) {
         File f = new File(folder).getAbsoluteFile();
         f.getParentFile().mkdirs();
-        System.setProperty("derby.stream.error.file", f.getPath() + ".log");
+        // Derby reads this once, when its engine starts: the first database of the program decides; an explicit
+        // -Dderby.stream.error.file (the tests give one outside their temporary folders) is kept
+        if (System.getProperty("derby.stream.error.file") == null)
+            System.setProperty("derby.stream.error.file", f.getPath() + ".log");
         this.url = "jdbc:derby:" + f.getPath() + ";create=true";
         this.folderName = f.getName();
         this.folder = f;

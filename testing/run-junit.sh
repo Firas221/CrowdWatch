@@ -20,6 +20,6 @@ javac -nowarn --release 21 -encoding UTF-8 -cp "$OUT:lib/*:$CP" -d $TOUT @build/
 JARS=$(ls $ROOT/source/lib/*.jar $ROOT/program/lib/javafx/linux/*.jar lib/openjfx-monocle-*.jar 2>/dev/null | tr '\n' ':')
 # the tests get their own data folder (the desktop console tests open a venue database there)
 rm -rf build/junit-data
-java -Dcrowdwatch.data=build/junit-data -Dsun.net.httpserver.nodelay=true -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
+java -Dcrowdwatch.data=build/junit-data -Dsun.net.httpserver.nodelay=true -Dderby.stream.error.file=build/derby-junit.log -jar lib/junit-platform-console-standalone-1.11.3.jar execute \
   -cp "$OUT:$TOUT:$JARS" --scan-classpath "$TOUT" --details=tree --disable-banner \
   --reports-dir build/junit-reports "$@"

@@ -36,12 +36,15 @@ class AutosaveTest {
 
     @AfterEach
     void close() {
-        if (saver != null) saver.stopNow();
+        // stop(10) waits for a save that is running (stopNow does not), so the database is closed after it
+        if (saver != null) saver.stop(10);
         db.close();
     }
 
+    // looks every 50 ms for up to 30 s: a first save makes a new Derby database, which took over 5 s on a GitHub
+    // Windows runner (the wait ends as soon as the save is there, so a fast machine waits no longer)
     private static void waitFor(BooleanSupplier ok, String what) throws InterruptedException {
-        for (int k = 0; k < 100; k++) {
+        for (int k = 0; k < 600; k++) {
             if (ok.getAsBoolean()) return;
             Thread.sleep(50);
         }
@@ -77,6 +80,10 @@ class AutosaveTest {
         assertEquals(1, saves.get(), "nothing changed after it, so no second save");
         m.updateOccupancy("HALL", 99, Source.SENSOR);
         waitFor(() -> saves.get() == 2, "a later change, a later save");
+        // the saver first, waiting for a save that is running: closed the other way round, a last save opens the
+        // files again, and Windows cannot delete a folder with open files in it
+        saver.stop(10);
+        saver = null;
         counting.close();
     }
 

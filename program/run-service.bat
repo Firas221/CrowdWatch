@@ -42,7 +42,7 @@ if not "%HTTPS%"=="" set ARGS=%ARGS% %HTTPS%& set SHOW=%SHOW% %HTTPS%
 
 :run
 rem a Java 21 or newer, even if an older Java comes first on the PATH (also checked by --check)
-call find-java.bat java
+call "%~dp0find-java.bat" java
 if errorlevel 1 exit /b 1
 if /i "%~1"=="--check" (echo would start: java -jar CrowdWatch.jar %SHOW%& exit /b 0)
 :again

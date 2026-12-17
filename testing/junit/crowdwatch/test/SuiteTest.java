@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestMethodOrder;
 
@@ -85,6 +86,33 @@ class SuiteTest {
         return tests;
     }
 
+    /**
+     * One scenario that throws does not hide the others: part G is run with its SOS scenario broken on purpose; the
+     * break is reported as a failure that names it, the run fails, and the six scenarios around it in the same part
+     * still run and pass (15 of the part's 18 cases; the 3 missing are SOS's own).
+     */
+    @Test
+    void aBrokenScenarioIsReportedAndTheOthersInItsPartStillRun() throws Exception {
+        Path folder = freshProgramFolder("broken-scenario");
+        Path out = folder.resolve("output.txt");
+        Process p = suite(
+                folder, out, List.of("-Dcrowdwatch.test.breakScenario=sos"), "automationScoutsSosAndEvacuation");
+        assertTrue(p.waitFor(10, TimeUnit.MINUTES), "finished");
+        String text = Files.readString(out, StandardCharsets.UTF_8);
+        assertEquals(1, p.exitValue(), "a stopped scenario fails the run; see " + out);
+        assertTrue(text.contains("SCENARIO STOPPED  sos, after 0 of its cases"), text);
+        Matcher c = CASE.matcher(text);
+        int count = 0;
+        while (c.find()) {
+            count++;
+            assertEquals("PASS", c.group(5), c.group(2));
+            assertFalse(c.group(2).startsWith("SOS from the control room"), "the broken scenario's cases did not run");
+        }
+        assertEquals(15, count, "every other scenario of the part ran: " + text);
+        assertTrue(text.contains("Evacuation of a sector:"), "the scenario right after the broken one ran");
+        assertTrue(text.contains("Scout device: sees its task"), "and the last one of the part");
+    }
+
     private static void runAlone(String part) throws Exception {
         Path folder = freshProgramFolder(part);
         Path out = folder.resolve("output.txt");
@@ -133,14 +161,20 @@ class SuiteTest {
 
     /** Starts TestRunner in a folder, with the program's classes and the jars of the real program folder. */
     private static Process suite(Path folder, Path out, String... args) throws Exception {
+        return suite(folder, out, List.of(), args);
+    }
+
+    /** The same, with extra Java options (system properties) for the suite. */
+    private static Process suite(Path folder, Path out, List<String> options, String... args) throws Exception {
         String classes = new File(TestRunner.class
                         .getProtectionDomain()
                         .getCodeSource()
                         .getLocation()
                         .toURI())
                 .getAbsolutePath();
-        List<String> cmd = new ArrayList<>(List.of(
-                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+        List<String> cmd = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString()));
+        cmd.addAll(options);
+        cmd.addAll(List.of(
                 "-cp",
                 classes + File.pathSeparator + PROGRAM.resolve("lib") + File.separator + "*",
                 "crowdwatch.test.TestRunner"));
