@@ -8,11 +8,7 @@ setlocal
 cd /d "%~dp0"
 net session >nul 2>&1
 if errorlevel 1 (echo Run this in a command prompt opened as administrator & exit /b 1)
-if /i "%1"=="remove" (
-  schtasks /end /tn CrowdWatch >nul 2>&1
-  schtasks /delete /tn CrowdWatch /f
-  exit /b 0
-)
+if /i "%1"=="remove" goto remove
 call "%~dp0run-service.bat" --check
 if errorlevel 1 exit /b 1
 rem the task runs run-service.bat, which reads service.conf and restarts the server if it stops
@@ -20,3 +16,14 @@ schtasks /create /tn CrowdWatch /tr "\"%~dp0run-service.bat\"" /sc onstart /ru S
 if errorlevel 1 exit /b 1
 schtasks /run /tn CrowdWatch
 echo CrowdWatch starts with Windows now. Logs: crowdwatch-data\logs
+exit /b 0
+
+:remove
+rem a server or standby saves and stops first (ending the task alone would stop it before it saves)
+set ROLE=server
+set VENUE=airport
+if exist service.conf for /f "usebackq eol=# tokens=1,* delims==" %%a in ("service.conf") do if /i "%%a"=="ROLE" (set "ROLE=%%b") else if /i "%%a"=="VENUE" set "VENUE=%%b"
+if /i not "%ROLE%"=="witness" call "%~dp0stop-server.bat" %VENUE%
+schtasks /end /tn CrowdWatch >nul 2>&1
+schtasks /delete /tn CrowdWatch /f
+exit /b 0
