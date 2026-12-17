@@ -36,7 +36,8 @@ class AutosaveTest {
 
     @AfterEach
     void close() {
-        if (saver != null) saver.stopNow();
+        // stop(10) waits for a save that is running (stopNow does not), so the database is closed after it
+        if (saver != null) saver.stop(10);
         db.close();
     }
 
@@ -77,6 +78,10 @@ class AutosaveTest {
         assertEquals(1, saves.get(), "nothing changed after it, so no second save");
         m.updateOccupancy("HALL", 99, Source.SENSOR);
         waitFor(() -> saves.get() == 2, "a later change, a later save");
+        // the saver first, waiting for a save that is running: closed the other way round, a last save opens the
+        // files again, and Windows cannot delete a folder with open files in it
+        saver.stop(10);
+        saver = null;
         counting.close();
     }
 

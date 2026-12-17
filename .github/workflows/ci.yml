@@ -53,6 +53,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: cmd
         run: build.bat
+      # the JUnit tests on Windows too: launchers, servers, the standby, file locking and the desktop console behave
+      # differently there (the console is drawn in memory: a runner has no desktop to show it on)
+      - name: JUnit (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          CROWDWATCH_FX_HEADLESS: '1'
+        run: testing\run-junit.bat --disable-ansi-colors
       # An older Java first on the PATH, as on many Windows PCs (Java 8's javac does not know --release):
       # the scripts must pass it over and use Java 21 (here found through JAVA_HOME).
       - name: Install Java 8 first on the PATH (Windows)
@@ -91,5 +99,7 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: test-output-${{ matrix.os }}
-          path: build/test-output.txt
+          path: |
+            build/test-output.txt
+            testing/build/junit-reports
           if-no-files-found: ignore
