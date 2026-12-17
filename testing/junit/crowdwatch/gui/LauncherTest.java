@@ -226,7 +226,8 @@ class LauncherTest {
         int port = freePort();
         Run first = start(d, Map.of(), "--server", "airport", "" + port);
         first.await(l -> l.startsWith("CrowdWatch server for"), "the server starts");
-        assertTrue(first.text().contains("and 2 s after each change"), first.text());
+        // printed just after the line above: read once it is there, not straight after the first line
+        first.await(l -> l.contains("and 2 s after each change"), "the server says it saves soon after a change");
         String made = send(
                 "POST",
                 "http://127.0.0.1:" + port + "/api/incidents?category=MEDICAL&area=GATE-A&details=before+the+crash");
