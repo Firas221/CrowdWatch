@@ -41,8 +41,10 @@ class AutosaveTest {
         db.close();
     }
 
+    // looks every 50 ms for up to 30 s: a first save makes a new Derby database, which took over 5 s on a GitHub
+    // Windows runner (the wait ends as soon as the save is there, so a fast machine waits no longer)
     private static void waitFor(BooleanSupplier ok, String what) throws InterruptedException {
-        for (int k = 0; k < 100; k++) {
+        for (int k = 0; k < 600; k++) {
             if (ok.getAsBoolean()) return;
             Thread.sleep(50);
         }
