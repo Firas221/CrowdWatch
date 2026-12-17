@@ -4,7 +4,7 @@ rem usage: run-standby.bat <main-server-url> [venue] [port] [control-key] [scout
 rem Set the same CROWDWATCH_STANDBY_KEY and CROWDWATCH_WITNESS here and on the main server, and copy its crowdwatch-data\data.key here first.
 rem HTTPS: set CROWDWATCH_HTTPS=1 before running (see the guide, section on the standby server)
 cd /d "%~dp0"
-call find-java.bat java
+call "%~dp0find-java.bat" java
 if errorlevel 1 (pause & exit /b 1)
 if "%~1"=="" (echo usage: run-standby.bat ^<main-server-url^> [venue] [port] [control-key] [scout-key] & exit /b 1)
 set VENUE=%2

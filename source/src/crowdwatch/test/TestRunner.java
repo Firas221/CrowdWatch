@@ -25,6 +25,11 @@ import java.util.Locale;
  * on its own as well ({@code TestRunner <part>}), with the same results as in the whole run (SuiteTest checks this).
  */
 public class TestRunner {
+    // before the HTTP client below is made: the Java check and the socket folder (App.useSocketFolder)
+    static {
+        crowdwatch.gui.App.requireJava();
+    }
+
     // counts of passed and failed cases, and the number of the last case
     private static int passed, failed, n;
     // the fixed clock's current time
@@ -57,7 +62,8 @@ public class TestRunner {
         java.nio.file.Files.writeString(
                 dir.resolve("service.conf"), String.join(System.lineSeparator(), conf) + System.lineSeparator());
         ProcessBuilder pb =
-                win ? new ProcessBuilder("cmd", "/c", script, "--check") : new ProcessBuilder("sh", script, "--check");
+                // ".\" so cmd finds the script even when NoDefaultCurrentDirectoryInExePath is set
+                win ? new ProcessBuilder("cmd", "/c", ".\\" + script, "--check") : new ProcessBuilder("sh", script, "--check");
         Process p = pb.directory(dir.toFile()).redirectErrorStream(true).start();
         String out = new String(p.getInputStream().readAllBytes()).trim().replaceAll("\\s+", " ");
         return p.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)

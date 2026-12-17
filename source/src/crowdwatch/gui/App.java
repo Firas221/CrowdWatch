@@ -67,13 +67,59 @@ public class App {
     /** Lowest Java version: the database (Apache Derby 10.17) needs Java 21. */
     public static final int JAVA_NEEDED = 21;
 
-    /** Stops with a clear message on a Java older than {@link #JAVA_NEEDED}. */
+    /**
+     * Stops with a clear message on a Java older than {@link #JAVA_NEEDED}, and sets up the socket folder
+     * ({@link #useSocketFolder()}). Call it first, before anything opens a network connection.
+     */
     public static void requireJava() {
+        useSocketFolder();
         int v = Runtime.version().feature();
         if (v >= JAVA_NEEDED) return;
         System.err.println("ERROR: CrowdWatch needs Java " + JAVA_NEEDED + " or later; this is Java " + v
                 + ". Install a Java " + JAVA_NEEDED + " JDK (for example Eclipse Temurin 21) and run it again.");
         System.exit(1);
+    }
+
+    /**
+     * On Windows Java opens a small local socket file for every network selector (the web server, HTTP
+     * clients, feeds, the standby). It puts it in the user's Temp folder, and where that folder refuses it
+     * (seen with some user profiles and security software) every network part fails with "Unable to
+     * establish loopback connection". Seen on a PC where every socket file inside the user's profile
+     * folder was made but could not be opened, whatever the folder. So the files go to
+     * {@code crowdwatch-data\sockets} when that is outside the profile and short enough for a socket name
+     * (Windows allows about 100 characters with the file name), else to {@code %ProgramData%\CrowdWatch\sockets}.
+     * It does nothing if {@code -Djdk.net.unixdomain.tmpdir} was given or on other systems; if no folder can be
+     * made Java uses Temp as before. Java reads the setting once, so this must run before the first network use.
+     */
+    static void useSocketFolder() {
+        if (System.getProperty("jdk.net.unixdomain.tmpdir") != null
+                || !System.getProperty("os.name", "").startsWith("Windows")) return;
+        String programData = System.getenv("ProgramData");
+        for (Path dir : new Path[] {
+            data("sockets"), programData == null ? null : Path.of(programData, "CrowdWatch", "sockets")
+        }) {
+            try {
+                if (dir == null) continue;
+                java.nio.file.Files.createDirectories(dir);
+                // the real path: no short 8.3 names, so the profile check below sees the same spelling
+                Path real = dir.toRealPath();
+                if (real.toString().length() > 80 || insideProfile(real)) continue;
+                System.setProperty("jdk.net.unixdomain.tmpdir", real.toString());
+                return;
+            } catch (Exception e) {
+                // cannot be made or read here: try the next folder
+            }
+        }
+    }
+
+    // true if the folder is inside the user's profile folder (C:\Users\<name>)
+    private static boolean insideProfile(Path dir) {
+        try {
+            // whole folder names, ignoring case on Windows
+            return dir.startsWith(Path.of(System.getProperty("user.home")).toRealPath());
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /**
