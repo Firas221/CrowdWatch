@@ -864,6 +864,137 @@ class DesktopConsoleTest {
     }
 
     /**
+     * The warnings an operator must not miss: a unit that does not answer, a lost person still missing, an area whose
+     * sensor data looks wrong, and an evacuation in progress each show as soon as they are true, and go when they
+     * end (the test puts everything back as it was).
+     */
+    @Test
+    void theWarningsShowWhileTheirConditionHoldsAndGoWhenItEnds() throws Exception {
+        String unit = fx(() -> {
+            for (crowdwatch.model.Unit u : m().unitsSorted())
+                if (u.status == crowdwatch.model.Enums.UnitStatus.AVAILABLE) return u.id;
+            return null;
+        });
+        assertNotNull(unit, "a free unit");
+        String zone = fx(() -> m().findArea("GATE-A").sector);
+        fx(() -> {
+            try (var lockHeld = m().write()) {
+                m().findUnit(unit).status = crowdwatch.model.Enums.UnitStatus.UNREACHABLE;
+                m().findArea("GATE-C").suspect = "count jumped by half its capacity in a minute";
+            }
+            return null;
+        });
+        Incident lost = null;
+        int missing;
+        try {
+            assertTrue(fx(() -> m().reportIncident(
+                            "LOST_PERSON", "GATE-A", "Girl, 6, yellow dress", "0500000009", null))
+                    .ok);
+            lost = newest();
+            assertTrue(fx(() -> m().evacuate(zone, "Test Officer")).ok);
+            missing = fx(() -> {
+                int k = 0;
+                for (Incident i : m().lostCases()) if (i.foundAt == null) k++;
+                return k;
+            });
+            refreshNow();
+            List<String> chips = chipTexts();
+            assertTrue(chips.stream().anyMatch(t -> t.endsWith("unit(s) UNREACHABLE")), chips.toString());
+            assertTrue(chips.contains(missing + " lost person(s) missing"), chips.toString());
+            assertTrue(chips.stream().anyMatch(t -> t.endsWith("area(s) with doubtful sensor data")), chips.toString());
+            assertTrue(texts().contains("EVACUATION IN PROGRESS: " + zone + "  -  see SOS and evacuation"));
+            // a warning is a way there: the unreachable units chip opens the units screen
+            fx(() -> {
+                for (Node n : root().lookupAll(".chip"))
+                    if (n instanceof Button b && b.getText().endsWith("unit(s) UNREACHABLE")) b.fire();
+                return null;
+            });
+            assertTrue(texts().contains("Units and scouts"), "the units screen is shown");
+        } finally {
+            // back as it was, whatever happened above: the other tests share this console
+            Incident found = lost;
+            fx(() -> {
+                if (m().evacuationZone() != null) m().endEvacuation("Test Officer");
+                if (found != null && found.foundAt == null) m().found(found.id, "GATE-A", "Test Officer");
+                try (var lockHeld = m().write()) {
+                    m().findUnit(unit).status = crowdwatch.model.Enums.UnitStatus.AVAILABLE;
+                    m().findArea("GATE-C").suspect = null;
+                }
+                return null;
+            });
+        }
+        refreshNow();
+        assertFalse(texts().stream().anyMatch(t -> t.startsWith("EVACUATION IN PROGRESS")), texts().toString());
+        List<String> after = chipTexts();
+        assertFalse(after.stream().anyMatch(t -> t.endsWith("unit(s) UNREACHABLE")), after.toString());
+        assertFalse(after.contains(missing + " lost person(s) missing"), "one fewer missing: " + after);
+    }
+
+    // the status chips under the top bar (buttons: each opens the screen where it is dealt with)
+    private static List<String> chipTexts() throws Exception {
+        return fx(() -> {
+            List<String> t = new ArrayList<>();
+            for (Node n : root().lookupAll(".chip")) if (n instanceof Button b) t.add(b.getText());
+            return t;
+        });
+    }
+
+    /** The network server is started from the console (after a warning when it has no key) and stopped again. */
+    @Test
+    void theNetworkServerIsStartedAndStoppedFromTheSettings() throws Exception {
+        nav("Venue and server");
+        int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        fx(() -> {
+            textFieldNextTo("Port").setText(Integer.toString(port));
+            return null;
+        });
+        // with no users and no control key it first asks whether to start an open server; with users it does not
+        Button start = waitForButton("Start server", () -> "");
+        Platform.runLater(start::fire);
+        waitFor(() -> {
+            for (Window w : Window.getWindows())
+                if (w != stage && w.isShowing() && w.getScene() != null && w.getScene().getRoot() instanceof DialogPane d) {
+                    ((Button) d.lookupButton(ButtonType.OK)).fire();
+                    return false;
+                }
+            return labelTexts().stream().anyMatch(t -> t.startsWith("Server running on port " + port));
+        }, "the server runs (" + labelTexts() + ")");
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection)
+                java.net.URI.create("http://127.0.0.1:" + port + "/health").toURL().openConnection();
+        assertTrue(c.getResponseCode() == 200 || c.getResponseCode() == 503, "the server answers its health check");
+        c.disconnect();
+        press("Stop server");
+        waitFor(() -> labelTexts().contains("Server not started"), "stopped");
+        assertThrows(java.io.IOException.class, () -> {
+            try (java.net.Socket s = new java.net.Socket("127.0.0.1", port)) {
+                // connected: the server still runs
+            }
+        }, "the port is closed again");
+    }
+
+    // redraws the console now (as a change in the monitor does a moment later)
+    private static void refreshNow() throws Exception {
+        fx(() -> {
+            app.refresh();
+            return null;
+        });
+    }
+
+    // the text field next to a label in a form row
+    private static TextField textFieldNextTo(String label) {
+        for (Node n : root().lookupAll(".label"))
+            if (n instanceof Label l && label.equals(l.getText()) && l.getParent() != null) {
+                List<Node> row = l.getParent().getChildrenUnmodifiable();
+                int k = row.indexOf(l);
+                if (k + 1 < row.size() && row.get(k + 1) instanceof TextField t) return t;
+            }
+        throw new AssertionError("no text field after " + label);
+    }
+
+    /**
      * Presses a button that opens a dialog (which waits for an answer), fills the dialog in and presses its OK
      * button.
      */
