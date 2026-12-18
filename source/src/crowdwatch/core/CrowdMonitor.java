@@ -171,6 +171,11 @@ public final class CrowdMonitor {
         return writeHold;
     }
 
+    /** @return true if this thread holds the read or the write lock */
+    public boolean heldByThisThread() {
+        return rw.isWriteLockedByCurrentThread() || rw.getReadHoldCount() > 0;
+    }
+
     /** @return the current time from the clock */
     public LocalDateTime now() {
         return clock.now();

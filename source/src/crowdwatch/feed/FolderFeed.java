@@ -21,6 +21,7 @@ public class FolderFeed implements CrowdFeed {
     private final int seconds;
     private final LinkedList<String> log = new LinkedList<>();
     private java.util.concurrent.ScheduledExecutorService timer;
+    private CrowdMonitor monitor;
     private volatile int files, lines;
 
     /** @param seconds how often the folder is checked (at least 1) */
@@ -35,6 +36,7 @@ public class FolderFeed implements CrowdFeed {
 
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
+        monitor = m;
         timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "feed-folder");
             t.setDaemon(true);
@@ -71,9 +73,26 @@ public class FolderFeed implements CrowdFeed {
         while (log.size() > 100) log.removeFirst();
     }
 
-    public synchronized void stop() {
-        if (timer != null) timer.shutdownNow();
-        timer = null;
+    public void stop() {
+        java.util.concurrent.ScheduledExecutorService t;
+        CrowdMonitor m;
+        synchronized (this) {
+            t = timer;
+            m = monitor;
+            timer = null;
+        }
+        if (t == null) return;
+        t.shutdownNow();
+        // Wait for a scan under way to finish, so no file in the folder is still open or moved once
+        // stop() returns (Windows cannot delete a folder with an open file in it). Not under this
+        // feed's lock, which a scan's note() takes, and not by a thread holding the monitor's lock
+        // (as on a venue switch), which a scan waits for.
+        if (m != null && m.heldByThisThread()) return;
+        try {
+            t.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     public synchronized boolean running() {
