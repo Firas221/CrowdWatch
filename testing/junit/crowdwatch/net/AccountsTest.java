@@ -240,11 +240,13 @@ class AccountsTest {
 
     @Test
     void usersSessionsAndDeviceCodesSurviveARestart() throws Exception {
-        String token = acc.login("olga", PW, now);
+        // Saving drops sessions that expired over a day ago by the real clock, so sign in at the real time
+        LocalDateTime realNow = LocalDateTime.now();
+        String token = acc.login("olga", PW, realNow);
         String device = acc.issueDevice("A01");
         Accounts again = new Accounts(dir.resolve("accounts.txt"));
-        assertNotNull(again.login("olga", PW, now));
-        assertEquals("olga", again.session(token, now).name);
+        assertNotNull(again.login("olga", PW, realNow));
+        assertEquals("olga", again.session(token, realNow).name);
         assertEquals("A01", again.device(device).unit);
         assertTrue(again.hasUsers());
     }
