@@ -1,0 +1,208 @@
+package crowdwatch.feed;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import com.sun.net.httpserver.HttpServer;
+import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.VenueProfile;
+import crowdwatch.ds.LinkedList;
+import crowdwatch.model.Area;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDateTime;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** The sensor feeds: what each one applies, what it refuses and logs, and that none applies while standing by. */
+class FeedsTest {
+    static final String VENUE = """
+        venue: Feed test
+        code: feeds
+        area: HALL | Hall | Ground | HALL | 1000
+        area: GATE | Gate | Ground | ENTRANCE | 500
+        link: HALL GATE 1
+        exit: GATE
+        """;
+
+    @TempDir
+    Path dir;
+
+    private static CrowdMonitor monitor() {
+        LocalDateTime t = LocalDateTime.of(2026, 12, 15, 10, 0);
+        CrowdMonitor m = new CrowdMonitor(() -> t);
+        m.setAutomation(false);
+        m.loadVenue(VenueProfile.parse(VENUE), false);
+        return m;
+    }
+
+    private static int people(CrowdMonitor m, String area) {
+        return m.findArea(area).occupancy;
+    }
+
+    @Test
+    void aFolderFeedAppliesEachFileOnceAndKeepsTheBadOnesApart() throws Exception {
+        CrowdMonitor m = monitor();
+        Path in = dir.resolve("inbox");
+        Files.createDirectories(in);
+        Files.writeString(in.resolve("a.csv"), "area,count\nHALL,300\nGATE;120\n# a comment\nNOWHERE,5\n");
+        Files.writeString(in.resolve("b.txt"), "NOWHERE,1\n");
+        Files.writeString(in.resolve("ignored.json"), "{}");
+        FolderFeed f = new FolderFeed(in, 10);
+        assertTrue(f.name().contains("inbox"), f.name());
+        f.scan(m);
+        assertEquals(300, people(m, "HALL"));
+        assertEquals(120, people(m, "GATE"));
+        assertArrayEquals(new int[] {2, 2}, f.counts(), "two files read, two lines applied");
+        assertTrue(Files.exists(in.resolve("done/a.csv")), "a file with good lines is done");
+        assertTrue(Files.exists(in.resolve("failed/b.txt")), "a file with only bad lines is kept apart");
+        assertTrue(Files.exists(in.resolve("ignored.json")), "only .csv and .txt files are read");
+        assertEquals(2, f.log().size(), "each bad line is logged: " + f.log());
+        String log = f.log().toString();
+        assertTrue(log.contains("a.csv line 5: Unknown area: NOWHERE"), "the file and line are named: " + log);
+
+        Files.writeString(in.resolve("c.csv"), "HALL,999\n");
+        m.standBy("another server is in charge");
+        f.scan(m);
+        assertEquals(300, people(m, "HALL"), "a standby leaves the files for the server in charge");
+        assertTrue(Files.exists(in.resolve("c.csv")));
+    }
+
+    @Test
+    void aFolderFeedRunsOnItsOwnTimerUntilStopped() throws Exception {
+        CrowdMonitor m = monitor();
+        Path in = dir.resolve("timed");
+        Files.createDirectories(in);
+        Files.writeString(in.resolve("a.csv"), "HALL,42\n");
+        FolderFeed f = new FolderFeed(in, 1);
+        assertFalse(f.running());
+        f.start(m);
+        f.start(m); // a second start is ignored
+        assertTrue(f.running());
+        for (int k = 0; k < 100 && people(m, "HALL") != 42; k++) Thread.sleep(50);
+        f.stop();
+        assertFalse(f.running());
+        assertEquals(42, people(m, "HALL"), "the first scan runs at once");
+    }
+
+    @Test
+    void aPollFeedReadsJsonOrLinesSendsItsTokenAndLogsErrors() throws Exception {
+        CrowdMonitor m = monitor();
+        AtomicReference<String> reply = new AtomicReference<>(), auth = new AtomicReference<>();
+        AtomicReference<Integer> status = new AtomicReference<>(200);
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/counts", x -> {
+            auth.set(x.getRequestHeaders().getFirst("Authorization"));
+            byte[] b = reply.get().getBytes(StandardCharsets.UTF_8);
+            x.sendResponseHeaders(status.get(), b.length);
+            x.getResponseBody().write(b);
+            x.close();
+        });
+        server.start();
+        try {
+            URI url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/counts");
+            PollFeed f = new PollFeed(url, 15, "secret-token");
+            assertTrue(f.name().contains("127.0.0.1"), f.name());
+
+            reply.set("[{\"area\":\"HALL\",\"count\":250,\"source\":\"STAFF\"},{\"area\":\"GATE\",\"occupancy\":80},"
+                    + "{\"note\":\"no area\"}]");
+            f.pollOnce(m);
+            assertEquals(250, people(m, "HALL"));
+            assertEquals(80, people(m, "GATE"), "occupancy is read as the count");
+            assertEquals("Bearer secret-token", auth.get());
+            assertArrayEquals(new int[] {1, 2}, f.counts());
+
+            reply.set("HALL,+5\nGATE,-10\n");
+            f.pollOnce(m);
+            assertEquals(255, people(m, "HALL"), "plain lines: people in");
+            assertEquals(70, people(m, "GATE"), "and out");
+
+            status.set(500);
+            f.pollOnce(m);
+            assertTrue(f.log().getLast().startsWith("HTTP 500"), f.log().toString());
+            assertArrayEquals(new int[] {2, 4}, f.counts(), "an error is not a poll");
+
+            m.standBy("not in charge");
+            status.set(200);
+            reply.set("HALL,1\n");
+            f.pollOnce(m);
+            assertEquals(255, people(m, "HALL"), "a standby does not poll");
+        } finally {
+            server.stop(0);
+        }
+        PollFeed unreachable = new PollFeed(URI.create("http://127.0.0.1:1/counts"), 15, null);
+        unreachable.pollOnce(monitor());
+        assertEquals(1, unreachable.log().size(), "a refused connection is logged: " + unreachable.log());
+    }
+
+    @Test
+    void theSimulationKeepsEveryAreaBetweenEmptyAndTenPercentOver() throws Exception {
+        CrowdMonitor m = monitor();
+        SimulatedFeed f = new SimulatedFeed(5, 7);
+        for (int k = 0; k < 500; k++) f.tick(m);
+        for (Area a : m.areaTree().inOrder()) {
+            assertTrue(a.occupancy >= 0 && a.occupancy <= a.capacity * 11 / 10, a.id + " " + a.occupancy);
+            assertTrue(a.occupancy > 0, a.id + " was moved");
+        }
+        f.start(m);
+        assertTrue(f.running());
+        f.stop();
+        assertFalse(f.running());
+
+        CrowdMonitor standby = monitor();
+        standby.standBy("not in charge");
+        f.tick(standby);
+        assertEquals(0, people(standby, "HALL"), "a standby is not simulated");
+    }
+
+    @Test
+    void aCsvImportAppliesTheGoodLinesAndSaysWhatIsWrongWithTheOthers() throws Exception {
+        CrowdMonitor m = monitor();
+        Path file = dir.resolve("import.csv");
+        Files.writeString(file, "area,count,source\nHALL,400,STAFF\nGATE\nGATE,lots\nGATE,10,MARS\nNOWHERE,1\n");
+        CsvFeed f = new CsvFeed(file);
+        f.start(m);
+        assertEquals(1, f.applied());
+        assertEquals(400, people(m, "HALL"));
+        assertEquals(4, f.log().size(), f.log().toString());
+        assertTrue(
+                f.log().getFirst().startsWith("Line 3: expected area,count"),
+                f.log().getFirst());
+
+        CsvFeed missing = new CsvFeed(dir.resolve("missing.csv"));
+        missing.start(m);
+        assertTrue(
+                missing.log().getFirst().startsWith("Cannot read "),
+                missing.log().toString());
+
+        m.standBy("not in charge");
+        assertEquals(0, f.apply(m, "HALL,1\n"));
+        assertEquals(400, people(m, "HALL"));
+    }
+
+    @Test
+    void feedLinesInAVenueFileStartTheirFeedsOrSayWhyNot() throws Exception {
+        assertInstanceOf(FolderFeed.class, Feeds.fromLine("folder " + dir.resolve("x") + " 5"));
+        assertInstanceOf(PollFeed.class, Feeds.fromLine("poll http://127.0.0.1:1/c 30 NO_SUCH_TOKEN_VARIABLE"));
+        assertInstanceOf(TcpFeed.class, Feeds.fromLine("tcp 0 127.0.0.1"));
+        assertThrows(IllegalArgumentException.class, () -> Feeds.fromLine("pigeon 3"));
+
+        LinkedList<String> lines = new LinkedList<>();
+        lines.addLast("folder " + dir.resolve("feed-in"));
+        lines.addLast("pigeon 3");
+        lines.addLast("tcp notaport");
+        LinkedList<String> said = new LinkedList<>();
+        LinkedList<CrowdFeed> running = Feeds.start(monitor(), lines, said::addLast);
+        assertEquals(1, running.size());
+        assertTrue(running.getFirst().running());
+        assertTrue(said.getFirst().startsWith("Sensor feed started: "), said.toString());
+        assertTrue(said.get(1).startsWith("Sensor feed not started (pigeon 3): unknown feed pigeon"), said.get(1));
+        assertTrue(said.get(2).startsWith("Sensor feed not started (tcp notaport)"), said.get(2));
+        Feeds.stopAll(running);
+        assertFalse(running.getFirst().running());
+        Feeds.stopAll(null);
+    }
+}

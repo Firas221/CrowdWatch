@@ -18,7 +18,9 @@ public class MinHeap<T> {
     private final Compare<T> cmp;
 
     /** @param cmp ordering; the item that compares smallest comes out first */
-    public MinHeap(Compare<T> cmp) { this.cmp = cmp; }
+    public MinHeap(Compare<T> cmp) {
+        this.cmp = cmp;
+    }
 
     /**
      * Adds an item: place it at the end, then sift it up while it is smaller than its parent. O(log n).
@@ -72,17 +74,27 @@ public class MinHeap<T> {
     }
 
     /** @return number of items */
-    public int size() { return size; }
+    public int size() {
+        return size;
+    }
 
     /** @return true if the heap has no items */
-    public boolean isEmpty() { return size == 0; }
+    public boolean isEmpty() {
+        return size == 0;
+    }
 
     // typed read from the Object array
     @SuppressWarnings("unchecked")
-    private T at(int i) { return (T) a[i]; }
+    private T at(int i) {
+        return (T) a[i];
+    }
 
     // swap two array slots
-    private void swap(int i, int j) { Object t = a[i]; a[i] = a[j]; a[j] = t; }
+    private void swap(int i, int j) {
+        Object t = a[i];
+        a[i] = a[j];
+        a[j] = t;
+    }
 
     /** @return the heap array in index order (not sorted order) */
     @Override

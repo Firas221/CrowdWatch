@@ -51,7 +51,11 @@ import crowdwatch.ds.LinkedList;
  */
 public class Accounts {
     /** Roles, lowest first. */
-    public enum Role { OPERATOR, OFFICER, ADMIN }
+    public enum Role {
+        OPERATOR,
+        OFFICER,
+        ADMIN
+    }
 
     /** PBKDF2 rounds per password check. */
     public static final int ITERATIONS = 100_000;
@@ -83,8 +87,14 @@ public class Accounts {
         int failures;
         LocalDateTime lockedUntil;
         /** @return true if this user signs in with a code from an authenticator app as well */
-        public boolean twoStep() { return totp != null; }
-        User(String name, Role role) { this.name = name; this.role = role; }
+        public boolean twoStep() {
+            return totp != null;
+        }
+
+        User(String name, Role role) {
+            this.name = name;
+            this.role = role;
+        }
     }
 
     /** Who is making a request: a user, the control key (system), a scout key or a device code. */
@@ -97,40 +107,85 @@ public class Accounts {
         public final String unit;
         /** True if the user must set up two-step sign-in before doing anything else. */
         public final boolean setUpOnly;
-        Who(String name, Role role, String unit) { this(name, role, unit, false); }
-        Who(String name, Role role, String unit, boolean setUpOnly) { this.name = name; this.role = role; this.unit = unit; this.setUpOnly = setUpOnly; }
+
+        Who(String name, Role role, String unit) {
+            this(name, role, unit, false);
+        }
+
+        Who(String name, Role role, String unit, boolean setUpOnly) {
+            this.name = name;
+            this.role = role;
+            this.unit = unit;
+            this.setUpOnly = setUpOnly;
+        }
         /** @return true if this caller has at least the role */
-        public boolean atLeast(Role r) { return role != null && role.ordinal() >= r.ordinal(); }
+        public boolean atLeast(Role r) {
+            return role != null && role.ordinal() >= r.ordinal();
+        }
     }
 
     /** One line of the audit log. */
     public static final class Entry {
         /** Number of the entry: one more than the entry before it ({@link AuditChain}). */
         public final long seq;
+
         public final LocalDateTime at;
         public final String user, role, action, summary;
         public final boolean ok;
         /** Hash of the entry before (null if not known) and of this one. */
         public final String prev, hash;
-        public Entry(long seq, LocalDateTime at, String user, String role, String action, String summary, boolean ok, String prev, String hash) {
-            this.seq = seq; this.at = at; this.user = user; this.role = role; this.action = action; this.summary = summary; this.ok = ok; this.prev = prev; this.hash = hash;
+
+        public Entry(
+                long seq,
+                LocalDateTime at,
+                String user,
+                String role,
+                String action,
+                String summary,
+                boolean ok,
+                String prev,
+                String hash) {
+            this.seq = seq;
+            this.at = at;
+            this.user = user;
+            this.role = role;
+            this.action = action;
+            this.summary = summary;
+            this.ok = ok;
+            this.prev = prev;
+            this.hash = hash;
         }
-        @Override public String toString() { return at.withNano(0) + "  " + user + " (" + role + ")  " + action + "  " + (ok ? "OK" : "REFUSED") + "  " + summary; }
+
+        @Override
+        public String toString() {
+            return at.withNano(0) + "  " + user + " (" + role + ")  " + action + "  " + (ok ? "OK" : "REFUSED") + "  "
+                    + summary;
+        }
     }
 
     /** Where audit entries are kept for good (database, file). */
-    public interface Sink { void write(Entry e); }
+    public interface Sink {
+        void write(Entry e);
+    }
 
     private static final class Session {
         final String user;
         final LocalDateTime expires;
         // last activity, or null for a session read from the file (its idle time starts at its next use)
         LocalDateTime lastSeen;
-        Session(String u, LocalDateTime e, LocalDateTime seen) { user = u; expires = e; lastSeen = seen; }
+
+        Session(String u, LocalDateTime e, LocalDateTime seen) {
+            user = u;
+            expires = e;
+            lastSeen = seen;
+        }
     }
 
     private final AVLTree<String, User> users = new AVLTree<>();
     private final AVLTree<String, Session> sessions = new AVLTree<>();
+    // the latest time a sign-in or session check was given: the server's clock, which a drill may set,
+    // so saving judges old sessions by the same clock that opened them (null until the first one)
+    private LocalDateTime lastNow;
     // SHA-256 of the device code -> unit id (the codes themselves are never stored)
     private final AVLTree<String, String> devices = new AVLTree<>();
     private final CircularBuffer<Entry> audit = new CircularBuffer<>(AUDIT_KEPT);
@@ -167,7 +222,9 @@ public class Accounts {
     }
 
     /** Adds a place where audit entries are kept for good. */
-    public synchronized void addSink(Sink s) { sinks.addLast(s); }
+    public synchronized void addSink(Sink s) {
+        sinks.addLast(s);
+    }
 
     /** @return true if at least one active user exists (then the console asks for a login) */
     public synchronized boolean hasUsers() {
@@ -176,13 +233,19 @@ public class Accounts {
     }
 
     /** @return the users in name order */
-    public synchronized User[] users() { return users.inOrder().toArray(new User[0]); }
+    public synchronized User[] users() {
+        return users.inOrder().toArray(new User[0]);
+    }
 
     /** @return the user, or null */
-    public synchronized User user(String name) { return name == null ? null : users.search(key(name)); }
+    public synchronized User user(String name) {
+        return name == null ? null : users.search(key(name));
+    }
 
     // user names are not case sensitive
-    private static String key(String name) { return name.trim().toLowerCase(java.util.Locale.ROOT); }
+    private static String key(String name) {
+        return name.trim().toLowerCase(java.util.Locale.ROOT);
+    }
 
     /**
      * Adds a user or changes an existing user's role and password.
@@ -191,20 +254,26 @@ public class Accounts {
      * @return null if done, otherwise why it was refused
      */
     public synchronized String setUser(String name, Role role, String password) {
-        if (name == null || !name.trim().matches("[A-Za-z0-9._-]{2,40}")) return "user name must be 2 to 40 letters, digits, dots, dashes or underscores";
+        if (name == null || !name.trim().matches("[A-Za-z0-9._-]{2,40}"))
+            return "user name must be 2 to 40 letters, digits, dots, dashes or underscores";
         if (role == null) return "role must be OPERATOR, OFFICER or ADMIN";
         User u = users.search(key(name));
         if (u == null && password == null) return "a new user needs a password";
-        if (password != null && password.length() < MIN_PASSWORD) return "password must have at least " + MIN_PASSWORD + " characters";
-        if (u != null && u.role == Role.ADMIN && role != Role.ADMIN && activeAdmins() == 1 && u.active) return "the last administrator cannot lose the ADMIN role";
-        if (u == null) { u = new User(name.trim(), role); users.insert(key(name), u); }
+        if (password != null && password.length() < MIN_PASSWORD)
+            return "password must have at least " + MIN_PASSWORD + " characters";
+        if (u != null && u.role == Role.ADMIN && role != Role.ADMIN && activeAdmins() == 1 && u.active)
+            return "the last administrator cannot lose the ADMIN role";
+        if (u == null) {
+            u = new User(name.trim(), role);
+            users.insert(key(name), u);
+        }
         u.role = role;
         if (password != null) {
             u.salt = Base64.getEncoder().encodeToString(bytes(16));
             u.hash = hash(password, u.salt);
             u.failures = 0;
             u.lockedUntil = null;
-            endSessions(u.name);   // a new password signs the user out everywhere
+            endSessions(u.name); // a new password signs the user out everywhere
         }
         return saveQuietly();
     }
@@ -217,7 +286,8 @@ public class Accounts {
     public synchronized String setActive(String name, boolean active) {
         User u = user(name);
         if (u == null) return "no user " + name;
-        if (!active && u.role == Role.ADMIN && u.active && activeAdmins() == 1) return "the last administrator cannot be switched off";
+        if (!active && u.role == Role.ADMIN && u.active && activeAdmins() == 1)
+            return "the last administrator cannot be switched off";
         u.active = active;
         if (!active) endSessions(u.name);
         return saveQuietly();
@@ -255,7 +325,10 @@ public class Accounts {
     }
 
     /** @return true if the user signs in with the company directory */
-    public synchronized boolean isDirectoryUser(String name) { User u = user(name); return u != null && LDAP.equals(u.hash); }
+    public synchronized boolean isDirectoryUser(String name) {
+        User u = user(name);
+        return u != null && LDAP.equals(u.hash);
+    }
 
     /**
      * A signed-in user changes their own password (the current one is checked first).
@@ -266,7 +339,10 @@ public class Accounts {
         User u = user(name);
         if (u == null) return "no user " + name;
         if (LDAP.equals(u.hash)) return "this user signs in with the company directory: change the password there";
-        if (current == null || !slowEquals(hash(current, u.salt), u.hash)) { fail(u, now, "wrong current password", "password"); return "the current password is wrong"; }
+        if (current == null || !slowEquals(hash(current, u.salt), u.hash)) {
+            fail(u, now, "wrong current password", "password");
+            return "the current password is wrong";
+        }
         String done = setUser(u.name, u.role, next);
         if (done == null) record(now, u.name, u.role.name(), "password", "password changed", true);
         return done;
@@ -284,7 +360,7 @@ public class Accounts {
         String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         StringBuilder code = new StringBuilder();
         for (int k = 0; k < 10; k++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        resets.insert(key(name), new Object[] { tokenKey(code.toString()), now.plusMinutes(RESET_MINUTES) });
+        resets.insert(key(name), new Object[] {tokenKey(code.toString()), now.plusMinutes(RESET_MINUTES)});
         return code.toString();
     }
 
@@ -296,12 +372,25 @@ public class Accounts {
     public synchronized String resetPassword(String name, String code, String next, LocalDateTime now) {
         User u = user(name);
         Object[] r = name == null ? null : resets.search(key(name));
-        if (u == null || r == null || code == null) { record(now, name == null ? "?" : name, "-", "password reset", "no reset code issued", false); return "no valid reset code for this user: ask an administrator"; }
-        if (u.lockedUntil != null && now.isBefore(u.lockedUntil)) return "locked after " + MAX_FAILURES + " wrong attempts: try again later";
-        if (now.isAfter((LocalDateTime) r[1])) { resets.delete(key(name)); return "the reset code has expired: ask an administrator for a new one"; }
-        if (!slowEquals(tokenKey(code.trim().toUpperCase(java.util.Locale.ROOT)), (String) r[0])) { fail(u, now, "wrong reset code", "password reset"); return "wrong reset code"; }
+        if (u == null || r == null || code == null) {
+            record(now, name == null ? "?" : name, "-", "password reset", "no reset code issued", false);
+            return "no valid reset code for this user: ask an administrator";
+        }
+        if (u.lockedUntil != null && now.isBefore(u.lockedUntil))
+            return "locked after " + MAX_FAILURES + " wrong attempts: try again later";
+        if (now.isAfter((LocalDateTime) r[1])) {
+            resets.delete(key(name));
+            return "the reset code has expired: ask an administrator for a new one";
+        }
+        if (!slowEquals(tokenKey(code.trim().toUpperCase(java.util.Locale.ROOT)), (String) r[0])) {
+            fail(u, now, "wrong reset code", "password reset");
+            return "wrong reset code";
+        }
         String done = setUser(u.name, u.role, next);
-        if (done == null) { resets.delete(key(name)); record(now, u.name, u.role.name(), "password reset", "new password set with a reset code", true); }
+        if (done == null) {
+            resets.delete(key(name));
+            record(now, u.name, u.role.name(), "password reset", "new password set with a reset code", true);
+        }
         return done;
     }
 
@@ -313,8 +402,16 @@ public class Accounts {
         public final boolean needCode;
         /** True if the session may only set up two-step sign-in, which the user's role requires. */
         public final boolean setUpOnly;
-        Login(String token, boolean needCode) { this(token, needCode, false); }
-        Login(String token, boolean needCode, boolean setUpOnly) { this.token = token; this.needCode = needCode; this.setUpOnly = setUpOnly; }
+
+        Login(String token, boolean needCode) {
+            this(token, needCode, false);
+        }
+
+        Login(String token, boolean needCode, boolean setUpOnly) {
+            this.token = token;
+            this.needCode = needCode;
+            this.setUpOnly = setUpOnly;
+        }
     }
 
     /**
@@ -323,7 +420,9 @@ public class Accounts {
      * @return the session token, or null if the name or password is wrong, the user is switched
      *         off or the name is locked (the reason is in the audit log)
      */
-    public String login(String name, String password, LocalDateTime now) { return login(name, password, null, now).token; }
+    public String login(String name, String password, LocalDateTime now) {
+        return login(name, password, null, now).token;
+    }
 
     /**
      * Checks a password and, for users with two-step sign-in, the 6-digit code of their
@@ -331,14 +430,23 @@ public class Accounts {
      * role requires two-step sign-in and who has not set it up gets a session that can only set it up.
      */
     public synchronized Login login(String name, String password, String code, LocalDateTime now) {
+        lastNow = now;
         Login c = check(name, password, code, now, "login");
         if (c.token == null) return c;
         User u = user(name);
         String token = token();
         sessions.insert(tokenKey(token), new Session(u.name, now.plusHours(SESSION_HOURS), now));
         boolean setUp = mustSetUpTwoStep(u);
-        record(now, u.name, u.role.name(), "login", u.totp != null ? "signed in (two-step)" : setUp ? "signed in to set up two-step sign-in only" : "signed in", true);
-        saveQuietly();   // the session survives a restart of the server
+        record(
+                now,
+                u.name,
+                u.role.name(),
+                "login",
+                u.totp != null
+                        ? "signed in (two-step)"
+                        : setUp ? "signed in to set up two-step sign-in only" : "signed in",
+                true);
+        saveQuietly(); // the session survives a restart of the server
         return new Login(token, false, setUp);
     }
 
@@ -354,55 +462,107 @@ public class Accounts {
         if (c.token == null) return null;
         User u = user(name);
         boolean setUp = mustSetUpTwoStep(u);
-        record(now, u.name, u.role.name(), action, setUp ? "password checked, two-step sign-in must be set up first" : "password checked", !setUp);
+        record(
+                now,
+                u.name,
+                u.role.name(),
+                action,
+                setUp ? "password checked, two-step sign-in must be set up first" : "password checked",
+                !setUp);
         return new Who(u.name, u.role, null, setUp);
     }
 
     /** @return true if the role of this user requires two-step sign-in */
-    public synchronized boolean twoStepRequired(String name) { User u = user(name); return u != null && twoStepNeeded[u.role.ordinal()]; }
+    public synchronized boolean twoStepRequired(String name) {
+        User u = user(name);
+        return u != null && twoStepNeeded[u.role.ordinal()];
+    }
 
-    private boolean mustSetUpTwoStep(User u) { return twoStepNeeded[u.role.ordinal()] && u.totp == null; }
+    private boolean mustSetUpTwoStep(User u) {
+        return twoStepNeeded[u.role.ordinal()] && u.totp == null;
+    }
 
     /** @return {@link Login} with a non-null token placeholder if the password and code are right */
     private Login check(String name, String password, String code, LocalDateTime now, String action) {
         User u = user(name);
-        Directory.Check dir = null;
-        if (u == null && name != null && name.trim().matches("[A-Za-z0-9._-]{2,40}") && Directory.groupsSet()) {
-            // a name the directory knows, in a CrowdWatch group: the account is made on first sign-in
-            dir = Directory.check(name.trim(), password);
-            if (dir.ok() && setDirectoryUser(name.trim(), dir.role()) == null) {
-                u = user(name);
-                record(now, u.name, u.role.name(), action, "account made from the company directory (group for " + u.role + ")", true);
-            }
+        Directory.Check dir = u == null ? fromDirectory(name, password, now, action) : null;
+        if (dir != null) u = user(name);
+        if (u == null || !u.active || u.hash == null) {
+            record(now, name == null ? "?" : name, "-", action, "unknown or switched-off user", false);
+            return new Login(null, false);
         }
-        if (u == null || !u.active || u.hash == null) { record(now, name == null ? "?" : name, "-", action, "unknown or switched-off user", false); return new Login(null, false); }
-        if (u.lockedUntil != null && now.isBefore(u.lockedUntil)) { record(now, u.name, u.role.name(), action, "locked after " + MAX_FAILURES + " wrong passwords", false); return new Login(null, false); }
+        if (u.lockedUntil != null && now.isBefore(u.lockedUntil)) {
+            record(now, u.name, u.role.name(), action, "locked after " + MAX_FAILURES + " wrong passwords", false);
+            return new Login(null, false);
+        }
         if (LDAP.equals(u.hash) && password != null) {
             if (dir == null) dir = Directory.check(u.name, password);
-            if (dir.passwordRight() && dir.refused() != null) { record(now, u.name, u.role.name(), action, dir.refused(), false); return new Login(null, false); }
-            if (dir.ok() && dir.role() != null && dir.role() != u.role) {
-                record(now, u.name, dir.role().name(), action, "role from the company directory: " + dir.role() + " (was " + u.role + ")", true);
-                u.role = dir.role();
-                endSessions(u.name);   // sessions opened with the old role end
-                saveQuietly();
+            if (dir.passwordRight() && dir.refused() != null) {
+                record(now, u.name, u.role.name(), action, dir.refused(), false);
+                return new Login(null, false);
             }
+            followDirectoryRole(u, dir, now, action);
         }
-        if (password == null || !(LDAP.equals(u.hash) ? dir.passwordRight() : slowEquals(hash(password, u.salt), u.hash))) {
+        if (password == null
+                || !(LDAP.equals(u.hash) ? dir.passwordRight() : slowEquals(hash(password, u.salt), u.hash))) {
             fail(u, now, "wrong password", action);
             return new Login(null, false);
         }
-        if (u.totp != null) {
-            if (code == null || code.isBlank()) { record(now, u.name, u.role.name(), action, "password right, code from the authenticator app needed", false); return new Login(null, true); }
-            if (!Totp.verify(u.totp, code, now)) { fail(u, now, "wrong authenticator code", action); return new Login(null, true); }
+        if (u.totp != null && (code == null || code.isBlank())) {
+            record(now, u.name, u.role.name(), action, "password right, code from the authenticator app needed", false);
+            return new Login(null, true);
+        }
+        if (u.totp != null && !Totp.verify(u.totp, code, now)) {
+            fail(u, now, "wrong authenticator code", action);
+            return new Login(null, true);
         }
         u.failures = 0;
         u.lockedUntil = null;
         return new Login("ok", false);
     }
 
+    /**
+     * A name the company directory knows, in a CrowdWatch group: the account is made on its first sign-in.
+     *
+     * @return the directory's answer, or null if the name is not one to look up
+     */
+    private Directory.Check fromDirectory(String name, String password, LocalDateTime now, String action) {
+        if (name == null || !name.trim().matches("[A-Za-z0-9._-]{2,40}") || !Directory.groupsSet()) return null;
+        Directory.Check dir = Directory.check(name.trim(), password);
+        if (dir.ok() && setDirectoryUser(name.trim(), dir.role()) == null) {
+            User u = user(name);
+            record(
+                    now,
+                    u.name,
+                    u.role.name(),
+                    action,
+                    "account made from the company directory (group for " + u.role + ")",
+                    true);
+        }
+        return dir;
+    }
+
+    // a directory user's role follows their directory group; sessions opened with the old role end
+    private void followDirectoryRole(User u, Directory.Check dir, LocalDateTime now, String action) {
+        if (!dir.ok() || dir.role() == null || dir.role() == u.role) return;
+        record(
+                now,
+                u.name,
+                dir.role().name(),
+                action,
+                "role from the company directory: " + dir.role() + " (was " + u.role + ")",
+                true);
+        u.role = dir.role();
+        endSessions(u.name);
+        saveQuietly();
+    }
+
     private void fail(User u, LocalDateTime now, String why, String action) {
         u.failures++;
-        if (u.failures >= MAX_FAILURES) { u.lockedUntil = now.plusMinutes(LOCK_MINUTES); u.failures = 0; }
+        if (u.failures >= MAX_FAILURES) {
+            u.lockedUntil = now.plusMinutes(LOCK_MINUTES);
+            u.failures = 0;
+        }
         record(now, u.name, u.role.name(), action, why, false);
     }
 
@@ -422,8 +582,9 @@ public class Accounts {
 
     /** @return the otpauth:// link for an authenticator app (it can be opened on the phone) */
     public static String twoStepLink(String name, String secret) {
-        return "otpauth://totp/CrowdWatch:" + java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20")
-            + "?secret=" + secret + "&issuer=CrowdWatch&digits=6&period=30";
+        return "otpauth://totp/CrowdWatch:"
+                + java.net.URLEncoder.encode(name, StandardCharsets.UTF_8).replace("+", "%20") + "?secret=" + secret
+                + "&issuer=CrowdWatch&digits=6&period=30";
     }
 
     /** Switches two-step sign-in on with the code the app shows. @return null if done, otherwise why not */
@@ -431,7 +592,8 @@ public class Accounts {
         User u = user(name);
         if (u == null) return "no user " + name;
         if (u.pendingTotp == null) return "start the set-up first";
-        if (!Totp.verify(u.pendingTotp, code, now)) return "the code does not match: check the phone's clock and try the newest code";
+        if (!Totp.verify(u.pendingTotp, code, now))
+            return "the code does not match: check the phone's clock and try the newest code";
         u.totp = u.pendingTotp;
         u.pendingTotp = null;
         return saveQuietly();
@@ -447,16 +609,21 @@ public class Accounts {
     }
 
     /** Ends one session (sign out). */
-    public synchronized void logout(String token) { if (token != null && sessions.delete(tokenKey(token))) saveQuietly(); }
+    public synchronized void logout(String token) {
+        if (token != null && sessions.delete(tokenKey(token))) saveQuietly();
+    }
 
     // sessions are kept by the SHA-256 of their token, so the accounts file never holds a usable token
     private static String tokenKey(String token) {
         try {
-            byte[] d = java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
+            byte[] d =
+                    java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8));
             StringBuilder sb = new StringBuilder();
             for (byte b : d) sb.append(String.format("%02x", b));
             return sb.toString();
-        } catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     private void endSessions(String name) {
@@ -467,7 +634,9 @@ public class Accounts {
      * @return the signed-in user of a token, or null if the token is unknown or expired, or the
      *         user has been switched off
      */
-    public Who session(String token, LocalDateTime now) { return session(token, now, true); }
+    public Who session(String token, LocalDateTime now) {
+        return session(token, now, true);
+    }
 
     /**
      * @param active false for a request the console sends by itself (a background refresh): it does
@@ -476,16 +645,31 @@ public class Accounts {
      *         longer than the idle limit, or the user has been switched off
      */
     public synchronized Who session(String token, LocalDateTime now, boolean active) {
+        if (now != null) lastNow = now;
         if (token == null) return null;
         String k = tokenKey(token);
         Session s = sessions.search(k);
         if (s == null) return null;
-        if (now.isAfter(s.expires)) { sessions.delete(k); return null; }
-        User u = user(s.user);
-        if (u == null || !u.active) { sessions.delete(k); return null; }
-        if (idleMinutes > 0 && s.lastSeen != null && java.time.Duration.between(s.lastSeen, now).toMinutes() >= idleMinutes) {
+        if (now.isAfter(s.expires)) {
             sessions.delete(k);
-            record(now, u.name, u.role.name(), "logout", "signed out after " + idleMinutes + " minutes without activity", true);
+            return null;
+        }
+        User u = user(s.user);
+        if (u == null || !u.active) {
+            sessions.delete(k);
+            return null;
+        }
+        if (idleMinutes > 0
+                && s.lastSeen != null
+                && java.time.Duration.between(s.lastSeen, now).toMinutes() >= idleMinutes) {
+            sessions.delete(k);
+            record(
+                    now,
+                    u.name,
+                    u.role.name(),
+                    "logout",
+                    "signed out after " + idleMinutes + " minutes without activity",
+                    true);
             saveQuietly();
             return null;
         }
@@ -494,7 +678,9 @@ public class Accounts {
     }
 
     /** @return the minutes without activity after which a session ends (0 = never) */
-    public int idleMinutes() { return idleMinutes; }
+    public int idleMinutes() {
+        return idleMinutes;
+    }
 
     /**
      * Issues a new device code for a unit; the unit's previous code stops working.
@@ -503,7 +689,7 @@ public class Accounts {
      */
     public synchronized String issueDevice(String unit) {
         revokeDevice(unit);
-        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O or 1/I
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // no 0/O or 1/I
         StringBuilder sb = new StringBuilder();
         for (int k = 0; k < 10; k++) sb.append(alphabet.charAt(random.nextInt(alphabet.length())));
         devices.insert(tokenKey(sb.toString()), unit);
@@ -514,7 +700,11 @@ public class Accounts {
     /** Cancels the device code of a unit. @return true if it had one */
     public synchronized boolean revokeDevice(String unit) {
         boolean had = false;
-        for (String c : devices.keysInOrder()) if (devices.search(c).equalsIgnoreCase(unit)) { devices.delete(c); had = true; }
+        for (String c : devices.keysInOrder())
+            if (devices.search(c).equalsIgnoreCase(unit)) {
+                devices.delete(c);
+                had = true;
+            }
         if (had) saveQuietly();
         return had;
     }
@@ -537,25 +727,42 @@ public class Accounts {
      */
     public void record(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
         at = at.truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
-        user = clip(user, 40); role = clip(role, 12); action = clip(action, 40); summary = clip(summary, 400);
+        user = clip(user, 40);
+        role = clip(role, 12);
+        action = clip(action, 40);
+        summary = clip(summary, 400);
         synchronized (this) {
             long seq = chainSeq + 1;
-            Entry e = new Entry(seq, at, user, role, action, summary, ok, chainHash, AuditChain.hash(chainKey, chainHash, seq, at, user, role, action, summary, ok));
+            Entry e = new Entry(
+                    seq,
+                    at,
+                    user,
+                    role,
+                    action,
+                    summary,
+                    ok,
+                    chainHash,
+                    AuditChain.hash(chainKey, chainHash, seq, at, user, role, action, summary, ok));
             chainSeq = seq;
             chainHash = e.hash;
             audit.add(e);
             Sink[] to = sinks.toArray(new Sink[0]);
-            synchronized (queueLock) { queued.addLast(new Object[] { e, to }); }
+            synchronized (queueLock) {
+                queued.addLast(new Object[] {e, to});
+            }
         }
         synchronized (chainLock) {
-            for (;;) {
+            for (; ; ) {
                 Object[] next;
                 synchronized (queueLock) {
                     if (queued.isEmpty()) break;
                     next = queued.removeFirst();
                 }
                 for (Sink s : (Sink[]) next[1]) {
-                    try { s.write((Entry) next[0]); } catch (RuntimeException ignored) { }
+                    try {
+                        s.write((Entry) next[0]);
+                    } catch (RuntimeException ignored) {
+                    }
                 }
             }
         }
@@ -576,10 +783,14 @@ public class Accounts {
     }
 
     /** @return the chain key (null = plain SHA-256) */
-    public synchronized byte[] chainKey() { return chainKey == null ? null : chainKey.clone(); }
+    public synchronized byte[] chainKey() {
+        return chainKey == null ? null : chainKey.clone();
+    }
 
     /** Sets how {@link #checkAudit()} reads the kept copies of the log. */
-    public synchronized void auditCheck(java.util.function.Supplier<AuditChain.Result> how) { checker = how; }
+    public synchronized void auditCheck(java.util.function.Supplier<AuditChain.Result> how) {
+        checker = how;
+    }
 
     /** @return what a check of the kept copies of the audit log found (memory only if none is set) */
     public AuditChain.Result checkAudit() {
@@ -593,9 +804,14 @@ public class Accounts {
     }
 
     /** @return the number of the newest audit entry written (-1 = none) */
-    public synchronized long chainHead() { return chainSeq; }
+    public synchronized long chainHead() {
+        return chainSeq;
+    }
 
-    private static String clip(String s, int max) { s = s == null ? "" : s.replace('\n', ' ').replace('\r', ' ').replace('\t', ' '); return s.length() > max ? s.substring(0, max) : s; }
+    private static String clip(String s, int max) {
+        s = s == null ? "" : s.replace('\n', ' ').replace('\r', ' ').replace('\t', ' ');
+        return s.length() > max ? s.substring(0, max) : s;
+    }
 
     /** @return the newest audit entries, newest first, at most {@code max} */
     public synchronized Entry[] recentAudit(int max) {
@@ -607,15 +823,25 @@ public class Accounts {
 
     // ---------------------------------------------------------------- passwords
 
-    private byte[] bytes(int n) { byte[] b = new byte[n]; random.nextBytes(b); return b; }
+    private byte[] bytes(int n) {
+        byte[] b = new byte[n];
+        random.nextBytes(b);
+        return b;
+    }
 
-    private String token() { return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes(32)); }
+    private String token() {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes(32));
+    }
 
     /** @return the PBKDF2-SHA256 hash of the password with the salt, Base64 */
     static String hash(String password, String salt) {
         try {
-            PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), Base64.getDecoder().decode(salt), ITERATIONS, 256);
-            return Base64.getEncoder().encodeToString(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded());
+            PBEKeySpec spec =
+                    new PBEKeySpec(password.toCharArray(), Base64.getDecoder().decode(salt), ITERATIONS, 256);
+            return Base64.getEncoder()
+                    .encodeToString(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+                            .generateSecret(spec)
+                            .getEncoded());
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException("PBKDF2 not available", e);
         }
@@ -623,7 +849,8 @@ public class Accounts {
 
     // compares in constant time, so the time taken does not tell how much of a hash matched
     private static boolean slowEquals(String a, String b) {
-        return java.security.MessageDigest.isEqual(a.getBytes(StandardCharsets.US_ASCII), b.getBytes(StandardCharsets.US_ASCII));
+        return java.security.MessageDigest.isEqual(
+                a.getBytes(StandardCharsets.US_ASCII), b.getBytes(StandardCharsets.US_ASCII));
     }
 
     // ---------------------------------------------------------------- file
@@ -648,9 +875,13 @@ public class Accounts {
                 if (f.length == 7 && !f[6].isEmpty()) u.totp = f[6];
                 users.insert(key(f[1]), u);
             } else if (f.length == 3 && f[0].equals("device")) {
-                devices.insert(f[1].matches("[0-9a-f]{64}") ? f[1] : tokenKey(f[1].toUpperCase(java.util.Locale.ROOT)), f[2]);
+                devices.insert(
+                        f[1].matches("[0-9a-f]{64}") ? f[1] : tokenKey(f[1].toUpperCase(java.util.Locale.ROOT)), f[2]);
             } else if (f.length == 4 && f[0].equals("session")) {
-                try { sessions.insert(f[1], new Session(f[2], LocalDateTime.parse(f[3]), null)); } catch (java.time.format.DateTimeParseException ignored) { }
+                try {
+                    sessions.insert(f[1], new Session(f[2], LocalDateTime.parse(f[3]), null));
+                } catch (java.time.format.DateTimeParseException ignored) {
+                }
             }
         }
     }
@@ -658,36 +889,72 @@ public class Accounts {
     /** Writes the file (to a temporary file first, then moved over the old one). */
     public synchronized void save() throws IOException {
         if (file == null) return;
-        StringBuilder sb = new StringBuilder("# CrowdWatch accounts: password hashes only (PBKDF2-SHA256). Do not edit by hand.\n");
-        for (User u : users.inOrder()) sb.append("user|").append(u.name).append('|').append(u.role).append('|').append(u.active ? 1 : 0).append('|').append(u.salt).append('|').append(u.hash).append(u.totp == null ? "" : "|" + u.totp).append('\n');
-        for (String c : devices.keysInOrder()) sb.append("device|").append(c).append('|').append(devices.search(c)).append('\n');
-        LocalDateTime now = LocalDateTime.now();
+        StringBuilder sb = new StringBuilder(
+                "# CrowdWatch accounts: password hashes only (PBKDF2-SHA256). Do not edit by hand.\n");
+        for (User u : users.inOrder())
+            sb.append("user|")
+                    .append(u.name)
+                    .append('|')
+                    .append(u.role)
+                    .append('|')
+                    .append(u.active ? 1 : 0)
+                    .append('|')
+                    .append(u.salt)
+                    .append('|')
+                    .append(u.hash)
+                    .append(u.totp == null ? "" : "|" + u.totp)
+                    .append('\n');
+        for (String c : devices.keysInOrder())
+            sb.append("device|").append(c).append('|').append(devices.search(c)).append('\n');
+        // sessions that expired over a day ago are left out; with no time given yet, all are kept
+        LocalDateTime now = lastNow;
         for (String k : sessions.keysInOrder()) {
             Session ss = sessions.search(k);
-            if (ss.expires.isAfter(now.minusDays(1))) sb.append("session|").append(k).append('|').append(ss.user).append('|').append(ss.expires).append('\n');
+            if (now == null || ss.expires.isAfter(now.minusDays(1)))
+                sb.append("session|")
+                        .append(k)
+                        .append('|')
+                        .append(ss.user)
+                        .append('|')
+                        .append(ss.expires)
+                        .append('\n');
         }
         if (file.getParent() != null) Files.createDirectories(file.getParent());
         Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
         ownerOnly(tmp);
-        try { Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
-        catch (java.nio.file.AtomicMoveNotSupportedException e) { Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING); }
+        try {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
+            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     // the accounts file is readable by its owner only
-    static void ownerOnly(Path f) { ownerOnlyFile(f); }
+    static void ownerOnly(Path f) {
+        ownerOnlyFile(f);
+    }
 
     /** Makes a file readable and writable by its owner only, where the file system supports it. */
     public static void ownerOnlyFile(Path f) {
-        try { Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------")); }
-        catch (UnsupportedOperationException | IOException e) {
+        try {
+            Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        } catch (UnsupportedOperationException | IOException e) {
             java.io.File x = f.toFile();
-            x.setReadable(false, false); x.setReadable(true, true); x.setWritable(false, false); x.setWritable(true, true);
+            x.setReadable(false, false);
+            x.setReadable(true, true);
+            x.setWritable(false, false);
+            x.setWritable(true, true);
         }
     }
 
     private String saveQuietly() {
-        try { save(); return null; } catch (IOException e) { return "saved in memory, but the accounts file could not be written: " + e.getMessage(); }
+        try {
+            save();
+            return null;
+        } catch (IOException e) {
+            return "saved in memory, but the accounts file could not be written: " + e.getMessage();
+        }
     }
 
     /**
@@ -697,9 +964,15 @@ public class Accounts {
         return e -> {
             try {
                 Files.createDirectories(folder);
-                Files.writeString(folder.resolve("audit-" + e.at.toLocalDate() + ".log"), AuditChain.line(e) + System.lineSeparator(), StandardCharsets.UTF_8,
-                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.APPEND);
-            } catch (IOException ex) { throw new java.io.UncheckedIOException(ex); }
+                Files.writeString(
+                        folder.resolve("audit-" + e.at.toLocalDate() + ".log"),
+                        AuditChain.line(e) + System.lineSeparator(),
+                        StandardCharsets.UTF_8,
+                        java.nio.file.StandardOpenOption.CREATE,
+                        java.nio.file.StandardOpenOption.APPEND);
+            } catch (IOException ex) {
+                throw new java.io.UncheckedIOException(ex);
+            }
         };
     }
 }

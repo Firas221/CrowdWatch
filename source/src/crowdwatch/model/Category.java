@@ -30,5 +30,7 @@ public class Category {
 
     /** @return the label */
     @Override
-    public String toString() { return label; }
+    public String toString() {
+        return label;
+    }
 }

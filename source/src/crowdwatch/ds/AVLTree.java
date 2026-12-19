@@ -23,7 +23,11 @@ public class AVLTree<K extends Comparable<K>, V> {
         V value;
         Node left, right;
         int height = 1;
-        Node(K key, V value) { this.key = key; this.value = value; }
+
+        Node(K key, V value) {
+            this.key = key;
+            this.value = value;
+        }
     }
 
     // root of the tree, null when empty
@@ -66,7 +70,8 @@ public class AVLTree<K extends Comparable<K>, V> {
             return n;
         }
         lastPath.get().addLast(n.key + (c < 0 ? " go left" : " go right"));
-        if (c < 0) n.left = insert(n.left, key, value); else n.right = insert(n.right, key, value);
+        if (c < 0) n.left = insert(n.left, key, value);
+        else n.right = insert(n.right, key, value);
         return balance(n);
     }
 
@@ -93,7 +98,9 @@ public class AVLTree<K extends Comparable<K>, V> {
     }
 
     /** @return true if the key is in the tree */
-    public boolean contains(K key) { return search(key) != null; }
+    public boolean contains(K key) {
+        return search(key) != null;
+    }
 
     /**
      * Removes a key and its value. O(log n).
@@ -119,9 +126,13 @@ public class AVLTree<K extends Comparable<K>, V> {
     private Node delete(Node n, K key) {
         if (n == null) return null;
         int c = key.compareTo(n.key);
-        if (c < 0) { lastPath.get().addLast(n.key + " go left"); n.left = delete(n.left, key); }
-        else if (c > 0) { lastPath.get().addLast(n.key + " go right"); n.right = delete(n.right, key); }
-        else if (n.left == null || n.right == null) {
+        if (c < 0) {
+            lastPath.get().addLast(n.key + " go left");
+            n.left = delete(n.left, key);
+        } else if (c > 0) {
+            lastPath.get().addLast(n.key + " go right");
+            n.right = delete(n.right, key);
+        } else if (n.left == null || n.right == null) {
             lastPath.get().addLast(n.key + " (removed)");
             size--;
             return n.left != null ? n.left : n.right;
@@ -137,13 +148,19 @@ public class AVLTree<K extends Comparable<K>, V> {
     }
 
     /** @return height of a subtree, 0 for an empty one */
-    private static int h(AVLTree<?, ?>.Node n) { return n == null ? 0 : n.height; }
+    private static int h(AVLTree<?, ?>.Node n) {
+        return n == null ? 0 : n.height;
+    }
 
     /** Recomputes a node's height from its children. */
-    private void update(Node n) { n.height = 1 + Math.max(h(n.left), h(n.right)); }
+    private void update(Node n) {
+        n.height = 1 + Math.max(h(n.left), h(n.right));
+    }
 
     /** Balance factor: height(left) - height(right). AVL keeps it in -1..1. */
-    private int factor(Node n) { return h(n.left) - h(n.right); }
+    private int factor(Node n) {
+        return h(n.left) - h(n.right);
+    }
 
     /**
      * Right rotation, used when the left side is too tall.
@@ -238,22 +255,35 @@ public class AVLTree<K extends Comparable<K>, V> {
     }
 
     /** @return height of the tree (0 when empty, 1 for a single node) */
-    public int height() { return h(root); }
+    public int height() {
+        return h(root);
+    }
 
     /** @return number of keys stored */
-    public int size() { return size; }
+    public int size() {
+        return size;
+    }
 
     /** @return total number of rotations performed */
-    public int rotations() { return rotations; }
+    public int rotations() {
+        return rotations;
+    }
 
     /** @return true if the tree holds no keys */
-    public boolean isEmpty() { return size == 0; }
+    public boolean isEmpty() {
+        return size == 0;
+    }
 
     /** Removes every key. */
-    public void clear() { root = null; size = 0; }
+    public void clear() {
+        root = null;
+        size = 0;
+    }
 
     /** @return the steps taken by this thread's last insert, search or delete (for display and tests) */
-    public LinkedList<String> lastPath() { return lastPath.get(); }
+    public LinkedList<String> lastPath() {
+        return lastPath.get();
+    }
 
     /** Draws the tree sideways as text, one key per line, for the "Data structures" tab. */
     public String shape() {
@@ -265,7 +295,10 @@ public class AVLTree<K extends Comparable<K>, V> {
     /** Recursive helper for {@link #shape()}; {@code prefix} holds the indentation lines. */
     private void shape(Node n, String prefix, boolean last, StringBuilder sb) {
         if (n == null) return;
-        sb.append(prefix).append(prefix.isEmpty() ? "" : (last ? "\\-- " : "|-- ")).append(n.key).append('\n');
+        sb.append(prefix)
+                .append(prefix.isEmpty() ? "" : (last ? "\\-- " : "|-- "))
+                .append(n.key)
+                .append('\n');
         String next = prefix.isEmpty() ? "    " : prefix + (last ? "    " : "|   ");
         boolean hasRight = n.right != null;
         if (n.left != null) shape(n.left, next, !hasRight, sb);

@@ -21,19 +21,32 @@ public class PollFeed implements CrowdFeed {
     private final URI url;
     private final int seconds;
     private final String token;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private final HttpClient http =
+            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final LinkedList<String> log = new LinkedList<>();
     private java.util.concurrent.ScheduledExecutorService timer;
+    private CrowdMonitor monitor;
     private volatile int polls, lines;
 
     /** @param token sent as a bearer token, or null */
-    public PollFeed(URI url, int seconds, String token) { this.url = url; this.seconds = Math.max(2, seconds); this.token = token; }
+    public PollFeed(URI url, int seconds, String token) {
+        this.url = url;
+        this.seconds = Math.max(2, seconds);
+        this.token = token;
+    }
 
-    public String name() { return "Poll " + url.getHost() + " every " + seconds + " s"; }
+    public String name() {
+        return "Poll " + url.getHost() + " every " + seconds + " s";
+    }
 
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "feed-poll"); t.setDaemon(true); return t; });
+        monitor = m;
+        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "feed-poll");
+            t.setDaemon(true);
+            return t;
+        });
         timer.scheduleWithFixedDelay(() -> pollOnce(m), 0, seconds, java.util.concurrent.TimeUnit.SECONDS);
     }
 
@@ -44,7 +57,10 @@ public class PollFeed implements CrowdFeed {
             HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10));
             if (token != null) b.header("Authorization", "Bearer " + token);
             HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-            if (r.statusCode() != 200) { note("HTTP " + r.statusCode() + " from " + url.getHost()); return; }
+            if (r.statusCode() != 200) {
+                note("HTTP " + r.statusCode() + " from " + url.getHost());
+                return;
+            }
             polls++;
             String body = r.body().trim();
             LinkedList<String> problems = new LinkedList<>();
@@ -63,29 +79,54 @@ public class PollFeed implements CrowdFeed {
      */
     static String jsonToLines(String json) {
         StringBuilder out = new StringBuilder();
-        java.util.regex.Matcher obj = java.util.regex.Pattern.compile("\\{([^{}]*)\\}").matcher(json);
+        java.util.regex.Matcher obj =
+                java.util.regex.Pattern.compile("\\{([^{}]*)\\}").matcher(json);
         while (obj.find()) {
             String o = obj.group(1);
             String area = field(o, "area"), count = field(o, "count"), src = field(o, "source");
             if (count == null) count = field(o, "occupancy");
-            if (area != null && count != null) out.append(area).append(',').append(count).append(src == null ? "" : "," + src).append('\n');
+            if (area != null && count != null)
+                out.append(area)
+                        .append(',')
+                        .append(count)
+                        .append(src == null ? "" : "," + src)
+                        .append('\n');
         }
         return out.toString();
     }
 
     private static String field(String obj, String name) {
-        java.util.regex.Matcher f = java.util.regex.Pattern.compile("\"" + name + "\"\\s*:\\s*(\"([^\"]*)\"|(-?\\d+))").matcher(obj);
+        java.util.regex.Matcher f = java.util.regex.Pattern.compile("\"" + name + "\"\\s*:\\s*(\"([^\"]*)\"|(-?\\d+))")
+                .matcher(obj);
         return f.find() ? (f.group(2) != null ? f.group(2) : f.group(3)) : null;
     }
 
-    private synchronized void note(String s) { log.addLast(s); while (log.size() > 100) log.removeFirst(); }
+    private synchronized void note(String s) {
+        log.addLast(s);
+        while (log.size() > 100) log.removeFirst();
+    }
 
-    public synchronized void stop() { if (timer != null) timer.shutdownNow(); timer = null; }
+    public void stop() {
+        java.util.concurrent.ScheduledExecutorService t;
+        CrowdMonitor m;
+        synchronized (this) {
+            t = timer;
+            m = monitor;
+            timer = null;
+        }
+        Feeds.shutDown(t, m); // outside this feed's lock, which a run takes
+    }
 
-    public synchronized boolean running() { return timer != null; }
+    public synchronized boolean running() {
+        return timer != null;
+    }
 
     /** @return successful polls and lines applied so far */
-    public int[] counts() { return new int[] { polls, lines }; }
+    public int[] counts() {
+        return new int[] {polls, lines};
+    }
 
-    public synchronized LinkedList<String> log() { return log; }
+    public synchronized LinkedList<String> log() {
+        return log;
+    }
 }

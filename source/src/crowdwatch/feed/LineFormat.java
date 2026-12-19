@@ -3,6 +3,7 @@ package crowdwatch.feed;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.model.Enums.Source;
+import java.util.Locale;
 
 /**
  * The plain text that counting devices and their gateways send to CrowdWatch, one reading a line,
@@ -18,7 +19,7 @@ import crowdwatch.model.Enums.Source;
  * Blank lines, lines starting with # and a header line starting with "area" are skipped.
  */
 public final class LineFormat {
-    private LineFormat() { }
+    private LineFormat() {}
 
     /**
      * Applies one line.
@@ -28,7 +29,9 @@ public final class LineFormat {
      */
     public static String apply(CrowdMonitor m, String raw, Source fallback) {
         String line = raw == null ? "" : raw.trim();
-        if (line.isEmpty() || line.startsWith("#") || line.toLowerCase().startsWith("area")) return null;
+        if (line.isEmpty()
+                || line.startsWith("#")
+                || line.toLowerCase(Locale.ROOT).startsWith("area")) return null;
         String by = m.standingBy();
         if (by != null) return "not in charge (" + by + "): reading dropped";
         String[] f = line.split("\\s*[,;\\t]\\s*|\\s+");
@@ -39,17 +42,24 @@ public final class LineFormat {
                 r = m.weather(Double.parseDouble(f[1]), Double.parseDouble(f[2]));
             } else if (f[0].equalsIgnoreCase("move")) {
                 if (f.length < 4) return "expected move,from,to,count";
-                r = m.movePeople(f[1].toUpperCase(), f[2].toUpperCase(), Integer.parseInt(f[3]), f.length > 4 ? Source.valueOf(f[4].toUpperCase()) : fallback);
+                r = m.movePeople(
+                        f[1].toUpperCase(Locale.ROOT),
+                        f[2].toUpperCase(Locale.ROOT),
+                        Integer.parseInt(f[3]),
+                        f.length > 4 ? Source.valueOf(f[4].toUpperCase(Locale.ROOT)) : fallback);
             } else {
                 if (f.length < 2) return "expected area,count";
-                Source src = f.length > 2 ? Source.valueOf(f[2].toUpperCase()) : fallback;
+                Source src = f.length > 2 ? Source.valueOf(f[2].toUpperCase(Locale.ROOT)) : fallback;
                 String n = f[1];
                 r = n.startsWith("+") || n.startsWith("-")
-                    ? m.adjustOccupancy(f[0].toUpperCase(), Integer.parseInt(n.startsWith("+") ? n.substring(1) : n), src)
-                    : m.updateOccupancy(f[0].toUpperCase(), Integer.parseInt(n), src);
+                        ? m.adjustOccupancy(
+                                f[0].toUpperCase(Locale.ROOT),
+                                Integer.parseInt(n.startsWith("+") ? n.substring(1) : n),
+                                src)
+                        : m.updateOccupancy(f[0].toUpperCase(Locale.ROOT), Integer.parseInt(n), src);
             }
             return r.ok ? null : r.message;
-        } catch (IllegalArgumentException e) {   // includes NumberFormatException and an unknown source
+        } catch (IllegalArgumentException e) { // includes NumberFormatException and an unknown source
             return "not understood (" + e.getMessage() + ")";
         }
     }
@@ -65,9 +75,10 @@ public final class LineFormat {
         for (String line : text.split("\\r?\\n")) {
             n++;
             String t = line.trim();
-            if (t.isEmpty() || t.startsWith("#") || t.toLowerCase().startsWith("area")) continue;
+            if (t.isEmpty() || t.startsWith("#") || t.toLowerCase(Locale.ROOT).startsWith("area")) continue;
             String why = apply(m, line, fallback);
-            if (why == null) ok++; else if (log != null) log.addLast("line " + n + ": " + why);
+            if (why == null) ok++;
+            else if (log != null) log.addLast("line " + n + ": " + why);
         }
         return ok;
     }

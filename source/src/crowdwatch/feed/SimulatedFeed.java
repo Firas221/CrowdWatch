@@ -28,20 +28,30 @@ public class SimulatedFeed implements CrowdFeed {
     }
 
     /** @return "Simulated sensors" */
-    public String name() { return "Simulated sensors"; }
+    public String name() {
+        return "Simulated sensors";
+    }
 
     /** @return true while the background thread is running */
-    public boolean running() { return worker != null; }
+    public boolean running() {
+        return worker != null;
+    }
 
     /** Starts a daemon thread that calls {@link #tick} every period. Does nothing if already running. */
     public void start(CrowdMonitor monitor) {
         if (worker != null) return;
-        Thread t = new Thread(() -> {
-            while (worker == Thread.currentThread()) {
-                tick(monitor);
-                try { Thread.sleep(periodMillis); } catch (InterruptedException e) { return; }
-            }
-        }, "simulated-feed");
+        Thread t = new Thread(
+                () -> {
+                    while (worker == Thread.currentThread()) {
+                        tick(monitor);
+                        try {
+                            Thread.sleep(periodMillis);
+                        } catch (InterruptedException e) {
+                            return;
+                        }
+                    }
+                },
+                "simulated-feed");
         t.setDaemon(true);
         worker = t;
         t.start();
@@ -68,7 +78,8 @@ public class SimulatedFeed implements CrowdFeed {
                 Area a = all[random.nextInt(all.length)];
                 int step = Math.max(1, a.capacity / 12);
                 int delta = random.nextInt(2 * step + 1) - step + (a.percent() < 40 ? step / 3 : 0);
-                monitor.updateOccupancy(a.id, Math.min(a.capacity * 11 / 10, Math.max(0, a.occupancy + delta)), Source.SIMULATION);
+                monitor.updateOccupancy(
+                        a.id, Math.min(a.capacity * 11 / 10, Math.max(0, a.occupancy + delta)), Source.SIMULATION);
             }
         }
     }

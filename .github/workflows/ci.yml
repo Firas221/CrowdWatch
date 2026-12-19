@@ -22,17 +22,84 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # Every compiler warning fails the build, except [try]: "try (var lockHeld = m.read())" holds the
+      # monitor's lock for the block on purpose and never names the variable.
+      - name: No compiler warnings
+        if: runner.os != 'Windows'
+        run: |
+          find source/src -name '*.java' > /tmp/lint-sources.txt
+          javac --release 17 -encoding UTF-8 -Xlint:all,-options,-try,-path -Werror \
+            -cp "source/lib/*:program/lib/javafx/linux/*" -d /tmp/lint-classes @/tmp/lint-sources.txt
       - name: Build and test (Linux)
         if: runner.os != 'Windows'
         run: ./build.sh
+      # JUnit (with the desktop console tests on a virtual display) and the coverage report
+      - name: JUnit and coverage (Linux, no display)
+        if: runner.os != 'Windows'
+        run: |
+          ./testing/run-junit.sh --disable-ansi-colors
+          ./testing/run-coverage.sh
+      # the real jar in Docker containers (Testcontainers): main paths, restart, crash, standby taking over
+      - name: Integration tests in containers (Linux)
+        if: runner.os != 'Windows'
+        run: mvn -B -f testing/integration/pom.xml verify
+      - name: Desktop console tests on a real (virtual) display
+        if: runner.os != 'Windows'
+        run: |
+          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./testing/run-junit.sh --disable-ansi-colors \
+            --include-classname 'crowdwatch.fx.*'
       - name: Build and test (Windows)
         if: runner.os == 'Windows'
         shell: cmd
         run: build.bat
+      # the JUnit tests on Windows too: launchers, servers, the standby, file locking and the desktop console behave
+      # differently there (the console is drawn in memory: a runner has no desktop to show it on)
+      - name: JUnit (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          CROWDWATCH_FX_HEADLESS: '1'
+        run: testing\run-junit.bat --disable-ansi-colors
+      # An older Java first on the PATH, as on many Windows PCs (Java 8's javac does not know --release):
+      # the scripts must pass it over and use Java 21 (here found through JAVA_HOME).
+      - name: Install Java 8 first on the PATH (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '8'
+      - name: Build and run with Java 8 first on the PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          javac -version
+          set "JAVA_HOME=%JAVA_HOME_21_X64%"
+          call build.bat --no-tests
+          if errorlevel 1 exit /b 1
+          call program\run-service.bat --check
+          if errorlevel 1 exit /b 1
+          call program\add-user.bat list
+          if errorlevel 1 exit /b 1
+          set "JAVA_HOME="
+          set "PATH=%JAVA_HOME_8_X64%\bin;%SystemRoot%\system32;%SystemRoot%"
+          call program\find-java.bat javac
+          if not errorlevel 1 echo A Java 21 was found in an install folder: %CW_JAVA_HOME_BIN%
+          rem with only Java 8 the message above says what to install; either way this step passes
+          exit /b 0
+      - name: Keep the coverage report
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v5
+        with:
+          name: coverage
+          path: testing/build/coverage
+          if-no-files-found: ignore
       - name: Keep the test output
         if: always()
         uses: actions/upload-artifact@v5
         with:
           name: test-output-${{ matrix.os }}
-          path: build/test-output.txt
+          path: |
+            build/test-output.txt
+            testing/build/junit-reports
           if-no-files-found: ignore

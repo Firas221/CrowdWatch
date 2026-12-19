@@ -19,6 +19,7 @@ import crowdwatch.model.UnitMessage;
 public class ConsoleRelay implements UnitChannel {
     /** A device seen within this many seconds counts as online (it polls every 3 s). */
     public static final int DEVICE_ONLINE_SECONDS = 30;
+
     private final PrintStream out;
     private final Clock clock;
     // messages not printed because the unit's device showed them
@@ -28,19 +29,31 @@ public class ConsoleRelay implements UnitChannel {
      * @param out   where to print (System.out in server mode)
      * @param clock time source, to decide whether a device is online
      */
-    public ConsoleRelay(PrintStream out, Clock clock) { this.out = out; this.clock = clock; }
+    public ConsoleRelay(PrintStream out, Clock clock) {
+        this.out = out;
+        this.clock = clock;
+    }
 
     /** @return "Console radio relay" */
-    public String name() { return "Console radio relay"; }
+    public String name() {
+        return "Console radio relay";
+    }
 
     /** Prints the message unless the unit's device is online or it is only a "task closed" note. */
     public synchronized void deliver(Unit u, UnitMessage msg) {
-        boolean online = u.lastContact != null && Duration.between(u.lastContact, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
-        if (online || msg.kind == MessageKind.RELEASED) { skipped++; return; }
+        boolean online = u.lastContact != null
+                && Duration.between(u.lastContact, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
+        if (online || msg.kind == MessageKind.RELEASED) {
+            skipped++;
+            return;
+        }
         if (msg.kind == MessageKind.LOOKOUT) {
             // a lookout goes to every unit: the radio operator reads it out once to all units
             String key = msg.incidentId + ":" + msg.text.substring(0, Math.min(40, msg.text.length()));
-            if (key.equals(lastLookout)) { skipped++; return; }
+            if (key.equals(lastLookout)) {
+                skipped++;
+                return;
+            }
             lastLookout = key;
             out.println("RADIO >> ALL UNITS: " + msg.text.replaceAll("\\. YOU ARE [^.]*", ""));
             return;
@@ -53,8 +66,12 @@ public class ConsoleRelay implements UnitChannel {
 
     /** Prints an approved public message for the PA operator. */
     @Override
-    public synchronized void announce(String text) { out.println("SIGNS/PA >> " + text); }
+    public synchronized void announce(String text) {
+        out.println("SIGNS/PA >> " + text);
+    }
 
     /** @return how many messages were not printed because the unit's device showed them */
-    public synchronized int skipped() { return skipped; }
+    public synchronized int skipped() {
+        return skipped;
+    }
 }

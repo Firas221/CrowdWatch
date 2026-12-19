@@ -97,8 +97,8 @@ class WebConsoleTest(unittest.TestCase):
             with self.subTest(view=v):
                 self.open_view(v)
                 self.wait.until(lambda d: ("/ " + v) in self.body())
-        errors = [e for e in self.d.get_log("browser") if e["level"] == "SEVERE" and "favicon.ico" not in e["message"]]
-        self.assertEqual([], errors, "no script errors (the favicon 404 is test_10)")
+        errors = [e for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
+        self.assertEqual([], errors, "no errors in the browser console")
 
     def test_03_report_incident_through_the_dialog(self):
         self.sign_in()
@@ -151,11 +151,13 @@ class WebConsoleTest(unittest.TestCase):
             self.assertEqual("DENY", r.headers["X-Frame-Options"])
             self.assertIn("script-src 'self'", r.headers["Content-Security-Policy"])
 
-    @unittest.expectedFailure
-    def test_10_known_defect_no_favicon(self):
-        """Found by test_02: every page load logs 'favicon.ico 404' in the browser console."""
+    def test_10_favicon(self):
+        """Defect F4, found by test_02, now fixed: the icon is served, so no page load logs a 404."""
         with urllib.request.urlopen(self.base + "/favicon.ico", timeout=5) as r:
             self.assertEqual(200, r.status)
+            self.assertIn(b"<svg", r.read())
+        with urllib.request.urlopen(self.base + "/favicon.svg", timeout=5) as r:
+            self.assertEqual("image/svg+xml", r.headers["Content-Type"])
 
     def test_09_sign_out_returns_to_login(self):
         self.sign_in()

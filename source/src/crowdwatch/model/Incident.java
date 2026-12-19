@@ -61,7 +61,15 @@ public class Incident {
     public boolean waitHandled;
 
     /** Creates a new incident in the WAITING state. */
-    public Incident(int id, Category category, Priority priority, Area area, String details, String contact, String language, LocalDateTime reported) {
+    public Incident(
+            int id,
+            Category category,
+            Priority priority,
+            Area area,
+            String details,
+            String contact,
+            String language,
+            LocalDateTime reported) {
         this.id = id;
         this.category = category;
         this.priority = priority;
@@ -73,10 +81,14 @@ public class Incident {
     }
 
     /** @return true until the incident is resolved */
-    public boolean open() { return status != IncidentStatus.RESOLVED; }
+    public boolean open() {
+        return status != IncidentStatus.RESOLVED;
+    }
 
     /** @return true if this is a lost-person case (its category needs the lost-person skill) */
-    public boolean lostCase() { return category.skill != null && category.skill.equalsIgnoreCase("lost-person"); }
+    public boolean lostCase() {
+        return category.skill != null && category.skill.equalsIgnoreCase("lost-person");
+    }
 
     /**
      * @param now current time
@@ -88,5 +100,7 @@ public class Incident {
 
     /** @return the incident number, e.g. I1001 */
     @Override
-    public String toString() { return "I" + id; }
+    public String toString() {
+        return "I" + id;
+    }
 }

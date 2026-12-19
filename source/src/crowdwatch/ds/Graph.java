@@ -15,14 +15,20 @@ public class Graph {
     public static final class Edge {
         public final int to;
         public final int weight;
-        Edge(int to, int weight) { this.to = to; this.weight = weight; }
+
+        Edge(int to, int weight) {
+            this.to = to;
+            this.weight = weight;
+        }
     }
 
     /**
      * Edge-cost function for Dijkstra. Lets the caller change the weight of an edge, for example
      * to make crowded areas expensive or restricted areas impassable (return {@link Graph#INF}).
      */
-    public interface Cost { int of(int from, int to, int weight); }
+    public interface Cost {
+        int of(int from, int to, int weight);
+    }
 
     /**
      * Result of a Dijkstra run from one source: shortest distance and previous node for every
@@ -41,7 +47,10 @@ public class Graph {
             this.source = source;
             dist = new int[n];
             prev = new int[n];
-            for (int i = 0; i < n; i++) { dist[i] = INF; prev[i] = -1; }
+            for (int i = 0; i < n; i++) {
+                dist[i] = INF;
+                prev[i] = -1;
+            }
         }
 
         /**
@@ -78,8 +87,10 @@ public class Graph {
     private int n;
 
     /** Creates an array of adjacency lists (generic arrays need an unchecked cast in Java). */
-    @SuppressWarnings("unchecked")
-    private static LinkedList<Edge>[] newAdj(int cap) { return (LinkedList<Edge>[]) new LinkedList[cap]; }
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static LinkedList<Edge>[] newAdj(int cap) {
+        return (LinkedList<Edge>[]) new LinkedList[cap];
+    }
 
     /**
      * Adds a node, or returns the existing index if the ID is already present.
@@ -93,7 +104,10 @@ public class Graph {
         if (n == names.length) {
             String[] nn = new String[n * 2];
             LinkedList<Edge>[] na = newAdj(n * 2);
-            for (int i = 0; i < n; i++) { nn[i] = names[i]; na[i] = adj[i]; }
+            for (int i = 0; i < n; i++) {
+                nn[i] = names[i];
+                na[i] = adj[i];
+            }
             names = nn;
             adj = na;
         }
@@ -126,13 +140,19 @@ public class Graph {
     }
 
     /** @return the ID of the node at index i */
-    public String name(int i) { return names[i]; }
+    public String name(int i) {
+        return names[i];
+    }
 
     /** @return number of nodes */
-    public int size() { return n; }
+    public int size() {
+        return n;
+    }
 
     /** @return the adjacency list of node i */
-    public LinkedList<Edge> neighbours(int i) { return adj[i]; }
+    public LinkedList<Edge> neighbours(int i) {
+        return adj[i];
+    }
 
     /** @return number of links (each link is stored twice, once at each end) */
     public int edgeCount() {
@@ -150,7 +170,9 @@ public class Graph {
     }
 
     /** Dijkstra using the plain walk times as edge costs. */
-    public Paths shortestPaths(String from) { return shortestPaths(from, (u, v, w) -> w); }
+    public Paths shortestPaths(String from) {
+        return shortestPaths(from, (u, v, w) -> w);
+    }
 
     /**
      * Dijkstra's algorithm from one source using a min-heap. O((V + E) log V).
@@ -168,7 +190,7 @@ public class Graph {
         if (p.source < 0) return p;
         p.dist[p.source] = 0;
         MinHeap<int[]> heap = new MinHeap<>((x, y) -> Integer.compare(x[1], y[1]));
-        heap.insert(new int[] { p.source, 0 });
+        heap.insert(new int[] {p.source, 0});
         boolean[] done = new boolean[n];
         while (!heap.isEmpty()) {
             int[] top = heap.poll();
@@ -185,7 +207,7 @@ public class Graph {
                 if (d < p.dist[e.to]) {
                     p.dist[e.to] = d;
                     p.prev[e.to] = u;
-                    heap.insert(new int[] { e.to, d });
+                    heap.insert(new int[] {e.to, d});
                 }
             }
         }
@@ -197,7 +219,8 @@ public class Graph {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < n; i++) {
             sb.append(names[i]).append(" ->");
-            for (Edge e : adj[i]) sb.append(' ').append(names[e.to]).append('(').append(e.weight).append(')');
+            for (Edge e : adj[i])
+                sb.append(' ').append(names[e.to]).append('(').append(e.weight).append(')');
             sb.append('\n');
         }
         return sb.toString();

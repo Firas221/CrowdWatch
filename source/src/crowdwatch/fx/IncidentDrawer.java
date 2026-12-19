@@ -1,0 +1,197 @@
+package crowdwatch.fx;
+
+import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.Result;
+import crowdwatch.model.*;
+import javafx.geometry.Insets;
+import javafx.scene.control.*;
+import javafx.scene.layout.*;
+import javafx.scene.paint.Color;
+
+/**
+ * The incident details panel of the desktop console: a coloured head, tags, facts with the unit's
+ * route, the commands that apply, and the incident's timeline.
+ */
+final class IncidentDrawer {
+    private final FxApp app;
+    /** The panel itself, shown over the right edge of the window. */
+    final VBox pane = new VBox();
+    // the incident shown, or null
+    private Integer selected;
+
+    IncidentDrawer(FxApp app) {
+        this.app = app;
+    }
+
+    private CrowdMonitor m() {
+        return app.monitor();
+    }
+
+    /** Opens the panel for an incident. */
+    void open(int num) {
+        selected = num;
+        pane.setVisible(true);
+        refresh();
+    }
+
+    /** Fills the details panel from the selected incident (under the monitor's lock). */
+    void refresh() {
+        if (selected == null || !pane.isVisible()) return;
+        pane.getChildren().clear();
+        try (var lockHeld = m().write()) {
+            Incident i = m().findIncident(selected);
+            Button close = FxApp.button("Close", "btn", e -> {
+                pane.setVisible(false);
+                selected = null;
+            });
+            close.setMinWidth(Region.USE_PREF_SIZE);
+            if (i == null) {
+                pane.getChildren().addAll(new Label("I" + selected + " is no longer in memory (archived)."), close);
+                return;
+            }
+            VBox headBox = head(i, close);
+            FlowPane tags = tags(i);
+            GridPane facts = facts(i);
+            VBox hist = timeline(i);
+            FlowPane actions = actions(i);
+            VBox inner = new VBox(12, tags, facts, actions, FxApp.sectionLabel("Timeline"), hist);
+            inner.setPadding(new Insets(16, 18, 18, 18));
+            ScrollPane sp = new ScrollPane(inner);
+            sp.setFitToWidth(true);
+            VBox.setVgrow(sp, javafx.scene.layout.Priority.ALWAYS);
+            pane.getChildren().addAll(headBox, sp);
+        }
+    }
+
+    /** The drawer's coloured head: number, priority, what and where, status, and the close button. */
+    private VBox head(Incident i, Button close) {
+        Label kicker = new Label("I" + i.id + " - " + i.priority + (i.automatic ? " - AUTOMATIC" : ""));
+        kicker.setStyle("-fx-text-fill: white; -fx-font-size: 12px; -fx-font-weight: bold; -fx-opacity: 0.9;");
+        Label head = new Label(i.category.label + " at " + i.area.id);
+        head.setStyle("-fx-text-fill: white; -fx-font-size: 19px; -fx-font-weight: bold;");
+        head.setWrapText(true);
+        Label state = new Label(i.status + (i.unitId == null ? "" : " - " + i.unitId) + " - " + FxApp.deviceText(i));
+        state.setStyle("-fx-text-fill: white; -fx-font-size: 13px;");
+        state.setWrapText(true);
+        close.getStyleClass().setAll("drawer-close");
+        close.setText("x");
+        Region gap = new Region();
+        HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
+        Color pc = Vivid.color(FxApp.priorityClass(i.priority));
+        VBox headBox = new VBox(4, new HBox(8, kicker, gap, close), head, state);
+        headBox.setStyle("-fx-background-color: linear-gradient(to bottom right, " + Vivid.hex(pc) + ", "
+                + Vivid.rgba(pc, 0.6) + "); -fx-padding: 16 18 16 18; -fx-background-radius: 0;");
+        return headBox;
+    }
+
+    /** Priority, status and automatic-dispatch tags. */
+    private FlowPane tags(Incident i) {
+        FlowPane tags = new FlowPane(
+                6,
+                6,
+                FxApp.pill(i.priority.name(), FxApp.priorityClass(i.priority)),
+                FxApp.pill(i.status.name(), "GRAY"));
+        if (i.automatic)
+            tags.getChildren()
+                    .add(FxApp.pill(
+                            i.reviewedBy == null
+                                    ? "AUTOMATIC - needs review"
+                                    : "AUTOMATIC - reviewed by " + i.reviewedBy,
+                            "MODERATE"));
+        return tags;
+    }
+
+    /** Area, unit, time reported, device, details, and the unit's route there. */
+    private GridPane facts(Incident i) {
+        GridPane facts = FxApp.grid();
+        ColumnConstraints keys = new ColumnConstraints(76);
+        ColumnConstraints vals = new ColumnConstraints();
+        vals.setHgrow(javafx.scene.layout.Priority.ALWAYS);
+        facts.getColumnConstraints().addAll(keys, vals);
+        facts.addRow(0, FxApp.sub("Area"), new Label(i.area.id + " - " + i.area.name));
+        facts.addRow(1, FxApp.sub("Unit"), new Label(i.unitId == null ? "none yet (waiting in queue)" : i.unitId));
+        facts.addRow(2, FxApp.sub("Reported"), new Label(i.reported.format(HistoryEntry.FORMAT)));
+        facts.addRow(3, FxApp.sub("Device"), new Label(FxApp.deviceText(i)));
+        facts.addRow(4, FxApp.sub("Details"), FxApp.wrap(i.details.isEmpty() ? "-" : i.details));
+        if (i.unitId != null) {
+            Unit u = m().findUnit(i.unitId);
+            CrowdMonitor.Route r = u == null ? null : m().responderRoute(u.area.id, i.area.id);
+            facts.addRow(
+                    5,
+                    FxApp.sub("Route"),
+                    FxApp.wrap(
+                            u == null
+                                    ? "-"
+                                    : u.area == i.area
+                                            ? "the unit is there"
+                                            : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room"));
+        }
+        return facts;
+    }
+
+    /** The incident's history as a timeline, the latest entry in green. */
+    private VBox timeline(Incident i) {
+        VBox hist = new VBox(0);
+        hist.getStyleClass().add("timeline");
+        int left = i.history.size();
+        for (HistoryEntry h : i.history) {
+            javafx.scene.shape.Circle dot =
+                    new javafx.scene.shape.Circle(6, --left == 0 ? Vivid.color("LOW") : Color.web("#2F7CF6"));
+            dot.setTranslateX(-7);
+            Label t = new Label(h.time.format(HistoryEntry.FORMAT));
+            t.getStyleClass().add("sub");
+            HBox item = new HBox(6, dot, new VBox(1, t, FxApp.wrap(h.text)));
+            item.setPadding(new Insets(0, 0, 10, 0));
+            hist.getChildren().add(item);
+        }
+        return hist;
+    }
+
+    /** Review, radio acknowledgement, on scene, reassign, escalate and resolve, as they apply. */
+    private FlowPane actions(Incident i) {
+        FlowPane actions = new FlowPane(6, 6);
+        int id = i.id;
+        if (i.automatic && i.reviewedBy == null && i.open())
+            actions.getChildren()
+                    .addAll(
+                            FxApp.button(
+                                    "Confirm dispatch",
+                                    "btn-primary",
+                                    e -> app.act(app.asOfficer(() -> m().review(id, app.officer(), true, "")))),
+                            FxApp.button(
+                                    "False alarm",
+                                    "btn",
+                                    e -> app.act(app.asOfficer(() -> m().review(id, app.officer(), false, "")))));
+        if (i.open())
+            actions.getChildren()
+                    .addAll(
+                            FxApp.button("Acknowledged by radio", "btn", e -> {
+                                Incident x = m().findIncident(id);
+                                app.act(
+                                        x == null || x.unitId == null
+                                                ? Result.fail("No unit assigned.")
+                                                : m().acknowledge(x.unitId));
+                            }),
+                            FxApp.button("On scene", "btn", e -> app.act(m().confirmOnScene(id))),
+                            FxApp.button("Reassign...", "btn", e -> reassignDialog(id)),
+                            FxApp.button("Escalate", "btn", e -> app.act(m().escalate(id))),
+                            FxApp.button("Resolve...", "btn-primary", e -> resolveDialog(id)));
+        return actions;
+    }
+
+    /** Dialog to hand an incident to another unit. */
+    private void reassignDialog(int id) {
+        TextInputDialog d = new TextInputDialog();
+        d.setTitle("Reassign I" + id);
+        d.setHeaderText("Unit ID to take over (must be AVAILABLE and have the skill)");
+        d.showAndWait().ifPresent(u -> app.act(m().reassign(id, u, "reassigned from the console")));
+    }
+
+    /** Dialog for the closing note of an incident. */
+    private void resolveDialog(int id) {
+        TextInputDialog d = new TextInputDialog();
+        d.setTitle("Resolve I" + id);
+        d.setHeaderText("Closing note (optional)");
+        d.showAndWait().ifPresent(n -> app.act(m().resolve(id, n)));
+    }
+}

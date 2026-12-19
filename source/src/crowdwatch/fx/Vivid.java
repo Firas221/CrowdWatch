@@ -31,7 +31,7 @@ import javafx.util.Duration;
  */
 final class Vivid {
     /** Utility class: no instances. */
-    private Vivid() { }
+    private Vivid() {}
 
     /** Solid colour of a crowd level or accent: LOW, MODERATE, HIGH, CRITICAL, NORMAL, VIOLET or GRAY. */
     static Color color(String level) {
@@ -48,13 +48,17 @@ final class Vivid {
 
     /** @return the colour as #RRGGBB for inline styles */
     static String hex(Color c) {
-        return String.format("#%02X%02X%02X", (int) Math.round(c.getRed() * 255), (int) Math.round(c.getGreen() * 255), (int) Math.round(c.getBlue() * 255));
+        return String.format(
+                "#%02X%02X%02X",
+                (int) Math.round(c.getRed() * 255), (int) Math.round(c.getGreen() * 255), (int)
+                        Math.round(c.getBlue() * 255));
     }
 
     // line icons (24 x 24 SVG paths, drawn with a stroke)
     static final String I_PEOPLE = "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z";
     static final String I_AREA = "M12 2l9 5v10l-9 5-9-5V7zM12 22V12M21 7l-9 5-9-5";
-    static final String I_WARN = "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z";
+    static final String I_WARN =
+            "M12 9v4M12 17h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z";
     static final String I_CHECK = "M20 6L9 17l-5-5";
     static final String I_REVIEW = "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11";
     static final String I_CHEV = "M9 6l6 6-6 6";
@@ -90,15 +94,23 @@ final class Vivid {
 
     /** @return the colour with an opacity, as rgba() for inline styles */
     static String rgba(Color c, double alpha) {
-        return "rgba(" + Math.round(c.getRed() * 255) + "," + Math.round(c.getGreen() * 255) + "," + Math.round(c.getBlue() * 255) + "," + alpha + ")";
+        return "rgba(" + Math.round(c.getRed() * 255) + "," + Math.round(c.getGreen() * 255) + ","
+                + Math.round(c.getBlue() * 255) + "," + alpha + ")";
     }
 
     /** @return a small trend line of the values, {@code w} x {@code h} pixels */
     static Node sparkline(double[] values, int count, Color color, double w, double h) {
         Polyline line = new Polyline();
-        if (count < 2) { double v = count == 1 ? values[0] : 0; values = new double[] { v, v }; count = 2; }
+        if (count < 2) {
+            double v = count == 1 ? values[0] : 0;
+            values = new double[] {v, v};
+            count = 2;
+        }
         double max = values[0], min = values[0];
-        for (int k = 0; k < count; k++) { max = Math.max(max, values[k]); min = Math.min(min, values[k]); }
+        for (int k = 0; k < count; k++) {
+            max = Math.max(max, values[k]);
+            min = Math.min(min, values[k]);
+        }
         for (int k = 0; k < count; k++) {
             line.getPoints().addAll(k * w / (count - 1), h - 3 - (values[k] - min) * (h - 6) / Math.max(1, max - min));
         }
@@ -168,7 +180,8 @@ final class Vivid {
         track.setMaxSize(width, 5);
         Region fill = new Region();
         double w = Math.max(0, Math.min(1, fraction)) * width;
-        fill.setStyle("-fx-background-radius: 3; -fx-background-color: linear-gradient(to right, " + rgba(color, 0.65) + ", " + hex(color) + ");");
+        fill.setStyle("-fx-background-radius: 3; -fx-background-color: linear-gradient(to right, " + rgba(color, 0.65)
+                + ", " + hex(color) + ");");
         fill.setPrefSize(w, 5);
         fill.setMaxSize(w, 5);
         StackPane s = new StackPane(track, fill);
@@ -186,10 +199,18 @@ final class Vivid {
     static void startPulse() {
         if (pulse != null) return;
         pulse = new Timeline(
-            new KeyFrame(Duration.ZERO, new KeyValue(PULSE_RED.radiusProperty(), 0), new KeyValue(PULSE_RED.colorProperty(), Color.web("#FF4D5E", 0.75)),
-                new KeyValue(PULSE_AMBER.radiusProperty(), 0), new KeyValue(PULSE_AMBER.colorProperty(), Color.web("#FFAA00", 0.7))),
-            new KeyFrame(Duration.seconds(1.4), new KeyValue(PULSE_RED.radiusProperty(), 26), new KeyValue(PULSE_RED.colorProperty(), Color.web("#FF4D5E", 0.0)),
-                new KeyValue(PULSE_AMBER.radiusProperty(), 22), new KeyValue(PULSE_AMBER.colorProperty(), Color.web("#FFAA00", 0.0))));
+                new KeyFrame(
+                        Duration.ZERO,
+                        new KeyValue(PULSE_RED.radiusProperty(), 0),
+                        new KeyValue(PULSE_RED.colorProperty(), Color.web("#FF4D5E", 0.75)),
+                        new KeyValue(PULSE_AMBER.radiusProperty(), 0),
+                        new KeyValue(PULSE_AMBER.colorProperty(), Color.web("#FFAA00", 0.7))),
+                new KeyFrame(
+                        Duration.seconds(1.4),
+                        new KeyValue(PULSE_RED.radiusProperty(), 26),
+                        new KeyValue(PULSE_RED.colorProperty(), Color.web("#FF4D5E", 0.0)),
+                        new KeyValue(PULSE_AMBER.radiusProperty(), 22),
+                        new KeyValue(PULSE_AMBER.colorProperty(), Color.web("#FFAA00", 0.0))));
         pulse.setCycleCount(Timeline.INDEFINITE);
         pulse.play();
     }

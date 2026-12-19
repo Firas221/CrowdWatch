@@ -8,6 +8,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import java.util.Locale;
 
 /**
  * A training exercise: a list of timed events played into a drill server (started with
@@ -30,6 +31,7 @@ public final class DrillScript implements CrowdFeed {
     private final LinkedList<String> log = new LinkedList<>();
     private final String name;
     private java.util.concurrent.ScheduledExecutorService timer;
+    private CrowdMonitor monitor;
     private volatile int done;
 
     /**
@@ -49,30 +51,65 @@ public final class DrillScript implements CrowdFeed {
             n++;
             String line = raw.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
-            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("^(\\d{1,3}):(\\d{2})\\s+(\\w+)(?:\\s+(.*))?$").matcher(line);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("^(\\d{1,3}):(\\d{2})\\s+(\\w+)(?:\\s+(.*))?$")
+                    .matcher(line);
             if (!mt.find()) throw new IllegalArgumentException("Drill line " + n + ": expected MM:SS command ...");
-            String cmd = mt.group(3).toLowerCase();
-            if (!cmd.matches("count|move|incident|lost|alarm|sos|weather|say")) throw new IllegalArgumentException("Drill line " + n + ": unknown command " + cmd);
-            d.times.addLast(new long[] { Long.parseLong(mt.group(1)) * 60 + Long.parseLong(mt.group(2)) });
+            String cmd = mt.group(3).toLowerCase(Locale.ROOT);
+            if (!cmd.matches("count|move|incident|lost|alarm|sos|weather|say"))
+                throw new IllegalArgumentException("Drill line " + n + ": unknown command " + cmd);
+            d.times.addLast(new long[] {Long.parseLong(mt.group(1)) * 60 + Long.parseLong(mt.group(2))});
             d.steps.addLast(cmd + " " + (mt.group(4) == null ? "" : mt.group(4).trim()));
         }
         return d;
     }
 
-    private DrillScript(String name) { this.name = name; }
+    private DrillScript(String name) {
+        this.name = name;
+    }
 
-    public String name() { return "Drill " + name + " (" + steps.size() + " events)"; }
+    public String name() {
+        return "Drill " + name + " (" + steps.size() + " events)";
+    }
 
     /** @return the number of events */
-    public int size() { return steps.size(); }
+    public int size() {
+        return steps.size();
+    }
 
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "drill"); t.setDaemon(true); return t; });
+        monitor = m;
+        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "drill");
+            t.setDaemon(true);
+            return t;
+        });
         for (int k = 0; k < steps.size(); k++) {
             String step = steps.get(k);
             timer.schedule(() -> run(m, step), times.get(k)[0], java.util.concurrent.TimeUnit.SECONDS);
         }
+    }
+
+    // a lost person reported in the venue's lost-person category
+    private static String lost(CrowdMonitor m, String args) {
+        String cat = null;
+        try (var lockHeld = m.write()) {
+            for (crowdwatch.model.Category c : m.categoryTree().inOrder())
+                if ("lost-person".equalsIgnoreCase(c.skill)) {
+                    cat = c.code;
+                    break;
+                }
+        }
+        String[] b = args.split("\\s+", 2);
+        return cat == null
+                ? "no lost-person category"
+                : m.reportIncident(
+                                cat,
+                                b[0].toUpperCase(Locale.ROOT),
+                                "[DRILL] " + (b.length > 1 ? b[1] : "lost person"),
+                                null,
+                                null)
+                        .message;
     }
 
     /** Plays one event (also used by the tests). @return what happened */
@@ -87,30 +124,51 @@ public final class DrillScript implements CrowdFeed {
                 result = why == null ? "applied" : why;
             }
             case "incident" -> {
-                Result r = m.reportIncident(a[0].toUpperCase(), a.length > 1 ? a[1].toUpperCase() : "", "[DRILL] " + (a.length > 2 ? a[2] : "exercise"), null, null);
+                Result r = m.reportIncident(
+                        a[0].toUpperCase(Locale.ROOT),
+                        a.length > 1 ? a[1].toUpperCase(Locale.ROOT) : "",
+                        "[DRILL] " + (a.length > 2 ? a[2] : "exercise"),
+                        null,
+                        null);
                 result = r.message;
             }
-            case "lost" -> {
-                String cat = null;
-                try (var lockHeld = m.write()) { for (crowdwatch.model.Category c : m.categoryTree().inOrder()) if ("lost-person".equalsIgnoreCase(c.skill)) { cat = c.code; break; } }
+            case "lost" -> result = lost(m, args);
+            case "alarm" -> {
                 String[] b = args.split("\\s+", 2);
-                result = cat == null ? "no lost-person category" : m.reportIncident(cat, b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "lost person"), null, null).message;
+                result = m.alarm(b[0].toUpperCase(Locale.ROOT), "[DRILL] " + (b.length > 1 ? b[1] : "alarm")).message;
             }
-            case "alarm" -> { String[] b = args.split("\\s+", 2); result = m.alarm(b[0].toUpperCase(), "[DRILL] " + (b.length > 1 ? b[1] : "alarm")).message; }
-            case "sos" -> { String[] b = args.split("\\s+", 2); result = m.sos(b[0].toUpperCase(), null, "[DRILL] " + (b.length > 1 ? b[1] : "SOS")).message; }
+            case "sos" -> {
+                String[] b = args.split("\\s+", 2);
+                result = m.sos(b[0].toUpperCase(Locale.ROOT), null, "[DRILL] " + (b.length > 1 ? b[1] : "SOS")).message;
+            }
             case "weather" -> result = m.weather(Double.parseDouble(a[0]), Double.parseDouble(a[1])).message;
             case "say" -> result = m.broadcast("[DRILL] " + args, "drill").message;
             default -> result = "unknown";
         }
         done++;
-        synchronized (this) { log.addLast(step + " -> " + result); }
+        synchronized (this) {
+            log.addLast(step + " -> " + result);
+        }
         return result;
     }
 
-    public synchronized void stop() { if (timer != null) timer.shutdownNow(); timer = null; }
+    public void stop() {
+        java.util.concurrent.ScheduledExecutorService t;
+        CrowdMonitor m;
+        synchronized (this) {
+            t = timer;
+            m = monitor;
+            timer = null;
+        }
+        Feeds.shutDown(t, m); // outside this feed's lock, which a run takes
+    }
 
-    public synchronized boolean running() { return timer != null && done < steps.size(); }
+    public synchronized boolean running() {
+        return timer != null && done < steps.size();
+    }
 
     /** @return what each event did */
-    public synchronized LinkedList<String> log() { return log; }
+    public synchronized LinkedList<String> log() {
+        return log;
+    }
 }
