@@ -25,6 +25,7 @@ public class PollFeed implements CrowdFeed {
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
     private final LinkedList<String> log = new LinkedList<>();
     private java.util.concurrent.ScheduledExecutorService timer;
+    private CrowdMonitor monitor;
     private volatile int polls, lines;
 
     /** @param token sent as a bearer token, or null */
@@ -40,6 +41,7 @@ public class PollFeed implements CrowdFeed {
 
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
+        monitor = m;
         timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "feed-poll");
             t.setDaemon(true);
@@ -104,9 +106,15 @@ public class PollFeed implements CrowdFeed {
         while (log.size() > 100) log.removeFirst();
     }
 
-    public synchronized void stop() {
-        if (timer != null) timer.shutdownNow();
-        timer = null;
+    public void stop() {
+        java.util.concurrent.ScheduledExecutorService t;
+        CrowdMonitor m;
+        synchronized (this) {
+            t = timer;
+            m = monitor;
+            timer = null;
+        }
+        Feeds.shutDown(t, m); // outside this feed's lock, which a run takes
     }
 
     public synchronized boolean running() {

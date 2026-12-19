@@ -57,6 +57,24 @@ public final class Feeds {
     }
 
     /** Stops every feed in the list. */
+    /**
+     * Shuts a feed's timer down and waits up to 5 s for a run already under way to finish, so the
+     * feed changes nothing and holds no file open once its stop() returns (Windows cannot delete a
+     * folder with an open file in it). Call it outside the feed's own lock, which a run may take.
+     * A thread holding the monitor's lock does not wait (as on a venue switch): a run waits for that
+     * lock, so waiting for the run would only stall.
+     */
+    static void shutDown(java.util.concurrent.ExecutorService timer, CrowdMonitor m) {
+        if (timer == null) return;
+        timer.shutdownNow();
+        if (m != null && m.heldByThisThread()) return;
+        try {
+            timer.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
     public static void stopAll(LinkedList<CrowdFeed> feeds) {
         if (feeds != null) for (CrowdFeed f : feeds) f.stop();
     }

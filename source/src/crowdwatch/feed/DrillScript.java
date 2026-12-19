@@ -31,6 +31,7 @@ public final class DrillScript implements CrowdFeed {
     private final LinkedList<String> log = new LinkedList<>();
     private final String name;
     private java.util.concurrent.ScheduledExecutorService timer;
+    private CrowdMonitor monitor;
     private volatile int done;
 
     /**
@@ -77,6 +78,7 @@ public final class DrillScript implements CrowdFeed {
 
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
+        monitor = m;
         timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "drill");
             t.setDaemon(true);
@@ -150,9 +152,15 @@ public final class DrillScript implements CrowdFeed {
         return result;
     }
 
-    public synchronized void stop() {
-        if (timer != null) timer.shutdownNow();
-        timer = null;
+    public void stop() {
+        java.util.concurrent.ScheduledExecutorService t;
+        CrowdMonitor m;
+        synchronized (this) {
+            t = timer;
+            m = monitor;
+            timer = null;
+        }
+        Feeds.shutDown(t, m); // outside this feed's lock, which a run takes
     }
 
     public synchronized boolean running() {

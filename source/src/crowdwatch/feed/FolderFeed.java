@@ -81,18 +81,7 @@ public class FolderFeed implements CrowdFeed {
             m = monitor;
             timer = null;
         }
-        if (t == null) return;
-        t.shutdownNow();
-        // Wait for a scan under way to finish, so no file in the folder is still open or moved once
-        // stop() returns (Windows cannot delete a folder with an open file in it). Not under this
-        // feed's lock, which a scan's note() takes, and not by a thread holding the monitor's lock
-        // (as on a venue switch), which a scan waits for.
-        if (m != null && m.heldByThisThread()) return;
-        try {
-            t.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        }
+        Feeds.shutDown(t, m); // outside this feed's lock: a scan's note() takes it
     }
 
     public synchronized boolean running() {
