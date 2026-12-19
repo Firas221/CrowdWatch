@@ -183,6 +183,9 @@ public class Accounts {
 
     private final AVLTree<String, User> users = new AVLTree<>();
     private final AVLTree<String, Session> sessions = new AVLTree<>();
+    // the latest time a sign-in or session check was given: the server's clock, which a drill may set,
+    // so saving judges old sessions by the same clock that opened them (null until the first one)
+    private LocalDateTime lastNow;
     // SHA-256 of the device code -> unit id (the codes themselves are never stored)
     private final AVLTree<String, String> devices = new AVLTree<>();
     private final CircularBuffer<Entry> audit = new CircularBuffer<>(AUDIT_KEPT);
@@ -427,6 +430,7 @@ public class Accounts {
      * role requires two-step sign-in and who has not set it up gets a session that can only set it up.
      */
     public synchronized Login login(String name, String password, String code, LocalDateTime now) {
+        lastNow = now;
         Login c = check(name, password, code, now, "login");
         if (c.token == null) return c;
         User u = user(name);
@@ -641,6 +645,7 @@ public class Accounts {
      *         longer than the idle limit, or the user has been switched off
      */
     public synchronized Who session(String token, LocalDateTime now, boolean active) {
+        if (now != null) lastNow = now;
         if (token == null) return null;
         String k = tokenKey(token);
         Session s = sessions.search(k);
@@ -901,10 +906,11 @@ public class Accounts {
                     .append('\n');
         for (String c : devices.keysInOrder())
             sb.append("device|").append(c).append('|').append(devices.search(c)).append('\n');
-        LocalDateTime now = LocalDateTime.now();
+        // sessions that expired over a day ago are left out; with no time given yet, all are kept
+        LocalDateTime now = lastNow;
         for (String k : sessions.keysInOrder()) {
             Session ss = sessions.search(k);
-            if (ss.expires.isAfter(now.minusDays(1)))
+            if (now == null || ss.expires.isAfter(now.minusDays(1)))
                 sb.append("session|")
                         .append(k)
                         .append('|')

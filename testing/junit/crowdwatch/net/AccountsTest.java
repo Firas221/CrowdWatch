@@ -240,15 +240,23 @@ class AccountsTest {
 
     @Test
     void usersSessionsAndDeviceCodesSurviveARestart() throws Exception {
-        // Saving drops sessions that expired over a day ago by the real clock, so sign in at the real time
-        LocalDateTime realNow = LocalDateTime.now();
-        String token = acc.login("olga", PW, realNow);
+        // the fixed test time is long past by the real clock: saving must judge by the time it was given
+        String token = acc.login("olga", PW, now);
         String device = acc.issueDevice("A01");
         Accounts again = new Accounts(dir.resolve("accounts.txt"));
-        assertNotNull(again.login("olga", PW, realNow));
-        assertEquals("olga", again.session(token, realNow).name);
+        assertNotNull(again.login("olga", PW, now));
+        assertEquals("olga", again.session(token, now).name);
         assertEquals("A01", again.device(device).unit);
         assertTrue(again.hasUsers());
+    }
+
+    @Test
+    void savingLeavesOutSessionsExpiredOverADayAgoByTheServersClock() throws Exception {
+        String old = acc.login("olga", PW, now); // expires 12 hours later
+        String fresh = acc.login("olga", PW, now.plusDays(2)); // saved, by a clock two days on
+        Accounts again = new Accounts(dir.resolve("accounts.txt"));
+        assertNull(again.session(old, now), "a session that expired over a day ago is not kept");
+        assertEquals("olga", again.session(fresh, now.plusDays(2)).name);
     }
 
     @Test
