@@ -8,6 +8,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import java.util.Locale;
 
 /**
  * Imports people counts from a CSV file, e.g. an export from a counting system.
@@ -23,13 +24,19 @@ public class CsvFeed implements CrowdFeed {
     private int applied;
 
     /** @param file the CSV file to import */
-    public CsvFeed(Path file) { this.file = file; }
+    public CsvFeed(Path file) {
+        this.file = file;
+    }
 
     /** @return "CSV import: " and the file name */
-    public String name() { return "CSV import: " + file.getFileName(); }
+    public String name() {
+        return "CSV import: " + file.getFileName();
+    }
 
     /** @return always false: an import runs once and finishes */
-    public boolean running() { return false; }
+    public boolean running() {
+        return false;
+    }
 
     // nothing to stop: the import runs once inside start()
     public void stop() {}
@@ -51,17 +58,26 @@ public class CsvFeed implements CrowdFeed {
      */
     public int apply(CrowdMonitor monitor, String csv) {
         int ok = 0;
-        if (monitor.standingBy() != null) { log.addLast("Not in charge (" + monitor.standingBy() + "): file not applied"); return 0; }
+        if (monitor.standingBy() != null) {
+            log.addLast("Not in charge (" + monitor.standingBy() + "): file not applied");
+            return 0;
+        }
         String[] lines = csv.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
             String line = lines[i].trim();
-            if (line.isEmpty() || line.startsWith("#") || line.toLowerCase().startsWith("area")) continue;
+            if (line.isEmpty()
+                    || line.startsWith("#")
+                    || line.toLowerCase(Locale.ROOT).startsWith("area")) continue;
             String[] f = line.split(",");
-            if (f.length < 2) { log.addLast("Line " + (i + 1) + ": expected area,count"); continue; }
+            if (f.length < 2) {
+                log.addLast("Line " + (i + 1) + ": expected area,count");
+                continue;
+            }
             try {
-                Source src = f.length > 2 ? Source.valueOf(f[2].trim().toUpperCase()) : Source.IMPORT;
+                Source src = f.length > 2 ? Source.valueOf(f[2].trim().toUpperCase(Locale.ROOT)) : Source.IMPORT;
                 Result r = monitor.updateOccupancy(f[0].trim(), Integer.parseInt(f[1].trim()), src);
-                if (r.ok) ok++; else log.addLast("Line " + (i + 1) + ": " + r.message);
+                if (r.ok) ok++;
+                else log.addLast("Line " + (i + 1) + ": " + r.message);
             } catch (IllegalArgumentException e) {
                 log.addLast("Line " + (i + 1) + ": " + e.getMessage());
             }
@@ -71,8 +87,12 @@ public class CsvFeed implements CrowdFeed {
     }
 
     /** @return number of lines applied in the last import */
-    public int applied() { return applied; }
+    public int applied() {
+        return applied;
+    }
 
     /** @return one message per line that could not be applied */
-    public LinkedList<String> log() { return log; }
+    public LinkedList<String> log() {
+        return log;
+    }
 }

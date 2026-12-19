@@ -25,7 +25,7 @@ public final class Tls {
     /** Environment variable that holds the key store password. */
     public static final String PASSWORD_VARIABLE = "CROWDWATCH_KEYSTORE_PASSWORD";
 
-    private Tls() { }
+    private Tls() {}
 
     /**
      * Loads a PKCS12 key store and builds a TLS context with its key.
@@ -38,6 +38,8 @@ public final class Tls {
             ks.load(in, password);
             KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
             kmf.init(ks, password);
+            // the server limits it to TLS 1.3 and 1.2 (ApiServer.start)
+            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(kmf.getKeyManagers(), null, null);
             return c;
@@ -56,6 +58,8 @@ public final class Tls {
             ks.load(in, password);
             TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
             tmf.init(ks);
+            // "TLS" offers only TLS 1.3 and 1.2 on Java 17+
+            // nosemgrep: java.lang.security.audit.weak-ssl-context.weak-ssl-context
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(null, tmf.getTrustManagers(), null);
             return c;
@@ -73,8 +77,11 @@ public final class Tls {
      */
     public static void selfSigned(File keyStore, char[] password, String... hosts) throws IOException {
         if (keyStore.exists()) return;
-        if (keyStore.getAbsoluteFile().getParentFile() != null) keyStore.getAbsoluteFile().getParentFile().mkdirs();
-        File keytool = new File(System.getProperty("java.home"), "bin" + File.separator + (File.separatorChar == '\\' ? "keytool.exe" : "keytool"));
+        if (keyStore.getAbsoluteFile().getParentFile() != null)
+            keyStore.getAbsoluteFile().getParentFile().mkdirs();
+        File keytool = new File(
+                System.getProperty("java.home"),
+                "bin" + File.separator + (File.separatorChar == '\\' ? "keytool.exe" : "keytool"));
         if (!keytool.exists()) throw new IOException("keytool not found in " + keytool.getParent());
         StringBuilder san = new StringBuilder();
         for (String h : hosts) {
@@ -84,9 +91,29 @@ public final class Tls {
         }
         if (san.length() == 0) san.append("dns:localhost,ip:127.0.0.1");
         String pw = new String(password);
-        ProcessBuilder pb = new ProcessBuilder(keytool.getPath(), "-genkeypair", "-alias", "crowdwatch", "-keyalg", "RSA", "-keysize", "3072",
-            "-validity", "825", "-dname", "CN=CrowdWatch server", "-ext", "san=" + san, "-storetype", "PKCS12",
-            "-keystore", keyStore.getPath(), "-storepass:env", "CW_STOREPASS", "-keypass:env", "CW_STOREPASS");
+        ProcessBuilder pb = new ProcessBuilder(
+                keytool.getPath(),
+                "-genkeypair",
+                "-alias",
+                "crowdwatch",
+                "-keyalg",
+                "RSA",
+                "-keysize",
+                "3072",
+                "-validity",
+                "825",
+                "-dname",
+                "CN=CrowdWatch server",
+                "-ext",
+                "san=" + san,
+                "-storetype",
+                "PKCS12",
+                "-keystore",
+                keyStore.getPath(),
+                "-storepass:env",
+                "CW_STOREPASS",
+                "-keypass:env",
+                "CW_STOREPASS");
         pb.environment().put("CW_STOREPASS", pw);
         pb.redirectErrorStream(true);
         Process p = pb.start();

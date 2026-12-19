@@ -61,7 +61,8 @@ Data:      incident details and contacts are encrypted in the database with crow
            keep a copy of the key apart from the backups. Archived personal data is erased after 30 days (retention: line).
            -Dcrowdwatch.backupCopy=PATH (or CROWDWATCH_BACKUP_COPY) copies the daily backups to a second disk or share;
            each daily backup holds the database and the users file.
-           -Dcrowdwatch.autosave=SECONDS changes the 60-second autosave.
+           Saved 2 seconds after each change and every 60 seconds: a crash loses at most the last few seconds.
+           -Dcrowdwatch.saveAfterChange=SECONDS changes the 2 seconds (0: off); -Dcrowdwatch.autosave=SECONDS the 60.
 Restore:   stop the server, then program/restore.bat airport (or ./restore.sh airport) lists the backup days;
            add a day (restore.sh airport 2026-12-01) to restore it; the data from before is kept in crowdwatch-data/restore.
 Audit:     java -jar CrowdWatch.jar --check-audit airport (in program) checks that no audit entry was changed,

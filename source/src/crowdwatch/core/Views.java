@@ -1,0 +1,189 @@
+package crowdwatch.core;
+
+import crowdwatch.ds.AVLTree;
+import crowdwatch.ds.Graph;
+import crowdwatch.ds.LinkedList;
+import crowdwatch.ds.MergeSort;
+import crowdwatch.model.*;
+import crowdwatch.model.Enums.*;
+
+/**
+ * Read-only views of the monitor: sorted lists, the text summary, the areas of a zone and meeting points.
+ * {@link CrowdMonitor} calls these while holding its read lock; nothing here changes state or takes a lock.
+ */
+final class Views {
+    private final CrowdMonitor m;
+    private final AVLTree<String, Area> areas;
+    private final AVLTree<String, Unit> units;
+    private final AVLTree<Integer, Incident> incidents;
+    private final ArchiveQueue archive;
+    private final Evacuation evacuation;
+
+    Views(
+            CrowdMonitor m,
+            AVLTree<String, Area> areas,
+            AVLTree<String, Unit> units,
+            AVLTree<Integer, Incident> incidents,
+            ArchiveQueue archive,
+            Evacuation evacuation) {
+        this.m = m;
+        this.areas = areas;
+        this.units = units;
+        this.incidents = incidents;
+        this.archive = archive;
+        this.evacuation = evacuation;
+    }
+
+    /** @see CrowdMonitor#openIncidentsByPriority() */
+    Incident[] openIncidentsByPriority() {
+        LinkedList<Incident> open = new LinkedList<>();
+        for (Incident i : incidents.inOrder()) if (i.open()) open.addLast(i);
+        Incident[] a = open.toArray(new Incident[0]);
+        MergeSort.sort(a, (x, y) -> {
+            int c = x.priority.compareTo(y.priority);
+            return c != 0 ? c : x.reported.compareTo(y.reported);
+        });
+        return a;
+    }
+
+    /** @see CrowdMonitor#incidentsByTime() */
+    Incident[] incidentsByTime() {
+        Incident[] a = incidents.inOrder().toArray(new Incident[0]);
+        MergeSort.sort(a, (x, y) -> x.reported.compareTo(y.reported));
+        return a;
+    }
+
+    /** @see CrowdMonitor#areasByLoad() */
+    Area[] areasByLoad() {
+        Area[] a = areas.inOrder().toArray(new Area[0]);
+        MergeSort.sort(a, (x, y) -> {
+            int c = y.level.compareTo(x.level);
+            if (c != 0) return c;
+            c = Integer.compare(y.percent(), x.percent());
+            return c != 0 ? c : x.id.compareTo(y.id);
+        });
+        return a;
+    }
+
+    /** @see CrowdMonitor#unitsSorted() */
+    Unit[] unitsSorted() {
+        Unit[] a = units.inOrder().toArray(new Unit[0]);
+        MergeSort.sort(a, (x, y) -> {
+            int c = x.status.compareTo(y.status);
+            if (c != 0) return c;
+            c = x.area.sector.compareTo(y.area.sector);
+            return c != 0 ? c : x.id.compareTo(y.id);
+        });
+        return a;
+    }
+
+    /** @see CrowdMonitor#summary() */
+    String summary() {
+        int avail = 0, busy = 0, off = 0, open = 0, done = 0, people = 0, cap = 0, hot = 0;
+        long total = 0;
+        int unreachable = 0;
+        for (Unit u : units.inOrder()) {
+            if (u.status == UnitStatus.AVAILABLE) avail++;
+            else if (u.status == UnitStatus.BUSY) busy++;
+            else if (u.status == UnitStatus.UNREACHABLE) unreachable++;
+            else off++;
+        }
+        for (Incident i : incidents.inOrder()) {
+            if (i.open()) open++;
+            else {
+                done++;
+                total += i.minutesOpen(m.now());
+            }
+        }
+        for (Area a : areas.inOrder()) {
+            people += a.occupancy;
+            cap += a.capacity;
+            if (a.level.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0) hot++;
+        }
+        StringBuilder q = new StringBuilder();
+        for (Priority p : Priority.values())
+            q.append(q.length() == 0 ? "" : ", ")
+                    .append(p)
+                    .append(' ')
+                    .append(m.queue(p).size());
+        return "Venue: " + m.venueName() + "\n"
+                + "People on site: " + people + " of " + cap + " capacity ("
+                + (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "%)\n"
+                + "Areas at HIGH or CRITICAL: " + hot + " of " + areas.size() + "\n"
+                + "Units: " + units.size() + " (" + avail + " available, " + busy + " busy, " + off + " off duty"
+                + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "") + ")\n"
+                + "Incidents: " + open + " open, " + done + " resolved"
+                + (done > 0 ? ", average " + total / done + " min to resolve" : "")
+                + (archive.count() > 0 ? ", " + archive.count() + " archived" : "") + "\n"
+                + "Waiting queues: " + q + "\n"
+                + "Automatic dispatch: "
+                + (m.venue() == null || m.venue().autoCategory == null
+                        ? "not configured"
+                        : m.automation()
+                                ? "ON (" + m.venue().autoCategory + " at " + m.venue().autoLevel
+                                        + (m.venue().autoOnTrend ? " or TREND" : "") + ")"
+                                : "OFF")
+                + "\n"
+                + "Security officer: " + m.officerStatus() + "; automatic incidents awaiting review: "
+                + m.awaitingReview().length
+                + (evacuation.zone == null
+                        ? ""
+                        : "\nEVACUATION IN PROGRESS: " + evacuation.zone + " (ordered by " + evacuation.by + " at "
+                                + evacuation.started.format(HistoryEntry.FORMAT) + ")");
+    }
+
+    /** @see CrowdMonitor#outdoorAreas() */
+    String[] outdoorAreas() {
+        LinkedList<String> out = new LinkedList<>();
+        for (Area a : areas.inOrder()) {
+            boolean o = m.venue() != null && !m.venue().outdoor.isEmpty()
+                    ? m.venue().outdoor.contains(a.id)
+                    : a.type.equalsIgnoreCase("COURTYARD")
+                            || a.type.equalsIgnoreCase("PLAZA")
+                            || a.type.equalsIgnoreCase("ENTRANCE");
+            if (o && !a.restricted) out.addLast(a.id);
+        }
+        return out.toArray(new String[0]);
+    }
+
+    /** @see CrowdMonitor#zoneAreas(String) */
+    LinkedList<Area> zoneAreas(String zone) {
+        LinkedList<Area> out = new LinkedList<>();
+        if (zone == null || zone.isBlank()) return out;
+        for (Area a : areas.inOrder())
+            if (a.id.equalsIgnoreCase(zone.trim()) || a.sector.equalsIgnoreCase(zone.trim())) out.addLast(a);
+        if (out.isEmpty() && m.venue() != null)
+            for (String[] z : m.venue().fireZones)
+                if (z[0].equalsIgnoreCase(zone.trim()))
+                    for (int k = 1; k < z.length; k++) {
+                        Area a = areas.search(z[k]);
+                        if (a != null && !out.contains(a)) out.addLast(a);
+                    }
+        return out;
+    }
+
+    /** @see CrowdMonitor#fireZoneOf(String) */
+    String fireZoneOf(String areaId) {
+        if (m.venue() == null) return null;
+        for (String[] z : m.venue().fireZones)
+            for (int k = 1; k < z.length; k++) if (z[k].equalsIgnoreCase(areaId)) return z[0];
+        return null;
+    }
+
+    /** @see CrowdMonitor#meetingFor(String) */
+    String meetingFor(String areaId) {
+        Area a = m.findArea(areaId);
+        if (a == null || m.venue() == null || m.venue().meetingPoint == null) return areaId;
+        Graph.Paths p = m.distancesFrom(a.id);
+        String best = null;
+        int bestD = Graph.INF;
+        for (String mp : m.venue().meetingPoint.split("\\s+")) {
+            int d = p.distanceTo(mp);
+            if (d < bestD) {
+                bestD = d;
+                best = mp;
+            }
+        }
+        return best == null ? a.id : best;
+    }
+}

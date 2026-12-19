@@ -1,9 +1,11 @@
 package crowdwatch.net;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Locale;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -15,7 +17,7 @@ import javax.crypto.spec.SecretKeySpec;
 public final class Totp {
     private static final String BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
-    private Totp() { }
+    private Totp() {}
 
     /** @return a new random 160-bit secret in Base32 (32 characters) */
     public static String newSecret(SecureRandom random) {
@@ -31,7 +33,9 @@ public final class Totp {
         if (!c.matches("\\d{6}")) return false;
         long step = now.atZone(ZoneId.systemDefault()).toEpochSecond() / 30;
         boolean ok = false;
-        for (long d = -1; d <= 1; d++) ok |= java.security.MessageDigest.isEqual(code(secret, step + d).getBytes(), c.getBytes());
+        for (long d = -1; d <= 1; d++)
+            ok |= java.security.MessageDigest.isEqual(
+                    code(secret, step + d).getBytes(StandardCharsets.US_ASCII), c.getBytes(StandardCharsets.US_ASCII));
         return ok;
     }
 
@@ -50,7 +54,9 @@ public final class Totp {
     }
 
     /** @return the code for a time (used by the tests and the set-up check) */
-    public static String code(String secret, LocalDateTime t) { return code(secret, t.atZone(ZoneId.systemDefault()).toEpochSecond() / 30); }
+    public static String code(String secret, LocalDateTime t) {
+        return code(secret, t.atZone(ZoneId.systemDefault()).toEpochSecond() / 30);
+    }
 
     static String base32(byte[] b) {
         StringBuilder sb = new StringBuilder();
@@ -58,14 +64,17 @@ public final class Totp {
         for (byte x : b) {
             buf = (buf << 8) | (x & 0xff);
             bits += 8;
-            while (bits >= 5) { sb.append(BASE32.charAt((buf >> (bits - 5)) & 31)); bits -= 5; }
+            while (bits >= 5) {
+                sb.append(BASE32.charAt((buf >> (bits - 5)) & 31));
+                bits -= 5;
+            }
         }
         if (bits > 0) sb.append(BASE32.charAt((buf << (5 - bits)) & 31));
         return sb.toString();
     }
 
     static byte[] unbase32(String s) {
-        s = s.replaceAll("[\\s=-]", "").toUpperCase();
+        s = s.replaceAll("[\\s=-]", "").toUpperCase(Locale.ROOT);
         ByteBuffer out = ByteBuffer.allocate(s.length() * 5 / 8);
         int buf = 0, bits = 0;
         for (char ch : s.toCharArray()) {
@@ -73,7 +82,10 @@ public final class Totp {
             if (v < 0) throw new IllegalArgumentException("not Base32");
             buf = (buf << 5) | v;
             bits += 5;
-            if (bits >= 8) { out.put((byte) (buf >> (bits - 8))); bits -= 8; }
+            if (bits >= 8) {
+                out.put((byte) (buf >> (bits - 8)));
+                bits -= 8;
+            }
         }
         return java.util.Arrays.copyOf(out.array(), out.position());
     }

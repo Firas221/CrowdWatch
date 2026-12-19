@@ -26,10 +26,13 @@ public final class FieldCipher {
     public static final String KEY_VARIABLE = "CROWDWATCH_DATA_KEY";
     /** Start of an encrypted value. */
     public static final String PREFIX = "enc1:";
+
     private final SecretKeySpec key;
     private final SecureRandom random = new SecureRandom();
 
-    FieldCipher(byte[] key) { this.key = new SecretKeySpec(key, "AES"); }
+    FieldCipher(byte[] key) {
+        this.key = new SecretKeySpec(key, "AES");
+    }
 
     /**
      * @param keyFile the key file to read, or to make if it does not exist
@@ -37,17 +40,20 @@ public final class FieldCipher {
      */
     static FieldCipher open(Path keyFile) throws IOException {
         String env = System.getenv(KEY_VARIABLE);
-        if (env != null && !env.isBlank()) return new FieldCipher(checked(Base64.getDecoder().decode(env.trim())));
+        if (env != null && !env.isBlank())
+            return new FieldCipher(checked(Base64.getDecoder().decode(env.trim())));
         if (!Files.exists(keyFile)) {
             byte[] k = new byte[32];
             new SecureRandom().nextBytes(k);
             Files.createDirectories(keyFile.toAbsolutePath().getParent());
             Path tmp = keyFile.resolveSibling(keyFile.getFileName() + ".tmp");
-            Files.writeString(tmp, Base64.getEncoder().encodeToString(k) + System.lineSeparator(), StandardCharsets.US_ASCII);
+            Files.writeString(
+                    tmp, Base64.getEncoder().encodeToString(k) + System.lineSeparator(), StandardCharsets.US_ASCII);
             crowdwatch.net.Accounts.ownerOnlyFile(tmp);
             Files.move(tmp, keyFile);
         }
-        return new FieldCipher(checked(Base64.getDecoder().decode(Files.readString(keyFile, StandardCharsets.US_ASCII).trim())));
+        return new FieldCipher(checked(Base64.getDecoder()
+                .decode(Files.readString(keyFile, StandardCharsets.US_ASCII).trim())));
     }
 
     private static byte[] checked(byte[] k) {
@@ -61,7 +67,9 @@ public final class FieldCipher {
             javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(key.getEncoded(), "HmacSHA256"));
             return mac.doFinal(label.getBytes(StandardCharsets.UTF_8));
-        } catch (java.security.GeneralSecurityException e) { throw new IllegalStateException(e); }
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** @return the value encrypted (null and empty stay as they are) */
@@ -94,8 +102,10 @@ public final class FieldCipher {
             c.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(128, all, 0, 12));
             return new String(c.doFinal(all, 12, all.length - 12), StandardCharsets.UTF_8);
         } catch (java.security.GeneralSecurityException | IllegalArgumentException e) {
-            throw new IllegalStateException("personal data in the database was encrypted with a different key: restore the right data.key or "
-                + KEY_VARIABLE, e);
+            throw new IllegalStateException(
+                    "personal data in the database was encrypted with a different key: restore the right data.key or "
+                            + KEY_VARIABLE,
+                    e);
         }
     }
 }

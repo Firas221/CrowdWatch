@@ -73,7 +73,10 @@ public final class Standby {
     /** Environment variable and system property holding the witness's address, the same on both servers. */
     public static final String WITNESS_VARIABLE = "CROWDWATCH_WITNESS", WITNESS_PROPERTY = "crowdwatch.witness";
 
-    static final String KEY_CHECK_ENTRY = "key-check.txt", ACCOUNTS_ENTRY = "accounts.txt", JOURNAL_ENTRY = "journal.txt", DB_PREFIX = "db/";
+    static final String KEY_CHECK_ENTRY = "key-check.txt",
+            ACCOUNTS_ENTRY = "accounts.txt",
+            JOURNAL_ENTRY = "journal.txt",
+            DB_PREFIX = "db/";
 
     /** @return the standby key from the property or the environment, or null if none is set */
     public static String key() {
@@ -92,17 +95,27 @@ public final class Standby {
     /** @return why a standby cannot start with the current settings, or null if it can */
     public static String setupProblem() {
         if (key() == null) return "set the same " + KEY_VARIABLE + " here and on the main server.";
-        if (witness() == null) return "a standby needs a witness: set " + WITNESS_VARIABLE + " to the witness's address here and on the main server."
-            + " Without one, a network split between the two servers would leave both in charge.";
+        if (witness() == null)
+            return "a standby needs a witness: set " + WITNESS_VARIABLE
+                    + " to the witness's address here and on the main server."
+                    + " Without one, a network split between the two servers would leave both in charge.";
         return null;
     }
 
-    static String trimSlash(String url) { return url.endsWith("/") ? url.substring(0, url.length() - 1) : url; }
+    static String trimSlash(String url) {
+        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
+    }
 
     /** @return the term this computer last served the venue with, or 1 if it never took over */
     public static long term(Path dataFolder, String code) {
-        try { return Math.max(1, Long.parseLong(Files.readString(stateFile(dataFolder, code, ".term")).trim())); }
-        catch (IOException | NumberFormatException e) { return 1; }
+        try {
+            return Math.max(
+                    1,
+                    Long.parseLong(Files.readString(stateFile(dataFolder, code, ".term"))
+                            .trim()));
+        } catch (IOException | NumberFormatException e) {
+            return 1;
+        }
     }
 
     static void saveTerm(Path dataFolder, String code, long term) throws IOException {
@@ -133,14 +146,25 @@ public final class Standby {
     static final class Answer {
         final int code;
         final String body;
-        Answer(int code, String body) { this.code = code; this.body = body; }
-        boolean answered() { return code >= 0; }
+
+        Answer(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
+
+        boolean answered() {
+            return code >= 0;
+        }
+
         long number(String field) {
-            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":(-?\\d+)").matcher(body);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":(-?\\d+)")
+                    .matcher(body);
             return mt.find() ? Long.parseLong(mt.group(1)) : -1;
         }
+
         String text(String field) {
-            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":\"([^\"]*)\"").matcher(body);
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("\"" + field + "\":\"([^\"]*)\"")
+                    .matcher(body);
             return mt.find() ? mt.group(1) : null;
         }
     }
@@ -150,7 +174,9 @@ public final class Standby {
             HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofMillis(timeoutMillis));
             if (key != null) b.header(HEADER, key);
             if (form == null) b.GET();
-            else b.header("Content-Type", "application/x-www-form-urlencoded").POST(HttpRequest.BodyPublishers.ofString(form));
+            else
+                b.header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(form));
             HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
             return new Answer(r.statusCode(), r.body());
         } catch (IOException | IllegalArgumentException e) {
@@ -164,21 +190,49 @@ public final class Standby {
     static String form(String... pairs) {
         StringBuilder sb = new StringBuilder();
         for (int k = 0; k + 1 < pairs.length; k += 2)
-            sb.append(k > 0 ? "&" : "").append(pairs[k]).append('=').append(java.net.URLEncoder.encode(pairs[k + 1], StandardCharsets.UTF_8));
+            sb.append(k > 0 ? "&" : "")
+                    .append(pairs[k])
+                    .append('=')
+                    .append(java.net.URLEncoder.encode(pairs[k + 1], StandardCharsets.UTF_8));
         return sb.toString();
     }
 
     static HttpClient client(long connectMillis) {
-        return HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).connectTimeout(Duration.ofMillis(Math.max(1000, connectMillis))).build();
+        return HttpClient.newBuilder()
+                .proxy(HttpClient.Builder.NO_PROXY)
+                .connectTimeout(Duration.ofMillis(Math.max(1000, connectMillis)))
+                .build();
     }
 
     /**
      * Asks the witness for the venue for a term: granted only while nobody else holds an unexpired
      * lease and no higher term was granted.
      */
-    static Answer lease(HttpClient http, String witness, String key, String code, String holder, long term, long millis, boolean release) {
-        return send(http, witness + "/witness/lease", key,
-            form("venue", Database.safeName(code), "holder", holder, "term", Long.toString(term), "millis", Long.toString(millis), "release", release ? "1" : "0"), Math.max(1000, millis));
+    static Answer lease(
+            HttpClient http,
+            String witness,
+            String key,
+            String code,
+            String holder,
+            long term,
+            long millis,
+            boolean release) {
+        return send(
+                http,
+                witness + "/witness/lease",
+                key,
+                form(
+                        "venue",
+                        Database.safeName(code),
+                        "holder",
+                        holder,
+                        "term",
+                        Long.toString(term),
+                        "millis",
+                        Long.toString(millis),
+                        "release",
+                        release ? "1" : "0"),
+                Math.max(1000, millis));
     }
 
     /**
@@ -227,7 +281,8 @@ public final class Standby {
         try (java.util.stream.Stream<Path> all = Files.walk(root)) {
             for (Path p : (Iterable<Path>) all::iterator) {
                 if (Files.isDirectory(p)) continue;
-                z.putNextEntry(new ZipEntry(DB_PREFIX + db.folderName() + "/" + root.relativize(p).toString().replace('\\', '/')));
+                z.putNextEntry(new ZipEntry(DB_PREFIX + db.folderName() + "/"
+                        + root.relativize(p).toString().replace('\\', '/')));
                 Files.copy(p, z);
                 z.closeEntry();
             }
@@ -242,7 +297,8 @@ public final class Standby {
         try (java.util.stream.Stream<Path> all = Files.walk(dir)) {
             Path[] paths = all.toArray(Path[]::new);
             for (int k = paths.length - 1; k >= 0; k--) Files.deleteIfExists(paths[k]);
-        } catch (IOException ignored) { }
+        } catch (IOException ignored) {
+        }
     }
 
     private final String primary, key, code;
@@ -271,7 +327,15 @@ public final class Standby {
      * @param misses      checks in a row without an answer before taking over
      * @param log         where messages go (the console)
      */
-    public Standby(String primaryUrl, String key, Path dataFolder, String code, long copyMillis, long checkMillis, int misses, Consumer<String> log) {
+    public Standby(
+            String primaryUrl,
+            String key,
+            Path dataFolder,
+            String code,
+            long copyMillis,
+            long checkMillis,
+            int misses,
+            Consumer<String> log) {
         this.primary = primaryUrl.endsWith("/") ? primaryUrl.substring(0, primaryUrl.length() - 1) : primaryUrl;
         this.key = key;
         this.data = dataFolder.toAbsolutePath().normalize();
@@ -292,25 +356,42 @@ public final class Standby {
     }
 
     /** Sets the shortest time between copies taken because journal entries were missed. */
-    public Standby gap(long millis) { gapMillis = Math.max(0, millis); return this; }
+    public Standby gap(long millis) {
+        gapMillis = Math.max(0, millis);
+        return this;
+    }
 
     /** Tells the main server where this computer will serve after a takeover, so it can step down to it later. */
-    public Standby serving(int port, boolean https) { this.port = port; this.https = https; return this; }
+    public Standby serving(int port, boolean https) {
+        this.port = port;
+        this.https = https;
+        return this;
+    }
 
     /** @return the term this standby took over with, or 0 before a takeover */
-    public long newTerm() { return newTerm; }
+    public long newTerm() {
+        return newTerm;
+    }
 
     /** @return where the newest good copy is kept */
-    public Path copyFile() { return data.resolve("standby").resolve(code + ".zip"); }
+    public Path copyFile() {
+        return data.resolve("standby").resolve(code + ".zip");
+    }
 
     /** @return where the changes made after the copy are kept */
-    public Path journalFile() { return data.resolve("standby").resolve(code + ".journal"); }
+    public Path journalFile() {
+        return data.resolve("standby").resolve(code + ".journal");
+    }
 
     /** @return when the newest good copy was taken, or null if none was taken since this standby started */
-    public LocalDateTime lastCopy() { return lastCopy; }
+    public LocalDateTime lastCopy() {
+        return lastCopy;
+    }
 
     /** Stops {@link #watch} after its current step. */
-    public void stop() { stopped = true; }
+    public void stop() {
+        stopped = true;
+    }
 
     /**
      * Fetches one copy from the main server and keeps it if it is complete and readable with this
@@ -322,16 +403,25 @@ public final class Standby {
         Path tmp = data.resolve("standby").resolve(code + ".zip.part");
         try {
             Files.createDirectories(tmp.getParent());
-            HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/api/standby/copy")).header(HEADER, key).timeout(Duration.ofMinutes(2)).GET().build();
+            HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/api/standby/copy"))
+                    .header(HEADER, key)
+                    .timeout(Duration.ofMinutes(2))
+                    .GET()
+                    .build();
             lastFetch = System.currentTimeMillis();
             HttpResponse<Path> r = http.send(rq, HttpResponse.BodyHandlers.ofFile(tmp));
-            if (r.statusCode() != 200) return "the main server answered " + r.statusCode() + (r.statusCode() == 401 ? " (the standby keys differ)" : "");
+            if (r.statusCode() != 200)
+                return "the main server answered " + r.statusCode()
+                        + (r.statusCode() == 401 ? " (the standby keys differ)" : "");
             String why = verify(tmp);
             if (why != null) return why;
             Files.move(tmp, copyFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             lastCopy = LocalDateTime.now();
-            mainTerm = Math.max(mainTerm, Long.parseLong(r.headers().firstValue(TERM_HEADER).orElse("1")));
-            latest = Math.max(latest, Long.parseLong(r.headers().firstValue(CHANGES_HEADER).orElse("-1")));
+            mainTerm = Math.max(
+                    mainTerm, Long.parseLong(r.headers().firstValue(TERM_HEADER).orElse("1")));
+            latest = Math.max(
+                    latest,
+                    Long.parseLong(r.headers().firstValue(CHANGES_HEADER).orElse("-1")));
             follow(mark(copyFile()));
             return null;
         } catch (IOException e) {
@@ -340,7 +430,10 @@ public final class Standby {
             Thread.currentThread().interrupt();
             return "interrupted";
         } finally {
-            try { Files.deleteIfExists(tmp); } catch (IOException ignored) { }
+            try {
+                Files.deleteIfExists(tmp);
+            } catch (IOException ignored) {
+            }
         }
     }
 
@@ -351,7 +444,8 @@ public final class Standby {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
                 String n = e.getName();
-                if (target(n) == null && !n.equals(KEY_CHECK_ENTRY) && !n.equals(JOURNAL_ENTRY)) return "the copy holds an unexpected file " + n;
+                if (target(n) == null && !n.equals(KEY_CHECK_ENTRY) && !n.equals(JOURNAL_ENTRY))
+                    return "the copy holds an unexpected file " + n;
                 byte[] b = in.readAllBytes();
                 if (n.equals(KEY_CHECK_ENTRY)) check = new String(b, StandardCharsets.UTF_8);
                 if (n.equals(DB_PREFIX + code + "/service.properties")) service = true;
@@ -362,7 +456,8 @@ public final class Standby {
         if (!service) return "the copy has no database for " + code;
         if (check == null) return "the copy has no key check";
         if (!new Database(data.resolve(code).toString()).keyMatches(check))
-            return "this computer's data key differs from the main server's: copy its data.key here or set " + crowdwatch.db.FieldCipher.KEY_VARIABLE;
+            return "this computer's data key differs from the main server's: copy its data.key here or set "
+                    + crowdwatch.db.FieldCipher.KEY_VARIABLE;
         return null;
     }
 
@@ -371,7 +466,9 @@ public final class Standby {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry())
                 if (e.getName().equals(JOURNAL_ENTRY)) {
-                    String[] m = new String(in.readAllBytes(), StandardCharsets.UTF_8).trim().split(":");
+                    String[] m = new String(in.readAllBytes(), StandardCharsets.UTF_8)
+                            .trim()
+                            .split(":");
                     return m.length == 2 && m[1].matches("\\d+") ? m : null;
                 }
         }
@@ -389,7 +486,7 @@ public final class Standby {
             long seq = Long.parseLong(f[1]);
             if (seq < want) continue;
             if (seq > want) break;
-            out.addLast(new String[] { f[1], f[2] });
+            out.addLast(new String[] {f[1], f[2]});
             want++;
         }
         return out;
@@ -400,7 +497,13 @@ public final class Standby {
         crowdwatch.ds.LinkedList<String[]> keep = after(mark);
         Path tmp = journalFile().resolveSibling(code + ".journal.part");
         StringBuilder sb = new StringBuilder();
-        for (String[] e : keep) sb.append(mark[0]).append('\t').append(e[0]).append('\t').append(e[1]).append('\n');
+        for (String[] e : keep)
+            sb.append(mark[0])
+                    .append('\t')
+                    .append(e[0])
+                    .append('\t')
+                    .append(e[1])
+                    .append('\n');
         Files.writeString(tmp, sb);
         Files.move(tmp, journalFile(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
         needCopy = false;
@@ -412,9 +515,13 @@ public final class Standby {
     private void keep(String ep, long first, crowdwatch.ds.LinkedList<String> texts) throws IOException {
         StringBuilder sb = new StringBuilder();
         long seq = first;
-        for (String t : texts) sb.append(ep).append('\t').append(seq++).append('\t').append(t).append('\n');
-        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(journalFile(), java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.WRITE, java.nio.file.StandardOpenOption.APPEND)) {
+        for (String t : texts)
+            sb.append(ep).append('\t').append(seq++).append('\t').append(t).append('\n');
+        try (java.nio.channels.FileChannel ch = java.nio.channels.FileChannel.open(
+                journalFile(),
+                java.nio.file.StandardOpenOption.CREATE,
+                java.nio.file.StandardOpenOption.WRITE,
+                java.nio.file.StandardOpenOption.APPEND)) {
             ch.write(java.nio.ByteBuffer.wrap(sb.toString().getBytes(StandardCharsets.UTF_8)));
             ch.force(true);
         }
@@ -424,7 +531,8 @@ public final class Standby {
     private Path target(String name) {
         Path t;
         if (name.equals(ACCOUNTS_ENTRY)) t = data.resolve("accounts.txt");
-        else if (name.startsWith(DB_PREFIX + code + "/") && !name.endsWith("/")) t = data.resolve(name.substring(DB_PREFIX.length()));
+        else if (name.startsWith(DB_PREFIX + code + "/") && !name.endsWith("/"))
+            t = data.resolve(name.substring(DB_PREFIX.length()));
         else return null;
         t = t.normalize();
         return t.startsWith(data.resolve(code)) || t.equals(data.resolve("accounts.txt")) ? t : null;
@@ -433,7 +541,10 @@ public final class Standby {
     /** @return true if the main server answered /health at all, whatever its status */
     public boolean primaryAnswers() {
         try {
-            HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/health")).timeout(Duration.ofMillis(Math.max(1000, checkMillis))).GET().build();
+            HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/health"))
+                    .timeout(Duration.ofMillis(Math.max(1000, checkMillis)))
+                    .GET()
+                    .build();
             http.send(rq, HttpResponse.BodyHandlers.discarding());
             return true;
         } catch (IOException e) {
@@ -444,11 +555,16 @@ public final class Standby {
         }
     }
 
-    // the long poll: true if the main server answered at all; keeps the journal entries it sends and notes a handover request
+    // the long poll: true if the main server answered at all; keeps the journal entries it sends and notes a handover
+    // request
     private boolean poll(long waitMillis) throws IOException {
-        String q = "?since=" + latest + "&wait=" + waitMillis + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "")
-            + (epoch != null ? "&epoch=" + java.net.URLEncoder.encode(epoch, StandardCharsets.UTF_8) + "&from=" + next : "");
-        Answer a = send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis));
+        String q = "?since=" + latest + "&wait=" + waitMillis
+                + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "")
+                + (epoch != null
+                        ? "&epoch=" + java.net.URLEncoder.encode(epoch, StandardCharsets.UTF_8) + "&from=" + next
+                        : "");
+        Answer a =
+                send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis));
         longPolled = a.code == 200;
         streamed = 0;
         if (!a.answered()) return false;
@@ -456,11 +572,16 @@ public final class Standby {
             latest = Math.max(latest, a.number("changes"));
             mainTerm = Math.max(mainTerm, a.number("term"));
             handingOver = a.body.contains("\"handover\":true");
-            if (epoch != null && a.body.contains("\"gone\":true")) { epoch = null; needCopy = true; }
-            java.util.regex.Matcher es = java.util.regex.Pattern.compile("\"entries\":\\[([^\\]]*)\\]").matcher(a.body);
+            if (epoch != null && a.body.contains("\"gone\":true")) {
+                epoch = null;
+                needCopy = true;
+            }
+            java.util.regex.Matcher es = java.util.regex.Pattern.compile("\"entries\":\\[([^\\]]*)\\]")
+                    .matcher(a.body);
             if (epoch != null && es.find() && a.number("next") == next) {
                 crowdwatch.ds.LinkedList<String> texts = new crowdwatch.ds.LinkedList<>();
-                for (String t : es.group(1).split(",")) if (t.length() > 2) texts.addLast(t.substring(1, t.length() - 1));
+                for (String t : es.group(1).split(","))
+                    if (t.length() > 2) texts.addLast(t.substring(1, t.length() - 1));
                 keep(epoch, next, texts);
                 next += texts.size();
                 streamed = texts.size();
@@ -475,14 +596,20 @@ public final class Standby {
         if (witness != null) {
             Answer a = lease(http, witness, key, code, holder, term, checkMillis * misses, false);
             if (!a.answered()) return "the witness does not answer either, not taking over";
-            if (a.code != 200) return handover ? "the witness has not released the venue yet" : "the witness still hears from the main server, not taking over";
+            if (a.code != 200)
+                return handover
+                        ? "the witness has not released the venue yet"
+                        : "the witness still hears from the main server, not taking over";
         }
         saveTerm(data, code, term);
         newTerm = term;
         return null;
     }
 
-    private String status(String s) { log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: " + s); return s; }
+    private String status(String s) {
+        log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: " + s);
+        return s;
+    }
 
     /**
      * One step: fetches a copy when one is due (a change was reported, or the timed copy), then
@@ -501,7 +628,8 @@ public final class Standby {
             why = claim(true);
             if (why != null) return status(why);
             takeOver();
-            log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server handed over; serving with term " + newTerm);
+            log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server handed over; serving with term "
+                    + newTerm);
             return "took over";
         }
         if (now >= nextCopy || (needCopy && now >= lastFetch + gapMillis)) {
@@ -520,17 +648,22 @@ public final class Standby {
         }
         missed++;
         if (missed < misses) {
-            log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server did not answer (" + missed + " of " + misses + ")");
+            log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server did not answer (" + missed + " of "
+                    + misses + ")");
             return "missed " + missed + " of " + misses;
         }
         if (!Files.exists(copyFile())) {
-            if (!warnedNoCopy) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server is down but there is no copy yet - not taking over");
+            if (!warnedNoCopy)
+                log.accept(LocalDateTime.now().withNano(0)
+                        + "  STANDBY: the main server is down but there is no copy yet - not taking over");
             warnedNoCopy = true;
             return "no copy, not taking over";
         }
         String why = claim(false);
         if (why != null) {
-            if (!warnedWitness) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server is down for this computer but " + why.replace(", not taking over", " - not taking over"));
+            if (!warnedWitness)
+                log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server is down for this computer but "
+                        + why.replace(", not taking over", " - not taking over"));
             warnedWitness = true;
             return why;
         }
@@ -558,11 +691,20 @@ public final class Standby {
      * in their place, ready for the server to load.
      */
     public void takeOver() throws IOException {
-        Path aside = data.resolve("standby").resolve("before-takeover-" + LocalDateTime.now().withNano(0).toString().replace(':', '-'));
+        Path aside = data.resolve("standby")
+                .resolve("before-takeover-"
+                        + LocalDateTime.now().withNano(0).toString().replace(':', '-'));
         Path db = data.resolve(code), acc = data.resolve("accounts.txt");
-        if (Files.exists(db)) { Files.createDirectories(aside); Files.move(db, aside.resolve(code)); }
-        if (Files.exists(acc)) { Files.createDirectories(aside); Files.move(acc, aside.resolve("accounts.txt")); }
-        try (InputStream raw = Files.newInputStream(copyFile()); ZipInputStream in = new ZipInputStream(raw)) {
+        if (Files.exists(db)) {
+            Files.createDirectories(aside);
+            Files.move(db, aside.resolve(code));
+        }
+        if (Files.exists(acc)) {
+            Files.createDirectories(aside);
+            Files.move(acc, aside.resolve("accounts.txt"));
+        }
+        try (InputStream raw = Files.newInputStream(copyFile());
+                ZipInputStream in = new ZipInputStream(raw)) {
             for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
                 Path t = target(e.getName());
                 if (t == null) continue;
@@ -579,14 +721,19 @@ public final class Standby {
                 if (accounts != null) Files.write(acc, accounts);
                 else restored.replay(text);
             } catch (java.sql.SQLException | RuntimeException ex) {
-                log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: change " + e[0] + " after the copy could not be applied (" + Database.explain(ex) + "); later changes are left out");
+                log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: change " + e[0]
+                        + " after the copy could not be applied (" + Database.explain(ex)
+                        + "); later changes are left out");
                 break;
             }
             applied++;
         }
         if (Files.exists(acc)) Accounts.ownerOnlyFile(acc);
-        LocalDateTime taken = LocalDateTime.ofInstant(Files.getLastModifiedTime(copyFile()).toInstant(), java.time.ZoneId.systemDefault()).withNano(0);
-        log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: TAKING OVER " + code + " with the copy of " + taken + " and the " + applied + " changes sent after it"
-            + (Files.exists(aside) ? "; this computer's old data is in " + aside : ""));
+        LocalDateTime taken = LocalDateTime.ofInstant(
+                        Files.getLastModifiedTime(copyFile()).toInstant(), java.time.ZoneId.systemDefault())
+                .withNano(0);
+        log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: TAKING OVER " + code + " with the copy of " + taken
+                + " and the " + applied + " changes sent after it"
+                + (Files.exists(aside) ? "; this computer's old data is in " + aside : ""));
     }
 }

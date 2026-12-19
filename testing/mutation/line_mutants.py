@@ -15,21 +15,21 @@ T = os.path.join(ROOT, "testing")
 
 # (id, file, the exact line to delete, what deleting it means)
 MUTANTS = [
-    ("M01", "crowdwatch/core/CrowdMonitor.java", "        if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;",
+    ("M01", "crowdwatch/core/CrowdMonitor.java", "            if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;",
      "CRITICAL level never reported (a full area shows HIGH)"),
-    ("M02", "crowdwatch/core/CrowdMonitor.java", '        if (count < 0) return Result.fail("Occupancy cannot be negative.");',
+    ("M02", "crowdwatch/core/CrowdMonitor.java", '            if (count < 0) return Result.fail("Occupancy cannot be negative.");',
      "negative people counts accepted"),
-    ("M03", "crowdwatch/core/CrowdMonitor.java", "        if (i.category.personalData) { i.details = Incident.ERASED; i.contact = Incident.ERASED; }",
+    ("M03", "crowdwatch/core/CrowdMonitor.java", "            if (i.category.personalData) {\n                i.details = Incident.ERASED;\n                i.contact = Incident.ERASED;\n            }",
      "personal data kept after a lost-person case is resolved"),
-    ("M04", "crowdwatch/core/CrowdMonitor.java", "        if (byDensity.compareTo(next) > 0) next = byDensity;   // the more dangerous of the two",
+    ("M04", "crowdwatch/core/CrowdMonitor.java", "        if (byDensity.compareTo(next) > 0) next = byDensity; // the more dangerous of the two",
      "density (people per m2) ignored when it is worse than the percentage"),
-    ("M05", "crowdwatch/core/CrowdMonitor.java", '        if (c.personalData && (details == null || details.isBlank())) return Result.fail(c.label + " needs a description.");',
+    ("M05", "crowdwatch/core/CrowdMonitor.java", '            if (c.personalData && (details == null || details.isBlank()))\n                return Result.fail(c.label + " needs a description.");',
      "lost-person report accepted with no description"),
     ("M06", "crowdwatch/core/VenueProfile.java", '        if (p.areas.isEmpty()) throw new IllegalArgumentException("A venue needs at least one area");',
      "a venue with no areas accepted"),
     ("M07", "crowdwatch/net/ApiServer.java", '            ex.getResponseHeaders().set("X-Frame-Options", "DENY");',
      "pages may be framed by other sites (clickjacking)"),
-    ("M08", "crowdwatch/net/Accounts.java", "        if (u.failures >= MAX_FAILURES) { u.lockedUntil = now.plusMinutes(LOCK_MINUTES); u.failures = 0; }",
+    ("M08", "crowdwatch/net/Accounts.java", "        if (u.failures >= MAX_FAILURES) {\n            u.lockedUntil = now.plusMinutes(LOCK_MINUTES);\n            u.failures = 0;\n        }",
      "no lock after repeated wrong passwords (password guessing)"),
     ("M09", "crowdwatch/ds/Graph.java", "        for (Edge e : adj[i]) if (e.to == j) return false;",
      "duplicate links between two areas allowed"),
@@ -89,12 +89,15 @@ def main():
     results = []
     for mid, rel, line, meaning in MUTANTS:
         path = os.path.join(SRC, rel)
-        lines = open(path, encoding="utf-8").read().split("\n")
-        hits = [i for i, l in enumerate(lines) if l == line]
+        # the line (or the block of lines of one statement) is removed whole
+        text = open(path, encoding="utf-8").read()
+        block = line + "\n"
+        hits = [i for i in range(len(text)) if text.startswith(block, i) and (i == 0 or text[i - 1] == "\n")]
         if len(hits) != 1: print(mid, "line not found exactly once:", len(hits)); sys.exit(1)
-        status, by, secs = evaluate(rel, "\n".join(lines[:hits[0]] + lines[hits[0] + 1:]))
-        results.append((mid, rel, hits[0] + 1, meaning, status, by, secs))
-        print(f"{mid} {status:9} {rel.split('/')[-1]}:{hits[0] + 1}  {by}", flush=True)
+        at = text[:hits[0]].count("\n")
+        status, by, secs = evaluate(rel, text[:hits[0]] + text[hits[0] + len(block):])
+        results.append((mid, rel, at + 1, meaning, status, by, secs))
+        print(f"{mid} {status:9} {rel.split('/')[-1]}:{at + 1}  {by}", flush=True)
     k = sum(1 for r in results if r[4] == "KILLED"); n = sum(1 for r in results if r[4] != "STILLBORN")
     print(f"\nmutation score: {k}/{n} killed ({100 * k // max(n, 1)}%)")
     with open(os.path.join(T, "build", "line-mutants.tsv"), "w") as f:

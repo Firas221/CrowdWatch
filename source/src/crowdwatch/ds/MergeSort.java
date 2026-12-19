@@ -14,7 +14,9 @@ public final class MergeSort {
      * @param a   the array
      * @param cmp the ordering
      */
-    public static <T> void sort(T[] a, Compare<T> cmp) { sort(a, cmp, null); }
+    public static <T> void sort(T[] a, Compare<T> cmp) {
+        sort(a, cmp, null);
+    }
 
     /**
      * Sorts an array in place and optionally records every merge step.
@@ -46,7 +48,12 @@ public final class MergeSort {
         // copy the merged run back into the array
         for (k = lo; k <= hi; k++) a[k] = tmp[k];
         if (trace != null) {
-            StringBuilder sb = new StringBuilder("  ".repeat(depth)).append("merge [").append(lo).append("..").append(hi).append("]: ");
+            StringBuilder sb = new StringBuilder("  ".repeat(depth))
+                    .append("merge [")
+                    .append(lo)
+                    .append("..")
+                    .append(hi)
+                    .append("]: ");
             for (k = lo; k <= hi; k++) sb.append(a[k]).append(k < hi ? ", " : "");
             trace.addLast(sb.toString());
         }

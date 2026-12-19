@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import java.util.Hashtable;
+import java.util.Locale;
 import javax.naming.Context;
 import javax.naming.NamingEnumeration;
 import javax.naming.NamingException;
@@ -39,7 +40,7 @@ import crowdwatch.ds.LinkedList;
  * or {@code memberUid}. Groups inside groups are not followed.
  */
 public final class Directory {
-    private Directory() { }
+    private Directory() {}
 
     /**
      * Outcome of a sign-in.
@@ -50,17 +51,24 @@ public final class Directory {
      */
     public record Check(boolean passwordRight, Accounts.Role role, String refused) {
         /** @return true if the user may sign in */
-        public boolean ok() { return passwordRight && refused == null; }
+        public boolean ok() {
+            return passwordRight && refused == null;
+        }
     }
 
     private static final String[][] GROUPS = {
-        { "crowdwatch.ldapAdminGroup", "CROWDWATCH_LDAP_ADMIN_GROUP" },
-        { "crowdwatch.ldapOfficerGroup", "CROWDWATCH_LDAP_OFFICER_GROUP" },
-        { "crowdwatch.ldapOperatorGroup", "CROWDWATCH_LDAP_OPERATOR_GROUP" } };
-    private static final Accounts.Role[] GROUP_ROLES = { Accounts.Role.ADMIN, Accounts.Role.OFFICER, Accounts.Role.OPERATOR };
+        {"crowdwatch.ldapAdminGroup", "CROWDWATCH_LDAP_ADMIN_GROUP"},
+        {"crowdwatch.ldapOfficerGroup", "CROWDWATCH_LDAP_OFFICER_GROUP"},
+        {"crowdwatch.ldapOperatorGroup", "CROWDWATCH_LDAP_OPERATOR_GROUP"}
+    };
+    private static final Accounts.Role[] GROUP_ROLES = {
+        Accounts.Role.ADMIN, Accounts.Role.OFFICER, Accounts.Role.OPERATOR
+    };
 
     /** @return the directory's address, or null if none is set */
-    public static String url() { return setting("crowdwatch.ldapUrl", "CROWDWATCH_LDAP_URL"); }
+    public static String url() {
+        return setting("crowdwatch.ldapUrl", "CROWDWATCH_LDAP_URL");
+    }
 
     /** @return true if a directory is set and a group is set for at least one role, so roles come from the directory */
     public static boolean groupsSet() {
@@ -86,8 +94,10 @@ public final class Directory {
     public static Check check(String name, String password) {
         String url = url();
         if (url == null) return new Check(false, null, null);
-        if (name == null || password == null || password.isEmpty()) return new Check(false, null, null);   // an empty password would be an anonymous bind
-        if (!name.matches("[A-Za-z0-9._-]{1,64}")) return new Check(false, null, null);   // no characters that change the meaning of the login
+        if (name == null || password == null || password.isEmpty())
+            return new Check(false, null, null); // an empty password would be an anonymous bind
+        if (!name.matches("[A-Za-z0-9._-]{1,64}"))
+            return new Check(false, null, null); // no characters that change the meaning of the login
         String pattern = setting("crowdwatch.ldapUser", "CROWDWATCH_LDAP_USER");
         String principal = (pattern == null ? "{0}" : pattern).replace("{0}", name);
         Hashtable<String, String> env = new Hashtable<>();
@@ -107,11 +117,16 @@ public final class Directory {
         try {
             if (!groupsSet()) return new Check(true, null, null);
             Accounts.Role role = roleFor(groups(ctx, name, principal));
-            return role == null ? new Check(true, null, "not in any CrowdWatch group in the company directory") : new Check(true, role, null);
+            return role == null
+                    ? new Check(true, null, "not in any CrowdWatch group in the company directory")
+                    : new Check(true, role, null);
         } catch (NamingException e) {
             return new Check(true, null, "the company directory did not say which groups the user is in");
         } finally {
-            try { ctx.close(); } catch (NamingException ignored) { }
+            try {
+                ctx.close();
+            } catch (NamingException ignored) {
+            }
         }
     }
 
@@ -139,29 +154,40 @@ public final class Directory {
     }
 
     /** @return the full names of the groups the user is in, read while signed in as the user */
-    private static LinkedList<String> groups(InitialDirContext ctx, String name, String principal) throws NamingException {
+    private static LinkedList<String> groups(InitialDirContext ctx, String name, String principal)
+            throws NamingException {
         LinkedList<String> out = new LinkedList<>();
         String base = base(principal);
         String dn = null;
-        SearchControls user = new SearchControls(SearchControls.SUBTREE_SCOPE, 2, 5000, new String[] { "memberOf" }, false, false);
-        NamingEnumeration<SearchResult> found = ctx.search(base, "(|(sAMAccountName={0})(uid={0})(userPrincipalName={1}))", new Object[] { name, principal }, user);
+        SearchControls user =
+                new SearchControls(SearchControls.SUBTREE_SCOPE, 2, 5000, new String[] {"memberOf"}, false, false);
+        NamingEnumeration<SearchResult> found = ctx.search(
+                base, "(|(sAMAccountName={0})(uid={0})(userPrincipalName={1}))", new Object[] {name, principal}, user);
         try {
             if (found.hasMore()) {
                 SearchResult r = found.next();
                 dn = r.getNameInNamespace();
                 addAll(out, r.getAttributes());
             }
-        } finally { found.close(); }
+        } finally {
+            found.close();
+        }
         if (dn == null && principal.contains("=")) {
             dn = principal;
-            addAll(out, ctx.getAttributes(new LdapName(dn), new String[] { "memberOf" }));
+            addAll(out, ctx.getAttributes(new LdapName(dn), new String[] {"memberOf"}));
         }
         if (dn == null) return out;
         SearchControls lists = new SearchControls(SearchControls.SUBTREE_SCOPE, 500, 5000, new String[0], false, false);
-        NamingEnumeration<SearchResult> in = ctx.search(base, "(|(member={0})(uniqueMember={0})(memberUid={1}))", new Object[] { dn, name }, lists);
+        NamingEnumeration<SearchResult> in =
+                ctx.search(base, "(|(member={0})(uniqueMember={0})(memberUid={1}))", new Object[] {dn, name}, lists);
         try {
-            while (in.hasMore()) { String g = in.next().getNameInNamespace(); if (!out.contains(g)) out.addLast(g); }
-        } finally { in.close(); }
+            while (in.hasMore()) {
+                String g = in.next().getNameInNamespace();
+                if (!out.contains(g)) out.addLast(g);
+            }
+        } finally {
+            in.close();
+        }
         return out;
     }
 
@@ -169,7 +195,10 @@ public final class Directory {
         Attribute a = attrs == null ? null : attrs.get("memberOf");
         if (a == null) return;
         NamingEnumeration<?> v = a.getAll();
-        while (v.hasMore()) { String g = String.valueOf(v.next()); if (!out.contains(g)) out.addLast(g); }
+        while (v.hasMore()) {
+            String g = String.valueOf(v.next());
+            if (!out.contains(g)) out.addLast(g);
+        }
     }
 
     /** @return where to look users and groups up: the setting, or the dc= parts of the login, or its domain */
@@ -178,9 +207,13 @@ public final class Directory {
         if (set != null) return set;
         StringBuilder sb = new StringBuilder();
         if (principal.contains("=")) {
-            for (String part : principal.split(",")) if (part.trim().toLowerCase().startsWith("dc=")) sb.append(sb.length() == 0 ? "" : ",").append(part.trim());
+            for (String part : principal.split(","))
+                if (part.trim().toLowerCase(Locale.ROOT).startsWith("dc="))
+                    sb.append(sb.length() == 0 ? "" : ",").append(part.trim());
         } else if (principal.contains("@")) {
-            for (String part : principal.substring(principal.indexOf('@') + 1).split("\\.")) if (!part.isBlank()) sb.append(sb.length() == 0 ? "" : ",").append("DC=").append(part);
+            for (String part : principal.substring(principal.indexOf('@') + 1).split("\\."))
+                if (!part.isBlank())
+                    sb.append(sb.length() == 0 ? "" : ",").append("DC=").append(part);
         }
         return sb.toString();
     }

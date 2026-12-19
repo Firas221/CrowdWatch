@@ -23,16 +23,19 @@ public final class Journal {
     public static final long LIMIT = Math.max(1L << 20, Long.getLong("crowdwatch.journalChars", 32L << 20));
 
     /** One committed transaction. */
-    public record Entry(long seq, String text) { }
+    public record Entry(long seq, String text) {}
 
     /** This opening of the database. */
     public final String epoch = java.util.UUID.randomUUID().toString();
+
     private final LinkedList<Entry> entries = new LinkedList<>();
     private long last, chars;
     private volatile Runnable listener;
 
     /** Calls the listener after each new entry (the server wakes a waiting standby). */
-    public void onAppend(Runnable r) { listener = r; }
+    public void onAppend(Runnable r) {
+        listener = r;
+    }
 
     /** Adds an entry. @return its number */
     public long append(String text) {
@@ -41,7 +44,8 @@ public final class Journal {
             seq = ++last;
             entries.addLast(new Entry(seq, text));
             chars += text.length();
-            while (chars > LIMIT && entries.size() > 1) chars -= entries.removeFirst().text().length();
+            while (chars > LIMIT && entries.size() > 1)
+                chars -= entries.removeFirst().text().length();
         }
         Runnable r = listener;
         if (r != null) r.run();
@@ -49,13 +53,19 @@ public final class Journal {
     }
 
     /** @return the number of the newest entry, 0 before the first */
-    public synchronized long last() { return last; }
+    public synchronized long last() {
+        return last;
+    }
 
     /** @return true if a standby following {@code epoch} from entry {@code from} has something to fetch, or must take a new copy */
-    public synchronized boolean ready(String epoch, long from) { return !this.epoch.equals(epoch) || from <= last; }
+    public synchronized boolean ready(String epoch, long from) {
+        return !this.epoch.equals(epoch) || from <= last;
+    }
 
     // true if entry from was already dropped
-    private boolean gone(long from) { return from <= last && (entries.isEmpty() || entries.getFirst().seq() > from); }
+    private boolean gone(long from) {
+        return from <= last && (entries.isEmpty() || entries.getFirst().seq() > from);
+    }
 
     /**
      * @return entries from number {@code from} on, up to about {@code maxChars} characters (at least
@@ -75,29 +85,36 @@ public final class Journal {
     }
 
     /** @return an entry carrying the accounts file */
-    public static String accounts(byte[] content) { return "A\t" + Base64.getEncoder().encodeToString(content); }
+    public static String accounts(byte[] content) {
+        return "A\t" + Base64.getEncoder().encodeToString(content);
+    }
 
     /** @return the accounts file an entry carries, or null if it carries statements */
-    public static byte[] accountsOf(String text) { return text.startsWith("A\t") ? Base64.getDecoder().decode(text.substring(2).trim()) : null; }
+    public static byte[] accountsOf(String text) {
+        return text.startsWith("A\t")
+                ? Base64.getDecoder().decode(text.substring(2).trim())
+                : null;
+    }
 
     static void statement(StringBuilder sb, String sql, LinkedList<Object[]> rows) {
         sb.append("S\t").append(b64(sql)).append('\n');
-        if (rows != null) for (Object[] r : rows) {
-            sb.append('R');
-            for (Object v : r) {
-                sb.append('\t');
-                if (v == null) sb.append('-');
-                else if (v instanceof Integer x) sb.append('i').append(x);
-                else if (v instanceof Long x) sb.append('l').append(x);
-                else if (v instanceof Timestamp t) sb.append('t').append(t);
-                else sb.append('s').append(b64((String) v));
+        if (rows != null)
+            for (Object[] r : rows) {
+                sb.append('R');
+                for (Object v : r) {
+                    sb.append('\t');
+                    if (v == null) sb.append('-');
+                    else if (v instanceof Integer x) sb.append('i').append(x);
+                    else if (v instanceof Long x) sb.append('l').append(x);
+                    else if (v instanceof Timestamp t) sb.append('t').append(t);
+                    else sb.append('s').append(b64((String) v));
+                }
+                sb.append('\n');
             }
-            sb.append('\n');
-        }
     }
 
     /** A statement read back from an entry; rows is null for one run without values. */
-    record Statement(String sql, LinkedList<Object[]> rows) { }
+    record Statement(String sql, LinkedList<Object[]> rows) {}
 
     static LinkedList<Statement> statements(String text) {
         LinkedList<Statement> out = new LinkedList<>();
@@ -130,7 +147,11 @@ public final class Journal {
         return out;
     }
 
-    private static String b64(String s) { return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8)); }
+    private static String b64(String s) {
+        return Base64.getEncoder().encodeToString(s.getBytes(StandardCharsets.UTF_8));
+    }
 
-    private static String unb64(String s) { return new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8); }
+    private static String unb64(String s) {
+        return new String(Base64.getDecoder().decode(s), StandardCharsets.UTF_8);
+    }
 }

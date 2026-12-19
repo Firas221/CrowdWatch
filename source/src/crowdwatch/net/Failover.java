@@ -52,7 +52,16 @@ public final class Failover {
      * @param misses      checks a lease lasts
      * @param log         where messages go
      */
-    public Failover(ApiServer api, String key, String code, String witness, String holder, String peer, long checkMillis, int misses, Consumer<String> log) {
+    public Failover(
+            ApiServer api,
+            String key,
+            String code,
+            String witness,
+            String holder,
+            String peer,
+            long checkMillis,
+            int misses,
+            Consumer<String> log) {
         this.api = api;
         this.key = key;
         this.code = code;
@@ -67,9 +76,13 @@ public final class Failover {
     }
 
     /** @return the server this one handed over or stepped down to, or the configured other server */
-    public String peer() { return api.standbyPeer() != null ? api.standbyPeer() : peer; }
+    public String peer() {
+        return api.standbyPeer() != null ? api.standbyPeer() : peer;
+    }
 
-    private void say(String s) { log.accept(LocalDateTime.now().withNano(0) + "  FAILOVER: " + s); }
+    private void say(String s) {
+        log.accept(LocalDateTime.now().withNano(0) + "  FAILOVER: " + s);
+    }
 
     private String stepDown(String why, String to) {
         api.stepDown(why, to);
@@ -92,9 +105,20 @@ public final class Failover {
                 long t = h.number("term");
                 if (t > api.term()) return stepDown("the server at " + p + " is in charge with term " + t, p);
                 if (t < api.term() && !api.handingOver()) {
-                    Standby.Answer a = Standby.send(http, p + "/api/standby/stepdown", key,
-                        Standby.form("term", Long.toString(api.term()), "port", Integer.toString(api.port()), "https", api.secure() ? "1" : "0"), Math.max(1000, checkMillis));
-                    if (a.code == 200) say("the server at " + p + " was still in charge with term " + t + "; it stepped down");
+                    Standby.Answer a = Standby.send(
+                            http,
+                            p + "/api/standby/stepdown",
+                            key,
+                            Standby.form(
+                                    "term",
+                                    Long.toString(api.term()),
+                                    "port",
+                                    Integer.toString(api.port()),
+                                    "https",
+                                    api.secure() ? "1" : "0"),
+                            Math.max(1000, checkMillis));
+                    if (a.code == 200)
+                        say("the server at " + p + " was still in charge with term " + t + "; it stepped down");
                 }
             }
         }
@@ -108,13 +132,19 @@ public final class Failover {
         long now = System.currentTimeMillis();
         if (a.code == 200) {
             leased = now;
-            if (api.paused()) { api.resume(); say("the witness answers; changes allowed again"); }
+            if (api.paused()) {
+                api.resume();
+                say("the witness answers; changes allowed again");
+            }
             return "main";
         }
-        if (a.code == 409 && a.number("term") > api.term()) return stepDown("the witness granted the venue to another server with term " + a.number("term"), p);
+        if (a.code == 409 && a.number("term") > api.term())
+            return stepDown("the witness granted the venue to another server with term " + a.number("term"), p);
         if (!api.paused() && (leased == 0 || now - leased >= leaseMillis - checkMillis)) {
             api.pause(a.answered() ? "the witness gives the venue to another server" : "cut off from the witness");
-            say("changes paused: " + (a.answered() ? "the witness gives the venue to another server" : "cut off from the witness") + ", so two servers never both take changes");
+            say("changes paused: "
+                    + (a.answered() ? "the witness gives the venue to another server" : "cut off from the witness")
+                    + ", so two servers never both take changes");
         }
         return api.paused() ? "changes paused" : "main";
     }
@@ -122,8 +152,22 @@ public final class Failover {
     /** Checks every {@code checkMillis} in the background. */
     public synchronized void start() {
         if (timer != null) return;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> { Thread t = new Thread(r, "failover"); t.setDaemon(true); return t; });
-        timer.scheduleWithFixedDelay(() -> { try { step(); } catch (RuntimeException e) { say("check failed: " + e.getMessage()); } }, checkMillis, checkMillis, java.util.concurrent.TimeUnit.MILLISECONDS);
+        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "failover");
+            t.setDaemon(true);
+            return t;
+        });
+        timer.scheduleWithFixedDelay(
+                () -> {
+                    try {
+                        step();
+                    } catch (RuntimeException e) {
+                        say("check failed: " + e.getMessage());
+                    }
+                },
+                checkMillis,
+                checkMillis,
+                java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     /** Stops the background checks. */
@@ -133,5 +177,7 @@ public final class Failover {
     }
 
     /** Waits until this server steps down. */
-    public void awaitStepDown() throws InterruptedException { down.await(); }
+    public void awaitStepDown() throws InterruptedException {
+        down.await();
+    }
 }

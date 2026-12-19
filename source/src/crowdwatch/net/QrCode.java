@@ -12,8 +12,8 @@ import java.nio.charset.StandardCharsets;
  */
 public final class QrCode {
     // error correction codewords per block and number of blocks, level M, versions 0 (unused) to 10
-    private static final int[] ECC_PER_BLOCK = { -1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26 };
-    private static final int[] BLOCKS = { -1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5 };
+    private static final int[] ECC_PER_BLOCK = {-1, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26};
+    private static final int[] BLOCKS = {-1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5};
     /** Largest version made. */
     public static final int MAX_VERSION = 10;
 
@@ -21,10 +21,13 @@ public final class QrCode {
     public final int version, size;
     /** The mask pattern chosen (0 to 7). */
     public final int mask;
+
     private final boolean[][] modules, function;
 
     /** @return true if the module at column x, row y is dark */
-    public boolean get(int x, int y) { return modules[y][x]; }
+    public boolean get(int x, int y) {
+        return modules[y][x];
+    }
 
     /**
      * Encodes text (as UTF-8) in the smallest version that holds it.
@@ -43,7 +46,9 @@ public final class QrCode {
     }
 
     /** @return a QR code for the text with the best mask */
-    public static QrCode encode(String text) { return encode(text, -1); }
+    public static QrCode encode(String text) {
+        return encode(text, -1);
+    }
 
     private QrCode(int ver, byte[] data, int forcedMask) {
         version = ver;
@@ -71,8 +76,11 @@ public final class QrCode {
                 applyMask(k);
                 drawFormatBits(k);
                 int p = penalty();
-                if (p < bestPenalty) { bestPenalty = p; best = k; }
-                applyMask(k);   // undo
+                if (p < bestPenalty) {
+                    bestPenalty = p;
+                    best = k;
+                }
+                applyMask(k); // undo
             }
         }
         mask = best;
@@ -92,7 +100,9 @@ public final class QrCode {
         return result;
     }
 
-    private static int dataCodewords(int ver) { return rawDataModules(ver) / 8 - ECC_PER_BLOCK[ver] * BLOCKS[ver]; }
+    private static int dataCodewords(int ver) {
+        return rawDataModules(ver) / 8 - ECC_PER_BLOCK[ver] * BLOCKS[ver];
+    }
 
     // ------------------------------------------------------------------ error correction
 
@@ -159,17 +169,25 @@ public final class QrCode {
 
     // ------------------------------------------------------------------ drawing
 
-    private void set(int x, int y, boolean dark) { modules[y][x] = dark; function[y][x] = true; }
+    private void set(int x, int y, boolean dark) {
+        modules[y][x] = dark;
+        function[y][x] = true;
+    }
 
     private void drawFunctionPatterns() {
-        for (int i = 0; i < size; i++) { set(6, i, i % 2 == 0); set(i, 6, i % 2 == 0); }
-        finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+        for (int i = 0; i < size; i++) {
+            set(6, i, i % 2 == 0);
+            set(i, 6, i % 2 == 0);
+        }
+        finder(3, 3);
+        finder(size - 4, 3);
+        finder(3, size - 4);
         int[] pos = alignmentPositions();
         int n = pos.length;
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++)
                 if (!(i == 0 && j == 0 || i == 0 && j == n - 1 || i == n - 1 && j == 0)) alignment(pos[i], pos[j]);
-        drawFormatBits(0);   // reserves the format areas; redrawn with the real mask
+        drawFormatBits(0); // reserves the format areas; redrawn with the real mask
         drawVersion();
     }
 
@@ -197,7 +215,7 @@ public final class QrCode {
     }
 
     private void drawFormatBits(int msk) {
-        int data = (0 << 3) | msk;   // level M has format bits 00
+        int data = (0 << 3) | msk; // level M has format bits 00
         int rem = data;
         for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
         int bits = (data << 10 | rem) ^ 0x5412;
@@ -246,14 +264,30 @@ public final class QrCode {
             for (int x = 0; x < size; x++) {
                 boolean invert;
                 switch (msk) {
-                    case 0: invert = (x + y) % 2 == 0; break;
-                    case 1: invert = y % 2 == 0; break;
-                    case 2: invert = x % 3 == 0; break;
-                    case 3: invert = (x + y) % 3 == 0; break;
-                    case 4: invert = (x / 3 + y / 2) % 2 == 0; break;
-                    case 5: invert = x * y % 2 + x * y % 3 == 0; break;
-                    case 6: invert = (x * y % 2 + x * y % 3) % 2 == 0; break;
-                    default: invert = ((x + y) % 2 + x * y % 3) % 2 == 0; break;
+                    case 0:
+                        invert = (x + y) % 2 == 0;
+                        break;
+                    case 1:
+                        invert = y % 2 == 0;
+                        break;
+                    case 2:
+                        invert = x % 3 == 0;
+                        break;
+                    case 3:
+                        invert = (x + y) % 3 == 0;
+                        break;
+                    case 4:
+                        invert = (x / 3 + y / 2) % 2 == 0;
+                        break;
+                    case 5:
+                        invert = x * y % 2 + x * y % 3 == 0;
+                        break;
+                    case 6:
+                        invert = (x * y % 2 + x * y % 3) % 2 == 0;
+                        break;
+                    default:
+                        invert = ((x + y) % 2 + x * y % 3) % 2 == 0;
+                        break;
                 }
                 modules[y][x] ^= invert & !function[y][x];
             }
@@ -265,30 +299,57 @@ public final class QrCode {
         for (int y = 0; y < size; y++) {
             int runX = 1, runY = 1;
             for (int x = 1; x < size; x++) {
-                if (modules[y][x] == modules[y][x - 1]) { runX++; if (runX == 5) result += 3; else if (runX > 5) result++; } else runX = 1;
-                if (modules[x][y] == modules[x - 1][y]) { runY++; if (runY == 5) result += 3; else if (runY > 5) result++; } else runY = 1;
+                if (modules[y][x] == modules[y][x - 1]) {
+                    runX++;
+                    if (runX == 5) result += 3;
+                    else if (runX > 5) result++;
+                } else runX = 1;
+                if (modules[x][y] == modules[x - 1][y]) {
+                    runY++;
+                    if (runY == 5) result += 3;
+                    else if (runY > 5) result++;
+                } else runY = 1;
             }
         }
         int dark = 0;
         for (int y = 0; y < size; y++)
             for (int x = 0; x < size; x++) {
                 if (modules[y][x]) dark++;
-                if (x > 0 && y > 0 && modules[y][x] == modules[y][x - 1] && modules[y][x] == modules[y - 1][x] && modules[y][x] == modules[y - 1][x - 1]) result += 3;
+                if (x > 0
+                        && y > 0
+                        && modules[y][x] == modules[y][x - 1]
+                        && modules[y][x] == modules[y - 1][x]
+                        && modules[y][x] == modules[y - 1][x - 1]) result += 3;
             }
         int total = size * size;
         result += (Math.abs(dark * 20 - total * 10) + total - 1) / total * 10;
         return result;
     }
 
-    private static boolean bit(int x, int i) { return ((x >>> i) & 1) != 0; }
+    private static boolean bit(int x, int i) {
+        return ((x >>> i) & 1) != 0;
+    }
 
     /** @return the code as an SVG image with a 4-module quiet zone */
     public String svg(int pixelsPerModule) {
         int border = 4, dim = size + border * 2;
-        StringBuilder sb = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ").append(dim).append(' ').append(dim)
-            .append("' width='").append(dim * pixelsPerModule).append("' height='").append(dim * pixelsPerModule).append("' shape-rendering='crispEdges'><rect width='100%' height='100%' fill='#fff'/><path d='");
+        StringBuilder sb = new StringBuilder("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ")
+                .append(dim)
+                .append(' ')
+                .append(dim)
+                .append("' width='")
+                .append(dim * pixelsPerModule)
+                .append("' height='")
+                .append(dim * pixelsPerModule)
+                .append("' shape-rendering='crispEdges'><rect width='100%' height='100%' fill='#fff'/><path d='");
         for (int y = 0; y < size; y++)
-            for (int x = 0; x < size; x++) if (modules[y][x]) sb.append('M').append(x + border).append(',').append(y + border).append("h1v1h-1z");
+            for (int x = 0; x < size; x++)
+                if (modules[y][x])
+                    sb.append('M')
+                            .append(x + border)
+                            .append(',')
+                            .append(y + border)
+                            .append("h1v1h-1z");
         return sb.append("' fill='#000'/></svg>").toString();
     }
 
@@ -296,12 +357,16 @@ public final class QrCode {
     private static final class BitBuffer {
         private boolean[] bits = new boolean[64];
         int length;
+
         void append(int value, int count) {
             for (int i = count - 1; i >= 0; i--) {
                 if (length == bits.length) bits = java.util.Arrays.copyOf(bits, length * 2);
                 bits[length++] = ((value >>> i) & 1) != 0;
             }
         }
-        int bit(int i) { return bits[i] ? 1 : 0; }
+
+        int bit(int i) {
+            return bits[i] ? 1 : 0;
+        }
     }
 }

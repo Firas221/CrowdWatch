@@ -91,15 +91,20 @@ public class Area {
     public void record(LocalDateTime now, int count) {
         Reading r = new Reading(now, count);
         int n = readings.size();
-        if (n >= 2 && Duration.between(readings.get(n - 2).time, now).getSeconds() < SAMPLE_SECONDS) readings.replaceLast(r);
+        if (n >= 2 && Duration.between(readings.get(n - 2).time, now).getSeconds() < SAMPLE_SECONDS)
+            readings.replaceLast(r);
         else readings.add(r);
     }
 
     /** @return occupancy as a whole percentage of capacity (0 if capacity is not positive) */
-    public int percent() { return capacity <= 0 ? 0 : (int) Math.round(occupancy * 100.0 / capacity); }
+    public int percent() {
+        return capacity <= 0 ? 0 : (int) Math.round(occupancy * 100.0 / capacity);
+    }
 
     /** @return people per square metre, or 0 if the area's size is not known */
-    public double density() { return sizeM2 <= 0 ? 0 : occupancy / sizeM2; }
+    public double density() {
+        return sizeM2 <= 0 ? 0 : occupancy / sizeM2;
+    }
 
     /**
      * Measures how fast the area is filling, in people per minute.
@@ -140,5 +145,7 @@ public class Area {
 
     /** @return the area ID */
     @Override
-    public String toString() { return id; }
+    public String toString() {
+        return id;
+    }
 }

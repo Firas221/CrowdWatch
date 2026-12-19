@@ -17,7 +17,10 @@ public class LinkedList<T> implements Iterable<T> {
     private static class Node<T> {
         T value;
         Node<T> next;
-        Node(T value) { this.value = value; }
+
+        Node(T value) {
+            this.value = value;
+        }
     }
 
     // first node, null when empty
@@ -29,7 +32,12 @@ public class LinkedList<T> implements Iterable<T> {
     /** Appends an item at the end. O(1). */
     public void addLast(T value) {
         Node<T> n = new Node<>(value);
-        if (head == null) { head = tail = n; } else { tail.next = n; tail = n; }
+        if (head == null) {
+            head = tail = n;
+        } else {
+            tail.next = n;
+            tail = n;
+        }
         size++;
     }
 
@@ -58,13 +66,19 @@ public class LinkedList<T> implements Iterable<T> {
      * @return the first item
      * @throws NoSuchElementException if the list is empty
      */
-    public T getFirst() { if (head == null) throw new NoSuchElementException(); return head.value; }
+    public T getFirst() {
+        if (head == null) throw new NoSuchElementException();
+        return head.value;
+    }
 
     /**
      * @return the last item
      * @throws NoSuchElementException if the list is empty
      */
-    public T getLast() { if (tail == null) throw new NoSuchElementException(); return tail.value; }
+    public T getLast() {
+        if (tail == null) throw new NoSuchElementException();
+        return tail.value;
+    }
 
     /**
      * Removes and returns the first item. O(1). Used to keep logs to a fixed length.
@@ -89,8 +103,9 @@ public class LinkedList<T> implements Iterable<T> {
     public T removeLast() {
         if (tail == null) throw new NoSuchElementException();
         T v = tail.value;
-        if (head == tail) { head = tail = null; }
-        else {
+        if (head == tail) {
+            head = tail = null;
+        } else {
             Node<T> cur = head;
             while (cur.next != tail) cur = cur.next;
             cur.next = null;
@@ -110,7 +125,8 @@ public class LinkedList<T> implements Iterable<T> {
         Node<T> prev = null, cur = head;
         while (cur != null) {
             if (cur.value == value || (cur.value != null && cur.value.equals(value))) {
-                if (prev == null) head = cur.next; else prev.next = cur.next;
+                if (prev == null) head = cur.next;
+                else prev.next = cur.next;
                 if (cur == tail) tail = prev;
                 size--;
                 return true;
@@ -128,13 +144,20 @@ public class LinkedList<T> implements Iterable<T> {
     }
 
     /** Removes all items. */
-    public void clear() { head = tail = null; size = 0; }
+    public void clear() {
+        head = tail = null;
+        size = 0;
+    }
 
     /** @return number of items */
-    public int size() { return size; }
+    public int size() {
+        return size;
+    }
 
     /** @return true if the list has no items */
-    public boolean isEmpty() { return size == 0; }
+    public boolean isEmpty() {
+        return size == 0;
+    }
 
     /**
      * Copies the items into a new array (used before merge-sorting a list).
@@ -155,7 +178,11 @@ public class LinkedList<T> implements Iterable<T> {
     public Iterator<T> iterator() {
         return new Iterator<T>() {
             private Node<T> cur = head;
-            public boolean hasNext() { return cur != null; }
+
+            public boolean hasNext() {
+                return cur != null;
+            }
+
             public T next() {
                 if (cur == null) throw new NoSuchElementException();
                 T v = cur.value;

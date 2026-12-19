@@ -21,15 +21,17 @@ final class ReplyCache {
     synchronized String[] get(String key) {
         Object[] e = entries.search(key);
         if (e == null || System.nanoTime() - (Long) e[0] > TTL_MILLIS * 1_000_000) return null;
-        return new String[] { (String) e[1], (String) e[2] };
+        return new String[] {(String) e[1], (String) e[2]};
     }
 
     /** Stores a reply. */
     synchronized void put(String key, String type, String body) {
         if (entries.size() > 1000) entries.clear();
-        entries.insert(key, new Object[] { System.nanoTime(), type, body });
+        entries.insert(key, new Object[] {System.nanoTime(), type, body});
     }
 
     /** Forgets every reply (called after any change). */
-    synchronized void clear() { entries.clear(); }
+    synchronized void clear() {
+        entries.clear();
+    }
 }
