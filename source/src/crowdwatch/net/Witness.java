@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
+import crowdwatch.util.SafeFile;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -158,14 +159,7 @@ public final class Witness {
                     .append(l.until)
                     .append('\n');
         }
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, sb);
-        Files.move(
-                tmp,
-                file,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        SafeFile.write(file, sb.toString());
     }
 
     private static void send(HttpExchange ex, int code, String body) throws IOException {

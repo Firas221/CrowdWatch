@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
+import crowdwatch.util.SafeFile;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -50,12 +51,24 @@ final class ApiExtras {
         final String type;
         final byte[] body;
         final String file;
+        // what happened, in words, for the audit log
+        final String message;
 
         Reply(int code, String type, byte[] body, String file) {
+            this(code, type, body, file, "HTTP " + code);
+        }
+
+        private Reply(int code, String type, byte[] body, String file, String message) {
             this.code = code;
             this.type = type;
             this.body = body;
             this.file = file;
+            this.message = message;
+        }
+
+        /** @return the same reply with words for the audit log */
+        Reply saying(String message) {
+            return new Reply(code, type, body, file, message);
         }
 
         static Reply json(int code, String json) {
@@ -63,7 +76,11 @@ final class ApiExtras {
         }
 
         static Reply ok(Result r) {
-            return json(r.ok ? 200 : 422, ApiServer.answer(r.ok, r.message));
+            return json(r.ok ? 200 : 422, ApiServer.answer(r.ok, r.message)).saying(r.message);
+        }
+
+        static Reply refuse(int code, String why) {
+            return json(code, err(why)).saying(why);
         }
 
         static Reply text(String type, String body, String file) {
@@ -73,6 +90,7 @@ final class ApiExtras {
 
     private final CrowdMonitor m;
     private final ApiServer server;
+    private final PrivacyApi privacy;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
     private final java.util.concurrent.ConcurrentHashMap<String, long[]> visitors =
@@ -84,6 +102,7 @@ final class ApiExtras {
     ApiExtras(CrowdMonitor m, ApiServer server) {
         this.m = m;
         this.server = server;
+        this.privacy = new PrivacyApi(m, server);
     }
 
     static boolean handles(String endpoint) {
@@ -143,11 +162,11 @@ final class ApiExtras {
             case "GET /api/sites":
                 return Reply.json(200, sites());
             case "GET /api/privacy":
-                return privacy(q, false);
+                return privacy.find(q, false);
             case "GET /api/privacy/export":
-                return privacy(q, true);
+                return privacy.find(q, true);
             case "POST /api/privacy/erase":
-                return erase(q, who);
+                return privacy.erase(q, who);
             case "POST /api/password":
                 return changePassword(q, who);
             case "POST /api/password/reset":
@@ -178,7 +197,7 @@ final class ApiExtras {
     private Reply changePassword(AVLTree<String, String> q, Accounts.Who who) {
         Accounts acc = server.accounts();
         if (acc == null || who.role == null || acc.user(who.name) == null)
-            return Reply.json(422, err("only a personal user can change a password"));
+            return Reply.refuse(422, "only a personal user can change a password");
         String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now());
         return Reply.ok(r == null ? Result.ok("Password changed.") : Result.fail(r));
     }
@@ -186,7 +205,7 @@ final class ApiExtras {
     // a new password with the one-time code an ADMIN gave
     private Reply resetPassword(AVLTree<String, String> q) {
         Accounts acc = server.accounts();
-        if (acc == null) return Reply.json(404, err("personal logins are not switched on"));
+        if (acc == null) return Reply.refuse(404, "personal logins are not switched on");
         String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
         return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
     }
@@ -197,7 +216,7 @@ final class ApiExtras {
         LocalDate to = q.search("to") == null ? m.now().toLocalDate() : LocalDate.parse(q.search("to"));
         LocalDate from = q.search("from") == null ? to.minusDays(6) : LocalDate.parse(q.search("from"));
         if (from.isAfter(to) || from.isBefore(to.minusDays(366)))
-            return Reply.json(400, err("choose a period of at most a year, from before to"));
+            return Reply.refuse(400, "choose a period of at most a year, from before to");
         LocalDateTime start = from.atStartOfDay(),
                 end = to.plusDays(1).atStartOfDay().minusSeconds(1);
         LinkedList<Records.Frame> frames = frames(start, end);
@@ -255,7 +274,7 @@ final class ApiExtras {
         LocalDateTime to = q.search("to") == null ? m.now() : LocalDateTime.parse(q.search("to"));
         LocalDateTime from = q.search("from") == null ? to.minusHours(1) : LocalDateTime.parse(q.search("from"));
         if (from.isAfter(to) || WallTime.between(from, to).toHours() > 24)
-            return Reply.json(400, err("replay at most 24 hours at a time"));
+            return Reply.refuse(400, "replay at most 24 hours at a time");
         LinkedList<Records.Frame> frames = frames(from, to);
         Json j = new Json()
                 .object()
@@ -284,15 +303,6 @@ final class ApiExtras {
 
     // ------------------------------------------------------------------ messages and photos
 
-    private Path photoFolder() {
-        Path base = server.dataFolder();
-        String code;
-        try (var lockHeld = m.write()) {
-            code = m.venue() == null ? "venue" : Database.safeName(m.venue().code);
-        }
-        return base == null ? null : base.resolve("photos").resolve(code);
-    }
-
     private Reply message(AVLTree<String, String> q, Accounts.Who who) throws IOException {
         String photoName = null;
         String data = q.search("photo");
@@ -300,11 +310,11 @@ final class ApiExtras {
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile(
                             "^data:image/(jpeg|png|webp);base64,(.+)$", java.util.regex.Pattern.DOTALL)
                     .matcher(data);
-            if (!mt.find()) return Reply.json(400, err("the photo must be a JPEG, PNG or WebP image"));
+            if (!mt.find()) return Reply.refuse(400, "the photo must be a JPEG, PNG or WebP image");
             byte[] img = java.util.Base64.getMimeDecoder().decode(mt.group(2));
-            if (img.length > MAX_PHOTO) return Reply.json(413, err("photo larger than 2 MB"));
-            Path folder = photoFolder();
-            if (folder == null) return Reply.json(422, err("photos are not stored on this server"));
+            if (img.length > MAX_PHOTO) return Reply.refuse(413, "photo larger than 2 MB");
+            Path folder = server.photoFolder();
+            if (folder == null) return Reply.refuse(422, "photos are not stored on this server");
             Files.createDirectories(folder);
             cleanPhotos(folder);
             byte[] rnd = new byte[9];
@@ -312,8 +322,7 @@ final class ApiExtras {
             photoName =
                     "photo-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(rnd) + "."
                             + (mt.group(1).equals("jpeg") ? "jpg" : mt.group(1));
-            Files.write(folder.resolve(photoName), img);
-            Accounts.ownerOnlyFile(folder.resolve(photoName));
+            SafeFile.write(folder.resolve(photoName), img);
         }
         int incident = q.search("incident") == null || q.search("incident").isBlank()
                 ? 0
@@ -366,13 +375,13 @@ final class ApiExtras {
         try (var lockHeld = m.write()) {
             x = m.records.message(ApiServer.num(q.search("id")));
         }
-        if (x == null || x.photo == null) return Reply.json(404, err("no photo"));
+        if (x == null || x.photo == null) return Reply.refuse(404, "no photo");
         if (who != null && who.unit != null && !who.unit.equalsIgnoreCase(x.unit))
-            return Reply.json(403, err("this device can only see its own unit's photos"));
-        Path folder = photoFolder();
+            return Reply.refuse(403, "this device can only see its own unit's photos");
+        Path folder = server.photoFolder();
         Path f = folder == null ? null : folder.resolve(x.photo).normalize();
         if (f == null || !f.startsWith(folder) || !Files.exists(f))
-            return Reply.json(404, err("the photo was deleted (retention period)"));
+            return Reply.refuse(404, "the photo was deleted (retention period)");
         String type = x.photo.endsWith(".png") ? "image/png" : x.photo.endsWith(".webp") ? "image/webp" : "image/jpeg";
         return new Reply(200, type, Files.readAllBytes(f), null);
     }
@@ -430,126 +439,20 @@ final class ApiExtras {
         return json;
     }
 
-    // ------------------------------------------------------------------ data-protection requests
-
-    private Reply privacy(AVLTree<String, String> q, boolean export) {
-        String find = q.search("find") == null ? "" : q.search("find").trim();
-        if (find.length() < 3)
-            return Reply.json(400, err("search for at least 3 characters: a name, phone number or e-mail"));
-        String needle = find.toLowerCase(java.util.Locale.ROOT);
-        Json j = new Json().object().put("find", find).array("incidents");
-        try (var lockHeld = m.write()) {
-            for (Incident i : m.incidentTree().inOrder()) {
-                if (!contains(i.details, needle) && !contains(i.contact, needle)) continue;
-                hit(j, i.id, i.category.code, i.area.id, i.reported, i.details, i.contact, "current");
-            }
-        }
-        Database db = server.database();
-        if (db != null) {
-            try {
-                for (Object[] r : db.searchArchive(find))
-                    hit(
-                            j,
-                            (Integer) r[0],
-                            (String) r[1],
-                            (String) r[2],
-                            (LocalDateTime) r[3],
-                            (String) r[4],
-                            (String) r[5],
-                            "archive");
-            } catch (java.sql.SQLException e) {
-                /* current data only */
-            }
-        }
-        j.end().array("messages");
-        try (var lockHeld = m.write()) {
-            for (Records.Message x : m.records.allMessages()) {
-                if (!contains(x.text, needle)) continue;
-                j.object()
-                        .put("id", x.id)
-                        .put("time", x.time.withNano(0).toString())
-                        .put("unit", x.unit)
-                        .put("incident", x.incident)
-                        .put("text", x.text)
-                        .put("photo", x.photo != null)
-                        .end();
-            }
-        }
-        String json = j.end().end().toString();
-        return export
-                ? Reply.text("application/json; charset=utf-8", json, "crowdwatch-personal-data.json")
-                : Reply.json(200, json);
-    }
-
-    private static boolean contains(String s, String needle) {
-        return s != null && s.toLowerCase(java.util.Locale.ROOT).contains(needle);
-    }
-
-    /** One incident found by a data-protection search, current or archived. */
-    private static void hit(
-            Json j,
-            int id,
-            String category,
-            String area,
-            LocalDateTime reported,
-            String details,
-            String contact,
-            String where) {
-        j.object()
-                .put("id", id)
-                .put("category", category)
-                .put("area", area)
-                .put("reported", reported == null ? null : reported.withNano(0).toString())
-                .put("details", details)
-                .put("contact", contact)
-                .put("where", where)
-                .end();
-    }
-
-    private Reply erase(AVLTree<String, String> q, Accounts.Who who) throws IOException {
-        String ids = q.search("ids") == null ? "" : q.search("ids");
-        int done = 0;
-        Database db = server.database();
-        Path folder = photoFolder();
-        for (String part : ids.split("[,\\s]+")) {
-            if (part.isBlank()) continue;
-            int id = ApiServer.num(part);
-            boolean any;
-            LinkedList<String> photos = new LinkedList<>();
-            try (var lockHeld = m.write()) {
-                for (Records.Message x : m.records.messages(null, id)) if (x.photo != null) photos.addLast(x.photo);
-                any = m.erasePersonal(id, who == null ? "admin" : who.name);
-            }
-            if (db != null)
-                try {
-                    any |= db.eraseArchived(id);
-                } catch (java.sql.SQLException e) {
-                    /* memory erased; archive at the next try */
-                }
-            if (folder != null) for (String p : photos) Files.deleteIfExists(folder.resolve(p));
-            if (any) done++;
-        }
-        return Reply.ok(
-                done > 0
-                        ? Result.ok("Personal data erased from " + done
-                                + " incident(s); the rest of each record stays for statistics.")
-                        : Result.fail("No incident found with those numbers."));
-    }
-
     // ------------------------------------------------------------------ venue editor
 
     private Reply saveVenue(AVLTree<String, String> q) throws IOException {
         String text = q.search("text");
-        if (text == null || text.isBlank()) return Reply.json(400, err("no venue text"));
+        if (text == null || text.isBlank()) return Reply.refuse(400, "no venue text");
         VenueProfile p;
         try {
             p = VenueProfile.parse(text);
             new CrowdMonitor(() -> m.now()).loadVenue(p, true);
         } catch (RuntimeException e) {
-            return Reply.json(422, err("Not saved: " + e.getMessage()));
+            return Reply.refuse(422, "Not saved: " + e.getMessage());
         }
         Path base = server.dataFolder();
-        if (base == null) return Reply.json(422, err("no data folder"));
+        if (base == null) return Reply.refuse(422, "no data folder");
         Path folder = base.resolve("venues");
         Files.createDirectories(folder);
         String stamp =
@@ -579,18 +482,18 @@ final class ApiExtras {
         });
         if (visitors.size() > 10_000) visitors.clear();
         if (slot[1] > PUBLIC_REPORTS)
-            return Reply.json(429, err("Too many reports from this phone: please ask a member of staff."));
+            return Reply.refuse(429, "Too many reports from this phone: please ask a member of staff.");
         String kind = q.search("kind") == null ? "help" : q.search("kind");
         String area = q.search("area"),
                 details = q.search("details"),
                 contact = q.search("contact"),
                 language = q.search("language");
-        if (details == null || details.isBlank()) return Reply.json(400, err("Please describe what is needed."));
+        if (details == null || details.isBlank()) return Reply.refuse(400, "Please describe what is needed.");
         String text = "[visitor report] " + details.trim();
         Result r;
         try (var lockHeld = m.write()) {
             Area a = m.findArea(area);
-            if (a == null || a.restricted) return Reply.json(400, err("Choose where you are."));
+            if (a == null || a.restricted) return Reply.refuse(400, "Choose where you are.");
             if (kind.equals("found")) r = m.foundPerson(a.id, text, contact, "visitor");
             else {
                 String skill = kind.equals("lost") ? "lost-person" : kind.equals("medical") ? "first-aid" : null;

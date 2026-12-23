@@ -125,9 +125,10 @@ public final class CrowdMonitor {
     private final Occupancy occupancy = new Occupancy(this, levels, gates, routing);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
     final AutoRules rules = new AutoRules(this);
-    // when the database last saved this monitor, and the newest backup folder (set by Database)
-    private LocalDateTime lastSaved;
-    private String lastBackup;
+    // what is held about persons, and erasing it
+    final PersonalData personal = new PersonalData(this);
+    // the last save and backup, and what is wrong with them (reported by the database)
+    private final Storage storage = new Storage(this);
 
     /**
      * Creates an empty monitor. Call {@link #loadVenue} before using it.
@@ -584,25 +585,60 @@ public final class CrowdMonitor {
         }
     }
 
+    /** @return the texts held about an incident that say who it is about, to erase them (see {@link #erasePersonal}) */
+    public PersonalText personalTexts(int id) {
+        try (Hold lockHeld = read()) {
+            return personal.of(id);
+        }
+    }
+
     /**
-     * Erases the personal data of an incident held in memory (details and contact), for a
-     * request under data-protection law. The database copy is erased by the caller.
+     * Erases the personal data of an incident held in memory for a request under data-protection law: details,
+     * contact, messages, photos and notes, and every other text that repeats them (alerts, histories, the units'
+     * inboxes, public messages, handover reports). The database's archive and files are erased by the caller.
      *
      * @return true if the incident was found
      */
     public boolean erasePersonal(int id, String by) {
+        return erasePersonal(id, by, personalTexts(id));
+    }
+
+    /** {@link #erasePersonal(int, String)} with texts the caller added, for example from the archive. */
+    public boolean erasePersonal(int id, String by, PersonalText person) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return false;
-            i.details = "(erased on request)";
-            i.contact = null;
-            i.history.addLast(new HistoryEntry(now(), "Personal data erased on request by " + by));
-            for (Records.Message x : records.messages(null, id)) {
-                x.text = "(erased on request)";
-                x.photo = null;
-            }
+            boolean found = personal.erase(id, by);
+            personal.eraseRepeated(person, id);
             changed();
-            return true;
+            return found;
+        }
+    }
+
+    /**
+     * Finds a text in alerts, histories, public messages and handover reports (not in incidents and messages, which can
+     * be searched on their own): {where, time, text}.
+     */
+    public LinkedList<String[]> findText(String text) {
+        try (Hold lockHeld = read()) {
+            return personal.find(text);
+        }
+    }
+
+    /** Erases a text, such as a name or a phone number, wherever the monitor holds it. @return how many texts held it */
+    public int eraseText(String text, String by) {
+        try (Hold lockHeld = write()) {
+            int n = personal.eraseText(text);
+            if (n > 0) changed();
+            return n;
+        }
+    }
+
+    /**
+     * @return a text for places nothing can be erased from later (log files, the audit log): the details and contacts
+     *         of incidents are replaced by "(see I1002)"
+     */
+    public String hidePersonal(String text) {
+        try (Hold lockHeld = read()) {
+            return personal.hide(text);
         }
     }
 
@@ -1272,6 +1308,7 @@ public final class CrowdMonitor {
             if (venue == null || delivery.standingBy() != null) return "";
             LocalDateTime t = now();
             records.sample(t);
+            storage.watch(t);
             StringBuilder done = new StringBuilder();
             timedChecks.run(t, done);
             done.append(checkCounts(t));
@@ -1541,25 +1578,69 @@ public final class CrowdMonitor {
         return evacuation.exitList();
     }
 
-    /** Records a successful save and the newest backup folder (called by the database). */
-    public void noteSaved(LocalDateTime when, String backup) {
+    /** The monitor is saved every so many seconds from now on (0: no more); if the saves stop, the consoles are told. */
+    public void expectSaves(int seconds) {
         try (Hold lockHeld = write()) {
-            lastSaved = when;
-            if (backup != null) lastBackup = backup;
+            storage.expectSaves(seconds, now());
+        }
+    }
+
+    /** The database tells how a save went: {@code problem} is null when it worked, otherwise why it did not. */
+    public void noteSave(String problem) {
+        try (Hold lockHeld = write()) {
+            storage.saved(now(), problem);
+        }
+    }
+
+    /** The database tells that some stored texts could not be decrypted and are shown as unreadable. */
+    public void noteUnreadable(int texts) {
+        try (Hold lockHeld = write()) {
+            alert(
+                    AlertKind.SYSTEM,
+                    "storage",
+                    texts + " stored text(s) could not be read back and are shown as unreadable; everything else was loaded");
+        }
+    }
+
+    /** The database tells how the day's backup went: the folder it is in, or why there is none. */
+    public void noteBackup(String folder, String problem) {
+        try (Hold lockHeld = write()) {
+            storage.backedUp(now(), folder, problem);
+        }
+    }
+
+    /** The database tells how copying the backup to the second folder went; {@code problem} is null when it worked. */
+    public void noteBackupCopy(String problem) {
+        try (Hold lockHeld = write()) {
+            storage.copied(now(), problem);
         }
     }
 
     /** @return when the database last saved, or null if never in this run */
     public LocalDateTime lastSaved() {
         try (Hold lockHeld = read()) {
-            return lastSaved;
+            return storage.lastSaved;
+        }
+    }
+
+    /** @return since when and why changes are not being saved, or null while saving works */
+    public String saveProblem() {
+        try (Hold lockHeld = read()) {
+            return storage.saveProblem();
+        }
+    }
+
+    /** @return why there is no backup of today, or no second copy of it, or null */
+    public String backupProblem() {
+        try (Hold lockHeld = read()) {
+            return storage.backupProblem();
         }
     }
 
     /** @return the newest database backup folder, or null */
     public String lastBackup() {
         try (Hold lockHeld = read()) {
-            return lastBackup;
+            return storage.lastBackup;
         }
     }
 

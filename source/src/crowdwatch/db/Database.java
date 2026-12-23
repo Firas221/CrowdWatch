@@ -4,6 +4,7 @@ import java.io.File;
 import java.sql.*;
 import java.time.LocalDateTime;
 import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.PersonalText;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
@@ -18,12 +19,31 @@ import java.util.Locale;
  * A save replaces all rows in one transaction, so a failed save leaves the previous copy intact.
  */
 public class Database {
+    static {
+        // drivers are looked up once, by the first thread that asks and with its class loader: here, where Derby is
+        // seen, and not later on a thread of the web server, which may not see it
+        DriverManager.getDrivers();
+    }
+
     // deletion order: child tables before the tables they reference
     private static final String[] TABLES = {
         "history", "alerts", "incidents", "unit_skills", "units", "area_state", "venue", "counters", "state", "messages"
     };
     /** Days the minute-by-minute counts (frames) are kept for replay and reports. */
     public static final int FRAME_DAYS = 90;
+    // widths of the columns that hold encrypted text: enough for the longest text the monitor accepts, in any script
+    private static final int DETAILS = FieldCipher.size(400),
+            CONTACT = FieldCipher.size(120),
+            LINE = FieldCipher.size(400),
+            MESSAGE = FieldCipher.size(500);
+
+    /** A column that may name a person and is stored encrypted: its place in the row and its width. */
+    private record Personal(int at, int width) {}
+
+    private static final Personal[] INCIDENT_TEXTS = {new Personal(4, DETAILS), new Personal(5, CONTACT)},
+            LINE_TEXT = {new Personal(4, LINE)},
+            MESSAGE_TEXT = {new Personal(6, MESSAGE)},
+            NONE = {};
     // JDBC URL of the database folder
     private final String url;
     // last part of the folder path; must match the venue code being saved
@@ -45,6 +65,7 @@ public class Database {
         this.url = "jdbc:derby:" + f.getPath() + ";create=true";
         this.folderName = f.getName();
         this.folder = f;
+        this.backups = new Backups(this);
     }
 
     // the database folder
@@ -91,6 +112,8 @@ public class Database {
     }
 
     private static final String KEY_CHECK = "crowdwatch data key check";
+    // this database's key check, stored with every save (made once: it is different each time it is encrypted)
+    private String ownKeyCheck;
 
     // set once a standby follows this database: every committed change is noted in it
     private volatile Journal journal;
@@ -161,13 +184,10 @@ public class Database {
         return new File(dir, folderName);
     }
 
-    // encrypts columns 5 and 6 (details, contact) of incident rows
-    private void encryptRows(LinkedList<Object[]> rows) {
+    private void encrypt(LinkedList<Object[]> rows, Personal[] columns) {
+        if (columns.length == 0 || rows.isEmpty()) return;
         FieldCipher c = cipher();
-        for (Object[] r : rows) {
-            r[4] = c.encrypt((String) r[4]);
-            r[5] = c.encrypt((String) r[5]);
-        }
+        for (Object[] r : rows) for (Personal p : columns) r[p.at] = c.encrypt((String) r[p.at], p.width);
     }
 
     /**
@@ -224,8 +244,12 @@ public class Database {
         return DriverManager.getConnection(url);
     }
 
+    // true once the tables are known to be there and up to date; false again after a failed save or a close
+    private volatile boolean schemaReady;
+
     /** Creates the tables the first time the database is opened (checked by looking for COUNTERS). */
     private void schema(Connection c) throws SQLException {
+        if (schemaReady) return;
         boolean exists;
         try (ResultSet rs = c.getMetaData().getTables(null, null, "COUNTERS", null)) {
             exists = rs.next();
@@ -249,6 +273,24 @@ public class Database {
                 s.executeUpdate("CREATE TABLE counters (name VARCHAR(20) PRIMARY KEY, value INT)");
             }
         upgrade(c);
+        if (!exists) for (String job : new String[] {AUDIT_CLEANED, TEXTS_ENCRYPTED}) markDone(c, job); // nothing old in it
+        schemaReady = true;
+    }
+
+    // jobs done once for a database that an earlier version made
+    private static final String AUDIT_CLEANED = "audit cleaned", TEXTS_ENCRYPTED = "texts encrypted";
+
+    private static boolean isDone(Connection c, String job) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement("SELECT name FROM done_once WHERE name = ?")) {
+            ps.setString(1, job);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        }
+    }
+
+    private static void markDone(Connection c, String job) throws SQLException {
+        run(c, "INSERT INTO done_once VALUES (?, ?)", one(job, ts(LocalDateTime.now())), null, false);
     }
 
     // the upgrade steps, oldest first; a new step goes at the end
@@ -285,10 +327,10 @@ public class Database {
         // audit log of the network server: written one row at a time, never deleted by a save
         "CREATE TABLE audit (happened_at TIMESTAMP, username VARCHAR(40), role VARCHAR(12), action VARCHAR(40), summary VARCHAR(400), ok INT)",
         // personal fields are stored encrypted (longer than the text itself)
-        "ALTER TABLE incidents ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
-        "ALTER TABLE incidents ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
-        "ALTER TABLE incident_archive ALTER COLUMN details SET DATA TYPE VARCHAR(1200)",
-        "ALTER TABLE incident_archive ALTER COLUMN contact SET DATA TYPE VARCHAR(400)",
+        widen("incidents", "details", DETAILS),
+        widen("incidents", "contact", CONTACT),
+        widen("incident_archive", "details", DETAILS),
+        widen("incident_archive", "contact", CONTACT),
         // every area's count once a minute (replay and reports), and the messages between units and the control
         // room
         "CREATE TABLE frames (at_minute TIMESTAMP, area VARCHAR(40), occupancy INT, level VARCHAR(10))",
@@ -298,8 +340,21 @@ public class Database {
         "ALTER TABLE audit ADD COLUMN seq BIGINT",
         "ALTER TABLE audit ADD COLUMN prev_hash VARCHAR(64)",
         "ALTER TABLE audit ADD COLUMN hash VARCHAR(64)",
-        "CREATE INDEX audit_seq ON audit(seq)"
+        "CREATE INDEX audit_seq ON audit(seq)",
+        "CREATE INDEX history_archive_owner ON history_archive(owner_id)",
+        // audit entries cleaned later keep their hash and get a seal; jobs done once for a database
+        "ALTER TABLE audit ADD COLUMN seal VARCHAR(64)",
+        "CREATE TABLE done_once (name VARCHAR(40) PRIMARY KEY, done_at TIMESTAMP)",
+        // alerts, histories and messages may name people too: encrypted, whatever the script
+        widen("alerts", "text", LINE),
+        widen("history", "text", LINE),
+        widen("history_archive", "text", LINE),
+        widen("messages", "text", MESSAGE)
     };
+
+    private static String widen(String table, String column, int width) {
+        return "ALTER TABLE " + table + " ALTER COLUMN " + column + " SET DATA TYPE VARCHAR(" + width + ")";
+    }
 
     /**
      * Adds what later versions need to a database created by an earlier version: the automation
@@ -334,24 +389,28 @@ public class Database {
      *                               (protects against saving one venue into another's folder)
      */
     public synchronized void save(CrowdMonitor m) throws SQLException {
-        Snapshot s;
-        try (var lockHeld = m.write()) {
-            s = new Snapshot(m);
-        }
+        LinkedList<Incident> archived = new LinkedList<>();
+        LinkedList<crowdwatch.core.Records.Frame> frames = new LinkedList<>();
         try {
+            Snapshot s;
+            try (var lockHeld = m.write()) {
+                archived = m.takeArchive();
+                frames = m.records.takeUnsaved();
+                s = new Snapshot(m, archived, frames);
+            }
             write(s);
         } catch (SQLException | RuntimeException e) {
-            m.returnArchive(s.archived); // not written: keep them for the next save
-            try (var lockHeld = m.write()) {
-                m.records.returnUnsaved(s.frames);
+            schemaReady = false; // whatever went wrong, the next save looks at the tables again
+            try (var lockHeld = m.write()) { // not written: keep them for the next save
+                m.returnArchive(archived);
+                m.records.returnUnsaved(frames);
             }
+            m.noteSave(explain(e));
             throw e;
         }
-        m.noteSaved(m.now(), backupIfDue());
+        m.noteSave(null);
+        backups.afterSave(m);
     }
-
-    // true once the tables are known to exist, so an audit row does not re-check the schema
-    private volatile boolean auditReady;
     // held while an audit row is written; taken after the Database lock when both are needed
     private final Object auditLock = new Object();
 
@@ -361,7 +420,7 @@ public class Database {
      */
     public crowdwatch.net.Accounts.Sink auditSink() {
         return e -> {
-            if (!auditReady)
+            if (!schemaReady)
                 synchronized (this) { // the first row may have to make the tables: not while a save runs
                     synchronized (auditLock) {
                         writeAudit(e);
@@ -377,10 +436,7 @@ public class Database {
     // writes one audit row in its own transaction (and notes it in the journal); the caller holds auditLock
     private void writeAudit(crowdwatch.net.Accounts.Entry e) {
         try (Connection c = open()) {
-            if (!auditReady) {
-                schema(c);
-                auditReady = true;
-            }
+            schema(c);
             StringBuilder rec = journal == null ? null : new StringBuilder();
             run(
                     c,
@@ -415,22 +471,94 @@ public class Database {
             schema(c);
             try (Statement s = c.createStatement();
                     ResultSet rs = s.executeQuery(
-                            "SELECT seq, happened_at, username, role, action, summary, ok, prev_hash, hash FROM audit WHERE seq IS NOT NULL ORDER BY seq")) {
-                while (rs.next())
-                    out.addLast(new crowdwatch.net.Accounts.Entry(
-                            rs.getLong(1),
-                            rs.getTimestamp(2).toLocalDateTime(),
-                            rs.getString(3),
-                            rs.getString(4),
-                            rs.getString(5),
-                            rs.getString(6),
-                            rs.getInt(7) == 1,
-                            rs.getString(8),
-                            rs.getString(9)));
+                            AUDIT_ROW + " WHERE seq IS NOT NULL ORDER BY seq")) {
+                while (rs.next()) out.addLast(auditEntry(rs));
             }
         }
         return out;
     }
+
+    private static final String AUDIT_ROW =
+            "SELECT seq, happened_at, username, role, action, summary, ok, prev_hash, hash, seal FROM audit";
+
+    private static crowdwatch.net.Accounts.Entry auditEntry(ResultSet rs) throws SQLException {
+        return new crowdwatch.net.Accounts.Entry(
+                rs.getLong(1),
+                rs.getTimestamp(2).toLocalDateTime(),
+                rs.getString(3),
+                rs.getString(4),
+                rs.getString(5),
+                rs.getString(6),
+                rs.getInt(7) == 1,
+                rs.getString(8),
+                rs.getString(9),
+                rs.getString(10));
+    }
+
+    /** @return true if the audit entries of earlier versions have not been cleaned yet (see {@link #cleanAudit}) */
+    public boolean auditToClean() throws SQLException {
+        try (Connection c = open()) {
+            schema(c);
+            return !isDone(c, AUDIT_CLEANED);
+        }
+    }
+
+    /**
+     * Changes audit entries, once for each database: {@code clean} gives an entry's new form, or null to leave it (see
+     * {@link crowdwatch.net.AuditCleaner}).
+     *
+     * @return how many entries were changed
+     */
+    public synchronized int cleanAudit(
+            java.util.function.UnaryOperator<crowdwatch.net.Accounts.Entry> clean) throws SQLException {
+        synchronized (auditLock) {
+            int cleaned = change((c, rec) -> {
+                int n = 0;
+                try (Statement st = c.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_UPDATABLE);
+                        ResultSet rs = st.executeQuery(AUDIT_ROW + " FOR UPDATE")) {
+                    while (rs.next()) {
+                        crowdwatch.net.Accounts.Entry e = clean.apply(auditEntry(rs));
+                        if (e == null) continue;
+                        rs.updateString(6, e.summary);
+                        if (e.hash != null) rs.updateString(10, e.seal);
+                        rs.updateRow();
+                        n++;
+                    }
+                }
+                markDone(c, AUDIT_CLEANED);
+                return n;
+            });
+            if (cleaned > 0) forgetOldPages("AUDIT");
+            return cleaned;
+        }
+    }
+
+    /**
+     * A changed row leaves its old text in the pages of its table and in Derby's transaction log until they are used
+     * again. This writes the table anew and fills the log until Derby starts another file and drops the old one, so the
+     * old text is gone from the disk now and not some day.
+     */
+    private void forgetOldPages(String... tables) throws SQLException {
+        try (Connection c = open();
+                Statement st = c.createStatement();
+                java.sql.CallableStatement compress =
+                        c.prepareCall("CALL SYSCS_UTIL.SYSCS_COMPRESS_TABLE('APP', ?, 0)")) {
+            for (String table : tables) {
+                compress.setString(1, table);
+                compress.execute();
+            }
+            st.executeUpdate("CREATE TABLE log_filler (x VARCHAR(30000))");
+            try (PreparedStatement fill = c.prepareStatement("INSERT INTO log_filler VALUES (?)")) {
+                fill.setString(1, "x".repeat(30_000));
+                for (int k = 0; k < LOG_FILE_BYTES / 30_000 + 5; k++) fill.executeUpdate();
+            }
+            st.executeUpdate("DROP TABLE log_filler");
+            for (int k = 0; k < 2; k++) st.execute("CALL SYSCS_UTIL.SYSCS_CHECKPOINT_DATABASE()");
+        }
+    }
+
+    // Derby starts a new log file at the first checkpoint after this many bytes (derby.storage.logSwitchInterval)
+    private static final int LOG_FILE_BYTES = 1 << 20;
 
     /** @return the number and hash of the newest linked audit entry, or null if there is none */
     public String[] auditHead() throws SQLException {
@@ -557,13 +685,14 @@ public class Database {
     public LinkedList<Object[]> searchArchive(String text) throws SQLException {
         LinkedList<Object[]> out = new LinkedList<>();
         String needle = text.toLowerCase(java.util.Locale.ROOT);
+        Reader texts = new Reader();
         try (Connection c = open()) {
             schema(c);
             try (Statement st = c.createStatement();
                     ResultSet rs = st.executeQuery(
                             "SELECT id, category, area, reported, details, contact FROM incident_archive")) {
                 while (rs.next()) {
-                    String d = cipher().decrypt(rs.getString(5)), ct = cipher().decrypt(rs.getString(6));
+                    String d = texts.read(rs.getString(5)), ct = texts.read(rs.getString(6));
                     if ((d != null && d.toLowerCase(java.util.Locale.ROOT).contains(needle))
                             || (ct != null
                                     && ct.toLowerCase(java.util.Locale.ROOT).contains(needle)))
@@ -576,88 +705,221 @@ public class Database {
         return out;
     }
 
-    /** Erases the details and contact of an archived incident. @return true if a row was changed */
-    public synchronized boolean eraseArchived(int id) throws SQLException {
+    /** Finds lines in the histories of archived incidents that contain a text: { incident, time, line }. */
+    public LinkedList<Object[]> searchArchivedLines(String text) throws SQLException {
+        LinkedList<Object[]> out = new LinkedList<>();
+        PersonalText wanted = new PersonalText(0, "").add(text);
         try (Connection c = open()) {
             schema(c);
-            StringBuilder rec = journal == null ? null : new StringBuilder();
-            boolean changed = run(
-                            c,
-                            "UPDATE incident_archive SET details = ?, contact = NULL WHERE id = ?",
-                            one("(erased on request)", id),
-                            rec,
-                            true)
-                    > 0;
-            if (rec != null && rec.length() > 0) journal.append(rec.toString());
-            return changed;
+            try (Statement st = c.createStatement();
+                    ResultSet rs = st.executeQuery("SELECT owner_id, happened_at, text FROM history_archive")) {
+                Reader r = new Reader();
+                while (rs.next()) {
+                    String line = r.read(rs.getString(3));
+                    if (wanted.in(line))
+                        out.addLast(new Object[] {rs.getString(1), dt(rs.getTimestamp(2)), line});
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Adds the details and contact of an archived incident, as they were typed, to what is to be erased. */
+    public void addArchived(int id, PersonalText person) throws SQLException {
+        try (Connection c = open()) {
+            schema(c);
+            try (PreparedStatement ps =
+                    c.prepareStatement("SELECT details, contact FROM incident_archive WHERE id = ?")) {
+                ps.setInt(1, id);
+                try (ResultSet rs = ps.executeQuery()) {
+                    Reader r = new Reader();
+                    while (rs.next())
+                        for (int k = 1; k <= 2; k++) person.add(r.read(rs.getString(k)));
+                }
+            }
         }
     }
 
+    /**
+     * Erases an archived incident's personal data for a request under data-protection law: its details and contact,
+     * the notes staff typed in its history, and its texts wherever another archived history repeats them.
+     *
+     * @param person the incident's texts (see {@link #addArchived})
+     * @return true if the incident is in the archive
+     */
+    public synchronized boolean eraseArchived(int id, PersonalText person) throws SQLException {
+        return change((c, rec) -> {
+            boolean archived = run(
+                            c,
+                            "UPDATE incident_archive SET details = ?, contact = NULL WHERE id = ?",
+                            one(PersonalText.ERASED, id),
+                            rec,
+                            true)
+                    > 0;
+            String own = "owner_id = '" + id + "'", other = "owner_id <> '" + id + "'";
+            rewriteLines(c, own, line -> person.eraseOwn(PersonalText.withoutNote(line)), rec);
+            if (!person.isEmpty()) rewriteLines(c, other, person::erase, rec);
+            return archived;
+        });
+    }
+
+    /** Erases a text wherever the archive holds it. @return how many incidents and history lines held it */
+    public synchronized int eraseText(String text) throws SQLException {
+        PersonalText person = new PersonalText(0, PersonalText.ERASED).add(text);
+        return change((c, rec) -> {
+            LinkedList<Object[]> rows = new LinkedList<>();
+            Reader r = new Reader();
+            eachRow(c, "SELECT id, details, contact FROM incident_archive", rs -> {
+                String d = r.read(rs.getString(2)), ct = r.read(rs.getString(3));
+                String d2 = person.erase(d), ct2 = person.erase(ct);
+                if (java.util.Objects.equals(d, d2) && java.util.Objects.equals(ct, ct2)) return;
+                rows.addLast(new Object[] {
+                    cipher().encrypt(d2, DETAILS), cipher().encrypt(ct2, CONTACT), rs.getInt(1)
+                });
+            });
+            run(c, "UPDATE incident_archive SET details = ?, contact = ? WHERE id = ?", rows, rec, false);
+            return rows.size() + rewriteLines(c, "owner_id IS NOT NULL", person::erase, rec);
+        });
+    }
+
+    /** Some changes made in one transaction. */
+    private interface Change<T> {
+        T in(Connection c, StringBuilder rec) throws SQLException;
+    }
+
+    // runs changes as one transaction and notes them for the standby
+    private <T> T change(Change<T> what) throws SQLException {
+        try (Connection c = open()) {
+            schema(c);
+            StringBuilder rec = journal == null ? null : new StringBuilder();
+            c.setAutoCommit(false);
+            T out;
+            try {
+                out = what.in(c, rec);
+                c.commit();
+            } catch (SQLException | RuntimeException e) {
+                c.rollback();
+                throw e;
+            }
+            if (rec != null && rec.length() > 0) journal.append(rec.toString());
+            return out;
+        }
+    }
+
+    // personal data of incidents closed before a day: details, contacts and the notes staff typed in their histories
+    private void forgetOld(Connection c, Timestamp before, StringBuilder rec) throws SQLException {
+        String old = " WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)";
+        LinkedList<Integer> ids = new LinkedList<>();
+        try (PreparedStatement ps = c.prepareStatement("SELECT id FROM incident_archive" + old)) {
+            ps.setTimestamp(1, before);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) ids.addLast(rs.getInt(1));
+            }
+        }
+        if (ids.isEmpty()) return;
+        run(c, "UPDATE incident_archive SET details = NULL, contact = NULL" + old, one(before), rec, true);
+        for (int id : ids) rewriteLines(c, "owner_id = '" + id + "'", PersonalText::withoutNote, rec);
+    }
+
+    // changes lines of the archived histories; "which" is one of the conditions above, never input
+    private int rewriteLines(
+            Connection c, String which, java.util.function.UnaryOperator<String> change, StringBuilder rec)
+            throws SQLException {
+        LinkedList<Object[]> rows = new LinkedList<>();
+        Reader r = new Reader();
+        eachRow(
+                c,
+                "SELECT owner_type, owner_id, seq, text FROM history_archive WHERE owner_type = 'I' AND " + which,
+                rs -> {
+                    String line = r.read(rs.getString(4));
+                    String now = line == null ? null : change.apply(line);
+                    if (now != null && !now.equals(line))
+                        rows.addLast(new Object[] {
+                            cipher().encrypt(now, LINE), rs.getString(1), rs.getString(2), rs.getInt(3)
+                        });
+                });
+        run(
+                c,
+                "UPDATE history_archive SET text = ? WHERE owner_type = ? AND owner_id = ? AND seq = ?",
+                rows,
+                rec,
+                false);
+        return rows.size();
+    }
+
+    // true once no text that an earlier version stored readable is left in the database
+    private boolean textsEncrypted;
+
+    /**
+     * Encrypts archived history lines an earlier version wrote readable, a few thousand with each save (a standby gets
+     * them with its next full copy). Every other table is written anew, encrypted, by the first save.
+     */
+    private void encryptOldLines(Connection c) throws SQLException {
+        if (textsEncrypted) return;
+        int n = 0;
+        try (Statement st = c.createStatement(ResultSet.TYPE_FORWARD_ONLY, ResultSet.CONCUR_UPDATABLE)) {
+            st.setMaxRows(2000);
+            try (ResultSet rs = st.executeQuery(
+                    "SELECT text FROM history_archive WHERE text NOT LIKE '" + FieldCipher.PREFIX + "%' FOR UPDATE")) {
+                for (; rs.next(); n++) {
+                    rs.updateString(1, cipher().encrypt(rs.getString(1), LINE));
+                    rs.updateRow();
+                }
+            }
+        }
+        textsEncrypted = n == 0;
+    }
+
+    // after the save that found nothing readable any more: no readable copy stays in old pages either
+    private void forgetReadable() throws SQLException {
+        try (Connection c = open()) {
+            if (isDone(c, TEXTS_ENCRYPTED)) return;
+            forgetOldPages("ALERTS", "HISTORY", "HISTORY_ARCHIVE", "MESSAGES", "INCIDENTS", "INCIDENT_ARCHIVE");
+            markDone(c, TEXTS_ENCRYPTED);
+        }
+    }
+
+    /** Reads encrypted texts back; one that cannot be read becomes {@link #UNREADABLE} and is counted. */
+    private final class Reader {
+        int read, unreadable;
+
+        String read(String stored) {
+            if (stored == null || !stored.startsWith(FieldCipher.PREFIX)) return stored;
+            try {
+                String text = cipher().decrypt(stored);
+                read++;
+                return text;
+            } catch (IllegalStateException e) {
+                unreadable++;
+                return UNREADABLE;
+            }
+        }
+    }
+
+    /** Shown for a stored text that cannot be read any more. */
+    static final String UNREADABLE = "(this text cannot be read any more)";
+
     /** Daily backups are kept for this many days. */
     public static final int BACKUP_DAYS = 7;
-    // date of the newest backup made by this program
-    private java.time.LocalDate lastBackup;
+
+    private final Backups backups;
 
     /** @return the users file kept next to this database's folder (crowdwatch-data/accounts.txt) */
     public java.nio.file.Path accountsFile() {
         return folder.toPath().resolveSibling("accounts.txt");
     }
 
-    /**
-     * Makes the day's backup after the first save of each day: Derby copies the whole database,
-     * while it stays in use, to backups/&lt;date&gt;/ next to the database folder, with the users file
-     * and a check of the data key, so {@link Restore} can bring back both. Only the newest
-     * {@link #BACKUP_DAYS} backups are kept. A failed backup never stops the save.
-     *
-     * @return the new backup folder, or null if none was made
-     */
-    private String backupIfDue() {
-        java.time.LocalDate today = java.time.LocalDate.now();
-        if (today.equals(lastBackup)) return null;
-        File dir = new File(folder.getParentFile(), "backups" + File.separator + folderName + File.separator + today);
-        try (Connection c = open();
-                java.sql.CallableStatement cs = c.prepareCall("CALL SYSCS_UTIL.SYSCS_BACKUP_DATABASE(?)")) {
-            if (!new File(dir, folderName).exists()) {
-                dir.mkdirs();
-                cs.setString(1, dir.getPath());
-                cs.execute();
-                java.nio.file.Files.writeString(new File(dir, Restore.KEY_CHECK_FILE).toPath(), keyCheck());
-                java.nio.file.Path users = accountsFile();
-                if (java.nio.file.Files.exists(users)) {
-                    java.nio.file.Path to = dir.toPath().resolve(users.getFileName());
-                    java.nio.file.Files.copy(users, to, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                    crowdwatch.net.Accounts.ownerOnlyFile(to);
-                }
-            }
-            lastBackup = today;
-            prune(dir.getParentFile());
-            File copy = backupCopyFolder();
-            if (copy != null) {
-                // a second copy on another disk or a network folder, so losing this computer does not lose the backups
-                File to = new File(copy, folderName + File.separator + today);
-                try {
-                    copyTree(dir.toPath(), to.toPath());
-                    prune(to.getParentFile());
-                    lastCopy = to.getPath();
-                } catch (java.io.IOException e) {
-                    lastCopy = "FAILED: " + e.getMessage();
-                }
-            }
-            return dir.getPath();
-        } catch (SQLException | java.io.IOException | RuntimeException e) {
-            lastBackup = today; // try again tomorrow, not on every save
-            return null;
-        }
-    }
-
     /** System property and environment variable naming a second folder for the daily backups. */
     public static final String COPY_PROPERTY = "crowdwatch.backupCopy", COPY_VARIABLE = "CROWDWATCH_BACKUP_COPY";
-    // where the last backup was copied, or why it failed; null if no copy folder is set
-    private volatile String lastCopy;
 
     /** @return where the newest backup was copied to (or "FAILED: reason"), null if no second folder is set */
     public String lastBackupCopy() {
-        return lastCopy;
+        return backups.lastCopy();
+    }
+
+    /** Waits until a backup that is being copied to the second folder is done. @return false if it still runs */
+    public boolean awaitBackupCopy(long millis) {
+        return backups.awaitCopy(millis);
     }
 
     /** @return the second backup folder (another drive or a network share), or null if none is set */
@@ -665,26 +927,6 @@ public class Database {
         String v = System.getProperty(COPY_PROPERTY);
         if (v == null || v.isBlank()) v = System.getenv(COPY_VARIABLE);
         return v == null || v.isBlank() ? null : new File(v);
-    }
-
-    // keeps the newest BACKUP_DAYS dated folders in a backup folder
-    private static void prune(File parent) {
-        File[] old = parent.listFiles(File::isDirectory);
-        if (old != null && old.length > BACKUP_DAYS) {
-            java.util.Arrays.sort(old);
-            for (int k = 0; k < old.length - BACKUP_DAYS; k++) deleteTree(old[k]);
-        }
-    }
-
-    // copies a folder with everything in it
-    static void copyTree(java.nio.file.Path from, java.nio.file.Path to) throws java.io.IOException {
-        try (java.util.stream.Stream<java.nio.file.Path> all = java.nio.file.Files.walk(from)) {
-            for (java.nio.file.Path p : (Iterable<java.nio.file.Path>) all::iterator) {
-                java.nio.file.Path t = to.resolve(from.relativize(p).toString());
-                if (java.nio.file.Files.isDirectory(p)) java.nio.file.Files.createDirectories(t);
-                else java.nio.file.Files.copy(p, t, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
     }
 
     /** Deletes a folder and everything in it. */
@@ -700,24 +942,28 @@ public class Database {
             throw new IllegalStateException(
                     "Venue '" + s.code + "' does not belong to database '" + folderName + "'; not saved.");
         Table[] tables = {
-            new Table("history", s.history, 3),
-            new Table("alerts", s.alerts, 1),
-            new Table("incidents", s.incidents, 1),
-            new Table("unit_skills", s.skills, 2),
-            new Table("units", s.units, 1),
-            new Table("area_state", s.areas, 1),
-            new Table("venue", s.venue, 1),
-            new Table("counters", s.counters, 1),
-            new Table("state", s.state, 1),
-            new Table("messages", s.messages, 1)
+            new Table("history", s.history, 3, LINE_TEXT),
+            new Table("alerts", s.alerts, 1, LINE_TEXT),
+            new Table("incidents", s.incidents, 1, INCIDENT_TEXTS),
+            new Table("unit_skills", s.skills, 2, NONE),
+            new Table("units", s.units, 1, NONE),
+            new Table("area_state", s.areas, 1, NONE),
+            new Table("venue", s.venue, 1, NONE),
+            new Table("counters", s.counters, 1, NONE),
+            new Table("state", s.state, 1, NONE),
+            new Table("messages", s.messages, 1, MESSAGE_TEXT)
         };
+        // lets the next start tell a wrong data key from a single text that cannot be read
+        if (ownKeyCheck == null) ownKeyCheck = keyCheck();
+        s.state.addLast(new Object[] {"data_key", ownKeyCheck, null});
         java.util.HashMap<String, java.util.HashMap<String, Long>> before = held;
         held = null;
         for (Table t : tables) t.compare(before == null ? null : before.get(t.name));
-        encryptRows(tables[2].changed());
-        encryptRows(s.archiveRows);
-        for (Object[] r : tables[9].changed()) r[6] = cipher().encrypt((String) r[6]); // messages may name people
+        for (Table t : tables) encrypt(t.changed(), t.personal);
+        encrypt(s.archiveRows, INCIDENT_TEXTS);
+        encrypt(s.archiveHistory, LINE_TEXT);
         int written = 0;
+        boolean wasEncrypted = textsEncrypted;
         StringBuilder rec = journal == null ? null : new StringBuilder();
         try (Connection c = open()) {
             schema(c);
@@ -727,6 +973,7 @@ public class Database {
                 for (Table t : tables) written += t.delete(c, before == null, rec);
                 for (int k = tables.length - 1; k >= 0; k--) written += tables[k].write(c, rec);
                 written += writeArchive(c, s, rec);
+                encryptOldLines(c);
                 c.commit();
             } catch (SQLException | RuntimeException e) {
                 c.rollback();
@@ -739,6 +986,7 @@ public class Database {
         held = now;
         lastWritten = written;
         lastFull = before == null;
+        if (textsEncrypted && !wasEncrypted) forgetReadable();
     }
 
     /**
@@ -766,13 +1014,7 @@ public class Database {
                 one(Timestamp.valueOf(s.now.minusDays(FRAME_DAYS))),
                 rec,
                 true);
-        if (s.retentionDays > 0)
-            s.erased = run(
-                    c,
-                    "UPDATE incident_archive SET details = NULL, contact = NULL WHERE resolved < ? AND (details IS NOT NULL OR contact IS NOT NULL)",
-                    one(Timestamp.valueOf(s.now.minusDays(s.retentionDays))),
-                    rec,
-                    true);
+        if (s.retentionDays > 0) forgetOld(c, Timestamp.valueOf(s.now.minusDays(s.retentionDays)), rec);
         return s.archiveRows.size() + s.archiveHistory.size() + frameRows.size();
     }
 
@@ -805,14 +1047,16 @@ public class Database {
         final String name;
         final LinkedList<Object[]> rows;
         final int keys;
+        final Personal[] personal;
         final java.util.HashMap<String, Long> now = new java.util.HashMap<>();
         final LinkedList<Object[]> inserts = new LinkedList<>(), updates = new LinkedList<>();
         final LinkedList<String> deletes = new LinkedList<>();
 
-        Table(String name, LinkedList<Object[]> rows, int keys) {
+        Table(String name, LinkedList<Object[]> rows, int keys, Personal[] personal) {
             this.name = name;
             this.rows = rows;
             this.keys = keys;
+            this.personal = personal;
         }
 
         void compare(java.util.HashMap<String, Long> before) {
@@ -946,19 +1190,17 @@ public class Database {
                 state = new LinkedList<>(),
                 archiveRows = new LinkedList<>(),
                 archiveHistory = new LinkedList<>();
-        // incidents taken from the monitor's archive queue by this snapshot
-        final LinkedList<Incident> archived;
         // minute frames not saved yet, and the messages
         final LinkedList<crowdwatch.core.Records.Frame> frames;
         final LinkedList<Object[]> messages = new LinkedList<>();
         // personal data of archived incidents older than this many days is erased (0 = keep)
         final int retentionDays;
         final LocalDateTime now;
-        // archived incidents whose personal data the last save erased
-        int erased;
 
-        // the caller holds the monitor's lock
-        Snapshot(CrowdMonitor m) {
+        // the caller holds the monitor's lock and took the incidents to archive and the new frames out of it
+        Snapshot(
+                CrowdMonitor m, LinkedList<Incident> archived, LinkedList<crowdwatch.core.Records.Frame> frames) {
+            this.frames = frames;
             code = m.venue().code;
             retentionDays = m.venue().retentionDays;
             now = m.now();
@@ -979,7 +1221,6 @@ public class Database {
                 for (String sk : u.skills) skills.addLast(new Object[] {fit(u.id, 20), k++, fit(sk, 40)});
                 addHistory("U", u.id, u.history);
             }
-            frames = m.records.takeUnsaved();
             for (crowdwatch.core.Records.Message x : m.records.allMessages())
                 messages.addLast(new Object[] {
                     x.id,
@@ -991,7 +1232,6 @@ public class Database {
                     fit(x.text, 500),
                     fit(x.photo, 80)
                 });
-            archived = m.takeArchive();
             for (Incident i : archived) {
                 archiveRows.addLast(incidentRow(m, i));
                 int k = 0;
@@ -1157,23 +1397,34 @@ public class Database {
                 profile[0] = rs.getString(1);
             });
             if (!saved[0]) return false;
+            boolean[] keyKnown = {false};
+            eachRow(c, "SELECT text FROM state WHERE name = 'data_key'", rs -> {
+                keyKnown[0] = true;
+                if (!keyMatches(rs.getString(1))) throw new IllegalStateException(FieldCipher.WRONG_KEY);
+            });
+            Reader texts = new Reader();
             try (var lockHeld = m.write()) {
                 m.loadVenue(VenueProfile.parse(profile[0]), false);
                 loadAreas(c, m);
                 loadUnits(c, m);
-                loadIncidents(c, m);
-                loadHistory(c, m);
-                loadAlerts(c, m);
+                loadIncidents(c, m, texts);
+                loadHistory(c, m, texts);
+                loadAlerts(c, m, texts);
                 eachRow(
                         c,
                         "SELECT value FROM counters WHERE name = 'incident'",
                         rs -> m.setNextIncidentId(rs.getInt(1)));
-                loadMessages(c, m);
+                loadMessages(c, m, texts);
                 eachRow(
                         c,
                         "SELECT value FROM counters WHERE name = 'archived'",
                         rs -> m.setArchivedCount(rs.getInt(1)));
                 loadState(c, m);
+                // a database from before the key check: nothing at all can be read with a wrong key
+                if (texts.unreadable > 0 && texts.read == 0 && !keyKnown[0])
+                    throw new IllegalStateException(FieldCipher.WRONG_KEY);
+                // one text that cannot be read must not keep the venue from starting
+                if (texts.unreadable > 0) m.noteUnreadable(texts.unreadable);
             }
             return true;
         }
@@ -1218,22 +1469,22 @@ public class Database {
     }
 
     /** Incidents in order of their saved queue position, so the FIFO order of every queue is kept. */
-    private void loadIncidents(Connection c, CrowdMonitor m) throws SQLException {
+    private static void loadIncidents(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         eachRow(c, "SELECT * FROM incidents ORDER BY queue_pos, reported", rs -> {
-            Incident i = incident(rs, m);
+            Incident i = incident(rs, m, texts);
             m.incidentTree().insert(i.id, i);
             if (i.status == IncidentStatus.WAITING) m.queue(i.priority).enqueue(i);
         });
     }
 
-    private Incident incident(ResultSet rs, CrowdMonitor m) throws SQLException {
+    private static Incident incident(ResultSet rs, CrowdMonitor m, Reader texts) throws SQLException {
         Incident i = new Incident(
                 rs.getInt("id"),
                 m.findCategory(rs.getString("category")),
                 Priority.valueOf(rs.getString("priority")),
                 m.findArea(rs.getString("area")),
-                cipher().decrypt(rs.getString("details")),
-                cipher().decrypt(rs.getString("contact")),
+                texts.read(rs.getString("details")),
+                texts.read(rs.getString("contact")),
                 rs.getString("language"),
                 dt(rs.getTimestamp("reported")));
         i.status = IncidentStatus.valueOf(rs.getString("status"));
@@ -1255,9 +1506,9 @@ public class Database {
         return i;
     }
 
-    private static void loadHistory(Connection c, CrowdMonitor m) throws SQLException {
+    private static void loadHistory(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         eachRow(c, "SELECT * FROM history ORDER BY owner_type, owner_id, seq", rs -> {
-            HistoryEntry e = new HistoryEntry(dt(rs.getTimestamp("happened_at")), rs.getString("text"));
+            HistoryEntry e = new HistoryEntry(dt(rs.getTimestamp("happened_at")), texts.read(rs.getString("text")));
             String id = rs.getString("owner_id");
             if (rs.getString("owner_type").equals("U")) {
                 Unit u = m.findUnit(id);
@@ -1270,7 +1521,7 @@ public class Database {
     }
 
     /** Alerts are numbered again from the newest down, as the monitor numbers them. */
-    private static void loadAlerts(Connection c, CrowdMonitor m) throws SQLException {
+    private static void loadAlerts(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         LinkedList<Object[]> rows = new LinkedList<>();
         eachRow(
                 c,
@@ -1279,14 +1530,14 @@ public class Database {
                     dt(rs.getTimestamp("happened_at")),
                     AlertKind.valueOf(rs.getString("kind")),
                     rs.getString("ref"),
-                    rs.getString("text")
+                    texts.read(rs.getString("text"))
                 }));
         long n = rows.size();
         for (Object[] r : rows)
             m.restoreAlert(new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
     }
 
-    private void loadMessages(Connection c, CrowdMonitor m) throws SQLException {
+    private static void loadMessages(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         eachRow(
                 c,
                 "SELECT * FROM messages ORDER BY id",
@@ -1297,7 +1548,7 @@ public class Database {
                         rs.getInt("from_unit") == 1,
                         rs.getString("by_name"),
                         rs.getInt("incident"),
-                        cipher().decrypt(rs.getString("text")),
+                        texts.read(rs.getString("text")),
                         rs.getString("photo"))));
     }
 
@@ -1337,6 +1588,7 @@ public class Database {
 
     /** Closes this database (if open) so its folder can be moved, leaving other databases open. */
     public void close() {
+        schemaReady = false;
         try {
             DriverManager.getConnection("jdbc:derby:" + folder.getPath() + ";shutdown=true");
         } catch (SQLException ignored) {

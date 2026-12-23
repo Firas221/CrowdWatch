@@ -3,6 +3,7 @@ package crowdwatch.gui;
 import java.nio.file.Path;
 import crowdwatch.core.*;
 import crowdwatch.db.Database;
+import crowdwatch.util.LogFiles;
 import java.util.Locale;
 
 /**
@@ -573,17 +574,42 @@ public class App {
         return failover;
     }
 
-    /** Alerts are printed; messages for units without an online device are printed for a radio operator. */
+    /**
+     * Alerts are printed; messages for units without an online device are printed for a radio operator. The operator at
+     * the console sees them whole; the log files, and the output of a service nobody watches, hold no personal details.
+     */
     private static void printAlertsAndMessages(CrowdMonitor m, VenueProfile p) {
         m.addListener(new MonitorListener() {
             public void onAlert(crowdwatch.model.Alert a) {
-                System.out.println(a);
+                System.out.println(m.hidePersonal(forLog(a)));
             }
         });
-        m.addChannel(new ConsoleRelay(System.out, Clock.SYSTEM));
+        m.addChannel(
+                atTerminal()
+                        ? new ConsoleRelay(LogFiles.console(), LogFiles.files(), m::hidePersonal, Clock.SYSTEM)
+                        : new ConsoleRelay(null, System.out, m::hidePersonal, Clock.SYSTEM));
         if (p.gateway != null) {
             m.addChannel(new crowdwatch.net.HttpGatewayChannel(p.gateway));
             System.out.println("Unit messages are also sent to the radio gateway " + p.gateway);
+        }
+    }
+
+    // what a unit wrote may name anyone: the log says only that it wrote
+    private static String forLog(crowdwatch.model.Alert a) {
+        String line = a.toString();
+        int text = a.kind == crowdwatch.model.Enums.AlertKind.MESSAGE ? line.indexOf(": ") : -1;
+        return text < 0 ? line : line.substring(0, text) + ": (message)";
+    }
+
+    /** @return true if this program was started in a terminal window, where a person can read what it prints */
+    static boolean atTerminal() {
+        java.io.Console c = System.console();
+        if (c == null) return false;
+        try {
+            // since Java 22 there is always a console, and it says itself whether it is a terminal
+            return (Boolean) java.io.Console.class.getMethod("isTerminal").invoke(c);
+        } catch (ReflectiveOperationException olderJava) {
+            return true;
         }
     }
 
@@ -693,9 +719,7 @@ public class App {
                     "Usage: --site add <name> <http(s)://address:port> [control-key] | --site remove <name> | --site list");
             return;
         }
-        java.nio.file.Files.createDirectories(f.getParent());
-        java.nio.file.Files.write(f, lines);
-        crowdwatch.net.Accounts.ownerOnlyFile(f);
+        crowdwatch.util.SafeFile.write(f, String.join("\n", lines) + "\n");
         System.out.println("Saved " + f.toAbsolutePath() + " (" + lines.size() + " site(s))");
     }
 
@@ -712,6 +736,7 @@ public class App {
         crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
         Path folder = auditFolder(code);
         byte[] key = db == null ? null : db.auditKey();
+        int cleaned = cleanOldAudit(a, db, folder, key);
         long seq = -1;
         String hash = null;
         if (db != null) {
@@ -725,16 +750,56 @@ public class App {
                 throw new java.io.IOException("the audit log cannot be read: " + e.getMessage(), e);
             }
         }
-        crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> files = crowdwatch.net.AuditChain.readFiles(folder);
-        if (!files.isEmpty() && files.getLast().seq > seq) {
-            seq = files.getLast().seq;
-            hash = files.getLast().hash;
+        crowdwatch.net.Accounts.Entry newest = crowdwatch.net.AuditChain.newest(folder);
+        if (newest != null && newest.seq > seq) {
+            seq = newest.seq;
+            hash = newest.hash;
         }
         a.continueChain(key, seq, hash);
         if (db != null) a.addSink(db.auditSink());
         a.addSink(crowdwatch.net.Accounts.dailyFile(folder));
         a.auditCheck(() -> checkAudit(db, folder, key, a.chainHead()));
+        if (cleaned > 0)
+            a.record(
+                    Clock.SYSTEM.now(),
+                    "system",
+                    "-",
+                    "audit cleaned",
+                    "passwords and personal data taken out of " + cleaned + " entries written by an earlier version",
+                    true);
         return a;
+    }
+
+    /**
+     * Versions before 2.5 wrote every parameter of a request to the audit log, also passwords and the descriptions of
+     * lost persons. Their entries are cleaned once, and whoever's password of today could be read there is named.
+     *
+     * @return how many entries were cleaned
+     */
+    private static int cleanOldAudit(crowdwatch.net.Accounts a, Database db, Path folder, byte[] key)
+            throws java.io.IOException {
+        try {
+            crowdwatch.ds.LinkedList<String> exposed = new crowdwatch.ds.LinkedList<>();
+            int inDatabase = 0;
+            if (db != null && db.auditToClean()) {
+                exposed = crowdwatch.net.AuditCleaner.exposed(db.auditChain(), a);
+                inDatabase = db.cleanAudit(e -> crowdwatch.net.AuditCleaner.clean(key, e));
+            } else if (db == null)
+                exposed = crowdwatch.net.AuditCleaner.exposed(crowdwatch.net.AuditChain.readFiles(folder), a);
+            int inFiles = crowdwatch.net.AuditCleaner.files(folder, key);
+            if (inDatabase + inFiles > 0)
+                System.out.println("The audit log of an earlier version held passwords and personal data: "
+                        + Math.max(inDatabase, inFiles)
+                        + " entries were cleaned. Backups made before now still hold them until they are deleted ("
+                        + Database.BACKUP_DAYS + " days).");
+            if (!exposed.isEmpty())
+                System.out.println("WARNING: officers could read the password of "
+                        + String.join(", ", exposed.toArray(new String[0]))
+                        + " in the audit log. They must choose a new one now (web console, Venue settings).");
+            return Math.max(inDatabase, inFiles);
+        } catch (java.sql.SQLException e) {
+            throw new java.io.IOException("the audit log cannot be cleaned: " + e.getMessage(), e);
+        }
     }
 
     /** @return the folder of a venue's daily audit files */
@@ -791,13 +856,7 @@ public class App {
         if (!ks.exists()) {
             if (pw == null) {
                 pw = java.util.UUID.randomUUID().toString().toCharArray();
-                java.nio.file.Files.createDirectories(pwFile.getParent());
-                java.nio.file.Files.writeString(pwFile, new String(pw));
-                java.io.File f = pwFile.toFile();
-                f.setReadable(false, false);
-                f.setReadable(true, true);
-                f.setWritable(false, false);
-                f.setWritable(true, true);
+                crowdwatch.util.SafeFile.write(pwFile, new String(pw));
             }
             String host = "localhost", ip = "127.0.0.1";
             try {

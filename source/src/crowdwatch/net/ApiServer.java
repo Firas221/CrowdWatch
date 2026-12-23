@@ -219,6 +219,13 @@ public final class ApiServer {
         return dataFolder;
     }
 
+    /** @return where the photos sent from this venue's phones are kept, or null without a data folder */
+    java.nio.file.Path photoFolder() {
+        java.nio.file.Path base = dataFolder;
+        String code = m.venue() == null ? "venue" : crowdwatch.db.Database.safeName(m.venue().code);
+        return base == null ? null : base.resolve("photos").resolve(code);
+    }
+
     /**
      * Lets a standby server fetch copies of the venue with this key (see {@link Standby}); the copy
      * includes the accounts file. Needs the database and the data folder.
@@ -615,11 +622,9 @@ public final class ApiServer {
                 ex instanceof com.sun.net.httpserver.HttpsExchange,
                 c.address());
         boolean visitor = endpoint.equals("POST /api/public/report");
-        if (c.post() && !visitor && !endpoint.equals("POST /api/password/reset")) {
-            String message =
-                    new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1");
-            audit(c.who, endpoint, c.q, rp.code < 300, message);
-        }
+        // a search for personal data is on record as well as a change
+        if ((c.post() && !visitor && !endpoint.equals("POST /api/password/reset"))
+                || endpoint.startsWith("GET /api/privacy")) audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
         if (visitor)
             audit(
                     new Accounts.Who("visitor " + c.address(), null, null),

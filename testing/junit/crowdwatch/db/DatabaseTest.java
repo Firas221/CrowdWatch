@@ -3,6 +3,7 @@ package crowdwatch.db;
 import static org.junit.jupiter.api.Assertions.*;
 
 import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.PersonalText;
 import crowdwatch.core.Records;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
@@ -155,7 +156,9 @@ class DatabaseTest {
     @Test
     void erasingAnArchivedIncidentRemovesItsPersonalData() throws Exception {
         int id = archived("Boy, 6, red shirt", "+966 500 000 001");
-        assertTrue(db.eraseArchived(id));
+        PersonalText person = new PersonalText(id, PersonalText.ERASED);
+        db.addArchived(id, person);
+        assertTrue(db.eraseArchived(id, person));
         assertTrue(db.searchArchive("red shirt").isEmpty());
         assertTrue(db.searchArchive("500 000").isEmpty());
         assertEquals(1, db.incidentTimes(time.minusHours(1), time).size(), "the times stay for the report");
@@ -171,7 +174,7 @@ class DatabaseTest {
     @Test
     void erasingAnUnknownIncidentChangesNothing() throws Exception {
         archived("Boy, 6", "");
-        assertFalse(db.eraseArchived(424242));
+        assertFalse(db.eraseArchived(424242, new PersonalText(424242, PersonalText.ERASED)));
     }
 
     @Test

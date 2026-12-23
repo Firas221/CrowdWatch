@@ -51,7 +51,8 @@ public final class AutoRules {
         public final LocalDateTime time;
         // what it is about: an area, a zone or an incident
         public final String ref;
-        public final String text;
+        // changed only when a person's data is erased from it
+        public String text;
         // PROPOSED, SENT, REJECTED or EXPIRED
         public String status = "PROPOSED";
         public String decidedBy;

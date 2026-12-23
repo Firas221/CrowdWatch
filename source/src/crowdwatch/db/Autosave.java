@@ -77,6 +77,7 @@ public final class Autosave {
     /** Starts the regular saves and the saves after changes. @return this */
     public Autosave start() {
         saver.scheduleAtFixedRate(this::save, every, every, TimeUnit.SECONDS);
+        if (db.get() != null) m.expectSaves(every);
         if (afterChange > 0) m.addListener(listener);
         return this;
     }
@@ -110,6 +111,7 @@ public final class Autosave {
     /** Stops planning saves and waits up to {@code seconds} for a save that is running. */
     public void stop(int seconds) {
         m.removeListener(listener);
+        m.expectSaves(0);
         saver.shutdown();
         try {
             saver.awaitTermination(seconds, TimeUnit.SECONDS);
@@ -121,6 +123,7 @@ public final class Autosave {
     /** Stops at once (a save that is running finishes on its own). */
     public void stopNow() {
         m.removeListener(listener);
+        m.expectSaves(0);
         saver.shutdownNow();
     }
 }

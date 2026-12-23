@@ -2615,6 +2615,7 @@ public class TestRunner {
             int encId = em.nextIncidentId() - 1;
             Database edb = new Database("build/test-db/enc/airport");
             edb.save(em);
+            edb.awaitBackupCopy(20_000);
             String rawDetails, rawContact;
             try (java.sql.Connection c = java.sql.DriverManager.getConnection(
                             "jdbc:derby:" + new java.io.File("build/test-db/enc/airport").getAbsolutePath());
@@ -3374,6 +3375,7 @@ public class TestRunner {
             qacc.setUser("sara", crowdwatch.net.Accounts.Role.OFFICER, "Sara-pass-1");
             Database qdb = new Database(new java.io.File(rData, "airport").getPath());
             qdb.save(qm);
+            qdb.awaitBackupCopy(20_000);
             String today = java.time.LocalDate.now().toString();
             java.io.File qDay = new java.io.File(rData, "second-disk/airport/" + today);
             boolean qUsers = new java.io.File(qDay, "accounts.txt").exists(),

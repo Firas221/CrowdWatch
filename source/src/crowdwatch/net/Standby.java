@@ -19,6 +19,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.db.Database;
+import crowdwatch.util.SafeFile;
 
 /**
  * A standby server: a second computer that keeps a recent copy of the venue and takes over when
@@ -119,9 +120,7 @@ public final class Standby {
     }
 
     static void saveTerm(Path dataFolder, String code, long term) throws IOException {
-        Path f = stateFile(dataFolder, code, ".term");
-        Files.createDirectories(f.getParent());
-        Files.writeString(f, term + "\n");
+        SafeFile.write(stateFile(dataFolder, code, ".term"), term + "\n");
     }
 
     /** @return this computer's name as a lease holder at the witness, made once and kept */
@@ -129,9 +128,8 @@ public final class Standby {
         Path f = stateFile(dataFolder, code, ".id");
         try {
             if (Files.exists(f)) return Files.readString(f).trim();
-            Files.createDirectories(f.getParent());
             String id = java.util.UUID.randomUUID().toString();
-            Files.writeString(f, id + "\n");
+            SafeFile.write(f, id + "\n");
             return id;
         } catch (IOException e) {
             return "server-" + ProcessHandle.current().pid();
@@ -728,7 +726,7 @@ public final class Standby {
             }
             applied++;
         }
-        if (Files.exists(acc)) Accounts.ownerOnlyFile(acc);
+        if (Files.exists(acc)) SafeFile.ownerOnly(acc);
         LocalDateTime taken = LocalDateTime.ofInstant(
                         Files.getLastModifiedTime(copyFile()).toInstant(), java.time.ZoneId.systemDefault())
                 .withNano(0);

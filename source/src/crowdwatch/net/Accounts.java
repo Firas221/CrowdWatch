@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.LocalDateTime;
@@ -14,6 +13,7 @@ import javax.crypto.spec.PBEKeySpec;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.util.SafeFile;
 import crowdwatch.util.WallTime;
 
 /**
@@ -136,6 +136,8 @@ public class Accounts {
         public final boolean ok;
         /** Hash of the entry before (null if not known) and of this one. */
         public final String prev, hash;
+        /** Vouches for the content of an entry that was cleaned later ({@link AuditCleaner}), or null. */
+        public final String seal;
 
         public Entry(
                 long seq,
@@ -147,6 +149,20 @@ public class Accounts {
                 boolean ok,
                 String prev,
                 String hash) {
+            this(seq, at, user, role, action, summary, ok, prev, hash, null);
+        }
+
+        public Entry(
+                long seq,
+                LocalDateTime at,
+                String user,
+                String role,
+                String action,
+                String summary,
+                boolean ok,
+                String prev,
+                String hash,
+                String seal) {
             this.seq = seq;
             this.at = at;
             this.user = user;
@@ -156,6 +172,7 @@ public class Accounts {
             this.ok = ok;
             this.prev = prev;
             this.hash = hash;
+            this.seal = seal;
         }
 
         @Override
@@ -849,6 +866,16 @@ public class Accounts {
         }
     }
 
+    /** @return true if this is the user's password now (nothing is counted or logged) */
+    boolean isPassword(String name, String password) {
+        User u = user(name);
+        return u != null
+                && u.hash != null
+                && !LDAP.equals(u.hash)
+                && !password.isEmpty()
+                && slowEquals(hash(password, u.salt), u.hash);
+    }
+
     // compares in constant time, so the time taken does not tell how much of a hash matched
     private static boolean slowEquals(String a, String b) {
         return java.security.MessageDigest.isEqual(
@@ -921,33 +948,7 @@ public class Accounts {
                         .append(ss.expires)
                         .append('\n');
         }
-        if (file.getParent() != null) Files.createDirectories(file.getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, sb.toString(), StandardCharsets.UTF_8);
-        ownerOnly(tmp);
-        try {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (java.nio.file.AtomicMoveNotSupportedException e) {
-            Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-        }
-    }
-
-    // the accounts file is readable by its owner only
-    static void ownerOnly(Path f) {
-        ownerOnlyFile(f);
-    }
-
-    /** Makes a file readable and writable by its owner only, where the file system supports it. */
-    public static void ownerOnlyFile(Path f) {
-        try {
-            Files.setPosixFilePermissions(f, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
-        } catch (UnsupportedOperationException | IOException e) {
-            java.io.File x = f.toFile();
-            x.setReadable(false, false);
-            x.setReadable(true, true);
-            x.setWritable(false, false);
-            x.setWritable(true, true);
-        }
+        SafeFile.write(file, sb.toString());
     }
 
     private String saveQuietly() {
@@ -965,13 +966,9 @@ public class Accounts {
     public static Sink dailyFile(Path folder) {
         return e -> {
             try {
-                Files.createDirectories(folder);
-                Files.writeString(
+                SafeFile.append(
                         folder.resolve("audit-" + e.at.toLocalDate() + ".log"),
-                        AuditChain.line(e) + System.lineSeparator(),
-                        StandardCharsets.UTF_8,
-                        java.nio.file.StandardOpenOption.CREATE,
-                        java.nio.file.StandardOpenOption.APPEND);
+                        AuditChain.line(e) + System.lineSeparator());
             } catch (IOException ex) {
                 throw new java.io.UncheckedIOException(ex);
             }

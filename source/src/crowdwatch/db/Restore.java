@@ -44,8 +44,8 @@ public final class Restore {
         for (File base : new File[] {
             second == null ? null : new File(second, name), new File(data, "backups" + File.separator + name)
         }) {
-            File[] days = base == null ? null : base.listFiles(File::isDirectory);
-            if (days != null) for (File d : days) if (new File(d, name).isDirectory()) found.insert(d.getName(), d);
+            if (base != null)
+                for (File d : Backups.days(base)) if (new File(d, name).isDirectory()) found.insert(d.getName(), d);
         }
         return found;
     }
@@ -82,10 +82,10 @@ public final class Restore {
         Path backupUsers = day.toPath().resolve("accounts.txt");
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         try {
-            Database.copyTree(day.toPath().resolve(name), db);
+            Backups.copyTree(day.toPath().resolve(name), db);
             if (Files.exists(backupUsers)) {
                 Files.copy(backupUsers, users);
-                crowdwatch.net.Accounts.ownerOnlyFile(users);
+                crowdwatch.util.SafeFile.ownerOnly(users);
             }
             Database restored = new Database(db.toString());
             try {

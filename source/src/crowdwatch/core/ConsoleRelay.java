@@ -1,6 +1,7 @@
 package crowdwatch.core;
 
 import java.io.PrintStream;
+import java.util.function.UnaryOperator;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
@@ -15,12 +16,17 @@ import crowdwatch.util.WallTime;
  * {@link #DEVICE_ONLINE_SECONDS} seconds (no device, or the device is offline). "Task closed"
  * confirmations are never printed, because the unit closed the task itself. Everything is still
  * kept in the unit's inbox and sent to a radio gateway, if one is configured.
+ * <p>
+ * The operator needs a lost person's description to read it out; a log file that keeps it does not. So the file can be
+ * given its own stream, which gets the text without the personal details.
  */
 public class ConsoleRelay implements UnitChannel {
     /** A device seen within this many seconds counts as online (it polls every 3 s). */
     public static final int DEVICE_ONLINE_SECONDS = 30;
 
-    private final PrintStream out;
+    // the screen (null if nobody sits at one), and the log (null if there is none) with what is hidden from it
+    private final PrintStream out, log;
+    private final UnaryOperator<String> forLog;
     private final Clock clock;
     // messages not printed because the unit's device showed them
     private int skipped;
@@ -30,8 +36,25 @@ public class ConsoleRelay implements UnitChannel {
      * @param clock time source, to decide whether a device is online
      */
     public ConsoleRelay(PrintStream out, Clock clock) {
+        this(out, null, UnaryOperator.identity(), clock);
+    }
+
+    /**
+     * @param out    the screen, or null if there is none (a service)
+     * @param log    where the lines are kept, or null
+     * @param forLog takes personal details out of a line for the log ({@link CrowdMonitor#hidePersonal})
+     * @param clock  time source, to decide whether a device is online
+     */
+    public ConsoleRelay(PrintStream out, PrintStream log, UnaryOperator<String> forLog, Clock clock) {
         this.out = out;
+        this.log = log;
+        this.forLog = forLog;
         this.clock = clock;
+    }
+
+    private void print(String line) {
+        if (out != null) out.println(line);
+        if (log != null) log.println(forLog.apply(line));
     }
 
     /** @return "Console radio relay" */
@@ -55,10 +78,10 @@ public class ConsoleRelay implements UnitChannel {
                 return;
             }
             lastLookout = key;
-            out.println("RADIO >> ALL UNITS: " + msg.text.replaceAll("\\. YOU ARE [^.]*", ""));
+            print("RADIO >> ALL UNITS: " + msg.text.replaceAll("\\. YOU ARE [^.]*", ""));
             return;
         }
-        out.println("RADIO >> " + u.id + " (" + u.name + "): " + msg.text);
+        print("RADIO >> " + u.id + " (" + u.name + "): " + msg.text);
     }
 
     // the last lookout read out, so the same lookout is not repeated for every unit
@@ -67,7 +90,7 @@ public class ConsoleRelay implements UnitChannel {
     /** Prints an approved public message for the PA operator. */
     @Override
     public synchronized void announce(String text) {
-        out.println("SIGNS/PA >> " + text);
+        print("SIGNS/PA >> " + text);
     }
 
     /** @return how many messages were not printed because the unit's device showed them */

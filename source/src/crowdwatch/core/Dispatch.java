@@ -228,10 +228,7 @@ final class Dispatch {
         if (i.status == IncidentStatus.WAITING) queue(i.priority).remove(i);
         i.status = IncidentStatus.RESOLVED;
         i.resolved = m.now();
-        if (i.category.personalData) {
-            i.details = Incident.ERASED;
-            i.contact = Incident.ERASED;
-        }
+        if (i.category.personalData) m.personal.forgetClosed(i);
         i.history.addLast(new HistoryEntry(
                 m.now(),
                 "Resolved after " + i.minutesOpen(m.now()) + " min"

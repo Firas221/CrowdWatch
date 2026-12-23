@@ -172,7 +172,7 @@ class ApiErrorPathsTest {
 
     @Test
     void theHealthCheckFailsWhenSavingHasStoppedForFiveMinutes() throws Exception {
-        m.noteSaved(time, null);
+        m.noteSave(null);
         assertEquals(200, call("GET", "/health").statusCode());
         time = time.plusMinutes(7);
         HttpResponse<String> r = call("GET", "/health");

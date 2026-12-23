@@ -4,9 +4,8 @@ import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.util.SafeFile;
 import crowdwatch.util.WallTime;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 
@@ -52,10 +51,9 @@ final class HandoverReport {
     private String write(LocalDateTime t, String text) {
         if (folder == null) return null;
         try {
-            Files.createDirectories(folder);
             Path f = folder.resolve("handover-" + t.toLocalDate() + "-"
                     + String.format("%02d%02d", t.getHour(), t.getMinute()) + ".txt");
-            Files.writeString(f, text, StandardCharsets.UTF_8);
+            SafeFile.write(f, text);
             return f.getFileName().toString();
         } catch (Exception e) {
             m.alert(AlertKind.SYSTEM, "handover", "Handover report not written: " + e.getMessage());
@@ -208,7 +206,8 @@ final class HandoverReport {
         if (p.length > 0) {
             sb.append("\nPUBLIC MESSAGES AWAITING APPROVAL\n");
             for (AutoRules.Announcement a : p)
-                sb.append("  #").append(a.id).append("  ").append(a.text).append('\n');
+                // the report is kept as a file: persons are named by their incident, not described
+                sb.append("  #").append(a.id).append("  ").append(m.hidePersonal(a.text)).append('\n');
         }
         LinkedList<String> ev = rules.activeEvents();
         if (!ev.isEmpty())
