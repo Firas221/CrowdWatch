@@ -247,7 +247,7 @@ class DesktopConsoleTest {
         });
         DialogPane again = nextDialog(signIn);
         assertTrue(
-                fx(() -> dialogLabels(again)).contains("Wrong user name, password or code, or the account is locked."));
+                fx(() -> dialogLabels(again)).contains("Wrong user name or password, or the account is switched off."));
         fx(() -> {
             passwords(again).get(0).setText("a long pass phrase 1");
             ((Button) again.lookupButton(ButtonType.OK)).fire();

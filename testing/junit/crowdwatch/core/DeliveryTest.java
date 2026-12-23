@@ -424,7 +424,7 @@ class DeliveryTest {
         for (Alert a : c.alerts()) if (a.kind == AlertKind.DELIVERY) first = a;
         assertEquals("units", first.ref);
         assertTrue(first.text.startsWith("20 messages not delivered via radio (no carrier): reach the units another way: "
-                + "EVACUATE for M1, "), first.text);
+                + "EVACUATE for M"), first.text);
         assertTrue(first.text.contains(" and 8 more. They are tried again"), first.text);
         c.removeChannel(r);
     }

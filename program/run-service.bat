@@ -36,8 +36,11 @@ goto run
 
 :keys
 set SHOW=%ARGS%
-if not "%CONTROL_KEY%"=="" set ARGS=%ARGS% %CONTROL_KEY%& set SHOW=%SHOW% [control-key]
-if not "%SCOUT_KEY%"=="" set ARGS=%ARGS% %SCOUT_KEY%& set SHOW=%SHOW% [scout-key]
+rem through the environment, not as arguments: everybody on this computer can read a program's arguments
+if not "%CONTROL_KEY%"=="" set "CROWDWATCH_CONTROL_KEY=%CONTROL_KEY%"
+if not "%CONTROL_KEY%"=="" set SHOW=%SHOW% [control-key]
+if not "%SCOUT_KEY%"=="" set "CROWDWATCH_SCOUT_KEY=%SCOUT_KEY%"
+if not "%SCOUT_KEY%"=="" set SHOW=%SHOW% [scout-key]
 if not "%HTTPS%"=="" set ARGS=%ARGS% %HTTPS%& set SHOW=%SHOW% %HTTPS%
 
 :run

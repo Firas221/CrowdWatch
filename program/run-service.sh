@@ -30,8 +30,9 @@ case "${ROLE:-server}" in
     SHOW="$*"; CONTROL_KEY=; SCOUT_KEY=; HTTPS= ;;
   *) fail "ROLE must be server, standby or witness" ;;
 esac
-[ -z "$CONTROL_KEY" ] || { set -- "$@" "$CONTROL_KEY"; SHOW="$SHOW [control-key]"; }
-[ -z "$SCOUT_KEY" ] || { set -- "$@" "$SCOUT_KEY"; SHOW="$SHOW [scout-key]"; }
+# through the environment, not as arguments: everybody on this computer can read a program's arguments
+[ -z "$CONTROL_KEY" ] || { export CROWDWATCH_CONTROL_KEY="$CONTROL_KEY"; SHOW="$SHOW [control-key]"; }
+[ -z "$SCOUT_KEY" ] || { export CROWDWATCH_SCOUT_KEY="$SCOUT_KEY"; SHOW="$SHOW [scout-key]"; }
 [ -z "$HTTPS" ] || { set -- "$@" "$HTTPS"; SHOW="$SHOW $HTTPS"; }
 if [ -n "$CHECK" ]; then echo "would start: java -jar CrowdWatch.jar $SHOW"; exit 0; fi
 exec "${JAVA:-java}" -jar CrowdWatch.jar "$@"

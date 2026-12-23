@@ -150,44 +150,54 @@ final class AccountDialogs {
             g.addRow(1, new Label("Password"), pw);
             g.addRow(2, codeLabel, code);
             if (!ask(title, new VBox(10, g, msg), user.getText().isEmpty() ? user : pw)) return null;
-            Accounts.Who w = app.accounts()
-                    .verify(
-                            user.getText().trim(),
-                            pw.getText(),
-                            code.isVisible() ? code.getText().trim() : null,
-                            app.monitor().now(),
-                            action);
-            if (w != null && w.setUpOnly) {
-                String confirmed = setUpTwoStep(w.name);
-                return confirmed == null
-                        ? null
-                        : app.accounts()
-                                .verify(
-                                        w.name,
-                                        pw.getText(),
-                                        confirmed,
-                                        app.monitor().now(),
-                                        action);
-            }
-            if (w != null) return w;
-            Accounts.User u = app.accounts().user(user.getText().trim());
-            if (u != null && u.twoStep() && !code.isVisible()) {
+            String name = user.getText().trim(), password = pw.getText();
+            String typed = code.isVisible() ? code.getText().trim() : null;
+            Accounts.Approval a = meanwhile(() -> app.accounts()
+                    .approve(name, password, typed, app.monitor().now(), action));
+            if (a.who() != null) return a.who().setUpOnly ? setUpTwoStep(a.who()) : a.who();
+            if (a.needCode()) {
                 shown(codeLabel, true);
                 shown(code, true);
-                msg.setText("Enter the code from your authenticator app.");
-            } else msg.setText("Wrong user name, password or code, or the account is locked.");
-            pw.clear();
+                code.clear();
+            } else pw.clear();
+            msg.setText(Character.toUpperCase(a.refused().charAt(0)) + a.refused().substring(1) + ".");
         }
+    }
+
+    /**
+     * Runs something that may take seconds, such as a company directory that does not answer, while the windows go on
+     * working: an operator's desk must not freeze because somebody signs in.
+     */
+    @SuppressWarnings("unchecked")
+    private static <T> T meanwhile(java.util.function.Supplier<T> slow) {
+        Object loop = new Object();
+        Throwable[] failed = {null};
+        Thread t = new Thread(
+                () -> {
+                    T[] r = (T[]) new Object[1];
+                    try {
+                        r[0] = slow.get();
+                    } catch (Throwable e) {
+                        failed[0] = e;
+                    }
+                    Platform.runLater(() -> Platform.exitNestedEventLoop(loop, r[0]));
+                },
+                "sign-in check");
+        t.setDaemon(true);
+        t.start();
+        T result = (T) Platform.enterNestedEventLoop(loop);
+        if (failed[0] != null) throw new IllegalStateException("the password could not be checked", failed[0]);
+        return result;
     }
 
     /**
      * Sets up the two-step sign-in that the user's role requires: shows the key for the
      * authenticator app and asks for the code it shows.
      *
-     * @return the code that switched it on, or null if cancelled
+     * @return the user, now with all their rights, or null if cancelled
      */
-    private String setUpTwoStep(String name) {
-        String secret = app.accounts().startTwoStep(name);
+    private Accounts.Who setUpTwoStep(Accounts.Who w) {
+        String name = w.name, secret = app.accounts().startTwoStep(name);
         TextField key = new TextField(secret);
         key.setEditable(false);
         TextField link = new TextField(Accounts.twoStepLink(name, secret));
@@ -205,10 +215,9 @@ final class AccountDialogs {
             g.addRow(1, new Label("Link"), link);
             g.addRow(2, new Label("Code from the app"), code);
             if (!ask("Set up two-step sign-in for " + name, new VBox(10, msg, g), code)) return null;
-            String c = code.getText().trim();
-            String r = app.accounts().confirmTwoStep(name, c, app.monitor().now());
-            if (r == null) return c;
-            msg.setText(r);
+            Accounts.Approval a = app.accounts().finishSetUp(w, code.getText().trim(), app.monitor().now());
+            if (a.who() != null) return a.who();
+            msg.setText(a.refused());
             code.clear();
         }
     }

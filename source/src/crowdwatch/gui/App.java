@@ -143,6 +143,18 @@ public class App {
         }
     }
 
+    /** Environment variables with the control key and the scout key; a key on the command line shows in the task list. */
+    public static final String CONTROL_KEY_VARIABLE = "CROWDWATCH_CONTROL_KEY",
+            SCOUT_KEY_VARIABLE = "CROWDWATCH_SCOUT_KEY";
+    // --open: a server without users and keys listens to the whole network, for a demonstration
+    private static boolean openToAll = "1".equals(System.getenv("CROWDWATCH_OPEN"));
+
+    /** @return a key from the command line or, if none is given there, from the environment; null if there is none */
+    private static String key(String[] args, int at, String variable) {
+        String k = args.length > at && !args[at].isBlank() ? args[at] : System.getenv(variable);
+        return k == null || k.isBlank() ? null : k;
+    }
+
     /**
      * --server, --drill and --standby (each may add --https): a server without a window. A drill runs the venue's
      * sample data and is never saved; a server that steps down for another one goes on as its standby.
@@ -152,10 +164,11 @@ public class App {
         int n = 0;
         for (String a : args)
             if (a.equals("--https")) https = true;
+            else if (a.equals("--open")) openToAll = true;
             else n++;
         String[] rest = new String[n];
         n = 0;
-        for (String a : args) if (!a.equals("--https")) rest[n++] = a;
+        for (String a : args) if (!a.equals("--https") && !a.equals("--open")) rest[n++] = a;
         if (drill) {
             // --drill <venue> [port] [file.drill]: a training server with the venue's sample data, never saved
             String script = rest.length > 3 ? rest[3] : null;
@@ -390,7 +403,7 @@ public class App {
         crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds =
                 crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
         crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, p, drillScript);
-        printWhoCanSignIn(accounts, args);
+        printWhoCanSignIn(accounts, api, args);
         int bound = api.start(port, https ? tls() : null);
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
                 + "://localhost:" + bound + "/  (Ctrl+C to stop)");
@@ -539,10 +552,12 @@ public class App {
             CrowdMonitor m, String[] args, crowdwatch.net.Accounts accounts, Database db, boolean drill) {
         crowdwatch.net.ApiServer api = new crowdwatch.net.ApiServer(
                 m,
-                args.length > 3 ? args[3] : null,
-                args.length > 4 ? args[4] : null,
+                key(args, 3, CONTROL_KEY_VARIABLE),
+                key(args, 4, SCOUT_KEY_VARIABLE),
                 crowdwatch.net.ApiServer.RATE_LIMIT);
         api.setAccounts(accounts);
+        accounts.onWarning(m::systemAlert);
+        if (openToAll) api.openToAll();
         api.setDatabase(db);
         api.setDataFolder(data());
         api.setDrill(drill);
@@ -631,14 +646,29 @@ public class App {
         return notifier;
     }
 
-    /** Says whether personal logins are on, and warns when nobody needs to sign in at all. */
-    private static void printWhoCanSignIn(crowdwatch.net.Accounts accounts, String[] args) {
+    // a shorter control key can be found by trying
+    private static final int SHORT_KEY = 12;
+
+    /** Says whether personal logins are on, and warns when nobody needs to sign in at all or a key is not safe. */
+    private static void printWhoCanSignIn(
+            crowdwatch.net.Accounts accounts, crowdwatch.net.ApiServer api, String[] args) {
+        String control = key(args, 3, CONTROL_KEY_VARIABLE);
         if (accounts.hasUsers())
             System.out.println("Personal logins are on: " + accounts.users().length
                     + " user(s). Every change is written to the audit log.");
-        else if (args.length < 4 || args[3].isBlank())
-            System.out.println(
-                    "WARNING: no users and no control key - anyone on the network can read and change everything. Add users with: java -jar CrowdWatch.jar --user <name> <ROLE>");
+        else if (api.onlyThisComputer())
+            System.out.println("ONLY THIS COMPUTER can connect: there are no users and no control key. Add users with: "
+                    + "java -jar CrowdWatch.jar --user <name> <ROLE>, then start again. (--open lets everybody on the "
+                    + "network read and change everything, for a demonstration.)");
+        else if (control == null)
+            System.out.println("WARNING: no users and no control key, and --open: anyone on the network can read and "
+                    + "change everything. Never run a real venue like this.");
+        if (control != null && control.length() < SHORT_KEY)
+            System.out.println("WARNING: the control key is short enough to be guessed; it opens everything. Use at least "
+                    + SHORT_KEY + " characters, or personal logins only.");
+        if (args.length > 3 && !args[3].isBlank())
+            System.out.println("NOTE: a key on the command line can be read by everybody who uses this computer. Set "
+                    + CONTROL_KEY_VARIABLE + " (and " + SCOUT_KEY_VARIABLE + ") instead.");
     }
 
     /** Where backups are copied and how personal fields are encrypted. */
@@ -886,7 +916,14 @@ public class App {
      * clears a lost authenticator app (the user sets up a new one at the next sign-in); {@code --user list} lists them.
      */
     private static void user(String[] args) throws Exception {
-        crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
+        crowdwatch.net.Accounts a;
+        try {
+            a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
+        } catch (java.io.IOException e) {
+            System.out.println("ERROR: " + e.getMessage());
+            System.exit(1);
+            return;
+        }
         if (args.length == 2 && args[1].equals("list")) {
             for (crowdwatch.net.Accounts.User u : a.users())
                 System.out.println(u.name + "  " + u.role + (u.active ? "" : "  (off)")

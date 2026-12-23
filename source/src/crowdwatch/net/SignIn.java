@@ -132,7 +132,8 @@ final class SignIn {
      * Sign-in and sign-out of the plain dashboard (no JavaScript needed): a form post that sets or
      * clears an HttpOnly, SameSite=Strict session cookie (Secure with HTTPS) and goes back to /classic.
      */
-    void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q) throws IOException {
+    void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q, String device)
+            throws IOException {
         String flags = "; Path=/; HttpOnly; SameSite=Strict"
                 + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : "");
         String back = "/classic";
@@ -140,7 +141,7 @@ final class SignIn {
             if (acc != null) acc.logout(cookie(ex, COOKIE));
             ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Max-Age=0" + flags);
         } else if (acc != null) {
-            Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
+            Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now(), device);
             if (in.setUpOnly) {
                 acc.logout(in.token);
                 back = "/classic?msg="
@@ -155,9 +156,7 @@ final class SignIn {
             else
                 back = "/classic?msg="
                         + java.net.URLEncoder.encode(
-                                in.needCode
-                                        ? "Enter the code from your authenticator app"
-                                        : "Wrong user name or password, or the account is locked",
+                                Character.toUpperCase(in.refused.charAt(0)) + in.refused.substring(1),
                                 StandardCharsets.UTF_8);
         }
         ex.getResponseHeaders().add("Location", back);
@@ -257,41 +256,29 @@ final class SignIn {
     }
 
     /** POST /api/login: user and password; replies with a session token, or 401. */
-    void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q) throws IOException {
+    void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q, String device) throws IOException {
         String type = "application/json";
         if (acc == null || !acc.hasUsers()) {
             ApiServer.send(ex, 404, type, ApiServer.err("personal logins are not switched on for this server"));
             return;
         }
-        Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-        if (in.needCode) {
+        Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now(), device);
+        String token = in.token;
+        Accounts.Who w = token == null ? null : acc.session(token, m.now());
+        if (w == null) {
             ApiServer.send(
                     ex,
-                    401,
+                    token == null ? in.status : 401,
                     type,
                     new Json()
                             .object()
                             .put("ok", false)
-                            .put("needCode", true)
-                            .put(
-                                    "message",
-                                    q.search("code") == null
-                                            ? "enter the 6-digit code from your authenticator app"
-                                            : "wrong code from the authenticator app")
+                            .put("needCode", in.needCode)
+                            .put("message", token == null ? in.refused : "please sign in again")
                             .end()
                             .toString());
             return;
         }
-        String token = in.token;
-        if (token == null) {
-            ApiServer.send(
-                    ex,
-                    401,
-                    type,
-                    ApiServer.err("wrong user name or password, or the account is locked or switched off"));
-            return;
-        }
-        Accounts.Who w = acc.session(token, m.now());
         ApiServer.send(
                 ex,
                 200,

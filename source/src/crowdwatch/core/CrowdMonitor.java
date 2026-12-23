@@ -503,6 +503,14 @@ public final class CrowdMonitor {
      */
     // ================================================================ records, scout phones, weather
 
+    /** Tells every console about something outside the venue's own rules, such as a fault of the server. */
+    public void systemAlert(String text) {
+        try (Hold lockHeld = write()) {
+            alert(AlertKind.SYSTEM, "server", text);
+            changed();
+        }
+    }
+
     // the newest alert up to which every urgent one reached the officer's phone or was dealt with; -1: not known
     private volatile long phoneMark = -1;
     // why the officer's phone cannot be reached, or null; and when the consoles were last told

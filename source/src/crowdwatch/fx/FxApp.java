@@ -258,8 +258,15 @@ public final class FxApp extends Application {
             db = null;
             note = App.loadOrSeed(m, null, p);
         }
-        openAccounts();
-        if (accounts != null && accounts.hasUsers()) {
+        try {
+            openAccounts();
+        } catch (java.io.IOException e) {
+            // without the accounts nobody could be asked to sign in: the console must not open for everybody then
+            error("The accounts cannot be read", String.valueOf(e.getMessage()));
+            endProcess.run();
+            return;
+        }
+        if (accounts.hasUsers()) {
             me = accountDialogs.signIn("CrowdWatch - sign in", "desktop sign-in");
             if (me == null) {
                 endProcess.run();
@@ -852,6 +859,7 @@ public final class FxApp extends Application {
             api.setAccounts(accounts);
             api.setDatabase(db);
             api.setDataFolder(App.data());
+            if (ctl.getText().isBlank() && !logins) api.openToAll(); // confirmed above
             int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
             String sc = https.isSelected() ? "https" : "http";
             serverState.setText(
@@ -1350,12 +1358,9 @@ public final class FxApp extends Application {
     }
 
     /** Opens the accounts and the audit log for the current venue (again after a venue switch). */
-    private void openAccounts() {
-        try {
-            accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
-        } catch (java.io.IOException e) {
-            accounts = null;
-        }
+    private void openAccounts() throws java.io.IOException {
+        accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
+        accounts.onWarning(m::systemAlert);
         if (api != null) api.setAccounts(accounts);
     }
 
@@ -1509,7 +1514,11 @@ public final class FxApp extends Application {
         }
         connect(p);
         if (autosave != null) startAutosave();
-        openAccounts();
+        try {
+            openAccounts();
+        } catch (java.io.IOException e) { // the accounts opened before stay in use
+            error("The accounts cannot be read again", String.valueOf(e.getMessage()));
+        }
         venueChanged();
         say(note);
     }

@@ -2260,7 +2260,12 @@ public class TestRunner {
                                 : "login failed"));
 
         java.nio.file.Path oldFile = accFile.resolveSibling("old-accounts.txt");
-        java.nio.file.Files.writeString(oldFile, fileText + "user|olga|VIEWER|1|AAAA|BBBB\n");
+        // as an earlier version wrote it: no checksum, and a role that no longer exists
+        java.nio.file.Files.writeString(
+                oldFile,
+                "# CrowdWatch accounts: password hashes only (PBKDF2-SHA256). Do not edit by hand.\n"
+                        + String.join("\n", fileText.lines().filter(l -> l.startsWith("user|")).toList())
+                        + "\nuser|olga|VIEWER|1|AAAA|" + "B".repeat(43) + "=\n");
         crowdwatch.net.Accounts upgraded = new crowdwatch.net.Accounts(oldFile);
         crowdwatch.net.Accounts.User olga = upgraded.user("olga");
         check(
@@ -2507,16 +2512,20 @@ public class TestRunner {
                 "Admin-pass-1",
                 "123456".equals(crowdwatch.net.Totp.code(secret, nt)) ? "654321" : "123456",
                 nt);
-        crowdwatch.net.Accounts.Login rightCode = acc3.login(
-                "admin", "Admin-pass-1", crowdwatch.net.Totp.code(secret, nt.plusSeconds(20)), nt.plusSeconds(20));
+        String nextCode = crowdwatch.net.Totp.code(secret, nt.plusSeconds(40));
+        crowdwatch.net.Accounts.Login rightCode =
+                acc3.login("admin", "Admin-pass-1", nextCode, nt.plusSeconds(40));
+        crowdwatch.net.Accounts.Login sameCode =
+                acc3.login("admin", "Admin-pass-1", nextCode, nt.plusSeconds(41));
         check(
-                "Two-step sign-in: codes as in RFC 6238; switched on only after a right code from the app; then a sign-in needs the password and the current code",
-                "RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in",
+                "Two-step sign-in: codes as in RFC 6238; switched on only after a right code from the app; then a sign-in needs the password and the current code, and each code works once",
+                "RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in, the same code again: refused",
                 "RFC code " + rfc + ", wrong set-up code " + (badConfirm != null ? "refused" : "accepted") + ", "
                         + (okConfirm == null ? "on" : okConfirm)
                         + ", no code: " + (noCode.needCode && noCode.token == null ? "asked" : "?") + ", wrong code: "
                         + (wrongCode.token == null ? "refused" : "accepted")
-                        + ", right code: " + (rightCode.token != null ? "signed in" : "refused"));
+                        + ", right code: " + (rightCode.token != null ? "signed in" : "refused")
+                        + ", the same code again: " + (sameCode.token != null ? "signed in" : "refused"));
 
         LocalDateTime sNow = LocalDateTime.now();
         String sTok = acc3.login("sara", "Sara-pass-1", sNow);
@@ -2542,6 +2551,7 @@ public class TestRunner {
 
         // the server: code asked at sign-in; the plain dashboard signs in with a cookie
         CrowdMonitor ns = venue("airport");
+        later(2); // each code works once, so the next sign-in needs the next one
         crowdwatch.net.ApiServer napi = new crowdwatch.net.ApiServer(ns, null, null, 0);
         napi.setAccounts(acc3);
         int nport = napi.start(0);
@@ -3853,6 +3863,7 @@ public class TestRunner {
                         + (tsCl.headers().firstValue("Set-Cookie").isPresent() ? "cookie" : "no cookie")
                         + (tsCl.headers().firstValue("Location").orElse("").contains("msg=") ? ", message" : ""));
 
+        later(1); // each code works once
         String tsAdminTok = token(call(
                 tsC,
                 tsUrl + "/api/login",
@@ -4788,7 +4799,7 @@ public class TestRunner {
             }
             check(
                     "A user in none of the CrowdWatch groups is refused even with the right password; a wrong password is refused; a directory user in a group gets an account at first sign-in, one in no group does not",
-                    "refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account",
+                    "refused (not in any CrowdWatch group in the company directory), refused (wrong password (this computer)), bilal OFFICER directory user, carla refused without an account",
                     (abNone == null ? "refused (" + abNoneWhy + ")" : "SIGNED IN") + ", "
                             + (abWrong == null ? "refused (" + abWrongWhy + ")" : "SIGNED IN") + ", bilal " + abNewRole
                             + ", carla " + (abOut == null ? "refused" : "SIGNED IN")
@@ -4855,7 +4866,8 @@ public class TestRunner {
             int id = t;
             ablThreads[t] = new Thread(() -> {
                 for (int k = 0; k < 40; k++) {
-                    if (id % 2 == 0) abl.login("admin", "Admin-pass-1", abAt);
+                    // checking a password is slow on purpose, so a few of them are enough
+                    if (id % 2 == 0 && k < 6) abl.login("admin", "Admin-pass-1", abAt);
                     else abl.record(abAt, "system", "-", "test", "entry " + id + "-" + k, true);
                     ablDone.incrementAndGet();
                 }

@@ -40,8 +40,8 @@ import crowdwatch.util.WallTime;
  * only what a scout device needs (GET /api/unit and POST /api/ack, /api/onscene, /api/resolve,
  * /api/sos). Missing or wrong key: 401; scout key on a control function: 403. The pages / and
  * /scout are open (they hold no data; their scripts send the key). Requests without the control
- * key are limited per address ({@link RateLimiter}); too many get 429. Without any key the server
- * is open to everyone on the network, which is only acceptable for a demonstration.
+ * key are limited per address ({@link RateLimiter}); too many get 429. A server with neither users nor a
+ * control key listens to its own computer only, unless it was opened on purpose ({@link #openToAll}).
  */
 public final class ApiServer {
     private final CrowdMonitor m;
@@ -90,6 +90,7 @@ public final class ApiServer {
                     + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     /** Header the consoles send with "1" on their own background refresh, which does not keep a session open. */
     public static final String BACKGROUND = "X-Background";
+    private static final int WRONG_KEY_COST = 10;
     // pages that hold no data and may be loaded without a key
     private static final String[] PUBLIC = {
         "GET /",
@@ -324,6 +325,29 @@ public final class ApiServer {
                         .replace("\"", "&quot;");
     }
 
+    // true if the server may be open to the whole network without any users or key
+    private volatile boolean openToAll;
+
+    /**
+     * Lets anybody on the network use a server that has neither users nor a control key. Without this such a server
+     * listens to its own computer only. For a demonstration, never for a real venue.
+     */
+    public void openToAll() {
+        openToAll = true;
+    }
+
+    /** @return true if nobody has to sign in or give a key, so the server listens to its own computer only */
+    public boolean onlyThisComputer() {
+        Accounts a = accounts;
+        return apiKey == null && !openToAll && (a == null || !a.hasUsers());
+    }
+
+    private InetSocketAddress where(int port) {
+        return onlyThisComputer()
+                ? new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port)
+                : new InetSocketAddress(port);
+    }
+
     /**
      * Starts listening.
      *
@@ -348,7 +372,7 @@ public final class ApiServer {
         if (server != null) return server.getAddress().getPort();
         if (tls != null) {
             com.sun.net.httpserver.HttpsServer https =
-                    com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(port), BACKLOG);
+                    com.sun.net.httpserver.HttpsServer.create(where(port), BACKLOG);
             https.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(tls) {
                 @Override
                 public void configure(com.sun.net.httpserver.HttpsParameters p) {
@@ -359,7 +383,7 @@ public final class ApiServer {
             });
             server = https;
         } else {
-            server = HttpServer.create(new InetSocketAddress(port), BACKLOG);
+            server = HttpServer.create(where(port), BACKLOG);
         }
         secure = tls != null;
         server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> {
@@ -412,9 +436,35 @@ public final class ApiServer {
             return method.equals("POST");
         }
 
+        /** @return the caller's address: the limits on guessing and flooding count for it */
         String address() {
-            return ex.getRemoteAddress().getAddress().getHostAddress();
+            String direct = ex.getRemoteAddress().getAddress().getHostAddress();
+            return behindProxy(direct, ex.getRequestHeaders().get("X-Forwarded-For"));
         }
+    }
+
+    /** The addresses of the venue's own reverse proxies (property crowdwatch.proxy or CROWDWATCH_PROXY, with commas). */
+    private static final String PROXIES =
+            "," + setting("crowdwatch.proxy", "CROWDWATCH_PROXY").replaceAll("\\s", "") + ",";
+
+    private static String setting(String property, String variable) {
+        String v = System.getProperty(property, System.getenv(variable));
+        return v == null ? "" : v;
+    }
+
+    /**
+     * Behind a reverse proxy every request comes from the proxy's address. Only if that address was named in the
+     * settings is the address it reports believed (the last one, which the proxy added itself): anybody can send the
+     * header.
+     */
+    static String behindProxy(String direct, java.util.List<String> forwarded) {
+        return behindProxy(direct, forwarded, PROXIES);
+    }
+
+    static String behindProxy(String direct, java.util.List<String> forwarded, String proxies) {
+        if (forwarded == null || forwarded.isEmpty() || !proxies.contains("," + direct + ",")) return direct;
+        String all = forwarded.get(forwarded.size() - 1), last = all.substring(all.lastIndexOf(',') + 1).trim();
+        return last.matches("[0-9a-fA-F.:]{3,45}") ? last : direct;
     }
 
     /** The answer of the monitor to a call: a status, a type and a body, or the result of a change. */
@@ -446,6 +496,8 @@ public final class ApiServer {
             Call c = readRequest(ex);
             if (c == null || refusedBeforeSignIn(c)) return;
             c.who = c.control ? SignIn.SYSTEM : signIn.identify(c.acc, ex, c.given);
+            // a wrong key counts like ten requests, so nobody can try many
+            if (c.who == null && c.given != null && !c.given.isBlank()) limiter.charge(c.address(), WRONG_KEY_COST);
             extras.requests.incrementAndGet();
             if (refusedAccess(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
@@ -527,7 +579,7 @@ public final class ApiServer {
             }
         }
         if (c.endpoint.equals("POST /api/login")) {
-            signIn.login(c.ex, c.acc, c.q);
+            signIn.login(c.ex, c.acc, c.q, c.address());
             return true;
         }
         if (c.endpoint.equals("GET /api/me")) {
@@ -560,7 +612,7 @@ public final class ApiServer {
             return true;
         }
         if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) {
-            signIn.classicSign(ex, c.acc, endpoint, c.q);
+            signIn.classicSign(ex, c.acc, endpoint, c.q, c.address());
             return true;
         }
         if (endpoint.equals("GET /classic")
@@ -587,7 +639,7 @@ public final class ApiServer {
                 send(ex, 404, JSON, err("personal logins are not switched on for this server"));
                 return true;
             }
-            String[] reply = accountsApi.handle(c.acc, c.who, endpoint, c.q);
+            String[] reply = accountsApi.handle(c.acc, c.who, endpoint, c.q, c.address());
             send(ex, Integer.parseInt(reply[0]), JSON, reply[1]);
             return true;
         }

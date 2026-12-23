@@ -168,9 +168,9 @@ final class ApiExtras {
             case "POST /api/privacy/erase":
                 return privacy.erase(q, who);
             case "POST /api/password":
-                return changePassword(q, who);
+                return changePassword(q, who, address);
             case "POST /api/password/reset":
-                return resetPassword(q);
+                return resetPassword(q, address);
             case "GET /api/venuefile":
                 try (var lockHeld = m.write()) {
                     return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null);
@@ -194,19 +194,19 @@ final class ApiExtras {
     }
 
     // a signed-in personal user changes their own password
-    private Reply changePassword(AVLTree<String, String> q, Accounts.Who who) {
+    private Reply changePassword(AVLTree<String, String> q, Accounts.Who who, String device) {
         Accounts acc = server.accounts();
         if (acc == null || who.role == null || acc.user(who.name) == null)
             return Reply.refuse(422, "only a personal user can change a password");
-        String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now());
+        String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now(), device);
         return Reply.ok(r == null ? Result.ok("Password changed.") : Result.fail(r));
     }
 
     // a new password with the one-time code an ADMIN gave
-    private Reply resetPassword(AVLTree<String, String> q) {
+    private Reply resetPassword(AVLTree<String, String> q, String device) {
         Accounts acc = server.accounts();
         if (acc == null) return Reply.refuse(404, "personal logins are not switched on");
-        String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
+        String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now(), device);
         return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
     }
 

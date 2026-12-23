@@ -3,6 +3,7 @@ setlocal
 rem usage: run-server.bat [venue] [port] [control-key] [scout-key]
 rem HTTPS: set CROWDWATCH_HTTPS=1 before running (see the guide, section on HTTPS)
 rem Personal logins: add users first with add-user.bat <name> <ROLE>
+rem Better than keys as arguments, which everybody on this computer can read: set CROWDWATCH_CONTROL_KEY and CROWDWATCH_SCOUT_KEY
 cd /d "%~dp0"
 call "%~dp0find-java.bat" java
 if errorlevel 1 (pause & exit /b 1)

@@ -28,7 +28,7 @@ final class AccountsApi {
     private record Call(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q) {}
 
     /** @return {status, JSON body} for an accounts endpoint */
-    String[] handle(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q) {
+    String[] handle(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q, String device) {
         Call c = new Call(acc, who, endpoint, q);
         return switch (endpoint) {
             case "GET /api/users" -> ok(users(acc));
@@ -37,7 +37,7 @@ final class AccountsApi {
             case "POST /api/devices/revoke" -> change(c, revokeDevice(acc, q.search("unit")));
             case "POST /api/twostep/start" -> startTwoStep(acc, who);
             case "POST /api/twostep/confirm" -> change(c, confirmTwoStep(acc, who, q.search("code")));
-            case "POST /api/twostep/off" -> change(c, stopTwoStep(acc, who, q.search("code")));
+            case "POST /api/twostep/off" -> change(c, stopTwoStep(acc, who, q.search("code"), device));
             case "POST /api/users/reset" -> resetCode(c);
             case "GET /api/audit/check" -> ok(auditCheck(acc));
             case "GET /api/audit" -> ok(audit(acc));
@@ -139,14 +139,13 @@ final class AccountsApi {
     }
 
     /** Switches two-step sign-in off with a current code, unless the user's role must keep it. */
-    private String stopTwoStep(Accounts acc, Accounts.Who who, String code) {
+    private String stopTwoStep(Accounts acc, Accounts.Who who, String code, String device) {
         Accounts.User u = acc.user(who.name);
         if (u == null || !u.twoStep()) return "two-step sign-in is not on";
         if (acc.twoStepRequired(who.name))
             return "your role " + u.role
                     + " must keep two-step sign-in; an administrator can reset it if the phone is lost";
-        if (!Totp.verify(u.totp, code, m.now())) return "enter the current code from your app to switch it off";
-        String r = acc.stopTwoStep(who.name);
+        String r = acc.stopTwoStep(who.name, code, m.now(), device);
         return r == null ? "OK: two-step sign-in switched off for " + who.name : r;
     }
 

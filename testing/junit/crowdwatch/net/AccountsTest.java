@@ -38,7 +38,15 @@ class AccountsTest {
         assertNotNull(acc.setUser("sam", null, PW));
         assertNotNull(acc.setUser("sam", Accounts.Role.OPERATOR, null));
         assertNotNull(acc.setUser("sam", Accounts.Role.OPERATOR, "1234567"));
-        assertNull(acc.setUser("sam", Accounts.Role.OPERATOR, "12345678"));
+        assertNull(acc.setUser("sam", Accounts.Role.OPERATOR, "1234567x"));
+    }
+
+    @Test
+    void aPasswordThatAnyoneWouldGuessFirstIsRefused() {
+        for (String p : new String[] {"Password", "12345678", "aaaaaaaa", "abababab", "CrowdWatch", "olga-van-dam"})
+            assertNotNull(acc.setUser("olga-van-dam", Accounts.Role.OPERATOR, p), p);
+        assertNotNull(acc.changePassword("olga", PW, "password1", now));
+        assertNotNull(acc.login("olga", PW, now), "nothing changed");
     }
 
     @Test
@@ -196,7 +204,7 @@ class AccountsTest {
         for (int k = 0; k < Accounts.MAX_FAILURES; k++)
             assertEquals("wrong reset code", acc.resetPassword("olga", "AAAAAAAAAA", NEW_PW, now));
         String r = acc.resetPassword("olga", code, NEW_PW, now.plusMinutes(1));
-        assertTrue(r.startsWith("locked after 5 wrong attempts"), r);
+        assertEquals("too many wrong attempts from this device: try again in 4 min", r);
     }
 
     @Test
