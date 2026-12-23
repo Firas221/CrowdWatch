@@ -3,6 +3,7 @@ package crowdwatch.model;
 import java.time.LocalDateTime;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.Pairs;
 import crowdwatch.util.WallTime;
 
 /**
@@ -74,6 +75,30 @@ public class Area {
         this.type = type;
         this.capacity = capacity;
         this.restricted = restricted;
+    }
+
+    /** @return what the rules must still know about this area after a restart, in one text, or null if nothing */
+    public String rules() {
+        return new Pairs()
+                .put("flowHeld", flowHeld)
+                .put("belowHigh", belowHighSince)
+                .put("critical", criticalSince)
+                .put("sensor", lastSensor)
+                .put("stale", staleSince)
+                .put("suspect", suspect)
+                .put("trend", lastTrendAlert)
+                .text();
+    }
+
+    /** Puts back what {@link #rules} gave. */
+    public void rules(String saved) {
+        flowHeld = Pairs.is(saved, "flowHeld");
+        belowHighSince = Pairs.time(saved, "belowHigh");
+        criticalSince = Pairs.time(saved, "critical");
+        lastSensor = Pairs.time(saved, "sensor");
+        staleSince = Pairs.time(saved, "stale");
+        suspect = Pairs.get(saved, "suspect");
+        lastTrendAlert = Pairs.time(saved, "trend");
     }
 
     /**

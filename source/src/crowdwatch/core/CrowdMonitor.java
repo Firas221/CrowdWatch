@@ -1546,8 +1546,8 @@ public final class CrowdMonitor {
     }
 
     /**
-     * @return the evacuation's zones, the open proposals and the alerts the officer's phone was told, as the database
-     *         keeps them: {name, text, time}
+     * @return the evacuation's zones, the open proposals, the public messages waiting for approval and how many alerts the
+     *         officer's phone was not told yet, as the database keeps them: {name, text, time}
      */
     public LinkedList<Object[]> emergencyState() {
         try (Hold lockHeld = read()) {
@@ -1562,7 +1562,12 @@ public final class CrowdMonitor {
             }
             k = 0;
             for (Object[] p : rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
-            if (phoneMark >= 0) out.addLast(new Object[] {"phone", Long.toString(phoneMark), null});
+            k = 0;
+            for (AutoRules.Announcement a : rules.pending())
+                out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
+            // alerts get new numbers when they are loaded, so what is kept is how many are newer than the mark
+            if (phoneMark >= 0)
+                out.addLast(new Object[] {"phone", Long.toString(Math.max(0, alerts.newest() - phoneMark)), null});
             return out;
         }
     }
@@ -1574,9 +1579,30 @@ public final class CrowdMonitor {
         }
     }
 
-    /** Puts back up to which alert the officer's phone was told, as {@link #emergencyState} gave it. */
-    public void restorePhoneMark(long number) {
-        phoneMark = number;
+    /** Puts back how many of the newest alerts (loaded before) the officer's phone was not told yet. */
+    public void restorePhoneOpen(long open) {
+        phoneMark = Math.max(0, alerts.newest() - open);
+    }
+
+    /** Puts back a public message that waits for approval, as {@link #emergencyState} gave it. */
+    public void restoreSign(String saved, LocalDateTime time) {
+        int bar = saved.indexOf('|');
+        try (Hold lockHeld = write()) {
+            if (bar >= 0) rules.signs.restore(saved.substring(0, bar), saved.substring(bar + 1), time);
+        }
+    }
+
+    /**
+     * Last step of loading: the phones' message lists are empty after a restart, so whoever has an order in a running
+     * evacuation finds it there again.
+     */
+    public void restoreOrders() {
+        try (Hold lockHeld = write()) {
+            for (Unit u : units.inOrder()) {
+                String order = evacuationOrder(u);
+                if (order != null) u.inbox.add(new UnitMessage(now(), MessageKind.EVACUATE, 0, order));
+            }
+        }
     }
 
     /** Puts back a proposed evacuation loaded from the database, as {@link #emergencyState} gave it. */

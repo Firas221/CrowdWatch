@@ -352,7 +352,11 @@ public class Database {
         widen("alerts", "text", LINE),
         widen("history", "text", LINE),
         widen("history_archive", "text", LINE),
-        widen("messages", "text", MESSAGE)
+        widen("messages", "text", MESSAGE),
+        // what the automatic rules must still know after a restart: shifts, reinforcement, held flows, timers
+        "ALTER TABLE units ADD COLUMN rules VARCHAR(600)",
+        "ALTER TABLE area_state ADD COLUMN rules VARCHAR(600)",
+        widen("state", "text", LINE)
     };
 
     private static String widen(String table, String column, int width) {
@@ -963,6 +967,10 @@ public class Database {
         held = null;
         for (Table t : tables) t.compare(before == null ? null : before.get(t.name));
         for (Table t : tables) encrypt(t.changed(), t.personal);
+        for (Table t : tables)
+            if (t.name.equals("state")) // drafts of public messages and reasons of proposals may name a person
+                for (Object[] r : t.changed())
+                    if (((String) r[0]).matches("(sign|proposal) \\d+")) r[1] = cipher().encrypt((String) r[1], LINE);
         encrypt(s.archiveRows, INCIDENT_TEXTS);
         encrypt(s.archiveHistory, LINE_TEXT);
         int written = 0;
@@ -1216,10 +1224,13 @@ public class Database {
                     a.source == null ? null : a.source.name(),
                     ts(a.updated),
                     a.evacuating ? 1 : 0,
-                    a.autoIncident
+                    a.autoIncident,
+                    fit(a.rules(), 600)
                 });
             for (Unit u : m.unitTree().inOrder()) {
-                units.addLast(new Object[] {fit(u.id, 20), fit(u.name, 80), fit(u.area.id, 40), u.status.name()});
+                units.addLast(new Object[] {
+                    fit(u.id, 20), fit(u.name, 80), fit(u.area.id, 40), u.status.name(), fit(u.rules(), 600)
+                });
                 int k = 0;
                 for (String sk : u.skills) skills.addLast(new Object[] {fit(u.id, 20), k++, fit(sk, 40)});
                 addHistory("U", u.id, u.history);
@@ -1420,7 +1431,7 @@ public class Database {
                         c,
                         "SELECT value FROM counters WHERE name = 'archived'",
                         rs -> m.setArchivedCount(rs.getInt(1)));
-                loadState(c, m);
+                loadState(c, m, texts);
                 // a database from before the key check: nothing at all can be read with a wrong key
                 if (texts.unreadable > 0 && texts.read == 0 && !keyKnown[0])
                     throw new IllegalStateException(FieldCipher.WRONG_KEY);
@@ -1454,6 +1465,7 @@ public class Database {
             a.source = src == null ? null : Source.valueOf(src);
             a.updated = dt(rs.getTimestamp("updated"));
             a.autoIncident = rs.getInt("auto_incident");
+            a.rules(rs.getString("rules"));
         });
     }
 
@@ -1461,6 +1473,7 @@ public class Database {
         eachRow(c, "SELECT * FROM units", rs -> {
             Unit u = new Unit(rs.getString("id"), rs.getString("name"), m.findArea(rs.getString("area")));
             u.status = UnitStatus.valueOf(rs.getString("status"));
+            u.rules(rs.getString("rules"));
             m.unitTree().insert(u.id, u);
         });
         eachRow(c, "SELECT * FROM unit_skills ORDER BY unit_id, seq", rs -> {
@@ -1554,7 +1567,7 @@ public class Database {
     }
 
     /** Automation on or off, the officer on duty, a running evacuation, open proposals and the gate counters. */
-    private static void loadState(Connection c, CrowdMonitor m) throws SQLException {
+    private static void loadState(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         String[] text = new String[3]; // officer, evacuation zone, evacuation started by
         LocalDateTime[] stamp = new LocalDateTime[2]; // officer check-in, evacuation start
         // further zones of the evacuation and the proposals: "evacuation 2", "evacuation 2 by", "proposal 1" ...
@@ -1575,8 +1588,10 @@ public class Database {
                     String[] g = rs.getString("text").split(",");
                     m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
                 }
-                case "phone" -> m.restorePhoneMark(Long.parseLong(rs.getString("text")));
-                default -> more.insert(rs.getString("name"), new Object[] {rs.getString("text"), dt(rs.getTimestamp("stamp"))});
+                case "phone" -> m.restorePhoneOpen(Long.parseLong(rs.getString("text")));
+                default -> more.insert(
+                        rs.getString("name"),
+                        new Object[] {texts.read(rs.getString("text")), dt(rs.getTimestamp("stamp"))});
             }
         });
         m.restoreState(text[0], stamp[0], text[1], text[2], stamp[1]);
@@ -1588,6 +1603,11 @@ public class Database {
             Object[] p = more.search("proposal " + k);
             m.restoreProposal((String) p[0], (LocalDateTime) p[1]);
         }
+        for (int k = 1; more.search("sign " + k) != null; k++) {
+            Object[] a = more.search("sign " + k);
+            m.restoreSign((String) a[0], (LocalDateTime) a[1]);
+        }
+        m.restoreOrders();
     }
 
     /** Shuts down the Derby engine cleanly (call once before the program exits). */

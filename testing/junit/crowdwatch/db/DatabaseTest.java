@@ -7,8 +7,11 @@ import crowdwatch.core.PersonalText;
 import crowdwatch.core.Records;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.model.Area;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.Incident;
+import crowdwatch.model.Unit;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
@@ -199,6 +202,66 @@ class DatabaseTest {
         db.save(again);
         assertNull(restarted().evacuationZone());
         assertNull(restarted().proposal());
+    }
+
+    // after a restart at night nobody of the day shift came on duty, and held flows were never released
+    @Test
+    void whatTheRulesRememberSurvivesARestart() throws Exception {
+        String venue = VENUE.replace("unit: M1", "unit: D1 | Day | HALL | crowd | 06:00-14:00\nunit: M1") + "exit: GATE\n";
+        time = LocalDateTime.of(2026, 12, 16, 13, 50);
+        m.loadVenue(VenueProfile.parse(venue), true);
+        time = time.plusMinutes(11);
+        m.tick();
+        assertEquals(UnitStatus.OFF_DUTY, m.findUnit("D1").status);
+        Unit away = m.findUnit("M1");
+        away.reinforcing = "HALL";
+        away.home = "GATE";
+        Area hall = m.findArea("HALL");
+        hall.flowHeld = true;
+        hall.criticalSince = time.minusMinutes(4);
+        hall.belowHighSince = time.minusMinutes(3);
+        hall.suspect = "count jumped from 5 to 900; really = no";
+        hall.lastSensor = time;
+        m.evacuate("GATE", "Ann"); // drafts a public message
+        db.save(m);
+
+        CrowdMonitor again = restarted();
+        assertEquals("GATE", again.findUnit("M1").home);
+        assertEquals("HALL", again.findUnit("M1").reinforcing);
+        Area h = again.findArea("HALL");
+        assertTrue(h.flowHeld);
+        assertEquals(hall.criticalSince, h.criticalSince);
+        assertEquals(hall.belowHighSince, h.belowHighSince);
+        assertEquals(hall.suspect, h.suspect);
+        assertEquals(hall.lastSensor, h.lastSensor);
+        assertEquals(1, again.pendingAnnouncements().length);
+        assertEquals(m.pendingAnnouncements()[0].text, again.pendingAnnouncements()[0].text);
+        assertTrue(again.findUnit("M1").inbox.last().text.startsWith("EVACUATION of GATE in progress"), "on the phone again");
+        time = LocalDateTime.of(2026, 12, 17, 6, 1);
+        again.tick();
+        assertEquals(UnitStatus.AVAILABLE, again.findUnit("D1").status, "the day shift comes on duty");
+        db.save(again);
+        assertNull(restarted().findUnit("D1").rules(), "nothing left to remember");
+    }
+
+    @Test
+    void theOfficersPhoneGetsAfterARestartWhatItDidNotGetBefore() throws Exception {
+        for (int k = 0; k < 30; k++) m.updateOccupancy("HALL", k % 2 == 0 ? 95 : 5, Source.SENSOR); // many other alerts
+        m.sos("HALL", null, "the first");
+        db.save(m);
+        m = restarted(); // alerts have other numbers from here on
+        crowdwatch.core.Notifier n = new crowdwatch.core.Notifier(m, "http://127.0.0.1:1/", 1);
+        n.start();
+        assertTrue(m.awaitListeners(5000));
+        int open = n.waiting();
+        assertTrue(open >= 1);
+        n.check(time); // too early to send, but now it is known which are open
+        n.stop();
+        db.save(m);
+        crowdwatch.core.Notifier next = new crowdwatch.core.Notifier(restarted(), "http://127.0.0.1:1/", 1);
+        next.start();
+        assertEquals(open, next.waiting());
+        next.stop();
     }
 
     @Test

@@ -32,6 +32,11 @@ final class PublicSigns {
         m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message drafted (#" + a.id + "), approve or reject: " + text);
     }
 
+    /** Puts back a draft that waited for a decision when it was saved; nobody is told again. */
+    void restore(String ref, String text, LocalDateTime time) {
+        announcements.addFirst(new AutoRules.Announcement(nextAnnouncement++, time, ref, text));
+    }
+
     /** Expires drafts nobody decided on. */
     void expire(LocalDateTime t) {
         for (AutoRules.Announcement a : announcements)

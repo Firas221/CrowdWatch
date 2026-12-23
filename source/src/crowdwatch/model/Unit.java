@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.UnitStatus;
+import crowdwatch.util.Pairs;
 
 /**
  * A response team or staff member who can be sent to incidents: a security team, medical
@@ -61,6 +62,28 @@ public class Unit {
         if (skill == null || skill.isBlank()) return true;
         for (String s : skills) if (s.equalsIgnoreCase(skill.trim())) return true;
         return false;
+    }
+
+    /** @return what the rules must still know about this unit after a restart, in one text, or null if nothing */
+    public String rules() {
+        return new Pairs()
+                .put("shiftOff", shiftOff)
+                .put("offAfterTask", offAfterTask)
+                .put("stagedFor", stagedFor)
+                .put("stagedAt", stagedAt)
+                .put("reinforcing", reinforcing)
+                .put("home", home)
+                .text();
+    }
+
+    /** Puts back what {@link #rules} gave. */
+    public void rules(String saved) {
+        shiftOff = Pairs.is(saved, "shiftOff");
+        offAfterTask = Pairs.is(saved, "offAfterTask");
+        stagedFor = Pairs.get(saved, "stagedFor");
+        stagedAt = Pairs.time(saved, "stagedAt");
+        reinforcing = Pairs.get(saved, "reinforcing");
+        home = Pairs.get(saved, "home");
     }
 
     /** @return skills and languages joined with commas */
