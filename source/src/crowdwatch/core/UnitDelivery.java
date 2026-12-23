@@ -1,113 +1,115 @@
 package crowdwatch.core;
 
-import crowdwatch.ds.*;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 
 /**
- * Hands unit messages and public announcements to the delivery channels (radio gateway, console
- * relay). Channels run on the monitor's event thread, outside its lock; a failure raises a DELIVERY
- * alert. While the monitor stands by, nothing goes out.
+ * Hands unit messages and public announcements to the delivery channels (radio gateway, console relay), each of which has
+ * an {@link Outbox} of its own that delivers, tries again and tells the control room what did not arrive. While the
+ * monitor stands by, nothing goes out. The monitor holds its write lock around every call that is not marked otherwise.
  */
 final class UnitDelivery {
     private final CrowdMonitor m;
-    private final EventDispatcher events;
-    // registered channels
-    private final LinkedList<UnitChannel> channels = new LinkedList<>();
+    // one per channel; replaced as a whole, so it can be read without the monitor's lock
+    private volatile Outbox[] outboxes = {};
     // why the monitor is standing by (another server may be in charge), or null while it is in charge
     private volatile String standingBy;
+    /** Milliseconds in a second of waiting before the next try; the tests make it shorter. */
+    long second = 1000;
 
-    UnitDelivery(CrowdMonitor m, EventDispatcher events) {
+    UnitDelivery(CrowdMonitor m) {
         this.m = m;
-        this.events = events;
     }
 
     /** @return true if at least one channel (a radio) is connected */
     boolean hasChannels() {
-        return !channels.isEmpty();
+        return outboxes.length > 0;
     }
 
     /** Queues a message for every channel, unless there are none or the monitor stands by. */
-    void send(Unit u, UnitMessage msg) {
-        if (channels.isEmpty() || standingBy != null) return;
-        post(channels.toArray(new UnitChannel[0]), u, msg);
+    void send(Unit u, UnitMessage msg, String about) {
+        if (standingBy != null) return;
+        for (Outbox o : outboxes) o.post(u, msg, about);
     }
 
-    // delivers on the event thread
-    private void post(UnitChannel[] cs, Unit u, UnitMessage msg) {
-        events.post(() -> {
-            for (UnitChannel c : cs) {
-                try {
-                    c.deliver(u, msg);
-                } catch (Exception e) {
-                    failed(c.name(), msg.kind + " for " + u.id, u.id, e, ": reach the unit another way");
-                }
-            }
-        });
+    /** Hands a public message (signs, PA) to every channel. */
+    void announce(String text) {
+        if (standingBy != null) return;
+        for (Outbox o : outboxes) o.announce(text);
     }
 
-    // called on the event thread when a channel could not deliver: tells the control room
-    private void failed(String channel, String what, String ref, Exception e, String advice) {
-        try (CrowdMonitor.Hold lockHeld = m.write()) {
-            m.alert(
-                    AlertKind.DELIVERY,
-                    ref,
-                    what + " not delivered via " + channel + " (" + e.getMessage() + ")" + advice);
-            m.changed();
-        }
+    /** Orders of a kind that no longer hold are not tried again. */
+    void dropFailed(MessageKind kind) {
+        for (Outbox o : outboxes) o.dropFailed(kind);
     }
 
     /** @see CrowdMonitor#addChannel */
     void add(UnitChannel c) {
-        channels.addLast(c);
-        if (standingBy == null) resendOpenTasks(new UnitChannel[] {c});
+        Outbox o = new Outbox(m, c, second);
+        Outbox[] all = new Outbox[outboxes.length + 1];
+        System.arraycopy(outboxes, 0, all, 0, outboxes.length);
+        all[outboxes.length] = o;
+        outboxes = all;
+        if (standingBy == null) sendWhatHolds(o);
     }
 
     /** @see CrowdMonitor#removeChannel */
     void remove(UnitChannel c) {
-        channels.remove(c);
+        crowdwatch.ds.LinkedList<Outbox> keep = new crowdwatch.ds.LinkedList<>();
+        for (Outbox o : outboxes)
+            if (o.channel == c) o.close();
+            else keep.addLast(o);
+        outboxes = keep.toArray(new Outbox[0]);
     }
 
-    // sends every open task that has not been acknowledged yet to the given channels
-    private void resendOpenTasks(UnitChannel[] cs) {
+    /**
+     * Sends what holds now to a channel that may not have got it (this server just started or took over): every open task
+     * that has not been acknowledged yet, and the orders of an evacuation in progress. Twice is better than never.
+     */
+    private void sendWhatHolds(Outbox o) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
             MessageKind kind = i.category == m.sosCategory() ? MessageKind.SOS : MessageKind.TASK;
-            post(cs, u, new UnitMessage(m.now(), kind, i.id, m.taskText(i, u)));
+            o.post(u, new UnitMessage(m.now(), kind, i.id, m.taskText(i, u)), i.toString());
+        }
+        for (Unit u : m.unitTree().inOrder()) {
+            String order = m.evacuationOrder(u);
+            if (order != null) o.post(u, new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order), "");
         }
     }
 
-    /** @see CrowdMonitor#standBy */
+    /** @see CrowdMonitor#standBy (needs no lock: it must work at once, whatever the monitor is doing) */
     void standBy(String why) {
         standingBy = why == null ? "standing by" : why;
+        for (Outbox o : outboxes) o.clear();
     }
 
     /** @see CrowdMonitor#takeCharge */
     void takeCharge() {
         if (standingBy == null) return;
         standingBy = null;
-        if (!channels.isEmpty()) resendOpenTasks(channels.toArray(new UnitChannel[0]));
+        for (Outbox o : outboxes) sendWhatHolds(o);
     }
 
-    /** @return why the monitor is standing by, or null while it is in charge */
+    /** @return why the monitor is standing by, or null while it is in charge (needs no lock) */
     String standingBy() {
         return standingBy;
     }
 
-    /** Hands a public message (signs, PA) to every channel, on the event thread. */
-    void announce(String text) {
-        if (channels.isEmpty() || standingBy != null) return;
-        UnitChannel[] cs = channels.toArray(new UnitChannel[0]);
-        events.post(() -> {
-            for (UnitChannel c : cs) {
-                try {
-                    c.announce(text);
-                } catch (Exception e) {
-                    failed(c.name(), "Public message", "signs", e, "");
-                }
-            }
-        });
+    /** Run by every tick: a channel that hangs reports nothing, so somebody else must. */
+    void watch() {
+        for (Outbox o : outboxes) {
+            String stuck = o.stuck();
+            if (stuck != null) m.alert(AlertKind.DELIVERY, "units", stuck);
+        }
+    }
+
+    /** Waits until every channel has delivered or failed; without the monitor's lock. */
+    boolean awaitIdle(long millis) throws InterruptedException {
+        long end = System.nanoTime() + millis * 1_000_000;
+        for (Outbox o : outboxes) if (!o.awaitIdle((end - System.nanoTime()) / 1_000_000)) return false;
+        return true;
     }
 }

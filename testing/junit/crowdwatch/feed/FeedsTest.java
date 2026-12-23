@@ -7,6 +7,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Area;
+import crowdwatch.model.Enums.Source;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -69,6 +70,56 @@ class FeedsTest {
         f.scan(m);
         assertEquals(300, people(m, "HALL"), "a standby leaves the files for the server in charge");
         assertTrue(Files.exists(in.resolve("c.csv")));
+    }
+
+    // one file with a wrong byte was read again and again, and no file behind it was ever reached
+    @Test
+    void aFileThatCannotBeReadDoesNotHoldUpTheOthers() throws Exception {
+        CrowdMonitor m = monitor();
+        Path in = Files.createDirectories(dir.resolve("mixed"));
+        Files.write(in.resolve("a.csv"), new byte[] {'H', 'A', 'L', 'L', ',', '7', '\n', (byte) 0xE9, (byte) 0xE9, '\n'});
+        Files.createDirectories(in.resolve("b.csv")); // a folder with a file's name
+        Files.writeString(in.resolve("c.csv"), "GATE,77\n");
+        FolderFeed f = new FolderFeed(in, 10);
+        f.scan(m);
+        f.scan(m);
+        assertEquals(7, people(m, "HALL"), "the good line of the damaged file");
+        assertEquals(77, people(m, "GATE"), "the file after the bad ones");
+        assertTrue(Files.exists(in.resolve("done/a.csv")) && Files.exists(in.resolve("done/c.csv")));
+        assertTrue(f.log().toString().contains("a.csv line 2: "), f.log().toString());
+        assertTrue(f.log().toString().contains("b.csv: "), f.log().toString());
+    }
+
+    @Test
+    void theMarkThatExcelPutsInFrontIsNotPartOfTheFirstArea() throws Exception {
+        CrowdMonitor m = monitor();
+        LinkedList<String> problems = new LinkedList<>();
+        assertEquals(2, LineFormat.applyAll(m, "\uFEFFHALL,31\nGATE,32\n", Source.SENSOR, problems), problems.toString());
+        assertEquals(31, people(m, "HALL"));
+        CsvFeed excel = new CsvFeed(Files.writeString(dir.resolve("excel.csv"), "\uFEFFArea ID;Count\r\nHALL;41\r\nGATE;42\r\n"));
+        excel.start(m);
+        assertEquals(2, excel.applied(), excel.log().toString());
+        assertEquals("Marked", VenueProfile.parse("\uFEFFvenue: Marked\narea: A | A | S | HALL | 10\n").name);
+
+        Path latin = Files.write(dir.resolve("latin.csv"), "HALL,51,STAFF\nCaf\u00e9,1\n".getBytes(StandardCharsets.ISO_8859_1));
+        CsvFeed wrong = new CsvFeed(latin);
+        wrong.start(m);
+        assertTrue(wrong.log().getFirst().endsWith("latin.csv is not saved as UTF-8: save it again with that encoding"), wrong.log().toString());
+        assertThrows(java.io.IOException.class, () -> VenueProfile.fromFile(latin));
+    }
+
+    // every count of an area called AREA-1 was taken for the header line and dropped without a word
+    @Test
+    void anAreaWhoseNameStartsWithAreaIsNotAHeader() {
+        CrowdMonitor m = new CrowdMonitor(crowdwatch.core.Clock.SYSTEM);
+        m.loadVenue(VenueProfile.parse("venue: V\narea: AREA-1 | One | S | HALL | 100\narea: AREA2 | Two | S | HALL | 100\n"), true);
+        LinkedList<String> problems = new LinkedList<>();
+        String text = "Area,Count\nAREA-1,61\nArea2 +5\nAREA-9,3\n";
+        assertEquals(2, LineFormat.applyAll(m, text, Source.SENSOR, problems));
+        assertEquals(61, people(m, "AREA-1"));
+        assertEquals(5, people(m, "AREA2"));
+        assertEquals("[line 4: Unknown area: AREA-9]", problems.toString());
+        assertEquals(1, new CsvFeed(dir.resolve("none.csv")).apply(m, "area,count\nAREA-1,62\n"));
     }
 
     @Test

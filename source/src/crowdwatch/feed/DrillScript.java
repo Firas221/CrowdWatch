@@ -1,13 +1,13 @@
 package crowdwatch.feed;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.TextFile;
+import crowdwatch.util.Timers;
 import java.util.Locale;
 
 /**
@@ -40,7 +40,7 @@ public final class DrillScript implements CrowdFeed {
      * @throws IllegalArgumentException naming the line if one is not understood
      */
     public static DrillScript read(Path file) throws IOException {
-        return parse(file.getFileName().toString(), Files.readString(file, StandardCharsets.UTF_8));
+        return parse(file.getFileName().toString(), TextFile.read(file));
     }
 
     /** Parses drill text. */
@@ -79,14 +79,13 @@ public final class DrillScript implements CrowdFeed {
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
         monitor = m;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "drill");
-            t.setDaemon(true);
-            return t;
-        });
+        timer = Timers.one("drill");
         for (int k = 0; k < steps.size(); k++) {
             String step = steps.get(k);
-            timer.schedule(() -> run(m, step), times.get(k)[0], java.util.concurrent.TimeUnit.SECONDS);
+            timer.schedule(
+                    Timers.guarded("drill: " + step, () -> run(m, step)),
+                    times.get(k)[0],
+                    java.util.concurrent.TimeUnit.SECONDS);
         }
     }
 

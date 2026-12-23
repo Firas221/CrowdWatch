@@ -172,7 +172,8 @@ class DeliveryTest {
         assertEquals(List.of("M1 TASK 1001"), delivered(good), "the other channel still gets it");
         Alert a = lastAlert(AlertKind.DELIVERY);
         assertEquals("M1", a.ref);
-        assertEquals("TASK for M1 not delivered via bad radio (boom): reach the unit another way", a.text);
+        assertEquals(
+                "TASK for M1 not delivered via bad radio (boom): reach the unit another way. It is tried again", a.text);
     }
 
     @Test
@@ -192,7 +193,7 @@ class DeliveryTest {
         delivered(r);
         Alert a = lastAlert(AlertKind.DELIVERY);
         assertEquals("signs", a.ref);
-        assertEquals("Public message not delivered via pa (boom)", a.text);
+        assertEquals("Public message not delivered via pa (boom). It is tried again", a.text);
     }
 
     @Test
@@ -202,11 +203,345 @@ class DeliveryTest {
         assertNull(lastAlert(AlertKind.DELIVERY));
     }
 
+    // ------------------------------------------------------------------ slow, failing and hanging channels
+
+    /** A radio that does as the test says, one answer per unit. */
+    private final class Radio implements UnitChannel {
+        final List<String> got = Collections.synchronizedList(new ArrayList<>());
+        final int lines;
+        final java.util.concurrent.ConcurrentHashMap<String, CountDownLatch> hangs =
+                new java.util.concurrent.ConcurrentHashMap<>();
+        volatile int failures; // the next so many deliveries fail
+
+        Radio(int lines) {
+            this.lines = lines;
+        }
+
+        public String name() {
+            return "radio";
+        }
+
+        @Override
+        public int parallel() {
+            return lines;
+        }
+
+        public void deliver(Unit unit, UnitMessage message) throws Exception {
+            CountDownLatch l = hangs.get(unit.id);
+            if (l == null) l = hangs.get("*");
+            if (l != null && !l.await(20, TimeUnit.SECONDS)) throw new Exception("hung");
+            synchronized (this) {
+                if (failures > 0) {
+                    failures--;
+                    throw new Exception("no carrier");
+                }
+            }
+            got.add(unit.id + " " + message.kind);
+        }
+    }
+
+    private void waitFor(java.util.function.BooleanSupplier ok, String what) throws Exception {
+        for (int k = 0; k < 400 && !ok.getAsBoolean(); k++) Thread.sleep(20);
+        assertTrue(ok.getAsBoolean(), what);
+    }
+
+    // a hung gateway held up the orders on the working radio and the alarm sound by up to 45 seconds
+    @Test
+    void aChannelThatHangsDelaysNeitherTheOthersNorTheListeners() throws Exception {
+        Radio hung = new Radio(1);
+        CountDownLatch release = new CountDownLatch(1);
+        hung.hangs.put("*", release);
+        Recorder good = new Recorder("good");
+        List<String> heard = Collections.synchronizedList(new ArrayList<>());
+        m.addChannel(hung);
+        m.addChannel(good);
+        m.addListener(new MonitorListener() {
+            @Override
+            public void onAlert(Alert a) {
+                heard.add(a.kind.name());
+            }
+        });
+        m.sos("HALL", null, "");
+        waitFor(() -> good.got.contains("M1 SOS 1001"), "the working radio has the order");
+        waitFor(() -> heard.contains("SOS"), "the alarm sounds");
+        assertTrue(hung.got.isEmpty());
+        release.countDown();
+        assertTrue(m.awaitListeners(5000));
+        assertTrue(hung.got.contains("M1 SOS"));
+    }
+
+    @Test
+    void aListenerThatHangsDelaysOnlyItself() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        List<String> heard = Collections.synchronizedList(new ArrayList<>());
+        m.addListener(new MonitorListener() {
+            @Override
+            public void onAlert(Alert a) {
+                try {
+                    release.await(20, TimeUnit.SECONDS);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        m.addListener(new MonitorListener() {
+            @Override
+            public void onAlert(Alert a) {
+                heard.add(a.text);
+            }
+        });
+        for (int k = 0; k < 300; k++) m.alert(AlertKind.CROWD, "HALL", "" + k);
+        waitFor(() -> heard.size() == 300, "the other listener hears everything");
+        release.countDown();
+        assertTrue(m.awaitListeners(5000));
+    }
+
+    @Test
+    void aListenerThatIsStuckDoesNotFillTheMemory() throws Exception {
+        EventDispatcher e = new EventDispatcher("test", 5);
+        CountDownLatch release = new CountDownLatch(1);
+        List<Integer> ran = Collections.synchronizedList(new ArrayList<>());
+        e.post(() -> {
+            try {
+                release.await(20, TimeUnit.SECONDS);
+            } catch (InterruptedException x) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        for (int k = 1; k <= 100; k++) {
+            int n = k;
+            e.post(() -> ran.add(n));
+        }
+        release.countDown();
+        assertTrue(e.awaitIdle(5000));
+        assertEquals(List.of(1, 2, 3, 4), ran, "the ones after that were left out");
+        e.post(() -> ran.add(101));
+        assertTrue(e.awaitIdle(5000));
+        assertEquals(5, ran.size(), "and it goes on once it has caught up");
+    }
+
+    @Test
+    void aClosedListenerIsNotCalledAnyMore() throws Exception {
+        List<String> heard = Collections.synchronizedList(new ArrayList<>());
+        MonitorListener l = new MonitorListener() {
+            @Override
+            public void onAlert(Alert a) {
+                heard.add(a.text);
+            }
+        };
+        m.addListener(l);
+        m.alert(AlertKind.CROWD, "HALL", "one");
+        assertTrue(m.awaitListeners(5000));
+        m.removeListener(l);
+        m.alert(AlertKind.CROWD, "HALL", "two");
+        assertTrue(m.awaitListeners(5000));
+        assertEquals(List.of("one"), heard);
+    }
+
+    @Test
+    void anSosGoesOutAlthoughNewsForEverybodyHangs() throws Exception {
+        CrowdMonitor c = crew(12);
+        Radio r = new Radio(4);
+        CountDownLatch release = new CountDownLatch(1);
+        for (int k = 1; k <= 12; k++) if (k != 9) r.hangs.put("M" + k, release);
+        c.addChannel(r);
+        c.broadcast("Gate 3 is closed", "Ann");
+        c.findUnit("M9").inbox.clear();
+        c.notifyUnit(c.findUnit("M9"), MessageKind.SOS, null, "SOS at HALL");
+        waitFor(() -> r.got.contains("M9 SOS"), "lines are kept free for an SOS: " + r.got);
+        release.countDown();
+        assertTrue(c.awaitListeners(5000));
+        assertEquals(12, r.got.stream().filter(x -> x.endsWith("BROADCAST")).count());
+    }
+
+    @Test
+    void oneUnitGetsItsOrdersInOrderAlsoOverAChannelWithSeveralLines() throws Exception {
+        CrowdMonitor c = crew(3);
+        List<String> texts = Collections.synchronizedList(new ArrayList<>());
+        java.util.Random random = new java.util.Random(7);
+        c.addChannel(new UnitChannel() {
+            public String name() {
+                return "radio";
+            }
+
+            @Override
+            public int parallel() {
+                return 4;
+            }
+
+            public void deliver(Unit unit, UnitMessage message) throws Exception {
+                Thread.sleep(random.nextInt(4));
+                texts.add(unit.id + message.text);
+            }
+        });
+        for (int k = 10; k < 50; k++)
+            for (String u : new String[] {"M1", "M2", "M3"})
+                c.notifyUnit(c.findUnit(u), k % 3 == 0 ? MessageKind.TASK : MessageKind.RELEASED, null, " " + k);
+        assertTrue(c.awaitListeners(10000));
+        for (String u : new String[] {"M1", "M2", "M3"}) {
+            List<String> own = texts.stream().filter(t -> t.startsWith(u)).toList();
+            assertEquals(40, own.size());
+            assertEquals(own.stream().sorted().toList(), own, u);
+        }
+    }
+
+    /** A venue with so many units, and a radio that waits milliseconds where it would wait seconds. */
+    private CrowdMonitor crew(int units) {
+        StringBuilder v = new StringBuilder(VENUE.substring(0, VENUE.indexOf("unit:")));
+        for (int k = 1; k <= units; k++) v.append("unit: M").append(k).append(" | Medic | GATE | first-aid\n");
+        CrowdMonitor c = new CrowdMonitor(() -> time);
+        c.loadVenue(VenueProfile.parse(v.append("exit: GATE\n").toString()), true);
+        c.delivery.second = 10;
+        return c;
+    }
+
+    @Test
+    void whatCouldNotBeDeliveredIsTriedAgainAndTheControlRoomHearsBoth() throws Exception {
+        CrowdMonitor c = crew(1);
+        Radio r = new Radio(4);
+        r.failures = 2;
+        c.addChannel(r);
+        c.sos("HALL", null, "");
+        waitFor(() -> r.got.contains("M1 SOS"), "delivered at the third try");
+        assertTrue(c.awaitListeners(5000));
+        List<String> said = new ArrayList<>();
+        for (Alert a : c.alerts()) if (a.kind == AlertKind.DELIVERY) said.add(0, a.text);
+        assertEquals(2, said.size(), said.toString());
+        assertEquals("SOS for M1 not delivered via radio (no carrier): reach the unit another way. It is tried again", said.get(0));
+        assertTrue(said.get(1).startsWith("SOS for M1: delivered via radio after all, up to "), said.get(1));
+    }
+
+    @Test
+    void manyFailuresAreOneAlertThatNamesTheUnits() throws Exception {
+        CrowdMonitor c = crew(20);
+        c.delivery.second = 100;
+        Radio r = new Radio(4);
+        r.failures = 10_000;
+        c.addChannel(r);
+        c.evacuate("HALL", "Ann");
+        waitFor(() -> deliveryAlerts(c) >= 1, "told");
+        Alert first = null;
+        for (Alert a : c.alerts()) if (a.kind == AlertKind.DELIVERY) first = a;
+        assertEquals("units", first.ref);
+        assertTrue(first.text.startsWith("20 messages not delivered via radio (no carrier): reach the units another way: "
+                + "EVACUATE for M1, "), first.text);
+        assertTrue(first.text.contains(" and 8 more. They are tried again"), first.text);
+        c.removeChannel(r);
+    }
+
+    private static int deliveryAlerts(CrowdMonitor c) {
+        int n = 0;
+        try (var lockHeld = c.read()) {
+            for (Alert a : c.alerts()) if (a.kind == AlertKind.DELIVERY) n++;
+        }
+        return n;
+    }
+
+    @Test
+    void anOrderThatNoLongerHoldsIsNotTriedAgain() throws Exception {
+        CrowdMonitor c = crew(1);
+        Radio r = new Radio(4);
+        r.failures = 1;
+        c.addChannel(r);
+        c.evacuate("HALL", "Ann");
+        waitFor(() -> r.failures == 0, "the evacuation order failed");
+        c.endEvacuation("Ann");
+        assertTrue(c.awaitListeners(5000));
+        Thread.sleep(300); // well past the next try
+        assertEquals(List.of("M1 BROADCAST"), r.got, "\"resume normal duties\" is not followed by \"evacuate\"");
+
+        r.got.clear();
+        r.failures = 1;
+        c.reportIncident("MED", "HALL", "", "", null);
+        waitFor(() -> r.failures == 0, "the task failed");
+        c.resolve(1001, "");
+        assertTrue(c.awaitListeners(5000));
+        Thread.sleep(300);
+        assertEquals(List.of("M1 RELEASED"), r.got);
+    }
+
+    @Test
+    void aMessageNobodyTakesIsGivenUpAfterTenMinutes() throws Exception {
+        CrowdMonitor c = crew(1);
+        c.delivery.second = 1;
+        Radio r = new Radio(1);
+        r.failures = 1_000_000;
+        c.addChannel(r);
+        c.sos("HALL", null, "");
+        waitFor(() -> lastText(c).startsWith("GIVEN UP"), "given up");
+        assertEquals(
+                "GIVEN UP after 10 min via radio (no carrier): SOS for M1. They never got it: reach them another way", lastText(c));
+        int left = r.failures;
+        Thread.sleep(200);
+        assertEquals(left, r.failures, "not tried any more");
+    }
+
+    private static String lastText(CrowdMonitor c) {
+        try (var lockHeld = c.read()) {
+            for (Alert a : c.alerts()) if (a.kind == AlertKind.DELIVERY) return a.text;
+        }
+        return "";
+    }
+
+    @Test
+    void aChannelThatNeitherDeliversNorFailsIsNoticed() throws Exception {
+        CrowdMonitor c = crew(3);
+        c.delivery.second = 2; // a minute is 120 ms
+        Radio r = new Radio(1);
+        CountDownLatch release = new CountDownLatch(1);
+        r.hangs.put("*", release);
+        c.addChannel(r);
+        c.notifyUnit(c.findUnit("M1"), MessageKind.SOS, null, "SOS");
+        c.notifyUnit(c.findUnit("M2"), MessageKind.TASK, null, "TASK");
+        c.tick();
+        assertEquals("", lastText(c), "not at once");
+        Thread.sleep(200);
+        c.tick();
+        assertTrue(lastText(c).startsWith("radio hangs: SOS for M1 has been under way for "), lastText(c));
+        assertTrue(lastText(c).endsWith("and 1 more are waiting. Reach the units another way"), lastText(c));
+        release.countDown();
+    }
+
+    // an error in a channel's own code ended the only delivery thread
+    @Test
+    void anErrorInAChannelDoesNotEndTheDelivery() {
+        List<String> got = Collections.synchronizedList(new ArrayList<>());
+        m.addChannel(new UnitChannel() {
+            public String name() {
+                return "radio";
+            }
+
+            public void deliver(Unit unit, UnitMessage message) {
+                if (got.isEmpty()) {
+                    got.add("failed");
+                    throw new NoClassDefFoundError("driver");
+                }
+                got.add(unit.id + " " + message.kind);
+            }
+        });
+        m.reportIncident("MED", "HALL", "", "", null);
+        assertTrue(m.awaitListeners(5000));
+        m.reportIncident("MED", "GATE", "", "", null);
+        assertTrue(m.awaitListeners(5000));
+        assertTrue(got.contains("M2 TASK"), got.toString());
+    }
+
+    @Test
+    void aChannelConnectedDuringAnEvacuationGetsTheOrdersToo() {
+        CrowdMonitor c = crew(2);
+        c.evacuate("HALL", "Ann");
+        c.findUnit("M2").status = crowdwatch.model.Enums.UnitStatus.OFF_DUTY;
+        Radio r = new Radio(1);
+        c.addChannel(r);
+        assertTrue(c.awaitListeners(5000));
+        assertEquals(List.of("M1 EVACUATE"), r.got);
+    }
+
     // ------------------------------------------------------------------ the event thread
 
     @Test
     void eventsRunInOrderAndAFailingOneDoesNotStopTheRest() throws Exception {
-        EventDispatcher e = new EventDispatcher();
+        EventDispatcher e = new EventDispatcher("test");
         List<Integer> ran = Collections.synchronizedList(new ArrayList<>());
         e.post(() -> ran.add(1));
         e.post(() -> {
@@ -220,7 +555,7 @@ class DeliveryTest {
 
     @Test
     void waitingForEventsGivesUpAfterTheTimeout() throws Exception {
-        EventDispatcher e = new EventDispatcher();
+        EventDispatcher e = new EventDispatcher("test");
         CountDownLatch release = new CountDownLatch(1);
         e.post(() -> {
             try {
@@ -381,21 +716,129 @@ class DeliveryTest {
         assertEquals(1, n.check(time.plusMinutes(2)));
     }
 
+    // it was tried once and then forgotten, and nobody was told
     @Test
-    void aGatewayThatRefusesIsCountedAsFailed() throws Exception {
+    void anAlertThePhoneServiceRefusesIsSentAgainAndTheConsolesAreTold() throws Exception {
         Notifier n = new Notifier(m, gateway(), 1);
         status = 500;
         n.onAlert(alert(AlertKind.EVACUATION));
-        assertEquals(0, n.check(time.plusMinutes(1)));
+        time = time.plusMinutes(1);
+        assertEquals(0, n.check(time));
+        assertEquals(1, n.waiting());
         assertArrayEquals(new int[] {0, 1}, n.counts());
         assertNull(lastAlert(AlertKind.NOTIFY));
+        Alert told = lastAlert(AlertKind.DELIVERY);
+        assertEquals(
+                "1 urgent alert(s) could NOT be sent to the duty officer's phone (the phone service answered 500): "
+                        + "call the officer yourself. They are sent again until it works or an officer checks in",
+                told.text);
+        assertTrue(m.phoneProblem().contains("answered 500"), m.phoneProblem());
+        time = time.plusSeconds(15);
+        assertEquals(0, n.check(time));
+        assertSame(told, lastAlert(AlertKind.DELIVERY), "said once, not at every try");
         status = 299;
-        n.onAlert(alert(AlertKind.NO_ACK));
-        assertEquals(1, n.check(time.plusMinutes(1)));
+        time = time.plusSeconds(30);
+        assertEquals(1, n.check(time));
+        assertEquals(0, n.waiting());
+        assertNull(m.phoneProblem());
+        assertEquals(3, posted.size());
+        assertEquals(0, n.check(time.plusMinutes(10)), "delivered: not sent again");
+    }
+
+    @Test
+    void anAlertAnOfficerDealsWithIsNotTriedAgain() throws Exception {
+        Notifier n = new Notifier(m, gateway(), 1);
         status = 300;
-        n.onAlert(alert(AlertKind.SUPERVISION));
+        n.onAlert(alert(AlertKind.SOS));
         assertEquals(0, n.check(time.plusMinutes(1)));
-        assertArrayEquals(new int[] {1, 2}, n.counts());
+        time = time.plusMinutes(2);
+        m.officerCheckIn("Ann");
+        assertEquals(0, n.check(time.plusMinutes(5)));
+        assertEquals(0, n.waiting());
+        assertNull(m.phoneProblem());
+        assertEquals(1, posted.size());
+    }
+
+    @Test
+    void refusedAlertsAreTriedMoreSlowlyWithTime() throws Exception {
+        Notifier n = new Notifier(m, gateway(), 1);
+        status = 503;
+        n.onAlert(alert(AlertKind.SOS));
+        for (int s = 60; s <= 60 + 1800; s += 15) n.check(time.plusSeconds(s));
+        assertTrue(posted.size() >= 8 && posted.size() <= 12, "in half an hour: " + posted.size());
+        m.standBy("main server is up");
+        n.check(time.plusHours(2));
+        assertTrue(posted.size() <= 12);
+    }
+
+    // 20 alerts at 10 s each kept the last one waiting for minutes
+    @Test
+    void aServiceThatHangsCostsOneTimeLimitNotOnePerAlert() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        gateway = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        gateway.setExecutor(java.util.concurrent.Executors.newCachedThreadPool());
+        java.util.concurrent.atomic.AtomicInteger at = new java.util.concurrent.atomic.AtomicInteger();
+        CountDownLatch six = new CountDownLatch(6);
+        gateway.createContext("/notify", x -> {
+            at.incrementAndGet();
+            six.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            x.sendResponseHeaders(200, -1);
+            x.close();
+        });
+        gateway.start();
+        Notifier n = new Notifier(m, "http://127.0.0.1:" + gateway.getAddress().getPort() + "/notify", 1);
+        for (int k = 0; k < 6; k++) n.onAlert(alert(AlertKind.SOS));
+        Thread check = new Thread(() -> n.check(time.plusMinutes(1)));
+        check.start();
+        assertTrue(six.await(8, TimeUnit.SECONDS), "all six are asked for at the same time: " + at.get());
+        release.countDown();
+        check.join(8000);
+        assertArrayEquals(new int[] {6, 0}, n.counts());
+    }
+
+    @Test
+    void afterARestartOnlyTheAlertsStillOpenAreSent() throws Exception {
+        Notifier n = new Notifier(m, gateway(), 1);
+        n.start();
+        alert(AlertKind.SOS);
+        assertTrue(m.awaitListeners(5000));
+        assertEquals(1, n.check(time.plusMinutes(1)));
+        status = 500;
+        alert(AlertKind.ALARM);
+        assertTrue(m.awaitListeners(5000));
+        assertEquals(0, n.check(time.plusMinutes(1)));
+        n.stop();
+
+        CrowdMonitor again = new CrowdMonitor(() -> time);
+        again.loadVenue(VenueProfile.parse(VENUE), true);
+        for (Alert a : m.alerts()) again.restoreAlert(a);
+        for (Object[] row : m.emergencyState())
+            if (row[0].equals("phone")) again.restorePhoneMark(Long.parseLong((String) row[1]));
+        posted.clear();
+        status = 200;
+        Notifier next = new Notifier(again, "http://127.0.0.1:" + gateway.getAddress().getPort() + "/notify", 1);
+        next.start();
+        assertEquals(1, next.waiting());
+        assertEquals(1, next.check(time.plusMinutes(20)));
+        next.stop();
+        assertEquals(1, posted.size());
+        assertTrue(posted.get(0).contains("\"kind\":\"ALARM\""), posted.get(0));
+    }
+
+    @Test
+    void withoutASavedMarkOnlyRecentAlertsAreTakenUp() throws Exception {
+        alert(AlertKind.SOS); // from the night before
+        time = time.plusHours(9);
+        alert(AlertKind.HEAT);
+        Notifier n = new Notifier(m, gateway(), 1);
+        n.start();
+        assertEquals(1, n.waiting());
+        n.stop();
     }
 
     @Test

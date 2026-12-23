@@ -331,7 +331,8 @@ public final class AutoRules {
                         null,
                         "HOLD FLOW into " + a.id + " (" + a.name + ", " + a.percent() + "% " + level
                                 + "): slow people going from " + u.area.id + " towards " + a.id
-                                + " - queue them or offer another way. You will be told when it is normal again.");
+                                + " - queue them or offer another way. You will be told when it is normal again.",
+                        a.id);
                 told.addLast(u.id);
             }
             a.flowHeld = true;
@@ -353,7 +354,8 @@ public final class AutoRules {
                         u,
                         MessageKind.HOLD,
                         null,
-                        "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.");
+                        "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.",
+                        a.id);
             m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " back to normal (" + level + ")");
             signs.expireAbout(a.id);
         }

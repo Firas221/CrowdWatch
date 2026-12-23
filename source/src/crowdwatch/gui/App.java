@@ -389,7 +389,7 @@ public class App {
         watchdog.start();
         crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds =
                 crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
-        startNotifierAndDrill(m, p, drillScript);
+        crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, p, drillScript);
         printWhoCanSignIn(accounts, args);
         int bound = api.start(port, https ? tls() : null);
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
@@ -397,7 +397,7 @@ public class App {
         if (db != null) printStorage(db);
         crowdwatch.db.Autosave saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
-        Runnable stop = stopAction(fo, api, feeds, watchdog, saver, m, db);
+        Runnable stop = stopAction(fo, api, feeds, notifier, watchdog, saver, m, db);
         STOP.set(stop);
         hookShutdown();
         watchForStopRequest(stopRequest(p.code, drill));
@@ -614,9 +614,12 @@ public class App {
     }
 
     /** Sends urgent alerts nobody deals with to the venue's notify address, and starts a drill script. */
-    private static void startNotifierAndDrill(CrowdMonitor m, VenueProfile p, String drillScript) throws Exception {
+    private static crowdwatch.core.Notifier startNotifierAndDrill(CrowdMonitor m, VenueProfile p, String drillScript)
+            throws Exception {
+        crowdwatch.core.Notifier notifier = null;
         if (p.notifyUrl != null) {
-            new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes).start();
+            notifier = new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes);
+            notifier.start();
             System.out.println("Urgent alerts nobody deals with in " + p.notifyMinutes + " min are sent to "
                     + java.net.URI.create(p.notifyUrl).getHost());
         }
@@ -625,6 +628,7 @@ public class App {
             ds.start(m);
             System.out.println("Drill script started: " + ds.name());
         }
+        return notifier;
     }
 
     /** Says whether personal logins are on, and warns when nobody needs to sign in at all. */
@@ -663,6 +667,7 @@ public class App {
             crowdwatch.net.Failover fo,
             crowdwatch.net.ApiServer api,
             crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds,
+            crowdwatch.core.Notifier notifier,
             Watchdog watchdog,
             crowdwatch.db.Autosave saver,
             CrowdMonitor m,
@@ -672,6 +677,7 @@ public class App {
             api.stop();
             crowdwatch.feed.Feeds.stopAll(feeds);
             watchdog.stop();
+            if (notifier != null) notifier.stop();
             saver.stop(30);
             m.awaitListeners(2000);
             if (db == null) {

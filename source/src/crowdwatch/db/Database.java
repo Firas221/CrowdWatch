@@ -1572,6 +1572,7 @@ public class Database {
                     String[] g = rs.getString("text").split(",");
                     m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
                 }
+                case "phone" -> m.restorePhoneMark(Long.parseLong(rs.getString("text")));
                 default -> more.insert(rs.getString("name"), new Object[] {rs.getString("text"), dt(rs.getTimestamp("stamp"))});
             }
         });

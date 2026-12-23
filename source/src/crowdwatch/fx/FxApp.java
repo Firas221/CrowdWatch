@@ -269,7 +269,7 @@ public final class FxApp extends Application {
             officerField.setEditable(false);
         }
         buildWindow();
-        useGateway(m.venue());
+        connect(m.venue());
         startBackgroundWork();
         venueChanged();
         stage.show();
@@ -1447,17 +1447,28 @@ public final class FxApp extends Application {
         }
     }
 
-    /** Connects the venue's radio gateway, replacing the previous one. */
-    private void useGateway(VenueProfile p) {
+    /** Connects the venue that is loaded: its sensors, its radio gateway and the duty officer's phone. */
+    private void connect(VenueProfile p) {
+        if (p == null) return;
+        if (p.notifyUrl != null) {
+            notifier = new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes);
+            notifier.start();
+        }
+        if (p.gateway != null) {
+            gateway = new crowdwatch.net.HttpGatewayChannel(p.gateway);
+            m.addChannel(gateway);
+        }
+        feeds = crowdwatch.feed.Feeds.start(m, p.feeds, t -> Platform.runLater(() -> say(t)));
+    }
+
+    /** Before another venue is loaded: its tasks and alerts must not go to this one's radio and phone, or the reverse. */
+    private void disconnect() {
         crowdwatch.feed.Feeds.stopAll(feeds);
+        feeds = null;
         if (notifier != null) notifier.stop();
-        notifier =
-                p != null && p.notifyUrl != null ? new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes) : null;
-        if (notifier != null) notifier.start();
-        feeds = p == null ? null : crowdwatch.feed.Feeds.start(m, p.feeds, t -> Platform.runLater(() -> say(t)));
+        notifier = null;
         if (gateway != null) m.removeChannel(gateway);
-        gateway = p != null && p.gateway != null ? new crowdwatch.net.HttpGatewayChannel(p.gateway) : null;
-        if (gateway != null) m.addChannel(gateway);
+        gateway = null;
     }
 
     private void startAutosave() {
@@ -1486,9 +1497,9 @@ public final class FxApp extends Application {
         // held around it here (that order, against a save, could deadlock)
         if (autosave != null) autosave.stop(30);
         String note;
+        disconnect();
         try (var lockHeld = m.write()) {
             db = next;
-            useGateway(p);
         }
         try {
             note = App.loadOrSeed(m, next, p);
@@ -1496,6 +1507,7 @@ public final class FxApp extends Application {
             db = null;
             note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
         }
+        connect(p);
         if (autosave != null) startAutosave();
         openAccounts();
         venueChanged();

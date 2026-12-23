@@ -56,7 +56,6 @@ public final class Feeds {
         return out;
     }
 
-    /** Stops every feed in the list. */
     /**
      * Shuts a feed's timer down and waits up to 5 s for a run already under way to finish, so the
      * feed changes nothing and holds no file open once its stop() returns (Windows cannot delete a
@@ -75,6 +74,7 @@ public final class Feeds {
         }
     }
 
+    /** Stops every feed in the list. */
     public static void stopAll(LinkedList<CrowdFeed> feeds) {
         if (feeds != null) for (CrowdFeed f : feeds) f.stop();
     }

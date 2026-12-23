@@ -8,6 +8,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import crowdwatch.ds.*;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 
 /**
  * The heart of CrowdWatch: holds the venue's data and applies every rule.
@@ -80,15 +81,11 @@ public final class CrowdMonitor {
     private final Routing routing = new Routing(areas);
     // the newest MAX_ALERTS alerts, newest first
     private final AlertLog alerts = new AlertLog();
-    // registered output hooks
-    private final LinkedList<MonitorListener> listeners = new LinkedList<>();
+    // registered output hooks, each called on its own thread, outside this monitor's lock
+    private final Listeners listeners = new Listeners();
     // readers share it, writers hold it alone
     private final ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
     private final Hold readHold = new Hold(rw.readLock()), writeHold = new Hold(rw.writeLock());
-    // delivers listener calls on its own thread, outside this monitor's lock
-    private final EventDispatcher events = new EventDispatcher();
-    // true while an onChange delivery is queued, so a burst of changes is delivered once
-    private boolean changePending;
     // built-in SOS category: CRITICAL, any unit may respond
     private final Category sos = new Category(SOS_CODE, "SOS - person in danger", Priority.CRITICAL, null, false);
     // automatic dispatch on crowd levels (the officer can switch it off)
@@ -108,7 +105,7 @@ public final class CrowdMonitor {
     // builds areas, links and categories from a venue profile, checking the names it uses
     private final VenueLoader loader = new VenueLoader(this, levels, linkInfo, exitFlow);
     // delivery channels for unit messages (radio gateway, console relay), and stand-by
-    private final UnitDelivery delivery = new UnitDelivery(this, events);
+    final UnitDelivery delivery = new UnitDelivery(this);
     // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
     private final ArchiveQueue archive = new ArchiveQueue();
     // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
@@ -262,7 +259,7 @@ public final class CrowdMonitor {
     /** Registers an output hook that is told about every alert and change. */
     public void addListener(MonitorListener l) {
         try (Hold lockHeld = write()) {
-            listeners.addLast(l);
+            listeners.add(l);
         }
     }
     /** Unregisters an output hook. */
@@ -274,20 +271,11 @@ public final class CrowdMonitor {
 
     /**
      * Tells every listener that something changed (the GUI refreshes).
-     * The call is queued for the event thread; if one is already queued, nothing more is added,
+     * The call is queued for the listener's own thread; if one is already queued, nothing more is added,
      * so a burst of sensor updates causes a single onChange.
      */
     void changed() {
-        if (listeners.isEmpty() || changePending) return;
-        changePending = true;
-        events.post(() -> {
-            MonitorListener[] ls;
-            try (Hold lockHeld = write()) {
-                changePending = false;
-                ls = listeners.toArray(new MonitorListener[0]);
-            }
-            for (MonitorListener l : ls) l.onChange();
-        });
+        listeners.changed();
     }
 
     /** Adds a loaded alert at the back of the list; new alerts are numbered after the highest loaded one. */
@@ -298,28 +286,32 @@ public final class CrowdMonitor {
     /**
      * Records a new alert at the front of the alert list and queues it for every listener.
      * Only the newest {@link #MAX_ALERTS} alerts are kept.
-     * Listeners are called on the event thread, after this method returns, never under the
+     * Listeners are called on their own threads, after this method returns, never under the
      * monitor's lock, so a slow listener cannot hold up the monitor.
      */
     void alert(AlertKind kind, String ref, String text) {
-        Alert a = alerts.add(now(), kind, ref, text);
-        if (listeners.isEmpty()) return;
-        MonitorListener[] ls = listeners.toArray(new MonitorListener[0]);
-        events.post(() -> {
-            for (MonitorListener l : ls) l.onAlert(a);
-        });
+        listeners.alert(alerts.add(now(), kind, ref, text));
     }
 
     /**
-     * Waits until every queued listener call has been delivered (used by the tests and
-     * before shutting down). Do not call it while holding the monitor's lock.
+     * Waits until every queued listener call and unit message has been delivered or has failed (used by the
+     * tests and before shutting down). Do not call it while holding the monitor's lock.
      *
      * @param timeoutMillis longest time to wait
      * @return true if everything was delivered in time
      */
     public boolean awaitListeners(long timeoutMillis) {
+        long end = System.nanoTime() + timeoutMillis * 1_000_000;
         try {
-            return events.awaitIdle(timeoutMillis);
+            // the channels first: what they could not deliver becomes an alert, which the listeners are told
+            if (!delivery.awaitIdle(timeoutMillis)) return false;
+            EventDispatcher[] queues;
+            try (Hold lockHeld = read()) {
+                queues = listeners.queues();
+            }
+            for (EventDispatcher q : queues)
+                if (!q.awaitIdle((end - System.nanoTime()) / 1_000_000)) return false;
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
@@ -511,9 +503,52 @@ public final class CrowdMonitor {
      */
     // ================================================================ records, scout phones, weather
 
+    // the newest alert up to which every urgent one reached the officer's phone or was dealt with; -1: not known
+    private volatile long phoneMark = -1;
+    // why the officer's phone cannot be reached, or null; and when the consoles were last told
+    private volatile String phoneProblem;
+    private LocalDateTime phoneProblemSaid;
+
+    /** @see Notifier */
+    long phoneMark() {
+        return phoneMark;
+    }
+
+    /** @see Notifier */
+    void setPhoneMark(long number) {
+        phoneMark = number;
+    }
+
+    /** @return why urgent alerts do not reach the duty officer's phone, or null while they do */
+    public String phoneProblem() {
+        return phoneProblem;
+    }
+
+    /** No urgent alert waits for the officer's phone any more. */
+    void phoneQuiet() {
+        phoneProblem = null;
+    }
+
+    /** Tells the consoles that urgent alerts could not be sent to the duty officer's phone, at most every 10 minutes. */
+    void alertNotNotified(int n, String why) {
+        try (Hold lockHeld = write()) {
+            boolean first = phoneProblem == null;
+            phoneProblem = n + " urgent alert(s) could not be sent to the duty officer's phone: " + why;
+            if (!first && WallTime.between(phoneProblemSaid, now()).toMinutes() < Storage.REMIND_MINUTES) return;
+            phoneProblemSaid = now();
+            alert(
+                    AlertKind.DELIVERY,
+                    "officer",
+                    n + " urgent alert(s) could NOT be sent to the duty officer's phone (" + why
+                            + "): call the officer yourself. They are sent again until it works or an officer checks in");
+            changed();
+        }
+    }
+
     /** Notes that urgent alerts were sent to the duty officer's phone because nobody dealt with them. */
     public void alertNotified(int n) {
         try (Hold lockHeld = write()) {
+            phoneProblem = null;
             alert(
                     AlertKind.NOTIFY,
                     "officer",
@@ -913,19 +948,32 @@ public final class CrowdMonitor {
 
     /**
      * Sends a message to a unit: stores it in the unit's inbox (shown on its device) and queues it
-     * for every delivery channel. Channels run on the event thread, outside the lock; a failure
+     * for every delivery channel. Channels have their own threads, outside the lock; a failure
      * raises a DELIVERY alert.
      */
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text) {
+        notifyUnit(u, kind, i, text, i == null ? "" : i.toString());
+    }
+
+    /**
+     * Sends a message to a unit. {@code about} is what it concerns: if an earlier order of the same kind about the same
+     * could not be delivered yet, this one takes its place.
+     */
+    void notifyUnit(Unit u, MessageKind kind, Incident i, String text, String about) {
         UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
         u.inbox.add(msg);
-        delivery.send(u, msg);
+        delivery.send(u, msg, about);
+    }
+
+    /** @return what the unit has to do in the evacuation in progress, or null if there is none or it is off duty */
+    String evacuationOrder(Unit u) {
+        return evacuation.zones().isEmpty() || u.status == UnitStatus.OFF_DUTY ? null : evacuation.order(u);
     }
 
     /**
      * Registers a delivery channel (radio gateway, console relay) for unit messages.
-     * Every open task that has not been acknowledged yet is sent to the new channel at once, so a
-     * task created before the channel was connected (for example at startup) still reaches the unit.
+     * Every open task that has not been acknowledged yet, and every order of an evacuation in progress, is sent to the
+     * new channel at once, so what was ordered before the channel was connected (at startup) still reaches the unit.
      */
     public void addChannel(UnitChannel c) {
         try (Hold lockHeld = write()) {
@@ -944,7 +992,10 @@ public final class CrowdMonitor {
         delivery.standBy(why);
     }
 
-    /** Takes charge again after {@link #standBy}: every open task not yet acknowledged is sent to the channels again. */
+    /**
+     * Takes charge again after {@link #standBy}: every open task not yet acknowledged, and every order of an evacuation in
+     * progress, is sent to the channels again.
+     */
     public void takeCharge() {
         try (Hold lockHeld = write()) {
             delivery.takeCharge();
@@ -956,7 +1007,7 @@ public final class CrowdMonitor {
         return delivery.standingBy();
     }
 
-    /** Hands a public message (signs, PA) to every delivery channel, on the event thread. */
+    /** Hands a public message (signs, PA) to every delivery channel. */
     void announceToChannels(String text) {
         delivery.announce(text);
     }
@@ -1309,6 +1360,7 @@ public final class CrowdMonitor {
             LocalDateTime t = now();
             records.sample(t);
             storage.watch(t);
+            delivery.watch();
             StringBuilder done = new StringBuilder();
             timedChecks.run(t, done);
             done.append(checkCounts(t));
@@ -1467,7 +1519,10 @@ public final class CrowdMonitor {
         }
     }
 
-    /** @return the evacuation's zones and the open proposals as the database keeps them: {name, text, time} */
+    /**
+     * @return the evacuation's zones, the open proposals and the alerts the officer's phone was told, as the database
+     *         keeps them: {name, text, time}
+     */
     public LinkedList<Object[]> emergencyState() {
         try (Hold lockHeld = read()) {
             LinkedList<Object[]> out = new LinkedList<>();
@@ -1481,6 +1536,7 @@ public final class CrowdMonitor {
             }
             k = 0;
             for (Object[] p : rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
+            if (phoneMark >= 0) out.addLast(new Object[] {"phone", Long.toString(phoneMark), null});
             return out;
         }
     }
@@ -1490,6 +1546,11 @@ public final class CrowdMonitor {
         try (Hold lockHeld = write()) {
             evacuation.restore(zone, by, started);
         }
+    }
+
+    /** Puts back up to which alert the officer's phone was told, as {@link #emergencyState} gave it. */
+    public void restorePhoneMark(long number) {
+        phoneMark = number;
     }
 
     /** Puts back a proposed evacuation loaded from the database, as {@link #emergencyState} gave it. */

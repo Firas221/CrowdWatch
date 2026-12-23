@@ -30,7 +30,8 @@ class VenueFileTest {
     void aVenueFileThatIsNotTextIsRefused() throws Exception {
         Path bin = dir.resolve("photo.venue");
         Files.write(bin, new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xC3});
-        assertThrows(java.nio.charset.CharacterCodingException.class, () -> VenueProfile.fromFile(bin));
+        java.io.IOException e = assertThrows(java.io.IOException.class, () -> VenueProfile.fromFile(bin));
+        assertTrue(e.getMessage().contains("photo.venue is not saved as UTF-8"), e.getMessage());
     }
 
     @Test

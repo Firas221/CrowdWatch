@@ -129,7 +129,8 @@ final class Evacuation {
         return told;
     }
 
-    private String order(Unit u) {
+    /** @return what a unit has to do now: guide people out if it is in a zone, otherwise keep the exits clear */
+    String order(Unit u) {
         String[] row = planFor(u.area.id);
         return u.area.evacuating && row != null
                 ? "EVACUATE " + zoneOf(u.area) + ": guide everyone from " + u.area.id + " to exit " + row[1] + " via "
@@ -163,6 +164,7 @@ final class Evacuation {
         if (one == null || zones.size() == 1) {
             reset();
             markAreas();
+            m.delivery.dropFailed(MessageKind.EVACUATE);
             for (Unit u : m.unitTree().inOrder())
                 if (u.status != UnitStatus.OFF_DUTY)
                     m.notifyUnit(

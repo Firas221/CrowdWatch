@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Timers;
 import java.net.http.HttpClient;
 import java.time.LocalDateTime;
 import java.util.function.Consumer;
@@ -152,22 +153,8 @@ public final class Failover {
     /** Checks every {@code checkMillis} in the background. */
     public synchronized void start() {
         if (timer != null) return;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "failover");
-            t.setDaemon(true);
-            return t;
-        });
-        timer.scheduleWithFixedDelay(
-                () -> {
-                    try {
-                        step();
-                    } catch (RuntimeException e) {
-                        say("check failed: " + e.getMessage());
-                    }
-                },
-                checkMillis,
-                checkMillis,
-                java.util.concurrent.TimeUnit.MILLISECONDS);
+        timer = Timers.every(
+                "failover", checkMillis, checkMillis, java.util.concurrent.TimeUnit.MILLISECONDS, this::step);
     }
 
     /** Stops the background checks. */

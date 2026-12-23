@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.util.TextFile;
 import java.util.Locale;
 
 /**
@@ -160,6 +161,7 @@ public class VenueProfile {
      * @throws IllegalArgumentException with the line number, if a line is malformed or there are no areas
      */
     public static VenueProfile parse(String text) {
+        text = TextFile.withoutMark(text);
         VenueProfile p = new VenueProfile(text);
         String[] lines = text.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
@@ -385,7 +387,7 @@ public class VenueProfile {
      * @throws IOException if the file cannot be read
      */
     public static VenueProfile fromFile(Path file) throws IOException {
-        String text = Files.readString(file, StandardCharsets.UTF_8);
+        String text = TextFile.read(file);
         // a map drawing named relative to the venue file is stored with its full path, so it is still
         // found when the venue is later loaded from the database
         StringBuilder sb = new StringBuilder();
