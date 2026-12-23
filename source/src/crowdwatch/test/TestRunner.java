@@ -3050,27 +3050,32 @@ public class TestRunner {
 
         String help = call(oc, ob + "/help?area=GATE-B", null);
         int helpBefore = sm.incidentTree().size();
+        String pubUrl = ob + "/api/public/report", phone = "cw_visitor=phone-of-one-visitor";
         String pub1 = call(
                 oc,
-                ob + "/api/public/report",
-                "kind=lost&area=GATE-B&details=My+son+Adam+blue+shirt&contact=0500000000&language=English");
-        String pub2 = call(oc, ob + "/api/public/report", "kind=medical&area=GATE-B&details=Woman+fainted");
-        String pub3 = call(oc, ob + "/api/public/report", "kind=help&area=GATE-B&details=Wheelchair+please");
-        String pub4 = call(oc, ob + "/api/public/report", "kind=help&area=GATE-B&details=again");
-        String pubStaff = call(oc, ob + "/api/public/report", "kind=help&area=OPS&details=x");
+                pubUrl,
+                "kind=lost&area=GATE-B&details=My+son+Adam+blue+shirt&contact=0500000000&language=English",
+                "Cookie",
+                phone);
+        String pub2 = call(oc, pubUrl, "kind=medical&area=GATE-B&details=Woman+fainted", "Cookie", phone);
+        String pubStaff = call(oc, pubUrl, "kind=help&area=OPS&details=x", "Cookie", phone);
+        String pub3 = call(oc, pubUrl, "kind=help&area=GATE-B&details=Wheelchair+please", "Cookie", phone);
+        String pub4 = call(oc, pubUrl, "kind=help&area=GATE-B&details=And+water", "Cookie", phone);
+        Alert pubSeen = sm.alerts().getFirst();
         String visitor = "";
         for (Incident i : sm.incidentTree().inOrder())
             if (i.details != null && i.details.startsWith("[visitor report] My son")) visitor = i.category.code;
         String qr = call(oc, ob + "/api/qr", null, "Authorization", "Bearer " + tO);
         check(
-                "Visitor help page: public, GATE-B already chosen from the QR code; reports become incidents marked as visitor reports; 3 reports per phone in 10 minutes; QR codes to print",
-                "help 200 with GATE-B selected, 3 accepted (LOST_PERSON), 4th 429, 3 incidents more, QR page with codes",
+                "Visitor help page: public, GATE-B already chosen from the QR code; reports become incidents marked as visitor reports; a staff-only area is refused and does not count; after 3 reports from one phone in 10 minutes the next is shown to the control room; QR codes to print",
+                "help 200 with GATE-B selected, 3 accepted (LOST_PERSON), staff-only area 400, 4th 200 shown as VISITOR alert, 3 incidents more, QR page with codes",
                 "help " + code(help) + (help.contains("value='GATE-B' selected") ? " with GATE-B selected" : "") + ", "
                         + ((code(pub1) + code(pub2) + code(pub3)).equals("200200200")
                                 ? "3 accepted (" + visitor + ")"
                                 : pub1 + pub2 + pub3)
-                        + ", 4th " + code(pub4)
-                        + (code(pubStaff).equals("429") ? "" : " (staff-only area " + code(pubStaff) + ")") + ", "
+                        + ", staff-only area " + code(pubStaff) + ", 4th " + code(pub4)
+                        + (pubSeen.text.endsWith(": And water") ? " shown as " + pubSeen.kind + " alert" : " " + pubSeen)
+                        + ", "
                         + (sm.incidentTree().size() - helpBefore) + " incidents more, QR page "
                         + (qr.contains("<svg") ? "with codes" : "without codes"));
 

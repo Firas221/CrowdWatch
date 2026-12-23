@@ -119,7 +119,7 @@ final class SignIn {
     }
 
     /** @return the value of a cookie, or null */
-    private static String cookie(HttpExchange ex, String name) {
+    static String cookie(HttpExchange ex, String name) {
         for (String h : ex.getRequestHeaders().getOrDefault("Cookie", java.util.List.of()))
             for (String part : h.split(";")) {
                 String t = part.trim();

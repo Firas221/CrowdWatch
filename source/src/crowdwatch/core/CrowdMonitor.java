@@ -503,6 +503,24 @@ public final class CrowdMonitor {
      */
     // ================================================================ records, scout phones, weather
 
+    /**
+     * Shows the control room a visitor's report that was not made an incident by itself, because many came in at the same
+     * time. An operator reads it and decides.
+     */
+    public void visitorReport(Area a, String kind, String details, String contact) {
+        try (Hold lockHeld = write()) {
+            int open = 0;
+            for (Incident i : incidents.inOrder()) if (i.area == a && i.status != IncidentStatus.RESOLVED) open++;
+            alert(
+                    AlertKind.VISITOR,
+                    a.id,
+                    "VISITOR REPORT at " + a.id + " (" + kind + "), no unit sent because many reports are coming in; "
+                            + open + " incident(s) open there. Report it as an incident if it is another case: " + details
+                            + (contact == null || contact.isEmpty() ? "" : " - contact " + contact));
+            changed();
+        }
+    }
+
     /** Tells every console about something outside the venue's own rules, such as a fault of the server. */
     public void systemAlert(String text) {
         try (Hold lockHeld = write()) {

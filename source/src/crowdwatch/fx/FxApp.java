@@ -298,6 +298,7 @@ public final class FxApp extends Application {
                         || a.kind == AlertKind.SUPERVISION
                         || a.kind == AlertKind.NO_ACK
                         || a.kind == AlertKind.DELIVERY
+                        || a.kind == AlertKind.VISITOR
                         || a.kind == AlertKind.EVACUATION)
                     Platform.runLater(() -> {
                         java.awt.Toolkit.getDefaultToolkit().beep();

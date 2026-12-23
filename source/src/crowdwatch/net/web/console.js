@@ -48,7 +48,8 @@
     SYSTEM: ['GRAY', I.settings], AUTO_DISPATCH: ['NORMAL', I.radio], SUPERVISION: ['CRITICAL', I.review], NO_ACK: ['MODERATE', I.radio], SOS: ['CRITICAL', I.incidents],
     EVACUATION: ['HIGH', I.emergency], BROADCAST: ['NORMAL', I.radio], DELIVERY: ['MODERATE', I.radio],
     SENSOR: ['GRAY', I.trend], FOLLOW_UP: ['MODERATE', I.units], FLOW: ['HIGH', I.areas], REPOSITION: ['NORMAL', I.units], EVENT: ['VIOLET', I.alerts],
-    PROPOSAL: ['CRITICAL', I.emergency], ALARM: ['CRITICAL', I.incidents], LOST: ['VIOLET', I.lost], SHIFT: ['NORMAL', I.units], ANNOUNCE: ['MODERATE', I.sign] };
+    PROPOSAL: ['CRITICAL', I.emergency], ALARM: ['CRITICAL', I.incidents], LOST: ['VIOLET', I.lost], SHIFT: ['NORMAL', I.units], ANNOUNCE: ['MODERATE', I.sign],
+    HEAT: ['MODERATE', I.trend], MESSAGE: ['NORMAL', I.radio], BATTERY: ['MODERATE', I.radio], NOTIFY: ['NORMAL', I.radio], VISITOR: ['CRITICAL', I.lost] };
   function cssVar(n) { return getComputedStyle(document.body).getPropertyValue('--' + n).trim(); }
   function pill(k, text) { return '<span class="pill k-' + k + '">' + esc(text) + '</span>'; }
   // a text for the browser's own question boxes, which the page translation does not reach
@@ -345,7 +346,8 @@
   function alertRow(a) {
     var k = AKIND[a.kind] || ['GRAY', I.alerts];
     return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
-      + '<span class="al-text">' + esc(a.text) + '</span></div></div>';
+      + '<span class="al-text">' + esc(a.text) + '</span>'
+      + (a.kind === 'VISITOR' ? '<div class="actions"><button class="btn sm" data-act="visitorinc" data-arg="' + esc(JSON.stringify([a.ref, a.text])) + '">Report it as an incident</button></div>' : '') + '</div></div>';
   }
   function chart() {
     var t = S.venue ? S.venue.thresholds : [50, 80, 95], now = Date.now(), oldest = now;
@@ -962,6 +964,13 @@
     m.hidden = false;
   }
   function closeModal() { $('modal').hidden = true; $('modal').innerHTML = ''; if (!S.ov) { $('app').hidden = true; $('login').hidden = false; } }
+  // a visitor's report that no unit was sent for: the form with what the visitor wrote
+  function visitorIncident(area, text) {
+    var m = /another case: ([\s\S]*?)(?: - contact (.*))?$/.exec(text);
+    reportDialog();
+    $('rArea').value = area;
+    if (m) { $('rDetails').value = m[1]; $('rContact').value = m[2] || ''; }
+  }
   function reportDialog() {
     var v = S.venue;
     modal('blue', 'Report incident', 'It is sent to the nearest free unit with the right skills',
@@ -1006,6 +1015,7 @@
       case 'incf': S.incFilter = arg; render(); break;
       case 'alf': S.alertFilter = arg; render(); break;
       case 'report': reportDialog(); break;
+      case 'visitorinc': var vr = JSON.parse(arg); visitorIncident(vr[0], vr[1]); break;
       case 'sos': sosDialog(); break;
       case 'checkin': act('/api/checkin', {}); break;
       case 'auto': act('/api/automation', { on: el.checked ? '1' : '0' }); break;

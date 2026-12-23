@@ -609,10 +609,13 @@ public class App {
         }
     }
 
-    // what a unit wrote may name anyone: the log says only that it wrote
+    // what a unit or a visitor wrote may name anyone: the log says only that they wrote
     private static String forLog(crowdwatch.model.Alert a) {
         String line = a.toString();
-        int text = a.kind == crowdwatch.model.Enums.AlertKind.MESSAGE ? line.indexOf(": ") : -1;
+        int text = a.kind == crowdwatch.model.Enums.AlertKind.MESSAGE
+                        || a.kind == crowdwatch.model.Enums.AlertKind.VISITOR
+                ? line.indexOf(": ")
+                : -1;
         return text < 0 ? line : line.substring(0, text) + ": (message)";
     }
 

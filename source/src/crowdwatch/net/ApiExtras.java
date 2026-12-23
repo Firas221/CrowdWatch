@@ -42,8 +42,6 @@ final class ApiExtras {
     static final int MAX_PHOTO = 2 * 1024 * 1024;
     /** Body limit for a message with a photo. */
     static final int MAX_MESSAGE_BODY = 3 * 1024 * 1024;
-    /** Reports a visitor's address may send in {@link #PUBLIC_WINDOW_MINUTES} minutes. */
-    static final int PUBLIC_REPORTS = 3, PUBLIC_WINDOW_MINUTES = 10;
 
     /** A reply: status, content type, body. */
     static final class Reply {
@@ -93,8 +91,6 @@ final class ApiExtras {
     private final PrivacyApi privacy;
     private final HttpClient http =
             HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
-    private final java.util.concurrent.ConcurrentHashMap<String, long[]> visitors =
-            new java.util.concurrent.ConcurrentHashMap<>();
     private volatile String sitesCache;
     private volatile long sitesAt;
     final java.util.concurrent.atomic.AtomicLong requests = new java.util.concurrent.atomic.AtomicLong();
@@ -124,7 +120,6 @@ final class ApiExtras {
                     "GET /api/venuefile",
                     "POST /api/venuefile",
                     "GET /help",
-                    "POST /api/public/report",
                     "GET /api/qr",
                     "GET /metrics":
                 return true;
@@ -182,8 +177,6 @@ final class ApiExtras {
                         "text/html; charset=utf-8",
                         HelpPage.page(publicAreas(), q.search("area"), m.venueName()),
                         null);
-            case "POST /api/public/report":
-                return publicReport(q, address);
             case "GET /api/qr":
                 return qrPage(host, https);
             case "GET /metrics":
@@ -471,51 +464,6 @@ final class ApiExtras {
             for (Area a : m.areaTree().inOrder()) if (!a.restricted) out.addLast(new String[] {a.id, a.name});
         }
         return out.toArray(new String[0][]);
-    }
-
-    private Reply publicReport(AVLTree<String, String> q, String address) {
-        long now = System.currentTimeMillis();
-        long[] slot = visitors.compute(address, (k, v) -> {
-            if (v == null || now - v[0] > PUBLIC_WINDOW_MINUTES * 60_000L) return new long[] {now, 1};
-            v[1]++;
-            return v;
-        });
-        if (visitors.size() > 10_000) visitors.clear();
-        if (slot[1] > PUBLIC_REPORTS)
-            return Reply.refuse(429, "Too many reports from this phone: please ask a member of staff.");
-        String kind = q.search("kind") == null ? "help" : q.search("kind");
-        String area = q.search("area"),
-                details = q.search("details"),
-                contact = q.search("contact"),
-                language = q.search("language");
-        if (details == null || details.isBlank()) return Reply.refuse(400, "Please describe what is needed.");
-        String text = "[visitor report] " + details.trim();
-        Result r;
-        try (var lockHeld = m.write()) {
-            Area a = m.findArea(area);
-            if (a == null || a.restricted) return Reply.refuse(400, "Choose where you are.");
-            if (kind.equals("found")) r = m.foundPerson(a.id, text, contact, "visitor");
-            else {
-                String skill = kind.equals("lost") ? "lost-person" : kind.equals("medical") ? "first-aid" : null;
-                Category chosen = null, fallback = null;
-                for (Category c : m.categoryTree().inOrder()) {
-                    if (skill != null && skill.equalsIgnoreCase(c.skill)) {
-                        chosen = c;
-                        break;
-                    }
-                    if (fallback == null || c.priority.compareTo(fallback.priority) > 0) fallback = c;
-                }
-                if (chosen == null) chosen = fallback;
-                r = m.reportIncident(chosen.code, a.id, text, contact, language);
-            }
-        }
-        return Reply.json(
-                r.ok ? 200 : 422,
-                ApiServer.answer(
-                        r.ok,
-                        r.ok
-                                ? "Thank you. Staff have been told and are on their way. Please stay where you are."
-                                : r.message));
     }
 
     private Reply qrPage(String host, boolean https) {

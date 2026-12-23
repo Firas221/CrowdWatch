@@ -241,6 +241,9 @@ public class Database {
 
     // opens the database, creating it if needed
     private Connection open() throws SQLException {
+        // Derby would quietly open a new, empty database called "null" in the working folder instead
+        if (!folder.getParentFile().isDirectory())
+            throw new SQLException("the data folder " + folder.getParent() + " cannot be used: it is no folder");
         return DriverManager.getConnection(url);
     }
 

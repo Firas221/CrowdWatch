@@ -66,6 +66,7 @@ public final class ApiServer {
     // true when this server runs a drill (training, nothing saved)
     private volatile boolean drill;
     private final ApiExtras extras;
+    private final VisitorReports visitors;
     private final ApiViews views;
     private final AccountsApi accountsApi;
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
@@ -197,6 +198,7 @@ public final class ApiServer {
         this.link = new StandbyLink(monitor, this);
         this.signIn = new SignIn(monitor, this, this.apiKey, this.scoutKey);
         this.extras = new ApiExtras(monitor, this);
+        this.visitors = new VisitorReports(monitor);
         this.views = new ApiViews(monitor, this);
         this.accountsApi = new AccountsApi(monitor, this);
     }
@@ -627,6 +629,17 @@ public final class ApiServer {
                             c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)"));
             return true;
         }
+        if (endpoint.equals("POST /api/public/report")) {
+            ApiExtras.Reply rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
+            audit(
+                    new Accounts.Who("visitor " + c.address(), null, null),
+                    endpoint,
+                    c.q,
+                    rp.code < 300,
+                    "visitor report");
+            sendBytes(ex, rp.code, rp.type, rp.body);
+            return true;
+        }
         if (ApiExtras.handles(endpoint)) {
             serveExtra(c);
             return true;
@@ -673,17 +686,16 @@ public final class ApiServer {
                 header(ex, "Host"),
                 ex instanceof com.sun.net.httpserver.HttpsExchange,
                 c.address());
-        boolean visitor = endpoint.equals("POST /api/public/report");
         // a search for personal data is on record as well as a change
-        if ((c.post() && !visitor && !endpoint.equals("POST /api/password/reset"))
-                || endpoint.startsWith("GET /api/privacy")) audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
-        if (visitor)
-            audit(
-                    new Accounts.Who("visitor " + c.address(), null, null),
-                    endpoint,
-                    c.q,
-                    rp.code < 300,
-                    "visitor report");
+        if ((c.post() && !endpoint.equals("POST /api/password/reset")) || endpoint.startsWith("GET /api/privacy"))
+            audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
+        if (endpoint.equals("GET /help") && SignIn.cookie(ex, VisitorReports.COOKIE) == null)
+            ex.getResponseHeaders()
+                    .add(
+                            "Set-Cookie",
+                            VisitorReports.COOKIE + "=" + visitors.newPhone()
+                                    + "; Path=/; Max-Age=86400; HttpOnly; SameSite=Strict"
+                                    + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : ""));
         if (rp.file != null)
             ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
         if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
