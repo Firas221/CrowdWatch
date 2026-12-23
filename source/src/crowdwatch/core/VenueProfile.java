@@ -433,7 +433,6 @@ public class VenueProfile {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
 
-    /** Checks that a text is a number (used for positions), naming the line if not. */
     /** thresholds: three whole percentages that rise, e.g. 60 80 95 (MODERATE, HIGH, CRITICAL). */
     private static void thresholds(VenueProfile p, String value, int i) {
         String[] t = value.split("\\s+");

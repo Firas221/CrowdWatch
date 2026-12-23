@@ -35,7 +35,6 @@ public class TestRunner {
     // the fixed clock's current time
     private static LocalDateTime time;
 
-    /** Compares a result with the expected text, counts it and prints the case. */
     /** Cases a full run has: if fewer ran, a scenario stopped early and the run says how many are missing. */
     static final int EXPECTED_CASES = 190;
 
@@ -58,6 +57,7 @@ public class TestRunner {
         }
     }
 
+    /** Compares a result with the expected text, counts it and prints the case. */
     private static void check(String title, String expected, Object actual) {
         String a = String.valueOf(actual);
         boolean ok = expected.equals(a);
@@ -148,7 +148,6 @@ public class TestRunner {
         return n;
     }
 
-    /** Moves the fixed clock forward. */
     /** Runs a part without printing or counting its cases: for what another part needs from it. */
     private static <T> T quietly(java.util.concurrent.Callable<T> part) throws Exception {
         java.io.PrintStream out = System.out;
@@ -164,6 +163,7 @@ public class TestRunner {
         }
     }
 
+    /** Moves the fixed clock forward. */
     private static void later(int minutes) {
         time = time.plusMinutes(minutes);
     }
@@ -262,7 +262,7 @@ public class TestRunner {
     private static void dataStructures() throws Exception {
         System.out.println("PART A - DATA STRUCTURES\n");
 
-        AVLTree<String, String> bst = new AVLTree<>();
+        AVLTree<String, String> bst = new AVLTree<String, String>().traced();
         for (String k : new String[] {"M", "D", "T", "B", "F", "R", "W"}) bst.insert(k, k);
         trace("AVL shape", bst.shape());
         bst.search("F");
@@ -275,7 +275,7 @@ public class TestRunner {
                 "[B -> D -> F -> R -> T -> W] height 3",
                 bst.keysInOrder() + " height " + bst.height());
 
-        AVLTree<Integer, Integer> seq = new AVLTree<>();
+        AVLTree<Integer, Integer> seq = new AVLTree<Integer, Integer>().traced();
         for (int k = 1001; k <= 2000; k++) seq.insert(k, k);
         AVLTree<Integer, Integer> small = new AVLTree<>();
         for (int k = 1; k <= 7; k++) small.insert(k, k);
@@ -4991,13 +4991,14 @@ public class TestRunner {
                 : "examples";
     }
 
-    /** Deletes a folder and everything in it (removes the previous test database). */
+    /** @return how many lines contain a text */
     private static int count(crowdwatch.ds.LinkedList<String> lines, String text) {
         int c = 0;
         for (String l : lines) if (l.contains(text)) c++;
         return c;
     }
 
+    /** Deletes a folder and everything in it (removes the previous test database). */
     private static void deleteTree(java.io.File f) {
         java.io.File[] kids = f.listFiles();
         if (kids != null) for (java.io.File k : kids) deleteTree(k);

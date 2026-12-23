@@ -1338,12 +1338,12 @@ public final class FxApp extends Application {
 
     // ================================================================ actions and helpers
 
-    /** @return the monitor of the venue on screen */
     /** @return the officer name typed in the top bar */
     String officer() {
         return officerField.getText();
     }
 
+    /** @return the monitor of the venue on screen */
     CrowdMonitor monitor() {
         return m;
     }

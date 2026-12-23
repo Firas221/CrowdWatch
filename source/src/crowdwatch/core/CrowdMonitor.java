@@ -108,9 +108,9 @@ public final class CrowdMonitor {
     final UnitDelivery delivery = new UnitDelivery(this);
     // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
     private final ArchiveQueue archive = new ArchiveQueue();
-    // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
     // read-only views: sorted lists, the summary, zones and meeting points (called under the lock)
     private final Views views = new Views(this, areas, units, incidents, archive, evacuation);
+    // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
     private final TimedChecks timedChecks = new TimedChecks(this, supervision, archive);
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
@@ -503,15 +503,6 @@ public final class CrowdMonitor {
         }
     }
 
-    /**
-     * Sets a unit AVAILABLE or OFF_DUTY.
-     * <p>
-     * A unit that is handling an incident cannot change status (it must resolve or reassign it
-     * first), and BUSY can only be set by an assignment. A unit that becomes AVAILABLE immediately
-     * takes the next waiting incident it is suitable for.
-     *
-     * @return the outcome, including any incident dispatched from a queue
-     */
     // ================================================================ records, scout phones, weather
 
     /**
@@ -714,6 +705,15 @@ public final class CrowdMonitor {
         }
     }
 
+    /**
+     * Sets a unit AVAILABLE or OFF_DUTY.
+     * <p>
+     * A unit that is handling an incident cannot change status (it must resolve or reassign it
+     * first), and BUSY can only be set by an assignment. A unit that becomes AVAILABLE immediately
+     * takes the next waiting incident it is suitable for.
+     *
+     * @return the outcome, including any incident dispatched from a queue
+     */
     public Result setUnitStatus(String unitId, UnitStatus status) {
         try (Hold lockHeld = write()) {
             return unitReports.status(unitId, status);

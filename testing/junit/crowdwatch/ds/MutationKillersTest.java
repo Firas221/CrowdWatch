@@ -70,7 +70,7 @@ class MutationKillersTest {
 
     // ---- AVL: each rotation case gives an exact shape; the search trace; height ----
     static AVLTree<Integer, Integer> tree(int... keys) {
-        AVLTree<Integer, Integer> t = new AVLTree<>(); for (int k : keys) t.insert(k, k); return t;
+        AVLTree<Integer, Integer> t = new AVLTree<Integer, Integer>().traced(); for (int k : keys) t.insert(k, k); return t;
     }
 
     @Test void avlFourRotationCases() {
@@ -113,6 +113,15 @@ class MutationKillersTest {
         r.delete(1);                          // right-heavy now: rotate left at 2
         assertEquals(2, r.height());
         r.search(3); assertEquals("[3 (found)]", r.lastPath().toString());
+    }
+
+    @Test void anOrdinaryTreeWritesNoPathDown() {
+        AVLTree<Integer, Integer> t = new AVLTree<>();
+        for (int k = 0; k < 100; k++) t.insert(k, k);
+        assertEquals(50, t.search(50)); assertTrue(t.delete(50)); assertNull(t.search(50));
+        assertTrue(t.lastPath().isEmpty(), "every search wrote its whole path down, which took longer than searching");
+        t.traced().search(63);
+        assertEquals("[63 (found)]", t.lastPath().toString());
     }
 
     // ---- MinHeap and MergeSort against the Java library, and the merge trace ----
