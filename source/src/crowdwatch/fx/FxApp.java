@@ -1513,7 +1513,7 @@ public final class FxApp extends Application {
             db = null;
             note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
         }
-        connect(p);
+        connect(m.venue());
         if (autosave != null) startAutosave();
         try {
             openAccounts();

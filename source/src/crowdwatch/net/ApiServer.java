@@ -18,7 +18,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
-import crowdwatch.util.WallTime;
+import crowdwatch.util.Log;
 
 /**
  * Built-in HTTP server that lets other terminals use the same monitor: a live web dashboard
@@ -69,6 +69,7 @@ public final class ApiServer {
     private final VisitorReports visitors;
     private final ApiViews views;
     private final AccountsApi accountsApi;
+    final Health health;
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
     private final java.util.concurrent.Semaphore turns = new java.util.concurrent.Semaphore(WORKING, true);
     /** Requests allowed to work on the monitor at the same time; the others queue fairly. */
@@ -137,8 +138,7 @@ public final class ApiServer {
         "GET /api/incident",
         "GET /api/readings",
         "GET /api/route",
-        "GET /api/unit",
-        "GET /health"
+        "GET /api/unit"
     };
     // read-only replies that may be cached for half a second
     private static final String[] CACHED = {
@@ -201,6 +201,7 @@ public final class ApiServer {
         this.visitors = new VisitorReports(monitor);
         this.views = new ApiViews(monitor, this);
         this.accountsApi = new AccountsApi(monitor, this);
+        this.health = new Health(monitor, this, link);
     }
 
     /** Gives the server the venue's database, for reports, replay and data-protection requests. */
@@ -424,6 +425,7 @@ public final class ApiServer {
         String given; // the key the caller sent, in the header or the form body
         Accounts acc;
         boolean control; // the caller holds the control key, or the server is open
+        boolean open; // there are neither users nor a control key
         Accounts.Who who;
 
         Call(HttpExchange ex, AVLTree<String, String> q) {
@@ -503,9 +505,43 @@ public final class ApiServer {
             extras.requests.incrementAndGet();
             if (refusedAccess(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException | java.time.DateTimeException e) { // a mistake in the request
             send(ex, 400, JSON, err(String.valueOf(e.getMessage())));
+        } catch (RuntimeException | Error e) { // a mistake in the program
+            long n;
+            synchronized (faultTimes) {
+                n = ++faults;
+                faultTimes.add(System.nanoTime());
+            }
+            Log.error("request " + ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " failed (fault " + n + ")", e);
+            send(
+                    ex,
+                    500,
+                    JSON,
+                    err("something went wrong in the server (fault " + n + ", written to its log). The others are not "
+                            + "affected; check whether your change was made before you repeat it"));
+        } finally {
+            if (ex.getRequestMethod().equals("POST")) cache.clear(); // also after a fault: part of it may be done
         }
+    }
+
+    // faults of the program while answering requests, and when the last hundred were (for the health check)
+    private long faults;
+    private final crowdwatch.ds.CircularBuffer<Long> faultTimes = new crowdwatch.ds.CircularBuffer<>(100);
+
+    /** @return faults in the last hour (at most 100) */
+    int recentFaults() {
+        int n = 0;
+        synchronized (faultTimes) {
+            for (int k = 0; k < faultTimes.size(); k++)
+                if (System.nanoTime() - faultTimes.get(k) < 3_600_000_000_000L) n++;
+        }
+        return n;
+    }
+
+    /** @return areas with stale or suspect sensor data (called under the monitor's lock) */
+    int staleCount() {
+        return views.staleCount();
     }
 
     /** Reads the parameters and the form body; answers 400 or 413 itself and returns null. */
@@ -541,8 +577,8 @@ public final class ApiServer {
         }
         c.given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : formKey;
         c.acc = accounts;
-        boolean open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
-        c.control = open || (apiKey != null && sameKey(apiKey, c.given));
+        c.open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
+        c.control = c.open || (apiKey != null && sameKey(apiKey, c.given));
         return c;
     }
 
@@ -550,6 +586,18 @@ public final class ApiServer {
     private boolean refusedBeforeSignIn(Call c) throws IOException {
         if (!c.control && limiter.tooMany(c.address())) {
             send(c.ex, 429, JSON, err("too many requests, slow down"));
+            return true;
+        }
+        // the browser says so when a page of another website sends a form here, with whatever rights this browser has
+        String from = header(c.ex, "Sec-Fetch-Site");
+        if (c.post() && from != null && !from.equals("same-origin") && !from.equals("none")) {
+            send(c.ex, 403, JSON, err("this was sent by a page of another website"));
+            return true;
+        }
+        // a website can give its own name the address of this computer; a server that asks nobody to sign in would then
+        // answer it
+        if (c.open && !ownName(header(c.ex, "Host"))) {
+            send(c.ex, 403, JSON, err("open this server as localhost, by its address or by this computer's name"));
             return true;
         }
         if (c.path.startsWith("/api/standby/")) {
@@ -570,15 +618,35 @@ public final class ApiServer {
         return false;
     }
 
+    // null (no browser), an address, localhost, or the name of this computer
+    static boolean ownName(String host) {
+        if (host == null || host.isBlank()) return true;
+        String h = host.trim().toLowerCase(java.util.Locale.ROOT).replaceFirst(":\\d+$", "");
+        if (h.equals("localhost") || h.matches("[0-9.]+") || h.matches("\\[[0-9a-f:.%a-z]+]")) return true;
+        String own = THIS_COMPUTER;
+        return own != null && (h.equals(own) || h.startsWith(own + ".") || own.startsWith(h + "."));
+    }
+
+    private static final String THIS_COMPUTER = computerName();
+
+    private static String computerName() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName().toLowerCase(java.util.Locale.ROOT);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** The metrics key, signing in, and whether this person may call this endpoint at all. */
     private boolean refusedAccess(Call c) throws IOException {
-        if (c.endpoint.equals("GET /metrics")) {
-            String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
-            boolean ok = c.control || (mk != null && !mk.isBlank() && sameKey(mk, SignIn.bearer(c.ex)));
-            if (!ok) {
-                send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
-                return true;
-            }
+        if (c.endpoint.equals("GET /metrics") && !mayMonitor(c)) {
+            send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
+            return true;
+        }
+        if (c.endpoint.equals("GET /health")) {
+            Health.Report r = health.check(mayMonitor(c) || (c.who != null && c.who.role != null));
+            send(c.ex, r.fail() ? 503 : 200, JSON, r.json());
+            return true;
         }
         if (c.endpoint.equals("POST /api/login")) {
             signIn.login(c.ex, c.acc, c.q, c.address());
@@ -602,6 +670,12 @@ public final class ApiServer {
         if (c.post()) audit(c.who, c.endpoint, c.q, false, refused);
         send(c.ex, 403, JSON, err(refused));
         return true;
+    }
+
+    // the control key, or the key for monitoring tools
+    private static boolean mayMonitor(Call c) {
+        String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
+        return c.control || (mk != null && !mk.isBlank() && sameKey(mk, SignIn.bearer(c.ex)));
     }
 
     /** Everything answered without the monitor's lock: sign-out, the extras, accounts, the map, pages, the cache. */
@@ -631,6 +705,7 @@ public final class ApiServer {
         }
         if (endpoint.equals("POST /api/public/report")) {
             ApiExtras.Reply rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
+            cache.clear();
             audit(
                     new Accounts.Who("visitor " + c.address(), null, null),
                     endpoint,
@@ -667,7 +742,6 @@ public final class ApiServer {
                 return true;
             }
         }
-        if (c.post()) cache.clear();
         return servedPage(c);
     }
 
@@ -686,6 +760,7 @@ public final class ApiServer {
                 header(ex, "Host"),
                 ex instanceof com.sun.net.httpserver.HttpsExchange,
                 c.address());
+        if (c.post()) cache.clear();
         // a search for personal data is on record as well as a change
         if ((c.post() && !endpoint.equals("POST /api/password/reset")) || endpoint.startsWith("GET /api/privacy"))
             audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
@@ -749,12 +824,14 @@ public final class ApiServer {
         boolean reading =
                 in(c.endpoint, READS) && !(c.endpoint.equals("GET /api/unit") && c.q.search("battery") != null);
         Answer a;
+        long begun = cache.generation();
         turns.acquireUninterruptibly();
         try (var lockHeld = reading ? m.read() : m.write()) {
             a = callMonitor(c);
         } finally {
             turns.release();
         }
+        if (c.post()) cache.clear(); // after the change and before its answer
         int code = a.code;
         String type = a.type, body = a.body;
         Result r = a.result;
@@ -769,7 +846,7 @@ public final class ApiServer {
             code = r.ok ? 200 : 422;
             body = answer(r.ok, r.message);
         }
-        if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body);
+        if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body, begun);
         if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
         send(c.ex, code, type, body);
     }
@@ -795,10 +872,6 @@ public final class ApiServer {
             case "GET /api/venue" -> Answer.of(views.venue());
             case "GET /api/readings" -> Answer.of(views.readings(q.search("area")));
             case "GET /api/evacuation" -> Answer.of(views.evacuation(q.search("zone")));
-            case "GET /health" -> {
-                String body = health();
-                yield new Answer(body.contains("\"status\":\"fail\"") ? 503 : 200, JSON, body, null);
-            }
             case "GET /api/lost" -> Answer.of(views.lost());
             case "GET /api/layout" -> Answer.of(views.layout());
             case "GET /api/announcements" -> Answer.of(views.announcements());
@@ -1032,7 +1105,6 @@ public final class ApiServer {
             ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.getResponseHeaders().set("Content-Type", type);
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(code, code == 303 ? -1 : b.length);
         if (code != 303)
             try (OutputStream o = ex.getResponseBody()) {
@@ -1041,53 +1113,4 @@ public final class ApiServer {
         ex.close();
     }
 
-    /**
-     * Health check for monitoring tools (no key needed, no venue data): "ok", "degraded" with the
-     * reasons, or "fail" (HTTP 503) when no venue is loaded or saving has stopped for 5 minutes.
-     */
-    private String health() {
-        crowdwatch.ds.LinkedList<String> problems = new crowdwatch.ds.LinkedList<>();
-        boolean fail = m.venue() == null;
-        if (fail) problems.addLast("no venue loaded");
-        else {
-            if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
-                problems.addLast("officer check-in overdue");
-            int stale = views.staleCount();
-            if (stale > 0) problems.addLast(stale + " area(s) with stale or suspect sensor data");
-            int unreachable = 0;
-            for (Unit u : m.unitTree().inOrder())
-                if (u.status == crowdwatch.model.Enums.UnitStatus.UNREACHABLE) unreachable++;
-            if (unreachable > 0) problems.addLast(unreachable + " unit(s) unreachable");
-            if (m.evacuationZone() != null) problems.addLast("evacuation in progress");
-            java.time.LocalDateTime saved = m.lastSaved();
-            if (saved != null && WallTime.between(saved, m.now()).toMinutes() >= 5) {
-                fail = true;
-                problems.addLast("not saved for "
-                        + WallTime.between(saved, m.now()).toMinutes() + " min");
-            }
-            java.time.LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
-            if (link.on() && WallTime.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
-                problems.addLast("standby has no recent copy");
-            if (paused()) problems.addLast(link.why());
-        }
-        Json out = new Json()
-                .object()
-                .put("status", fail ? "fail" : problems.isEmpty() ? "ok" : "degraded")
-                .array("problems")
-                .values(problems)
-                .end()
-                .put("time", m.now().withNano(0).toString())
-                .put(
-                        "lastSaved",
-                        m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString());
-        if (link.on())
-            out.put(
-                            "standbyCopied",
-                            link.copied() == null
-                                    ? null
-                                    : link.copied().withNano(0).toString())
-                    .put("role", role())
-                    .put("term", link.term());
-        return out.end().toString();
-    }
 }

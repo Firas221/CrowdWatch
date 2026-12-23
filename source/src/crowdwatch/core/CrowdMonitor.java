@@ -156,6 +156,16 @@ public final class CrowdMonitor {
         return readHold;
     }
 
+    /** Takes the read lock if it can be had within so many milliseconds. @return null if not */
+    public Hold tryRead(long millis) {
+        try {
+            return rw.readLock().tryLock(millis, java.util.concurrent.TimeUnit.MILLISECONDS) ? readHold : null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
+    }
+
     /**
      * Takes the write lock: nothing else runs on the monitor until it is released.
      *
@@ -344,6 +354,7 @@ public final class CrowdMonitor {
     /** Forgets the previous venue: areas, units, incidents, alerts, queues, evacuation, gate counts, automation. */
     private void reset(VenueProfile p) {
         venue = p;
+        venueFiles = VenueChange.fingerprint(p);
         levels.setThresholds(p.thresholds);
         areas.clear();
         units.clear();
@@ -1384,15 +1395,53 @@ public final class CrowdMonitor {
         try (Hold lockHeld = write()) {
             if (venue == null || delivery.standingBy() != null) return "";
             LocalDateTime t = now();
-            records.sample(t);
-            storage.watch(t);
-            delivery.watch();
             StringBuilder done = new StringBuilder();
+            rule("minute counts", () -> records.sample(t));
+            rule("saving", () -> storage.watch(t));
+            rule("delivery", delivery::watch);
             timedChecks.run(t, done);
-            done.append(checkCounts(t));
+            rule("gate counts", () -> done.append(checkCounts(t)));
             rules.tick(t, done);
             if (done.length() > 0) changed();
             return done.toString().trim();
+        } finally {
+            if (tickedAt != 0) tickedAt = System.nanoTime() | 1;
+        }
+    }
+
+    // when the automatic checks last finished; 0 while nobody runs them
+    private volatile long tickedAt;
+    // rules that failed, and when the control room was last told
+    private final AVLTree<String, LocalDateTime> failedRules = new AVLTree<>();
+
+    /** The automatic checks are run regularly from now on (or not any more), so it is noticed if they stop. */
+    void watched(boolean on) {
+        tickedAt = on ? System.nanoTime() | 1 : 0;
+    }
+
+    /** @return seconds since the automatic checks last ran, or -1 if nobody runs them */
+    public long secondsSinceTick() {
+        long at = tickedAt;
+        return at == 0 ? -1 : (System.nanoTime() - at) / 1_000_000_000;
+    }
+
+    /**
+     * Runs one automatic check. If it fails, that is written to the log and the control room is told, and the other
+     * checks still run: a mistake in one of them must not take the officer's check-in or the SOS follow-up with it.
+     */
+    void rule(String name, Runnable check) {
+        try {
+            check.run();
+        } catch (RuntimeException e) {
+            crowdwatch.util.Log.error("the automatic check of " + name + " failed", e);
+            LocalDateTime said = failedRules.search(name), t = now();
+            if (said != null && WallTime.between(said, t).toMinutes() < Storage.REMIND_MINUTES) return;
+            failedRules.insert(name, t);
+            alert(
+                    AlertKind.SYSTEM,
+                    "rules",
+                    "The automatic check of " + name + " FAILED (" + e + "). The others go on; look after " + name
+                            + " yourself until it is repaired");
         }
     }
 
@@ -1566,6 +1615,7 @@ public final class CrowdMonitor {
             for (AutoRules.Announcement a : rules.pending())
                 out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
             // alerts get new numbers when they are loaded, so what is kept is how many are newer than the mark
+            if (venueFiles != null) out.addLast(new Object[] {"venue_files", venueFiles, null});
             if (phoneMark >= 0)
                 out.addLast(new Object[] {"phone", Long.toString(Math.max(0, alerts.newest() - phoneMark)), null});
             return out;
@@ -1589,6 +1639,71 @@ public final class CrowdMonitor {
         int bar = saved.indexOf('|');
         try (Hold lockHeld = write()) {
             if (bar >= 0) rules.signs.restore(saved.substring(0, bar), saved.substring(bar + 1), time);
+        }
+    }
+
+    // the versions of the venue file used so far (see VenueChange.fingerprint), newest first
+    private String venueFiles;
+
+    /** @return the versions of the venue file used so far, newest first, with blanks between them */
+    public String venueFiles() {
+        return venueFiles;
+    }
+
+    /** Puts back which versions of the venue file were used. */
+    public void restoreVenueFiles(String versions) {
+        venueFiles = versions;
+    }
+
+    /**
+     * After the saved state was loaded into a changed venue: units follow the file. One that is new in it is added, one
+     * whose line changed gets its name and skills, and one that was taken out of it goes, unless it has a task.
+     *
+     * @param was the file used before
+     */
+    public void followVenueFile(VenueProfile was) {
+        try (Hold lockHeld = write()) {
+            for (String[] row : venue.units) {
+                String[] before = VenueChange.row(was.units, row[0]);
+                Unit u = findUnit(row[0]);
+                String[] skills = row.length > 3 ? row[3].split(",") : new String[0];
+                if (u == null) addUnit(row[0], row[1], row[2], skills);
+                else if (before == null || !java.util.Arrays.equals(before, row)) {
+                    u.name = row[1].trim();
+                    u.skills.clear();
+                    for (String s : skills) if (!s.isBlank()) u.skills.addLast(s.trim());
+                }
+            }
+            for (String[] row : was.units) {
+                Unit u = findUnit(row[0]);
+                if (u == null || VenueChange.row(venue.units, row[0]) != null) continue;
+                if (activeIncident(u.id) == null) units.delete(u.id);
+                else u.offAfterTask = true; // it finishes its task first
+            }
+            for (Unit u : units.inOrder()) {
+                if (u.stagedFor != null && findArea(u.stagedFor) == null) u.stagedFor = null;
+                if (u.reinforcing != null && findArea(u.reinforcing) == null) u.reinforcing = u.home = null;
+                if (u.home != null && findArea(u.home) == null) u.home = null;
+            }
+            // other thresholds or capacities: what is HIGH now is dealt with now, not at the next count
+            for (Area a : areas.inOrder()) {
+                CrowdLevel level = rules.events.levelNow(a);
+                LocalDateTime counted = a.updated;
+                if (a.source != null && level != a.level)
+                    applyLevel(a, level, a.source, a.id + " with the changed venue file");
+                a.updated = counted;
+            }
+            changed();
+        }
+    }
+
+    /** @return the area a unit starts in when the one it was in is gone: the one in the venue file, or a public one */
+    public Area postOf(String unitId) {
+        try (Hold lockHeld = read()) {
+            String[] row = VenueChange.row(venue.units, unitId);
+            Area a = row == null ? null : findArea(row[2]);
+            for (Area b : areas.inOrder()) if (a == null && !b.restricted) a = b;
+            return a != null ? a : areas.inOrder().getFirst();
         }
     }
 

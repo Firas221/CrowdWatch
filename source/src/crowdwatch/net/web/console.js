@@ -110,6 +110,7 @@
     S.busy = true;
     Promise.all([api('/api/overview'), api('/api/areas'), api('/api/incidents'), api('/api/alerts'), api('/api/units'),
       S.venue ? Promise.resolve(S.venue) : api('/api/venue'), api('/api/lost'), api('/api/announcements')]).then(function (r) {
+      if (S.ov && S.ov.layout !== r[0].layout) { S.venue = S.layout = null; S.preview = null; return api('/api/venue').then(function (v) { S.venue = v; S.ov = null; }); }
       S.ov = r[0]; S.areas = r[1]; S.incidents = r[2]; S.alerts = r[3]; S.units = r[4]; S.venue = r[5]; S.lost = r[6]; S.signs = r[7]; S.online = true;
       record();
       var waits = [seedChart()];
@@ -813,7 +814,8 @@
     if (!r) return head + '<section class="card"><div class="empty">Choose the period and press Show.</div></section>';
     var k = function (label, v) { return '<div><div class="kpi-value">' + esc(v) + '</div><div class="sub">' + esc(label) + '</div></div>'; };
     var mx = Math.max.apply(null, r.hourly.concat([1]));
-    return head + '<section class="card"><h2>Response</h2><div style="display:flex;gap:26px;flex-wrap:wrap">'
+    return head + (r.notes || []).map(function (n) { return '<div class="warn-line">' + esc(n) + '</div>'; }).join('')
+      + '<section class="card"><h2>Response</h2><div style="display:flex;gap:26px;flex-wrap:wrap">'
       + k('incidents', r.incidents) + k('automatic', r.automatic) + k('median minutes to acknowledge', r.ackMedian < 0 ? '-' : r.ackMedian)
       + k('90% acknowledged within (min)', r.ackP90 < 0 ? '-' : r.ackP90) + k('median minutes to on scene', r.sceneMedian < 0 ? '-' : r.sceneMedian)
       + k('90% on scene within (min)', r.sceneP90 < 0 ? '-' : r.sceneP90) + k('check-in overdue', r.overdue) + k('unit did not answer', r.noAnswer) + k('SOS', r.sos) + '</div></section>'

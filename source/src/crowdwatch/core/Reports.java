@@ -43,10 +43,12 @@ public final class Reports {
         public int incidents, automatic, acknowledged, onScene;
         public double ackMedian = -1, ackP90 = -1, sceneMedian = -1, sceneP90 = -1;
         public int overdue, noAnswer, sos, frames;
+        // what is missing in the figures, in words; empty if nothing is
+        public final LinkedList<String> notes = new LinkedList<>();
     }
 
     /**
-     * Builds a report.
+     * Builds a report. It may be long work for a long period: do not hold the monitor's lock around it.
      *
      * @param frames    minute frames in the period
      * @param incidents incident times (see {@link #times}) in the period
@@ -62,9 +64,13 @@ public final class Reports {
         Report r = new Report();
         r.from = from;
         r.to = to;
-        r.venue = m.venueName();
+        AVLTree<String, Area> areas = new AVLTree<>();
+        try (var lockHeld = m.read()) {
+            r.venue = m.venueName();
+            for (Area a : m.areaTree().inOrder()) areas.insert(a.id, a); // names and capacities never change
+        }
         LocalDateTime start = from.atStartOfDay(), end = to.plusDays(1).atStartOfDay();
-        addCrowdFigures(r, m, frames, start, end);
+        addCrowdFigures(r, areas, frames, start, end);
         addIncidentFigures(r, incidents, start, end);
         countAlerts(r, alerts, start, end);
         return r;
@@ -72,7 +78,11 @@ public final class Reports {
 
     /** Peaks and busiest hour of each public area, and the venue's average per hour, from the minute frames. */
     private static void addCrowdFigures(
-            Report r, CrowdMonitor m, LinkedList<Records.Frame> frames, LocalDateTime start, LocalDateTime end) {
+            Report r,
+            AVLTree<String, Area> areas,
+            LinkedList<Records.Frame> frames,
+            LocalDateTime start,
+            LocalDateTime end) {
         AVLTree<String, double[]> peak = new AVLTree<>(); // id -> {people, pct, minute as epoch}
         AVLTree<String, double[]> hourSum = new AVLTree<>(); // id -> 24 sums of %, then 24 counts
         double[] venueHour = new double[24];
@@ -82,7 +92,7 @@ public final class Reports {
             r.frames++;
             int h = f.minute.getHour(), total = 0;
             for (int k = 0; k < f.ids.length; k++) {
-                Area a = m.findArea(f.ids[k]);
+                Area a = areas.search(f.ids[k]);
                 if (a == null || a.restricted) continue;
                 int pct = a.capacity <= 0 ? 0 : (int) Math.round(f.occupancy[k] * 100.0 / a.capacity);
                 total += f.occupancy[k];
@@ -106,7 +116,7 @@ public final class Reports {
             double[] p = peak.search(id), hs = hourSum.search(id);
             int best = 0;
             for (int h = 1; h < 24; h++) if (avg(hs, h) > avg(hs, best)) best = h;
-            Area a = m.findArea(id);
+            Area a = areas.search(id);
             r.areas.addLast(new Object[] {
                 id,
                 a.name,
@@ -137,6 +147,7 @@ public final class Reports {
             seen.insert((Integer) i[0], true);
             r.incidents++;
             if (Boolean.TRUE.equals(i[7])) r.automatic++;
+            if (CrowdMonitor.SOS_CODE.equals(i[1])) r.sos++;
             int[] d = perDay.search(rep.toLocalDate().toString());
             if (d == null) perDay.insert(rep.toLocalDate().toString(), new int[] {1});
             else d[0]++;
@@ -172,13 +183,20 @@ public final class Reports {
         }
     }
 
-    /** Counts overdue check-ins, unanswered tasks and SOS calls in the period. */
+    /**
+     * Counts overdue check-ins and unanswered tasks in the period. Only the newest alerts are kept, so for a long period
+     * the report says from when on they are counted.
+     */
     private static void countAlerts(Report r, LinkedList<Alert> alerts, LocalDateTime start, LocalDateTime end) {
+        LocalDateTime oldest = null;
+        for (Alert a : alerts) if (oldest == null || a.time.isBefore(oldest)) oldest = a.time;
+        if (alerts.size() >= CrowdMonitor.MAX_ALERTS && oldest.isAfter(start))
+            r.notes.addLast("Overdue check-ins and units that did not answer are counted from "
+                    + oldest.withNano(0).toString().replace('T', ' ') + " on: older alerts are not kept");
         for (Alert a : alerts) {
             if (a.time.isBefore(start) || !a.time.isBefore(end)) continue;
             if (a.kind == AlertKind.SUPERVISION) r.overdue++;
             else if (a.kind == AlertKind.NO_ACK) r.noAnswer++;
-            else if (a.kind == AlertKind.SOS) r.sos++;
         }
     }
 
@@ -244,6 +262,9 @@ public final class Reports {
                 .put("overdue", r.overdue)
                 .put("noAnswer", r.noAnswer)
                 .put("sos", r.sos)
+                .array("notes")
+                .values(r.notes)
+                .end()
                 .end()
                 .toString();
     }
@@ -277,7 +298,9 @@ public final class Reports {
         row(sb, "90% on scene within (min)", r.sceneP90 < 0 ? "" : r.sceneP90);
         row(sb, "Officer check-in overdue", r.overdue);
         row(sb, "Units that did not answer a task", r.noAnswer);
-        return row(sb, "SOS", r.sos).toString();
+        row(sb, "SOS", r.sos);
+        for (String n : r.notes) row(sb, "Note", c(n));
+        return sb.toString();
     }
 
     // writes one CSV line: the cells (already quoted with c where text) separated by commas
@@ -304,7 +327,9 @@ public final class Reports {
                 .append(r.to)
                 .append(" - ")
                 .append(r.frames)
-                .append(" minutes recorded</div><button data-print>Print / save as PDF</button><h2>Response</h2>")
+                .append(" minutes recorded</div>");
+        for (String n : r.notes) sb.append("<p><b>Note:</b> ").append(h(n)).append(".</p>");
+        sb.append("<button data-print>Print / save as PDF</button><h2>Response</h2>")
                 .append(kpi("Incidents", r.incidents))
                 .append(kpi("Automatic", r.automatic))
                 .append(kpi("Median to acknowledge (min)", r.ackMedian < 0 ? "-" : r.ackMedian))

@@ -197,6 +197,8 @@
     [/^The company directory does not answer \((.*)\): .*$/, 'دليل الشركة لا يستجيب ($1): لا يستطيع مستخدموه تسجيل الدخول. الحسابات التي لها كلمة مرور خاصة في CrowdWatch تعمل'],
     [/^The accounts file (.*)\. Its last good copy is used: check the users and their roles$/, 'ملف الحسابات تالف ($1). تُستخدم آخر نسخة سليمة منه: راجع المستخدمين وأدوارهم'],
     [/^VISITOR REPORT at (\S+) \((\w+)\), no unit sent because many reports are coming in; (\d+) incident\(s\) open there\. Report it as an incident if it is another case: ([\s\S]*)$/, 'بلاغ من زائر في $1: لم تُرسل وحدة لأن البلاغات كثيرة الآن؛ $3 بلاغات مفتوحة هناك. سجّله كبلاغ إن كان حالة أخرى: $4'],
+    [/^Overdue check-ins and units that did not answer are counted from (\S+ \S+) on: older alerts are not kept$/, 'يُحسب تأخر تأكيد الحضور والوحدات التي لم تُجب ابتداءً من $1: لا تُحفظ التنبيهات الأقدم'],
+    [/^The automatic check of (.+) FAILED \((.*)\)\. .*$/, 'فشل الفحص التلقائي: $1 ($2). تستمر الفحوص الأخرى؛ تابع هذا الأمر بنفسك حتى يُصلح'],
     [/^NOT SAVED: (.*)$/, 'لم يُحفظ: $1'],
     [/^NO BACKUP: (.*)$/, 'لا نسخة احتياطية: $1'],
     [/^ordered by (.+) at (.+)$/, 'بأمر من $1 في $2'],

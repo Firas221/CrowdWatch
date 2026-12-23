@@ -25,9 +25,9 @@ final class TimedChecks {
 
     /** Runs the three checks at time t. */
     void run(LocalDateTime t, StringBuilder done) {
-        supervision(t, done);
-        chaseAcknowledgements(t, done);
-        archiveResolved(t, done);
+        m.rule("the officer's check-in", () -> supervision(t, done));
+        m.rule("tasks not acknowledged", () -> chaseAcknowledgements(t, done));
+        m.rule("closed incidents", () -> archiveResolved(t, done));
     }
 
     /** A SUPERVISION alert when no officer has checked in for the supervision time (once per period). */

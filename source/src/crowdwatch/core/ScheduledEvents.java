@@ -109,7 +109,7 @@ final class ScheduledEvents {
     }
 
     /** @return the level the area should have now (thresholds and event offset applied, no hysteresis) */
-    private CrowdLevel levelNow(Area a) {
+    CrowdLevel levelNow(Area a) {
         CrowdLevel byPercent = m.levelFor(a.percent() + a.thresholdOffset), byDensity = m.densityLevel(a);
         return byDensity.compareTo(byPercent) > 0 ? byDensity : byPercent;
     }

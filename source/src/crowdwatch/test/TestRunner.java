@@ -1987,13 +1987,14 @@ public class TestRunner {
                 return new String[] {"-1", x.toString()};
             }
         };
-        String[] hl1 = call6.apply("/health", null);
+        String[] hl0 = call6.apply("/health", null), hl1 = call6.apply("/health", new String[] {"ctl"});
         hz.officerCheckIn("Officer Sara");
         String[] hl2 = call6.apply("/health", null);
         check(
-                "GET /health (no key, no venue data): degraded with the reason while no officer is on watch, ok after a check-in",
-                "200 degraded (officer check-in overdue), 200 ok",
-                hl1[0] + " "
+                "GET /health: degraded while no officer is on watch, ok after a check-in; the reason, which tells about the venue, only with the key",
+                "without key 200 degraded, no reason; with key 200 degraded (officer check-in overdue), 200 ok",
+                "without key " + hl0[0] + (hl0[1].contains("\"degraded\"") ? " degraded" : " ?")
+                        + (hl0[1].contains("overdue") ? ", REASON" : ", no reason") + "; with key " + hl1[0] + " "
                         + (hl1[1].contains("\"degraded\"") && hl1[1].contains("officer check-in overdue")
                                 ? "degraded (officer check-in overdue)"
                                 : hl1[1])
@@ -3287,7 +3288,7 @@ public class TestRunner {
             String sbA = sb.step();
             String sbH1 = call(pc, pb + "/health", null);
             later(2);
-            String sbH2 = call(pc, pb + "/health", null);
+            String sbH2 = call(pc, pb + "/health", null, "X-Api-Key", "ctl-p");
             String[] sbLeft = pData.resolve("standby-out").toFile().list();
             papi.stop();
             String sbB = sb.step(), sbC = sb.step();

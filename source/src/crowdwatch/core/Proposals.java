@@ -181,6 +181,7 @@ final class Proposals {
     /** Puts back a proposal loaded from the database: nobody has decided on it yet. */
     void restore(String saved, LocalDateTime at) {
         String[] f = saved.split("\\|", 3);
-        if (f.length == 3 && find(f[0]) == null) open.addLast(new Proposal(f[0], f[2], at, f[1].equals("crowd")));
+        if (f.length == 3 && find(f[0]) == null && !m.zoneAreas(f[0]).isEmpty())
+            open.addLast(new Proposal(f[0], f[2], at, f[1].equals("crowd")));
     }
 }

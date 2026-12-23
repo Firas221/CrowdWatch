@@ -1398,7 +1398,34 @@ public class Database {
      * @return false if the database is empty (nothing saved yet)
      * @throws SQLException if the database cannot be read
      */
-    public synchronized boolean load(CrowdMonitor m) throws SQLException {
+    public boolean load(CrowdMonitor m) throws SQLException {
+        return load(m, null, false);
+    }
+
+    // versions of the venue file that are remembered
+    private static final int VERSIONS = 20;
+    // what the last load did about a changed venue file, or null
+    private String fileNote;
+
+    /** @return what the last {@link #load} did about a changed venue file, for whoever started the program, or null */
+    public synchronized String fileNote() {
+        return fileNote;
+    }
+
+    /**
+     * Restores a saved venue into the monitor and, if the venue file was edited since, with the new layout: counts, units
+     * and incidents stay as they were saved.
+     * <p>
+     * The stored layout stays in use, and the control room is told why, if the file is an older version that was used
+     * before (a copy that was not updated), if an open incident is in an area that is no longer in it, or if it cannot be
+     * loaded at all.
+     *
+     * @param file the venue file the server was started with, or null to use what is stored
+     * @param use  true if a changed file is used; false for a standby that takes over, whose copy of the file may not be
+     *             the one the main server used
+     */
+    public synchronized boolean load(CrowdMonitor m, VenueProfile file, boolean use) throws SQLException {
+        fileNote = null;
         try (Connection c = open()) {
             schema(c);
             String[] profile = new String[1];
@@ -1414,31 +1441,102 @@ public class Database {
                 keyKnown[0] = true;
                 if (!keyMatches(rs.getString(1))) throw new IllegalStateException(FieldCipher.WRONG_KEY);
             });
-            Reader texts = new Reader();
-            try (var lockHeld = m.write()) {
-                m.loadVenue(VenueProfile.parse(profile[0]), false);
-                loadAreas(c, m);
-                loadUnits(c, m);
-                loadIncidents(c, m, texts);
-                loadHistory(c, m, texts);
-                loadAlerts(c, m, texts);
-                eachRow(
-                        c,
-                        "SELECT value FROM counters WHERE name = 'incident'",
-                        rs -> m.setNextIncidentId(rs.getInt(1)));
-                loadMessages(c, m, texts);
-                eachRow(
-                        c,
-                        "SELECT value FROM counters WHERE name = 'archived'",
-                        rs -> m.setArchivedCount(rs.getInt(1)));
-                loadState(c, m, texts);
-                // a database from before the key check: nothing at all can be read with a wrong key
-                if (texts.unreadable > 0 && texts.read == 0 && !keyKnown[0])
-                    throw new IllegalStateException(FieldCipher.WRONG_KEY);
-                // one text that cannot be read must not keep the venue from starting
-                if (texts.unreadable > 0) m.noteUnreadable(texts.unreadable);
+            VenueProfile was = VenueProfile.parse(profile[0]);
+            String[] versions = {crowdwatch.core.VenueChange.fingerprint(was)};
+            eachRow(c, "SELECT text FROM state WHERE name = 'venue_files'", rs -> versions[0] = rs.getString(1));
+            String version = file == null ? null : crowdwatch.core.VenueChange.fingerprint(file);
+            if (file == null || version.equals(crowdwatch.core.VenueChange.fingerprint(was))) {
+                fill(c, m, was, null, keyKnown[0]);
+                m.restoreVenueFiles(versions[0]);
+                return true;
             }
+            String no = versions[0].contains(version)
+                    ? "is an older version, used before. The newer one stays in use; to go back to it on purpose, change "
+                            + "anything in it, for example a note"
+                    : !use
+                            ? "is not the one the other server used, whose layout is in use now. Copy the venue file from "
+                                    + "that server to this one"
+                            : stillNeeded(c, file);
+            String done = null;
+            if (no == null)
+                try {
+                    fill(c, m, file, was, keyKnown[0]);
+                    done = crowdwatch.core.VenueChange.describe(was, file);
+                } catch (IllegalArgumentException e) {
+                    no = "was changed but cannot be used, so the layout from before stays in use: " + e.getMessage();
+                }
+            if (done == null) fill(c, m, was, null, keyKnown[0]);
+            m.restoreVenueFiles(done == null ? versions[0] : newest(version, versions[0]));
+            fileNote = done == null ? "The venue file " + no : "The changed venue file is in use now: " + done;
+            m.systemAlert(fileNote);
             return true;
+        }
+    }
+
+    private static String newest(String version, String before) {
+        String[] old = before.split(" ");
+        StringBuilder sb = new StringBuilder(version);
+        for (int k = 0; k < old.length && k < VERSIONS - 1; k++) sb.append(' ').append(old[k]);
+        return sb.toString();
+    }
+
+    /** @return why the file cannot be used while things are as they are saved, or null if it can */
+    private static String stillNeeded(Connection c, VenueProfile file) throws SQLException {
+        LinkedList<String> open = new LinkedList<>();
+        eachRow(c, "SELECT id, area, category FROM incidents WHERE status <> 'RESOLVED' ORDER BY id", rs -> {
+            boolean area = false, category = false;
+            for (String[] a : file.areas) area |= a[0].equalsIgnoreCase(rs.getString(2));
+            for (String[] k : file.categories) category |= k[0].equalsIgnoreCase(rs.getString(3));
+            if (!area) open.addLast("I" + rs.getInt(1) + " is open at " + rs.getString(2));
+            else if (!category && !CrowdMonitor.SOS_CODE.equals(rs.getString(3)))
+                open.addLast("I" + rs.getInt(1) + " is an open " + rs.getString(3));
+        });
+        eachRow(c, "SELECT name, text FROM state WHERE name LIKE 'evacuation%'", rs -> {
+            String name = rs.getString(1), zone = rs.getString(2);
+            if (name.endsWith("by") || zone == null) return;
+            boolean there = false;
+            for (String[] a : file.areas) there |= a[0].equalsIgnoreCase(zone) || a[2].equalsIgnoreCase(zone);
+            for (String[] z : file.fireZones) there |= z[0].equalsIgnoreCase(zone);
+            if (!there) open.addLast(zone + " is being evacuated");
+        });
+        return open.isEmpty()
+                ? null
+                : "was changed, but the layout from before stays in use for now: "
+                        + String.join(", ", open.toArray(new String[0]))
+                        + ", which is not in the changed file. When that is over, start again";
+    }
+
+    /**
+     * Loads a layout and the saved state into it.
+     *
+     * @param was the layout the state was saved with if that is another one, otherwise null
+     */
+    private void fill(Connection c, CrowdMonitor m, VenueProfile layout, VenueProfile was, boolean keyKnown)
+            throws SQLException {
+        Reader texts = new Reader();
+        try (var lockHeld = m.write()) {
+            m.loadVenue(layout, false);
+            loadAreas(c, m);
+            loadUnits(c, m);
+            loadIncidents(c, m, texts);
+            loadHistory(c, m, texts);
+            loadAlerts(c, m, texts);
+            eachRow(
+                    c,
+                    "SELECT value FROM counters WHERE name = 'incident'",
+                    rs -> m.setNextIncidentId(rs.getInt(1)));
+            loadMessages(c, m, texts);
+            eachRow(
+                    c,
+                    "SELECT value FROM counters WHERE name = 'archived'",
+                    rs -> m.setArchivedCount(rs.getInt(1)));
+            loadState(c, m, texts);
+            // a database from before the key check: nothing at all can be read with a wrong key
+            if (texts.unreadable > 0 && texts.read == 0 && !keyKnown)
+                throw new IllegalStateException(FieldCipher.WRONG_KEY);
+            // one text that cannot be read must not keep the venue from starting
+            if (texts.unreadable > 0) m.noteUnreadable(texts.unreadable);
+            if (was != null) m.followVenueFile(was);
         }
     }
 
@@ -1471,7 +1569,9 @@ public class Database {
 
     private static void loadUnits(Connection c, CrowdMonitor m) throws SQLException {
         eachRow(c, "SELECT * FROM units", rs -> {
-            Unit u = new Unit(rs.getString("id"), rs.getString("name"), m.findArea(rs.getString("area")));
+            String id = rs.getString("id");
+            Area at = m.findArea(rs.getString("area")); // null if the area is no longer in the venue file
+            Unit u = new Unit(id, rs.getString("name"), at != null ? at : m.postOf(id));
             u.status = UnitStatus.valueOf(rs.getString("status"));
             u.rules(rs.getString("rules"));
             m.unitTree().insert(u.id, u);
@@ -1492,11 +1592,16 @@ public class Database {
     }
 
     private static Incident incident(ResultSet rs, CrowdMonitor m, Reader texts) throws SQLException {
+        String category = rs.getString("category"), area = rs.getString("area");
+        Priority priority = Priority.valueOf(rs.getString("priority"));
+        Category k = m.findCategory(category);
+        Area a = m.findArea(area);
+        // a closed incident keeps the names of an area or a category that is no longer in the venue file
         Incident i = new Incident(
                 rs.getInt("id"),
-                m.findCategory(rs.getString("category")),
-                Priority.valueOf(rs.getString("priority")),
-                m.findArea(rs.getString("area")),
+                k != null ? k : new Category(category, category, priority, null, true),
+                priority,
+                a != null ? a : new Area(area, area + " (no longer in the venue file)", "-", "GONE", 1, true),
                 texts.read(rs.getString("details")),
                 texts.read(rs.getString("contact")),
                 rs.getString("language"),
@@ -1588,6 +1693,7 @@ public class Database {
                     String[] g = rs.getString("text").split(",");
                     m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
                 }
+                case "venue_files", "data_key" -> {} // read before
                 case "phone" -> m.restorePhoneOpen(Long.parseLong(rs.getString("text")));
                 default -> more.insert(
                         rs.getString("name"),

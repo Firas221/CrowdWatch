@@ -49,6 +49,14 @@ public class App {
      * @throws IllegalStateException with a readable reason if the database cannot be used
      */
     public static String loadOrSeed(CrowdMonitor m, Database db, VenueProfile p) {
+        return loadOrSeed(m, db, p, false);
+    }
+
+    /**
+     * @param tookOver true for a standby that takes over: the main server's layout counts, not this computer's copy of
+     *                 the venue file
+     */
+    static String loadOrSeed(CrowdMonitor m, Database db, VenueProfile p, boolean tookOver) {
         if (db == null) {
             m.loadVenue(p, true);
             return "Running in memory with sample data for " + p.name + ": nothing will be saved.";
@@ -57,7 +65,9 @@ public class App {
         m.setReportFolder(data("reports", Database.safeName(p.code)));
         try {
             db.check();
-            if (db.load(m)) return "Loaded " + m.venueName() + " from the database.";
+            if (db.load(m, p, !tookOver))
+                return "Loaded " + m.venueName() + " from the database."
+                        + (db.fileNote() == null ? "" : " " + db.fileNote() + ".");
         } catch (Exception e) {
             throw new IllegalStateException("The database for " + p.name + " cannot be used: " + Database.explain(e));
         }
@@ -321,7 +331,7 @@ public class App {
             srv[1] = args[1];
             srv[2] = args[2];
             for (int k = 4; k < args.length; k++) srv[k - 1] = args[k];
-            String to = headless(srv, https, false, null, args[3]);
+            String to = headless(srv, https, false, null, args[3], true);
             if (to == null) return;
             args = follow(srv, to);
         }
@@ -355,7 +365,7 @@ public class App {
      * message also goes to the venue's radio gateway if one is configured. The {@link Watchdog} runs the officer and acknowledgement checks.
      */
     private static String headless(String[] args, boolean https, boolean drill, String drillScript) throws Exception {
-        return headless(args, https, drill, drillScript, crowdwatch.net.Failover.configuredPeer());
+        return headless(args, https, drill, drillScript, crowdwatch.net.Failover.configuredPeer(), false);
     }
 
     // what the shutdown hook stops: the server running now
@@ -364,10 +374,12 @@ public class App {
     private static boolean hooked;
 
     /**
-     * @param peer the other server's address, or null
+     * @param peer     the other server's address, or null
+     * @param tookOver true if this was the standby until now
      * @return the address of the server this one stepped down to (the program goes on as its standby), or null
      */
-    private static String headless(String[] args, boolean https, boolean drill, String drillScript, String peer)
+    private static String headless(
+            String[] args, boolean https, boolean drill, String drillScript, String peer, boolean tookOver)
             throws Exception {
         if (args.length < 2) {
             System.out.println(
@@ -380,7 +392,7 @@ public class App {
         // console output also goes to daily log files (30 days kept)
         java.io.PrintStream out = System.out, err = System.err;
         LogFiles.tee(data("logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
-        Database db = loadForServer(m, p, drill);
+        Database db = loadForServer(m, p, drill, tookOver);
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         crowdwatch.net.ApiServer api = newApi(m, args, accounts, db, drill);
         crowdwatch.net.Failover failover = null;
@@ -401,8 +413,8 @@ public class App {
         Watchdog watchdog = new Watchdog(m);
         watchdog.start();
         crowdwatch.ds.LinkedList<crowdwatch.feed.CrowdFeed> feeds =
-                crowdwatch.feed.Feeds.start(m, p.feeds, System.out::println);
-        crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, p, drillScript);
+                crowdwatch.feed.Feeds.start(m, m.venue().feeds, System.out::println);
+        crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, drillScript);
         printWhoCanSignIn(accounts, api, args);
         int bound = api.start(port, https ? tls() : null);
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
@@ -427,22 +439,22 @@ public class App {
      *
      * @return the database, or null for a drill
      */
-    private static Database loadForServer(CrowdMonitor m, VenueProfile p, boolean drill) {
+    private static Database loadForServer(CrowdMonitor m, VenueProfile p, boolean drill, boolean tookOver) {
         Database db = drill ? null : openDatabase(p.code);
         if (drill)
             System.out.println("DRILL: a training server with the sample data of " + p.name
                     + " - nothing is saved and the real venue is not touched.");
         // with a standby set up, nothing leaves this server until it knows it is in charge
         if (db != null && crowdwatch.net.Standby.key() != null) m.standBy("checking who is in charge");
-        printAlertsAndMessages(m, p);
-        // listeners and channels are connected before loading, so alerts and tasks from the sample data are printed too
+        printAlerts(m); // before loading, so alerts from the sample data are printed too
         try {
-            System.out.println(loadOrSeed(m, db, p));
+            System.out.println(loadOrSeed(m, db, p, tookOver));
         } catch (IllegalStateException e) {
             System.out.println("ERROR: " + e.getMessage());
             System.out.println("Server not started.");
             System.exit(1);
         }
+        connectChannels(m); // after loading, so whoever has an open task or order gets it (again)
         return db;
     }
 
@@ -589,23 +601,28 @@ public class App {
         return failover;
     }
 
-    /**
-     * Alerts are printed; messages for units without an online device are printed for a radio operator. The operator at
-     * the console sees them whole; the log files, and the output of a service nobody watches, hold no personal details.
-     */
-    private static void printAlertsAndMessages(CrowdMonitor m, VenueProfile p) {
+    /** Prints every alert; the output is kept in log files, so it holds no personal details. */
+    private static void printAlerts(CrowdMonitor m) {
         m.addListener(new MonitorListener() {
             public void onAlert(crowdwatch.model.Alert a) {
                 System.out.println(m.hidePersonal(forLog(a)));
             }
         });
+    }
+
+    /**
+     * Messages for units without an online device are printed for a radio operator, who sees them whole; the log files,
+     * and the output of a service nobody watches, hold no personal details. All messages go to the radio gateway.
+     */
+    private static void connectChannels(CrowdMonitor m) {
+        String gateway = m.venue().gateway;
         m.addChannel(
                 atTerminal()
                         ? new ConsoleRelay(LogFiles.console(), LogFiles.files(), m::hidePersonal, Clock.SYSTEM)
                         : new ConsoleRelay(null, System.out, m::hidePersonal, Clock.SYSTEM));
-        if (p.gateway != null) {
-            m.addChannel(new crowdwatch.net.HttpGatewayChannel(p.gateway));
-            System.out.println("Unit messages are also sent to the radio gateway " + p.gateway);
+        if (gateway != null) {
+            m.addChannel(new crowdwatch.net.HttpGatewayChannel(gateway));
+            System.out.println("Unit messages are also sent to the radio gateway " + gateway);
         }
     }
 
@@ -632,8 +649,8 @@ public class App {
     }
 
     /** Sends urgent alerts nobody deals with to the venue's notify address, and starts a drill script. */
-    private static crowdwatch.core.Notifier startNotifierAndDrill(CrowdMonitor m, VenueProfile p, String drillScript)
-            throws Exception {
+    private static crowdwatch.core.Notifier startNotifierAndDrill(CrowdMonitor m, String drillScript) throws Exception {
+        VenueProfile p = m.venue();
         crowdwatch.core.Notifier notifier = null;
         if (p.notifyUrl != null) {
             notifier = new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes);

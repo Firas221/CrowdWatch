@@ -22,7 +22,11 @@ import crowdwatch.db.Database;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
+import crowdwatch.util.Http;
+import crowdwatch.util.Log;
+import crowdwatch.util.TextFile;
 import crowdwatch.util.WallTime;
+import java.util.concurrent.CompletableFuture;
 import static crowdwatch.net.ApiServer.err;
 
 /**
@@ -89,8 +93,7 @@ final class ApiExtras {
     private final CrowdMonitor m;
     private final ApiServer server;
     private final PrivacyApi privacy;
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+    private final HttpClient http = Http.client(Duration.ofSeconds(SITE_LIMIT_SECONDS));
     private volatile String sitesCache;
     private volatile long sitesAt;
     final java.util.concurrent.atomic.AtomicLong requests = new java.util.concurrent.atomic.AtomicLong();
@@ -151,8 +154,7 @@ final class ApiExtras {
                     return Reply.ok(m.duty(q.search("unit"), !"0".equals(q.search("on"))));
                 }
             case "POST /api/weather": {
-                double t = Double.parseDouble(q.search("temp")), h = Double.parseDouble(q.search("humidity"));
-                return Reply.ok(m.weather(t, h));
+                return Reply.ok(m.weather(decimal(q, "temp"), decimal(q, "humidity")));
             }
             case "GET /api/sites":
                 return Reply.json(200, sites());
@@ -167,7 +169,7 @@ final class ApiExtras {
             case "POST /api/password/reset":
                 return resetPassword(q, address);
             case "GET /api/venuefile":
-                try (var lockHeld = m.write()) {
+                try (var lockHeld = m.read()) {
                     return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null);
                 }
             case "POST /api/venuefile":
@@ -184,6 +186,18 @@ final class ApiExtras {
             default:
                 return Reply.json(404, "{\"ok\":false}");
         }
+    }
+
+    private static double decimal(AVLTree<String, String> q, String name) {
+        String v = q.search(name);
+        if (v == null || v.isBlank()) throw new IllegalArgumentException("missing number: " + name);
+        try {
+            double d = Double.parseDouble(v.trim());
+            if (!Double.isNaN(d) && !Double.isInfinite(d)) return d;
+        } catch (NumberFormatException e) {
+            // said below
+        }
+        throw new IllegalArgumentException(name + " is not a number: " + v.trim());
     }
 
     // a signed-in personal user changes their own password
@@ -212,22 +226,24 @@ final class ApiExtras {
             return Reply.refuse(400, "choose a period of at most a year, from before to");
         LocalDateTime start = from.atStartOfDay(),
                 end = to.plusDays(1).atStartOfDay().minusSeconds(1);
-        LinkedList<Records.Frame> frames = frames(start, end);
+        LinkedList<String> missing = new LinkedList<>();
+        LinkedList<Records.Frame> frames = frames(start, end, missing);
         LinkedList<Object[]> incidents = new LinkedList<>();
         Database db = server.database();
         if (db != null)
             try {
                 for (Object[] r : db.incidentTimes(start, end)) incidents.addLast(r);
             } catch (java.sql.SQLException e) {
-                /* memory only */
+                Log.error("a report could not read the archive", e);
+                missing.addLast("The archive could not be read (" + Database.explain(e) + "): closed incidents are missing");
             }
         LinkedList<Alert> alerts = new LinkedList<>();
-        Reports.Report r;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Incident i : m.incidentTree().inOrder()) incidents.addLast(Reports.times(i));
             for (Alert a : m.alerts()) alerts.addLast(a);
-            r = Reports.build(m, from, to, frames, incidents, alerts);
         }
+        Reports.Report r = Reports.build(m, from, to, frames, incidents, alerts);
+        for (String s : missing) r.notes.addLast(s);
         String format = q.search("format") == null ? "json" : q.search("format");
         String name = "crowdwatch-report-" + from + "-to-" + to;
         switch (format) {
@@ -240,11 +256,11 @@ final class ApiExtras {
         }
     }
 
-    // the frames of a period: from memory where it has them, else from the database
-    private LinkedList<Records.Frame> frames(LocalDateTime from, LocalDateTime to) {
+    // the frames of a period: from memory where it has them, else from the database; says what is missing
+    private LinkedList<Records.Frame> frames(LocalDateTime from, LocalDateTime to, LinkedList<String> missing) {
         LinkedList<Records.Frame> out = new LinkedList<>();
         LocalDateTime firstInMemory;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             firstInMemory = m.records.firstFrame();
         }
         Database db = server.database();
@@ -254,10 +270,13 @@ final class ApiExtras {
                         firstInMemory == null ? to : (firstInMemory.isBefore(to) ? firstInMemory.minusSeconds(1) : to);
                 for (Records.Frame f : db.frames(from, dbTo)) out.addLast(f);
             } catch (java.sql.SQLException e) {
-                /* only what is in memory */
+                Log.error("the counts of earlier minutes could not be read", e);
+                missing.addLast("The database could not be read (" + Database.explain(e) + "): the counts before "
+                        + (firstInMemory == null ? "now" : firstInMemory.withNano(0).toString().replace('T', ' '))
+                        + " are missing");
             }
         }
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Records.Frame f : m.records.frames(from, to)) out.addLast(f);
         }
         return out;
@@ -268,7 +287,8 @@ final class ApiExtras {
         LocalDateTime from = q.search("from") == null ? to.minusHours(1) : LocalDateTime.parse(q.search("from"));
         if (from.isAfter(to) || WallTime.between(from, to).toHours() > 24)
             return Reply.refuse(400, "replay at most 24 hours at a time");
-        LinkedList<Records.Frame> frames = frames(from, to);
+        LinkedList<String> missing = new LinkedList<>();
+        LinkedList<Records.Frame> frames = frames(from, to, missing);
         Json j = new Json()
                 .object()
                 .put("from", from.withNano(0).toString())
@@ -280,8 +300,8 @@ final class ApiExtras {
                 j.array(f.ids[i]).value(f.occupancy[i]).value(f.level[i]).end();
             j.end().end();
         }
-        j.end().array("alerts");
-        try (var lockHeld = m.write()) {
+        j.end().array("missing").values(missing).end().array("alerts");
+        try (var lockHeld = m.read()) {
             for (Alert a : m.alerts()) {
                 if (a.time.isBefore(from) || a.time.isAfter(to)) continue;
                 j.object()
@@ -332,7 +352,7 @@ final class ApiExtras {
     // photos are personal data: they are deleted after the venue's retention period
     private void cleanPhotos(Path folder) {
         int days;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             days = m.venue() == null ? 30 : m.venue().retentionDays;
         }
         if (days <= 0) return;
@@ -347,7 +367,7 @@ final class ApiExtras {
         String unit = who != null && who.unit != null ? who.unit : q.search("unit");
         int incident = q.search("incident") == null ? 0 : ApiServer.num(q.search("incident"));
         Json j = new Json().array();
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Records.Message x : m.records.messages(unit == null || unit.isBlank() ? null : unit, incident))
                 j.object()
                         .put("id", x.id)
@@ -365,7 +385,7 @@ final class ApiExtras {
 
     private Reply photo(AVLTree<String, String> q, Accounts.Who who) throws IOException {
         Records.Message x;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             x = m.records.message(ApiServer.num(q.search("id")));
         }
         if (x == null || x.photo == null) return Reply.refuse(404, "no photo");
@@ -387,49 +407,78 @@ final class ApiExtras {
      * at most every 5 seconds.
      */
     private String sites() {
-        long now = System.currentTimeMillis();
         String cached = sitesCache;
-        if (cached != null && now - sitesAt < 5000) return cached;
-        Path file = server.dataFolder() == null ? null : server.dataFolder().resolve("sites.txt");
-        Json j = new Json().array();
-        if (file != null && Files.exists(file)) {
-            try {
-                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                    String t = line.trim();
-                    if (t.isEmpty() || t.startsWith("#")) continue;
-                    String[] f = t.split("\\s*\\|\\s*");
-                    if (f.length < 2) continue;
-                    String overview = null, problem = null;
-                    try {
-                        HttpRequest.Builder b = HttpRequest.newBuilder(
-                                        URI.create(f[1].replaceAll("/+$", "") + "/api/overview"))
-                                .timeout(Duration.ofSeconds(4));
-                        if (f.length > 2 && !f[2].isEmpty()) b.header("X-Api-Key", f[2]);
-                        HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-                        if (r.statusCode() == 200 && r.body().startsWith("{")) overview = r.body();
-                        else problem = "HTTP " + r.statusCode();
-                    } catch (IOException | IllegalArgumentException e) {
-                        problem = "not answering";
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        problem = "interrupted";
-                    }
-                    j.object()
-                            .put("name", f[0])
-                            .put("url", f[1])
-                            .put("ok", overview != null)
-                            .put("problem", problem)
-                            .raw("overview", overview == null ? "null" : overview)
-                            .end();
-                }
-            } catch (IOException e) {
-                /* no sites */
-            }
+        if (cached != null && System.nanoTime() - sitesAt < SITES_SECONDS * 1_000_000_000L) return cached;
+        if (!fetchingSites.tryLock()) {
+            if (cached != null) return cached; // another console is asking them at this moment
+            fetchingSites.lock();
         }
-        String json = j.end().toString();
-        sitesCache = json;
-        sitesAt = now;
-        return json;
+        try {
+            if (sitesCache == null || System.nanoTime() - sitesAt >= SITES_SECONDS * 1_000_000_000L) {
+                sitesCache = askSites();
+                sitesAt = System.nanoTime(); // from the answers on, not from the questions
+            }
+            return sitesCache;
+        } finally {
+            fetchingSites.unlock();
+        }
+    }
+
+    // seconds the answers of the sites are used again, and seconds a site has to answer
+    private static final int SITES_SECONDS = 5, SITE_LIMIT_SECONDS = 4;
+    private final java.util.concurrent.locks.ReentrantLock fetchingSites = new java.util.concurrent.locks.ReentrantLock();
+
+    /** One line of sites.txt, and the question under way. */
+    private record Site(String name, String url, CompletableFuture<HttpResponse<String>> asked, String wrong) {}
+
+    /** Asks all sites at the same time, so one that does not answer costs its time limit once, not once for each. */
+    private String askSites() {
+        LinkedList<Site> sites = new LinkedList<>();
+        Path file = server.dataFolder() == null ? null : server.dataFolder().resolve("sites.txt");
+        try {
+            if (file != null && Files.exists(file))
+                for (String line : TextFile.read(file).split("\\r?\\n")) {
+                    String[] f = line.trim().split("\\s*\\|\\s*");
+                    if (f.length >= 2 && !f[0].startsWith("#")) sites.addLast(ask(f));
+                }
+        } catch (IOException e) {
+            Log.error("sites.txt could not be read", e);
+        }
+        long end = System.nanoTime() + Duration.ofSeconds(SITE_LIMIT_SECONDS).toNanos();
+        Json j = new Json().array();
+        for (Site s : sites) {
+            String overview = null, problem = s.wrong;
+            if (s.asked != null)
+                try {
+                    HttpResponse<String> r = Http.finish(s.asked, Duration.ofNanos(Math.max(0, end - System.nanoTime())));
+                    if (r.statusCode() == 200 && r.body().startsWith("{")) overview = r.body();
+                    else problem = "HTTP " + r.statusCode();
+                } catch (IOException e) {
+                    problem = "not answering";
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    problem = "interrupted";
+                }
+            j.object()
+                    .put("name", s.name)
+                    .put("url", s.url)
+                    .put("ok", overview != null)
+                    .put("problem", problem)
+                    .raw("overview", overview == null ? "null" : overview)
+                    .end();
+        }
+        return j.end().toString();
+    }
+
+    private Site ask(String[] f) {
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(f[1].replaceAll("/+$", "") + "/api/overview"))
+                    .timeout(Duration.ofSeconds(SITE_LIMIT_SECONDS));
+            if (f.length > 2 && !f[2].isEmpty()) b.header("X-Api-Key", f[2]);
+            return new Site(f[0], f[1], http.sendAsync(b.build(), HttpResponse.BodyHandlers.ofString()), null);
+        } catch (IllegalArgumentException e) {
+            return new Site(f[0], f[1], null, "the address in sites.txt is not valid");
+        }
     }
 
     // ------------------------------------------------------------------ venue editor
@@ -452,15 +501,16 @@ final class ApiExtras {
                 m.now().withNano(0).toString().replace(":", "").replace("-", "").replace("T", "-");
         Path f = folder.resolve(Database.safeName(p.code) + "-" + stamp + ".venue");
         Files.writeString(f, text, StandardCharsets.UTF_8);
-        return Reply.ok(Result.ok("Saved as " + f.toAbsolutePath()
-                + ". Check it, then start the server with this file (run-server " + f.getFileName() + ") to use it."));
+        return Reply.ok(Result.ok("Saved as " + f.toAbsolutePath() + ". To use it, start the server once with this file in "
+                + "place of the venue's name (run-server <file>, or VENUE=<file> in service.conf). Counts, units and open "
+                + "incidents stay as they are."));
     }
 
     // ------------------------------------------------------------------ the public help page
 
     private String[][] publicAreas() {
         LinkedList<String[]> out = new LinkedList<>();
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Area a : m.areaTree().inOrder()) if (!a.restricted) out.addLast(new String[] {a.id, a.name});
         }
         return out.toArray(new String[0][]);

@@ -87,7 +87,7 @@ public final class AutoRules {
     final HandoverReport handover;
     private final Shifts shifts;
     final Proposals proposals;
-    private final ScheduledEvents events;
+    final ScheduledEvents events;
 
     AutoRules(CrowdMonitor m) {
         this.m = m;
@@ -495,18 +495,19 @@ public final class AutoRules {
     /** Runs every rule that depends on time. Called by {@link CrowdMonitor#tick}. */
     void tick(LocalDateTime t, StringBuilder done) {
         if (v() == null) return;
-        checkSensors(t, done);
-        shifts.tick(t, done);
-        signs.expire(t);
-        if (!auto()) {
-            events.tick(t, false, done); // a peak that is over ends, but none starts
-            return;
+        m.rule("sensors", () -> checkSensors(t, done));
+        m.rule("working hours", () -> shifts.tick(t, done));
+        m.rule("public messages", () -> signs.expire(t));
+        if (auto()) {
+            m.rule("tasks under way", () -> followThrough(t, done));
+            m.rule("lost persons", () -> lost.tick(t, done));
         }
-        followThrough(t, done);
-        lost.tick(t, done);
-        events.tick(t, true, done);
-        staffing.tick(t, done);
-        proposals.tick(t, done);
+        // a peak that is over ends in any case, but none starts while automatic dispatch is off
+        m.rule("scheduled peaks", () -> events.tick(t, auto(), done));
+        if (auto()) {
+            m.rule("reinforcement and cover", () -> staffing.tick(t, done));
+            m.rule("evacuation proposals", () -> proposals.tick(t, done));
+        }
     }
 
     /** @return the items separated by commas, or "none" for an empty list */
