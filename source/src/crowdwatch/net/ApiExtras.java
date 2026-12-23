@@ -567,7 +567,7 @@ final class ApiExtras {
             sample(
                     sb,
                     "crowdwatch_officer_overdue",
-                    m.officer() == null || m.officerStatus().contains("OVERDUE") ? 1 : 0);
+                    m.officerOverdue() ? 1 : 0);
             LocalDateTime saved = m.lastSaved();
             help(sb, "crowdwatch_seconds_since_save", "Seconds since the last save (-1 never)", "gauge");
             sample(

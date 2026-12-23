@@ -89,7 +89,7 @@ final class Health {
 
     /** What the control room has to deal with. */
     private void venue() {
-        if (m.officer() == null || m.officerStatus().contains("OVERDUE")) problems.addLast("officer check-in overdue");
+        if (m.officerOverdue()) problems.addLast("officer check-in overdue");
         int stale = server.staleCount(), unreachable = 0;
         if (stale > 0) problems.addLast(stale + " area(s) with stale or suspect sensor data");
         for (Unit u : m.unitTree().inOrder()) if (u.status == UnitStatus.UNREACHABLE) unreachable++;

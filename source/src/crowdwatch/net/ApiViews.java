@@ -56,8 +56,8 @@ final class ApiViews {
                     .put("density", Math.round(a.density() * 10) / 10.0)
                     .put("densityLevel", m.densityLevel(a).name())
                     .put("camera", m.venue() == null ? null : m.venue().cameraOf(a.id))
-                    .put("unitsHere", crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id))
-                    .put("unitsWanted", crowdwatch.core.AutoRulesProbe.target(m, a.id))
+                    .put("unitsHere", m.unitsAt(a.id))
+                    .put("unitsWanted", m.unitsWanted(a.id))
                     .array("links");
             for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id)))
                 j.value(m.map().name(e.to));
@@ -121,7 +121,7 @@ final class ApiViews {
                 .put("autoRule", rule)
                 .put("officer", m.officer())
                 .put("officerStatus", m.officerStatus())
-                .put("overdue", m.officer() == null || m.officerStatus().contains("OVERDUE"))
+                .put("overdue", m.officerOverdue())
                 .put("evacuation", m.evacuationZone())
                 .raw("evacuations", threes(m.evacuationZones(), "zone", "by", "since"))
                 .put("archived", m.archivedCount())
@@ -670,7 +670,7 @@ final class ApiViews {
                 .object()
                 .put("automation", m.automation())
                 .put("officer", m.officerStatus())
-                .put("overdue", m.officerStatus().contains("OVERDUE") || m.officer() == null)
+                .put("overdue", m.officerOverdue())
                 .array("review");
         for (Incident i : m.awaitingReview())
             j.object()

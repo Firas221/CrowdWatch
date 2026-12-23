@@ -93,9 +93,9 @@ class StaffingMessagesTest {
         m.reportIncident("MED", "HALL", "fainted", null, null); // the medic goes to HALL with a task
         Unit medic = u("M1");
         assertEquals(UnitStatus.BUSY, medic.status);
-        assertEquals(1, AutoRulesProbe.unitsAt(m, "HALL"));
+        assertEquals(1, m.unitsAt("HALL"));
         assertEquals("PLAZA", medic.area.id, "still walking there");
-        assertEquals(1, AutoRulesProbe.unitsAt(m, "PLAZA"), "C1 only: the medic counts at HALL");
+        assertEquals(1, m.unitsAt("PLAZA"), "C1 only: the medic counts at HALL");
         String result = m.updateOccupancy("HALL", 75, Source.SENSOR).message;
         assertTrue(result.contains(" REINFORCE: S1 sent to HALL (2 of 2)."), result);
     }
@@ -104,11 +104,11 @@ class StaffingMessagesTest {
     void offDutyAndUnreachableUnitsDoNotCount() {
         load("");
         u("C1").area = m.findArea("HALL");
-        assertEquals(1, AutoRulesProbe.unitsAt(m, "HALL"));
+        assertEquals(1, m.unitsAt("HALL"));
         u("C1").status = UnitStatus.OFF_DUTY;
-        assertEquals(0, AutoRulesProbe.unitsAt(m, "HALL"));
+        assertEquals(0, m.unitsAt("HALL"));
         u("C1").status = UnitStatus.UNREACHABLE;
-        assertEquals(0, AutoRulesProbe.unitsAt(m, "HALL"));
+        assertEquals(0, m.unitsAt("HALL"));
     }
 
     @Test

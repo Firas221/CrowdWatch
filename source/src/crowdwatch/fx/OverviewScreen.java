@@ -324,9 +324,9 @@ final class OverviewScreen {
                 + (rising ? "  +" + Math.round(m().ratePerMinute(a)) + "/min" : ""));
         n.setStyle("-fx-font-size: 11px; -fx-opacity: 0.85;");
         VBox box = new VBox(3, top, pct, Vivid.bar(a.percent() / 100.0, Vivid.color(a.level.name()), 116), n);
-        int wanted = crowdwatch.core.AutoRulesProbe.target(m(), a.id);
+        int wanted = m().unitsWanted(a.id);
         if (wanted > 0) {
-            int here = crowdwatch.core.AutoRulesProbe.unitsAt(m(), a.id);
+            int here = m().unitsAt(a.id);
             Label units = new Label(here + " of " + wanted + " units");
             units.setStyle(
                     "-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));

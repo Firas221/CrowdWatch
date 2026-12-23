@@ -1,13 +1,14 @@
 """Selenium end-to-end tests for the CrowdWatch web console.
 
-Starts its own CrowdWatch server (airport venue) on a free port from a throwaway copy of program/,
-drives headless Chrome through the console like an operator would, and checks the result through
-the JSON API. Run:  python3 testing/selenium/test_web_console.py
+Starts its own CrowdWatch servers (airport venue) on free ports, each from a throwaway copy of program/, drives
+headless Chrome through the console as an operator, an officer and a visitor would, and checks the result through the
+JSON API. Build first (./build.sh --no-tests).  Run:  python3 testing/selenium/test_web_console.py
 Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the browser's major version).
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.parse, urllib.request
-import urllib.error
+import base64, hashlib, hmac, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, unittest
+import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
+from selenium.common.exceptions import WebDriverException
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions as EC
@@ -21,31 +22,57 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-class WebConsoleTest(unittest.TestCase):
+def authenticator(secret, ahead=0):
+    """The six digits an authenticator app shows for a key now, or `ahead` periods of 30 s later (RFC 6238)."""
+    key = base64.b32decode(secret.replace(" ", ""))
+    h = hmac.new(key, struct.pack(">Q", int(time.time()) // 30 + ahead), hashlib.sha1).digest()
+    o = h[19] & 15
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000)
+
+
+class Server:
+    """A CrowdWatch server from a throwaway copy of program/."""
+
+    def __init__(self, *users):
+        self.dir = tempfile.mkdtemp(prefix="cw-selenium-")
+        shutil.copytree(os.path.join(ROOT, "program"), self.dir, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("crowdwatch-data", "build"))
+        for name, role, password in users:
+            subprocess.run(["java", "-jar", "CrowdWatch.jar", "--user", name, role], cwd=self.dir, check=True,
+                           env=dict(os.environ, CROWDWATCH_PASSWORD=password), stdout=subprocess.DEVNULL)
+        port = free_port()
+        self.base = f"http://127.0.0.1:{port}"
+        self.log = open(os.path.join(self.dir, "server.log"), "w")
+        self.process = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(port)],
+                                        cwd=self.dir, stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(120):
+            try: urllib.request.urlopen(self.base + "/health", timeout=1); return
+            except urllib.error.HTTPError: return    # it answers
+            except OSError: time.sleep(0.5)
+        raise RuntimeError("the server did not start: " + open(self.log.name).read())
+
+    def stop(self):
+        self.process.terminate(); self.process.wait(30); self.log.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class ConsoleCase(unittest.TestCase):
+    """One server and one browser for the tests of a class."""
+    USERS = ()
+
     @classmethod
     def setUpClass(cls):
-        cls.dir = tempfile.mkdtemp(prefix="cw-selenium-")
-        shutil.copytree(os.path.join(ROOT, "program"), cls.dir, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("crowdwatch-data", "build"))
-        cls.port = free_port()
-        cls.base = f"http://127.0.0.1:{cls.port}"
-        cls.log = open(os.path.join(cls.dir, "server.log"), "w")
-        cls.server = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(cls.port)],
-                                      cwd=cls.dir, stdout=cls.log, stderr=subprocess.STDOUT)
-        for _ in range(60):
-            try: urllib.request.urlopen(cls.base + "/api/overview", timeout=1); break
-            except OSError: time.sleep(0.5)
+        cls.server = Server(*cls.USERS)
+        cls.addClassCleanup(cls.server.stop)
+        cls.base = cls.server.base
         o = webdriver.ChromeOptions()
         if os.environ.get("CHROME"): o.binary_location = os.environ["CHROME"]
         for a in ("--headless=new", "--no-sandbox", "--window-size=1440,900"): o.add_argument(a)
+        o.set_capability("goog:loggingPrefs", {"browser": "ALL"})
         svc = Service(os.environ["CHROMEDRIVER"]) if os.environ.get("CHROMEDRIVER") else None
         cls.d = webdriver.Chrome(options=o, service=svc) if svc else webdriver.Chrome(options=o)
+        cls.addClassCleanup(cls.d.quit)
         cls.wait = WebDriverWait(cls.d, 15)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.d.quit(); cls.server.terminate(); cls.server.wait(30); cls.log.close()
-        shutil.rmtree(cls.dir, ignore_errors=True)
 
     # ---- helpers -------------------------------------------------------------------------
     def api(self, path, form=None):
@@ -56,6 +83,28 @@ class WebConsoleTest(unittest.TestCase):
         except urllib.error.HTTPError as e:   # a refused change answers 422 with the reason in JSON
             return json.loads(e.read())
 
+    def details(self, incident):
+        return self.api(f"/api/incident?id={incident}")["details"] or ""
+
+    def css(self, selector):
+        return self.d.find_elements(By.CSS_SELECTOR, selector)
+
+    def steadily(self, action, what):
+        """Does something on the page; again if the page, drawn anew every 3 s, was just replaced under it."""
+        def attempt(d):
+            try: action(); return True
+            except (WebDriverException, IndexError): return False
+        self.wait.until(attempt, what)
+
+    def click(self, selector):
+        self.steadily(lambda: self.css(selector)[0].click(), "to click " + selector)
+
+    def choose(self, box, text):
+        self.steadily(lambda: Select(self.d.find_element(By.ID, box)).select_by_visible_text(text), f"to choose {text} in {box}")
+
+    def toast(self, text):
+        self.wait.until(lambda d: text in d.find_element(By.ID, "toast").text, "a message with: " + text)
+
     def sign_in(self):
         self.d.get(self.base + "/")
         self.wait.until(EC.visibility_of_element_located((By.ID, "lgOfficer"))).send_keys("Khalid")
@@ -64,9 +113,8 @@ class WebConsoleTest(unittest.TestCase):
         self.wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, "#nav button, #nav a")) >= 11)
 
     def open_view(self, name):
-        for b in self.d.find_elements(By.CSS_SELECTOR, "#nav button, #nav a"):
-            if b.text.split("\n")[0] == name: b.click(); return
-        self.fail("no menu entry " + name)
+        entry = lambda: [b for b in self.css("#nav button, #nav a") if b.text.split("\n")[0] == name][0]
+        self.steadily(lambda: entry().click(), "to open " + name)
 
     def shot(self, name):
         """Saves a screenshot when SCREENSHOTS names a folder (used for the testing report)."""
@@ -79,6 +127,24 @@ class WebConsoleTest(unittest.TestCase):
         self.d.delete_all_cookies()
         self.d.get(self.base + "/")
         self.d.execute_script("localStorage.clear(); sessionStorage.clear();")
+        self.d.get_log("browser")
+
+    def tearDown(self):
+        """Keeps what a failed test saw: a picture of the page and the server's output, in testing/build/selenium."""
+        result = getattr(getattr(self, "_outcome", None), "result", None)
+        if not any(t is self for t, _ in getattr(result, "failures", []) + getattr(result, "errors", [])): return
+        kept = os.path.join(ROOT, "testing", "build", "selenium")
+        os.makedirs(kept, exist_ok=True)
+        self.d.save_screenshot(os.path.join(kept, self._testMethodName + ".png"))
+        shutil.copy(self.server.log.name, os.path.join(kept, self._testMethodName + "-server.log"))
+
+    def assertNoScriptErrors(self):
+        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
+        self.assertEqual([], errors, "no errors in the browser console")
+
+
+class OpenConsoleTest(ConsoleCase):
+    """A server on this computer without users and keys."""
 
     # ---- tests ---------------------------------------------------------------------------
     def test_01_login_page_then_overview(self):
@@ -97,13 +163,12 @@ class WebConsoleTest(unittest.TestCase):
             with self.subTest(view=v):
                 self.open_view(v)
                 self.wait.until(lambda d: ("/ " + v) in self.body())
-        errors = [e for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
-        self.assertEqual([], errors, "no errors in the browser console")
+        self.assertNoScriptErrors()
 
     def test_03_report_incident_through_the_dialog(self):
         self.sign_in()
         before = {i["id"] for i in self.api("/api/incidents")}
-        self.d.find_element(By.CSS_SELECTOR, "[data-act=report]").click()
+        self.click("[data-act=report]")
         Select(self.wait.until(EC.visibility_of_element_located((By.ID, "rCat")))).select_by_value("MEDICAL")
         Select(self.d.find_element(By.ID, "rArea")).select_by_visible_text("GATE-C")
         self.d.find_element(By.ID, "rDetails").send_keys("Passenger fainted at C4")
@@ -163,6 +228,140 @@ class WebConsoleTest(unittest.TestCase):
         self.sign_in()
         self.d.find_element(By.ID, "logoutBtn").click()
         self.wait.until(EC.visibility_of_element_located((By.ID, "login")))
+
+    def test_11_evacuation_zone_by_zone(self):
+        """Two alarms make two proposals; one is started, another zone is added after a preview, one zone ends."""
+        self.sign_in()
+        self.api("/api/alarm", {"area": "GATE-A", "text": "Smoke"})
+        self.api("/api/alarm", {"area": "CHECKIN-1", "text": "Fire alarm"})
+        self.open_view("SOS and evacuation")
+        self.wait.until(lambda d: len([h for h in self.css("main h2") if "PROPOSED" in h.text]) == 2,
+                        "a proposal for each alarm")
+        zones = [p["zone"] for p in self.api("/api/overview")["proposals"]]
+        self.click("main [data-act=propstart]")
+        self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 1)
+        self.assertEqual([zones[1]], [p["zone"] for p in self.api("/api/overview")["proposals"]], "the other one stays")
+        self.wait.until(lambda d: "is in progress" in self.body())
+        other = "GATE-C" if "Landside" in zones[0] else "CURB-1"    # an area outside the zone that is evacuated
+        self.choose("eZone", other)
+        self.click("form[data-form=preview] [type=submit]")
+        self.wait.until(lambda d: "Nothing has been sent yet" in self.body())
+        self.assertEqual(1, len(self.api("/api/overview")["evacuations"]), "a preview starts nothing")
+        self.shot("11-extend")
+        self.click("[data-act=evacstart]")
+        self.click("[data-act=evacgo]")
+        self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 2)
+        self.wait.until(lambda d: len(self.css("[data-act=evacend][data-arg]")) == 2, "each zone can be ended alone")
+        self.click(f"[data-act=evacend][data-arg='{other}']")
+        self.wait.until(lambda d: [z["zone"] for z in self.api("/api/overview")["evacuations"]] == [zones[0]])
+        self.click(".btn-green[data-act=evacend]")
+        self.wait.until(lambda d: not self.api("/api/overview")["evacuations"])
+        self.assertNoScriptErrors()
+
+    def test_12_visitor_reports_are_all_seen(self):
+        """A visitor's phone: a double tap is one report; what is more than a phone may send is shown, not dropped."""
+        self.d.get(self.base + "/help?area=GATE-B")
+        self.d.find_element(By.CSS_SELECTOR, "[data-kind=medical]").click()
+        self.d.find_element(By.ID, "details").send_keys("my father has collapsed")
+        self.d.execute_script("const s = document.getElementById('send'); s.click(); s.click(); s.click();")
+        self.wait.until(lambda d: self.css("#out.ok"))
+        for k in range(2, 6):
+            self.wait.until(lambda d: d.find_element(By.ID, "send").is_enabled())
+            self.d.execute_script("document.getElementById('out').className = ''")
+            self.d.find_element(By.ID, "details").send_keys(f"report {k}")
+            self.d.find_element(By.ID, "send").click()
+            self.wait.until(lambda d: self.css("#out.ok"), f"report {k} is thanked for")
+        texts = [self.details(i["id"]) for i in self.api("/api/incidents")]    # the list itself names nobody
+        self.assertEqual(1, len([t for t in texts if "my father" in t]), "three taps, one incident")
+        mine = [t for t in texts if "my father" in t or "report " in t]
+        self.sign_in()
+        self.open_view("Alerts")
+        self.wait.until(lambda d: len(self.css("[data-act=visitorinc]")) == 5 - len(mine), "the others wait to be read")
+        self.click("[data-act=visitorinc]")
+        self.assertEqual("GATE-B", self.d.find_element(By.ID, "rArea").get_attribute("value"))
+        self.assertIn("report ", self.d.find_element(By.ID, "rDetails").get_attribute("value"))
+        Select(self.d.find_element(By.ID, "rCat")).select_by_value("MEDICAL")
+        self.d.find_element(By.CSS_SELECTOR, "form[data-form=report] .btn-primary").click()
+        self.toast("recorded")
+
+    def test_13_what_people_type_stays_text(self):
+        """Markup in a report, a contact, a message or a unit's note is shown as text and never runs."""
+        evil = "<img src=x onerror=window.pwned=1><script>window.pwned=1</script>"
+        r = self.api("/api/incidents", {"category": "MEDICAL", "area": "GATE-A", "details": "A " + evil, "contact": evil})
+        self.assertTrue(r["ok"], r)
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-A", "details": "B " + evil, "contact": evil})
+        self.api("/api/broadcast", {"text": "C " + evil})
+        self.api("/api/announce", {"text": "D " + evil})
+        self.api("/api/alarm", {"area": "GATE-A", "text": "E " + evil})
+        self.sign_in()
+        shown = 0
+        for b in [x.get_attribute("data-arg") for x in self.css("#nav [data-arg]")]:
+            self.click(f"#nav [data-arg='{b}']")
+            time.sleep(0.4)
+            shown += "onerror" in self.body()
+            self.assertEqual(0, len(self.css("img[src=x]")), "drawn as a picture on " + b)
+        self.assertGreaterEqual(shown, 3, "the texts were on the screens")
+        self.click("#nav [data-arg=incidents]")
+        mine = max(i["id"] for i in self.api("/api/incidents") if i["category"] == "MEDICAL")
+        self.click(f"[data-act=inc][data-arg='{mine}']")
+        self.wait.until(lambda d: "onerror" in d.find_element(By.ID, "blade").text)
+        self.assertIsNone(self.d.execute_script("return window.pwned || null"))
+        for z in self.api("/api/overview")["proposals"]:
+            self.api("/api/proposal", {"decision": "dismiss", "zone": z["zone"]})
+
+
+class PersonalLoginsTest(ConsoleCase):
+    """A server with users: an officer (needs an authenticator app) and an operator."""
+    USERS = (("omar", "OFFICER", "Seven-green-lamps-9"), ("olga", "OPERATOR", "Quiet-river-stones-4"))
+    secret = None
+
+    def log_in(self, name, password):
+        self.d.get(self.base + "/")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "lgUser"))).clear()
+        self.d.find_element(By.ID, "lgUser").send_keys(name)
+        self.d.find_element(By.ID, "lgPass").clear()
+        self.d.find_element(By.ID, "lgPass").send_keys(password)
+        self.d.find_element(By.ID, "lgSubmit").click()
+
+    def test_1_an_officer_sets_up_the_authenticator_app_first(self):
+        self.log_in("omar", "Not-the-password-1")
+        self.wait.until(lambda d: d.find_element(By.ID, "lgErr").text != "")
+        self.log_in("omar", "Seven-green-lamps-9")
+        secret = self.wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".code-big"))).text
+        self.d.find_element(By.ID, "tsSetCode").send_keys(authenticator(secret))
+        self.click("form[data-form=tssetup] .btn-primary")
+        self.wait.until(lambda d: "omar" in d.find_element(By.ID, "officerBtn").text)
+        self.wait.until(lambda d: "People on site" in self.body())
+        type(self).secret = secret
+        self.assertNoScriptErrorsExceptRefusals()
+
+    def test_2_the_next_sign_in_asks_for_the_code_and_takes_it_once(self):
+        self.assertIsNotNone(self.secret, "set up by the test before")
+        code = authenticator(self.secret, 1)    # the code after the one used to set it up
+        for used in (False, True):
+            self.setUp()
+            self.log_in("omar", "Seven-green-lamps-9")
+            self.wait.until(EC.visibility_of_element_located((By.ID, "lgCode"))).send_keys(code)
+            self.d.find_element(By.ID, "lgSubmit").click()
+            if used:
+                self.wait.until(lambda d: "code" in d.find_element(By.ID, "lgErr").text.lower())
+                self.assertTrue(self.d.find_element(By.ID, "login").is_displayed(), "the same code again is refused")
+            else:
+                self.wait.until(lambda d: "omar" in d.find_element(By.ID, "officerBtn").text)
+
+    def test_3_an_operator_cannot_start_an_evacuation(self):
+        self.log_in("olga", "Quiet-river-stones-4")
+        self.toast("Signed in as olga (OPERATOR)")
+        self.wait.until(lambda d: len(self.css("#nav button")) >= 6)
+        r = self.d.execute_async_script(
+            "const done = arguments[0]; fetch('/api/evacuate', {method: 'POST', headers: {Authorization: 'Bearer ' + "
+            "localStorage.getItem('cw.token'), 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'zone=GATE-A'})"
+            ".then(r => done(r.status));")
+        self.assertEqual(403, r)
+
+    def assertNoScriptErrorsExceptRefusals(self):
+        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE" and "/api/login" not in e["message"]]
+        self.assertEqual([], errors)
 
 
 if __name__ == "__main__":

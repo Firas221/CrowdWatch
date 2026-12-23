@@ -8,8 +8,9 @@ cd /d "%~dp0"
 call "%~dp0..\program\find-java.bat" javac
 if errorlevel 1 exit /b 1
 if exist build\main rmdir /s /q build\main
+if exist build\suite rmdir /s /q build\suite
 if exist build\test rmdir /s /q build\test
-mkdir build\main build\test build\junit-reports 2>nul
+mkdir build\main build\suite build\test build\junit-reports 2>nul
 set "CP=..\source\lib\*;..\program\lib\javafx\win\*"
 dir /s /b ..\source\src\*.java > build\main-sources.txt
 javac -nowarn --release 21 -encoding UTF-8 -cp "%CP%" -d build\main @build\main-sources.txt
@@ -18,8 +19,11 @@ rem the same resources as build.bat: venue files, web console, JavaFX style shee
 xcopy /e /i /q /y ..\source\src\crowdwatch\venues build\main\crowdwatch\venues > nul
 xcopy /e /i /q /y ..\source\src\crowdwatch\net\web build\main\crowdwatch\net\web > nul
 copy /y ..\source\src\crowdwatch\fx\*.css build\main\crowdwatch\fx\ > nul
+dir /s /b ..\source\tests\*.java > build\suite-sources.txt
+javac -nowarn --release 21 -encoding UTF-8 -cp "build\main;%CP%" -d build\suite @build\suite-sources.txt
+if errorlevel 1 exit /b 1
 dir /s /b junit\*.java > build\test-sources.txt
-javac -nowarn --release 21 -encoding UTF-8 -cp "build\main;lib\*;%CP%" -d build\test @build\test-sources.txt
+javac -nowarn --release 21 -encoding UTF-8 -cp "build\main;build\suite;lib\*;%CP%" -d build\test @build\test-sources.txt
 if errorlevel 1 exit /b 1
 rem the launcher's own -cp does not expand "*" as java's does: list the jars (Derby, JavaFX) one by one
 setlocal enabledelayedexpansion
@@ -36,5 +40,5 @@ if defined ProgramData if not exist "%ProgramData%\CrowdWatch\sockets" mkdir "%P
 rem forward slashes: the class-path scan only matches these roots written this way
 java -Dcrowdwatch.data=build/junit-data -Dsun.net.httpserver.nodelay=true -Dderby.stream.error.file=build/derby-junit.log %SOCKETS% ^
   -jar lib\junit-platform-console-standalone-1.11.3.jar execute ^
-  -cp "build/main;build/test%JARS%" --scan-classpath build/test --details=summary --disable-banner ^
+  -cp "build/main;build/suite;build/test%JARS%" --scan-classpath build/test --details=summary --disable-banner ^
   --reports-dir build\junit-reports %*

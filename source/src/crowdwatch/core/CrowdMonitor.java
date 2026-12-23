@@ -424,6 +424,23 @@ public final class CrowdMonitor {
             return id == null ? null : areas.search(norm(id));
         }
     }
+
+    /** @return units on duty at an area, sent there, or busy with a task there */
+    public int unitsAt(String areaId) {
+        try (Hold lockHeld = read()) {
+            Area a = findArea(areaId);
+            return a == null ? 0 : rules.staffing.unitsAt(a);
+        }
+    }
+
+    /** @return how many units an area should have now (0 below HIGH) */
+    public int unitsWanted(String areaId) {
+        try (Hold lockHeld = read()) {
+            Area a = findArea(areaId);
+            return a == null ? 0 : rules.staffing.target(a);
+        }
+    }
+
     /**
      * @param id unit ID (not case-sensitive)
      * @return the unit, or null if there is none
@@ -1305,6 +1322,13 @@ public final class CrowdMonitor {
     public String officerStatus() {
         try (Hold lockHeld = read()) {
             return supervision.status(now(), supervisionMinutes());
+        }
+    }
+
+    /** @return true if no officer has checked in for the venue's supervision period */
+    public boolean officerOverdue() {
+        try (Hold lockHeld = read()) {
+            return supervision.overdue(now(), supervisionMinutes());
         }
     }
 

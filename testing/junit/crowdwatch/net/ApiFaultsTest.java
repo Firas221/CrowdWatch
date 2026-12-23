@@ -18,6 +18,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.Set;
+import java.util.HashSet;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -71,6 +73,21 @@ class ApiFaultsTest {
 
     private HttpResponse<String> post(String path) throws Exception {
         return call("POST", path, "X-Api-Key", KEY);
+    }
+
+    // every restart of the server, and every venue opened on the desktop, left up to 512 threads behind
+    @Test
+    void aStoppedServerLeavesNoThreadsBehind() throws Exception {
+        Set<Thread> mine = new HashSet<>();
+        for (int k = 0; k < 20; k++) assertEquals(200, get("/api/areas").statusCode());
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("api")) mine.add(t);
+        assertTrue(mine.size() >= 20, "a thread for each request until there are enough: " + mine.size());
+        api.stop();
+        long end = System.nanoTime() + 5_000_000_000L;
+        while (mine.stream().anyMatch(Thread::isAlive) && System.nanoTime() < end) Thread.sleep(10);
+        assertEquals(0, mine.stream().filter(Thread::isAlive).count());
+        port = api.start(0);
+        assertEquals(200, get("/api/areas").statusCode(), "and it can be started again");
     }
 
     // ------------------------------------------------------------------ mistakes

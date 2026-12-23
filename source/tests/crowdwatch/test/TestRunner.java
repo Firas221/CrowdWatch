@@ -1643,9 +1643,9 @@ public class TestRunner {
         // reinforcement: more units for a crowded area, back to their posts when it is calm
         CrowdMonitor rein = autoVenue("airport");
         rein.officerCheckIn("Officer Sara");
-        int r0 = AutoRulesProbe.unitsAt(rein, "GATE-A");
+        int r0 = rein.unitsAt("GATE-A");
         rein.updateOccupancy("GATE-A", 1300, Source.STAFF);
-        int rHigh = AutoRulesProbe.unitsAt(rein, "GATE-A");
+        int rHigh = rein.unitsAt("GATE-A");
         String highNote = rein.alerts().getFirst().text;
         trace("alert at HIGH", highNote);
         StringBuilder skilledHigh = new StringBuilder();
@@ -1653,7 +1653,7 @@ public class TestRunner {
             if ("GATE-A".equals(u.reinforcing))
                 skilledHigh.append(u.has("crowd-control") || u.has("security") ? "skilled " : "UNSKILLED ");
         rein.updateOccupancy("GATE-A", 1550, Source.STAFF);
-        int rCrit = AutoRulesProbe.unitsAt(rein, "GATE-A");
+        int rCrit = rein.unitsAt("GATE-A");
         StringBuilder homes = new StringBuilder();
         for (Unit u : rein.unitTree().inOrder())
             if ("GATE-A".equals(u.reinforcing))
@@ -4592,7 +4592,7 @@ public class TestRunner {
                         ld.responderRoute(a, b);
                         ld.meetingFor(a);
                         ld.searchAreas(ldLost);
-                        crowdwatch.core.AutoRulesProbe.unitsAt(ld, a);
+                        ld.unitsAt(a);
                         if (k % 50 == 0) {
                             ld.summary();
                             ld.areasByLoad();
@@ -4682,31 +4682,30 @@ public class TestRunner {
         };
         crowdwatch.net.ApiServer lcApi = new crowdwatch.net.ApiServer(lc, "ctl-ab", null, 0);
         String lcUrl = "http://127.0.0.1:" + lcApi.start(0);
-        java.net.http.HttpClient lcHttp = java.net.http.HttpClient.newBuilder()
-                .proxy(java.net.http.HttpClient.Builder.NO_PROXY)
-                .build();
         String[] lcAreas = {"GATE-A", "CHECKIN-1", "DUTYFREE-1", "SEC-1"};
         int[] lcLast = new int[lcAreas.length];
         java.util.concurrent.atomic.AtomicInteger lcFailed = new java.util.concurrent.atomic.AtomicInteger(),
                 lcDone = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicReference<String> lcFirst = new java.util.concurrent.atomic.AtomicReference<>();
         long lcUntil = System.currentTimeMillis() + 3000;
         Thread[] lcThreads = new Thread[20];
         for (int t = 0; t < lcThreads.length; t++) {
             int id = t;
             lcThreads[t] = new Thread(() -> {
-                for (int k = 1; System.currentTimeMillis() < lcUntil; k++) {
-                    String lcR;
-                    if (id < lcAreas.length) {
-                        lcR = call(
-                                lcHttp,
-                                lcUrl + "/api/occupancy",
-                                "area=" + lcAreas[id] + "&count=" + k,
-                                "X-Api-Key",
-                                "ctl-ab");
-                        if (lcR.startsWith("200 ")) lcLast[id] = k;
-                    } else lcR = call(lcHttp, lcUrl + lcReads[(k + id) % lcReads.length], null, "X-Api-Key", "ctl-ab");
-                    if (!lcR.startsWith("200 ")) lcFailed.incrementAndGet();
-                    lcDone.incrementAndGet();
+                boolean lcCounts = id < lcAreas.length;
+                try (OneConnection lcLine = new OneConnection(lcUrl, "ctl-ab")) {
+                    for (int k = 1; System.currentTimeMillis() < lcUntil; k++) {
+                        String lcPath = lcCounts ? "/api/occupancy" : lcReads[(k + id) % lcReads.length];
+                        String lcR = lcLine.ask(lcPath, lcCounts ? "area=" + lcAreas[id] + "&count=" + k : null);
+                        lcDone.incrementAndGet();
+                        if (!lcR.startsWith("200 ")) {
+                            lcFailed.incrementAndGet();
+                            lcFirst.compareAndSet(null, lcPath + ": " + lcR);
+                        } else if (lcCounts) lcLast[id] = k;
+                    }
+                } catch (Exception e) {
+                    lcFailed.incrementAndGet();
+                    lcFirst.compareAndSet(null, "client " + id + ": " + e);
                 }
             });
             lcThreads[t].start();
@@ -4720,7 +4719,8 @@ public class TestRunner {
         check(
                 "Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it",
                 "0 failed, 4 of 4 areas on their last count",
-                lcFailed.get() + " failed, " + lcMatch + " of " + lcAreas.length + " areas on their last count");
+                lcFailed.get() + " failed" + (lcFirst.get() == null ? "" : " (first: " + lcFirst.get() + ")") + ", "
+                        + lcMatch + " of " + lcAreas.length + " areas on their last count");
     }
 
     /** Part AB: Roles from directory groups. */

@@ -170,6 +170,8 @@ public final class ApiServer {
     static final int MAX_BODY = 64 * 1024;
     // null while stopped; volatile because running() reads it without the lock start() and stop() hold
     private volatile HttpServer server;
+    // the threads that answer its requests
+    private java.util.concurrent.ExecutorService workers;
     // true while serving HTTPS
     private volatile boolean secure;
 
@@ -405,11 +407,12 @@ public final class ApiServer {
             server = HttpServer.create(where(port), BACKLOG);
         }
         secure = tls != null;
-        server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> {
+        workers = Executors.newFixedThreadPool(THREADS, r -> {
             Thread t = new Thread(r, "api");
             t.setDaemon(true);
             return t;
-        }));
+        });
+        server.setExecutor(workers);
         server.createContext("/", this::handle);
         server.start();
         follow();
@@ -420,6 +423,8 @@ public final class ApiServer {
     public synchronized void stop() {
         if (server != null) server.stop(0);
         server = null;
+        if (workers != null) workers.shutdown(); // the JDK's server does not end threads it was given
+        workers = null;
         link.stopSaving();
     }
 

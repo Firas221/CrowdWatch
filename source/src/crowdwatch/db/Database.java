@@ -9,6 +9,7 @@ import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.SafeFile;
 import java.util.Locale;
 
 /**
@@ -55,9 +56,14 @@ public class Database {
      *
      * @param folder database folder; created on first use
      */
+    @SuppressWarnings("this-escape") // Backups only asks for the folder, which is set by then
     public Database(String folder) {
         File f = new File(folder).getAbsoluteFile();
-        f.getParentFile().mkdirs();
+        try {
+            SafeFile.privateFolder(f.getParentFile().toPath());
+        } catch (java.io.IOException e) {
+            // opening the database says so
+        }
         // Derby reads this once, when its engine starts: the first database of the program decides; an explicit
         // -Dderby.stream.error.file (the tests give one outside their temporary folders) is kept
         if (System.getProperty("derby.stream.error.file") == null)

@@ -42,7 +42,7 @@ public final class SafeFile {
 
     private static void write(Path file, byte[] content, boolean replace) throws IOException {
         Path to = file.toAbsolutePath();
-        Files.createDirectories(to.getParent());
+        privateFolder(to.getParent());
         Path tmp = to.resolveSibling(to.getFileName() + ".tmp");
         Files.deleteIfExists(tmp);
         create(tmp);
@@ -68,7 +68,7 @@ public final class SafeFile {
     /** Adds text to the end of a file, making it first if it is new. */
     public static void append(Path file, String text) throws IOException {
         if (!Files.exists(file)) {
-            Files.createDirectories(file.toAbsolutePath().getParent());
+            privateFolder(file.toAbsolutePath().getParent());
             try {
                 create(file);
             } catch (FileAlreadyExistsException e) {
@@ -88,7 +88,7 @@ public final class SafeFile {
         }
     }
 
-    /** Makes a folder that only its owner can open; one that is there already is left as it is. */
+    /** Makes a folder, and those above it that are missing, that only its owner can open; an existing one stays as it is. */
     public static void privateFolder(Path folder) throws IOException {
         if (Files.isDirectory(folder)) return;
         try {

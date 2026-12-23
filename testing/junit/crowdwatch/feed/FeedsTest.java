@@ -256,4 +256,47 @@ class FeedsTest {
         assertFalse(running.getFirst().running());
         Feeds.stopAll(null);
     }
+
+    // ---------------------------------------------------------------- drills
+
+    @Test
+    void aDrillPlaysEveryKindOfEvent() throws Exception {
+        CrowdMonitor m = monitor();
+        String area = m.areaTree().keysInOrder().getFirst();
+        DrillScript d = DrillScript.parse("test", String.join("\n",
+                "# an exercise", "", "00:00 count " + area + " 41", "00:00 weather 41 35", "00:00 say Exercise starts",
+                "00:01 sos " + area + " a fight", "99:59 say nobody waits for this one"));
+        assertEquals(5, d.size());
+        assertEquals("Drill test (5 events)", d.name());
+        d.start(m);
+        d.start(m); // pressed twice: played once
+        for (int k = 0; k < 500 && d.log().size() < 4; k++) Thread.sleep(10);
+        assertTrue(d.running(), "one event is still to come");
+        d.stop();
+        assertFalse(d.running());
+        assertEquals(4, d.log().size(), d.log().toString());
+        assertEquals(41, m.findArea(area).occupancy);
+        assertEquals("count " + area + " 41 -> applied", d.log().getFirst());
+        assertTrue(m.incidentTree().inOrder().getLast().details.contains("[DRILL] a fight"), "marked as an exercise");
+        assertTrue(d.run(m, "count NOWHERE 5").contains("NOWHERE"), "what cannot be done is said");
+        assertTrue(d.run(m, "alarm " + area + " smoke detector").contains(area));
+        assertTrue(d.run(m, "incident NONSENSE " + area + " x").toLowerCase().contains("nonsense"));
+        assertNotNull(d.run(m, "lost " + area + " Girl, 6, yellow dress"));
+        assertEquals("applied", d.run(m, "move OUTSIDE " + area + " 3"));
+        assertEquals(44, m.findArea(area).occupancy);
+    }
+
+    @Test
+    void aMistakeInADrillIsFoundBeforeItStarts() {
+        for (String[] wrong : new String[][] {
+            {"01:00 dance GATE-A", "unknown command dance"},
+            {"one minute: say hello", "expected MM:SS command"},
+            {"06:00 weather 41", "weather needs a temperature and a humidity"},
+            {"06:00 weather hot humid", "weather needs a temperature and a humidity"}
+        }) {
+            String text = "00:30 say hello\n" + wrong[0];
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> DrillScript.parse("x", text), wrong[0]);
+            assertTrue(e.getMessage().startsWith("Drill line 2: " + wrong[1]), e.getMessage());
+        }
+    }
 }

@@ -1081,7 +1081,7 @@ public final class FxApp extends Application {
                     .add(banner(
                             "EVACUATION PROPOSED for " + p[0] + ": " + p[1] + "  -  decide in SOS and evacuation",
                             "banner-bad"));
-        if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
+        if (m.officerOverdue())
             banners.getChildren()
                     .add(banner(
                             "SECURITY OFFICER CHECK-IN NEEDED (" + m.officerStatus()
@@ -1095,7 +1095,7 @@ public final class FxApp extends Application {
         chips.getChildren()
                 .add(chip(
                         "Officer: " + m.officerStatus(),
-                        m.officer() == null || m.officerStatus().contains("OVERDUE") ? "chip-bad" : "chip-ok",
+                        m.officerOverdue() ? "chip-bad" : "chip-ok",
                         null));
         chips.getChildren()
                 .add(chip(

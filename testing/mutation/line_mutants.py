@@ -1,13 +1,19 @@
 """Hand-made mutation testing: remove one line on purpose, rebuild, and see whether the tests notice.
 
-For each mutant below, the line is deleted from a copy of the source file, only that file is recompiled,
-and two test suites run with the mutated classes in front of the real ones:
-  - the project's own suite (program/run-tests: 189 cases, TestRunner)
-  - the JUnit 5 suite in testing/junit
-A mutant is KILLED when at least one suite fails, and SURVIVED when both still pass.
-Run testing/run-junit.sh and ./build.sh first.   python3 testing/mutation/line_mutants.py
+For each mutant below, the line is deleted from a copy of the source file, only that file is recompiled, and the tests
+run with the mutated class in front of the real one:
+  1. the JUnit tests of the packages that use the class;
+  2. if those notice nothing, all the other JUnit tests and the evidence suite (program/run-tests, 190 cases).
+A mutant is KILLED when a test fails, and SURVIVED when all of them still pass. The first run of all is a control: the
+program without a change must survive, otherwise every "killed" would mean nothing.
+Everything runs in throwaway folders; the program folder and its data are not touched.
+
+Run testing/run-junit.sh first (it compiles).   python3 testing/mutation/line_mutants.py [M01 M02 ...]
+  --check   only looks whether every line to delete is still where it was (CI does this on every push)
+  -j 3      how many mutants at a time
 """
-import os, shutil, subprocess, sys, tempfile, time
+import glob, os, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SRC = os.path.join(ROOT, "source", "src")
@@ -15,13 +21,13 @@ T = os.path.join(ROOT, "testing")
 
 # (id, file, the exact line to delete, what deleting it means)
 MUTANTS = [
-    ("M01", "crowdwatch/core/CrowdMonitor.java", "            if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;",
+    ("M01", "crowdwatch/core/CrowdLevels.java", "        if (percent >= thresholds[2]) return CrowdLevel.CRITICAL;",
      "CRITICAL level never reported (a full area shows HIGH)"),
-    ("M02", "crowdwatch/core/CrowdMonitor.java", '            if (count < 0) return Result.fail("Occupancy cannot be negative.");',
+    ("M02", "crowdwatch/core/Occupancy.java", '        if (count < 0) return Result.fail("Occupancy cannot be negative.");',
      "negative people counts accepted"),
-    ("M03", "crowdwatch/core/CrowdMonitor.java", "            if (i.category.personalData) {\n                i.details = Incident.ERASED;\n                i.contact = Incident.ERASED;\n            }",
+    ("M03", "crowdwatch/core/Dispatch.java", "        if (i.category.personalData) m.personal.forgetClosed(i);",
      "personal data kept after a lost-person case is resolved"),
-    ("M04", "crowdwatch/core/CrowdMonitor.java", "        if (byDensity.compareTo(next) > 0) next = byDensity; // the more dangerous of the two",
+    ("M04", "crowdwatch/core/CrowdLevels.java", "        if (byDensity.compareTo(next) > 0) next = byDensity; // the more dangerous of the two",
      "density (people per m2) ignored when it is worse than the percentage"),
     ("M05", "crowdwatch/core/CrowdMonitor.java", '            if (c.personalData && (details == null || details.isBlank()))\n                return Result.fail(c.label + " needs a description.");',
      "lost-person report accepted with no description"),
@@ -29,7 +35,7 @@ MUTANTS = [
      "a venue with no areas accepted"),
     ("M07", "crowdwatch/net/ApiServer.java", '            ex.getResponseHeaders().set("X-Frame-Options", "DENY");',
      "pages may be framed by other sites (clickjacking)"),
-    ("M08", "crowdwatch/net/Accounts.java", "        if (u.failures >= MAX_FAILURES) {\n            u.lockedUntil = now.plusMinutes(LOCK_MINUTES);\n            u.failures = 0;\n        }",
+    ("M08", "crowdwatch/net/SignInGuard.java", "        c.until = WallTime.plus(now, Duration.ofMinutes(minutes));",
      "no lock after repeated wrong passwords (password guessing)"),
     ("M09", "crowdwatch/ds/Graph.java", "        for (Edge e : adj[i]) if (e.to == j) return false;",
      "duplicate links between two areas allowed"),
@@ -41,68 +47,124 @@ MUTANTS = [
      "polled item stays referenced in the array (memory only)"),
 ]
 
-def run(cmd, cwd, timeout=300):
+
+def jars():
+    # the JUnit launcher does not expand "*" in its class path
+    return ":".join(sorted(glob.glob(os.path.join(ROOT, "source", "lib", "*.jar"))))
+
+
+def run(cmd, cwd, timeout=600):
     try:
-        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout)
+        env = {k: v for k, v in os.environ.items() if k not in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS")}
+        p = subprocess.run(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=timeout, env=env)
         return p.returncode, p.stdout
-    except subprocess.TimeoutExpired:   # a mutant that makes the suite hang is caught: it would never pass
+    except subprocess.TimeoutExpired:   # a mutant that makes the tests hang is caught: they would never pass
         return 124, "TIMEOUT after %d s" % timeout
 
+
+# the speed limits judge the computer, the launcher starts the real classes, and the suite runs on its own below
+LEFT_OUT = ["crowdwatch\\.test\\..*", ".*LimitsTest", "crowdwatch\\.gui\\..*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
+
+
+def junit(work, out, include, exclude):
+    """Runs JUnit tests with the mutated class first; returns how many ran and the names of those that failed."""
+    data = tempfile.mkdtemp(prefix="data-", dir=work)
+    cmd = ["java", "-Dcrowdwatch.data=" + data, "-Dderby.stream.error.file=" + os.path.join(data, "derby.log"), "-jar",
+           os.path.join(T, "lib", "junit-platform-console-standalone-1.11.3.jar"), "execute", "-cp",
+           ":".join([out, os.path.join(T, "build", "main"), os.path.join(T, "build", "suite"), os.path.join(T, "build", "test"), jars()]),
+           "--scan-classpath", os.path.join(T, "build", "test"), "--details=summary", "--disable-banner", "--disable-ansi-colors"]
+    for x in include: cmd += ["--include-classname", x]
+    for x in LEFT_OUT + exclude: cmd += ["--exclude-classname", x]
+    code, text = run(cmd, T)
+    if code == 124: return 0, ["hung (timeout)"]
+    found = re.search(r"\[\s*(\d+) tests found", text)
+    failed = re.findall(r"className = '[\w.]*?(\w+)', methodName = '(\w+)'", text)
+    if not found: return 0, ["crashed"]
+    return int(found.group(1)), [c + "." + m for c, m in failed]
+
+
+def suite(work, out):
+    """Runs the evidence suite in a fresh copy of the program folder; returns the failed cases."""
+    program = os.path.join(work, "program"); os.makedirs(program)
+    for f in glob.glob(os.path.join(ROOT, "program", "*")):
+        if os.path.isfile(f) and not f.endswith(".jar"): shutil.copy2(f, program)
+    shutil.copytree(os.path.join(ROOT, "examples"), os.path.join(work, "examples"))
+    code, text = run(["java", "-cp", ":".join([out, os.path.join(T, "build", "main"), os.path.join(T, "build", "suite"), jars()]),
+                      "crowdwatch.test.TestRunner"], program)
+    if code == 124: return ["hung (timeout)"]
+    if "TOTAL:" not in text: return ["crashed"]
+    return re.findall(r"^(TC-\d+)(?:(?!^TC-).)*?Result:   FAIL", text, re.M | re.S)
+
+
 def evaluate(rel, mutated_source):
-    """Compiles one mutated source file and runs both suites with it. Returns (status, killed-by, seconds)."""
-    junit = os.path.join(T, "lib", "junit-platform-console-standalone-1.11.3.jar")
+    """Compiles one mutated source file and runs the tests with it. Returns (status, killed by, seconds)."""
     work = tempfile.mkdtemp(prefix="mutant-")
     try:
         src = os.path.join(work, "src", os.path.basename(rel)); os.makedirs(os.path.dirname(src))
         open(src, "w", encoding="utf-8").write(mutated_source)
         out = os.path.join(work, "classes"); os.makedirs(out)
         code, msg = run(["javac", "-nowarn", "--release", "21", "-encoding", "UTF-8", "-cp",
-                         os.path.join(T, "build", "main") + ":" + os.path.join(ROOT, "source", "lib", "*"), "-d", out, src], work)
-        if code != 0: return "STILLBORN", "does not compile", 0
+                         os.path.join(T, "build", "main") + ":" + jars(), "-d", out, src], work)
+        if code != 0: return "STILLBORN", "does not compile: " + msg.strip().split("\n")[0], 0
         t0 = time.time()
-        # 1) the project's own suite (189 cases), from program/ like run-tests.sh
-        data = os.path.join(ROOT, "program", "crowdwatch-data")
-        shutil.rmtree(data, ignore_errors=True)
-        code1, out1 = run(["java", "-cp", out + ":CrowdWatch.jar:lib/*", "crowdwatch.test.TestRunner"], os.path.join(ROOT, "program"))
-        shutil.rmtree(data, ignore_errors=True)
-        fails1, cur = [], None
-        for l in out1.split("\n"):
-            if l.startswith("TC-"): cur = l.split()[0]
-            if l.strip() == "Result:   FAIL" and cur: fails1.append(cur)
-        finished = any(l.startswith("TOTAL:") for l in out1.split("\n"))
-        # 2) the JUnit 5 suite
-        code2, out2 = run(["java", "-jar", junit, "execute", "-cp",
-                           out + ":" + os.path.join(T, "build", "main") + ":" + os.path.join(T, "build", "test") + ":" + os.path.join(ROOT, "source", "lib", "*"),
-                           "--scan-classpath", os.path.join(T, "build", "test"), "--details=none", "--disable-banner"], T)
-        jfail = [l for l in out2.split("\n") if "tests failed" in l]
-        jn = int(jfail[0].split("[")[1].split()[0]) if jfail else -1
-        by = []
-        if fails1: by.append("189-suite: " + ", ".join(fails1[:4]) + (f" (+{len(fails1) - 4} more)" if len(fails1) > 4 else ""))
-        elif not finished: by.append("189-suite: " + ("hung (timeout)" if code1 == 124 else "crashed"))
-        if jn > 0: by.append(f"JUnit: {jn} failed")
+        package = rel.split("/")[1]
+        near = {"ds": "crowdwatch\\.(ds|core)\\..*", "model": "crowdwatch\\.(model|core)\\..*",
+                "util": "crowdwatch\\.(util|core|db)\\..*"}.get(package, "crowdwatch\\." + package + "\\..*")
+        n, failed = junit(work, out, [near], [])
+        if failed: return "KILLED", short("JUnit", failed), round(time.time() - t0)
+        if n == 0: return "KILLED", "JUnit found no tests to run", round(time.time() - t0)
+        _, failed = junit(work, out, ["crowdwatch\\..*"], [near])
+        by = [short("JUnit", failed)] if failed else []
+        cases = suite(work, out)
+        if cases: by.append(short("suite", cases))
         return ("KILLED" if by else "SURVIVED"), "; ".join(by), round(time.time() - t0)
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
 
-def main():
-    results = []
+def short(where, names):
+    return f"{where}: " + ", ".join(names[:3]) + (f" (+{len(names) - 3} more)" if len(names) > 3 else "")
+
+
+def places():
+    """The place of each line in its file; ends the program if one is not there exactly once."""
+    found, lost = [], []
     for mid, rel, line, meaning in MUTANTS:
-        path = os.path.join(SRC, rel)
-        # the line (or the block of lines of one statement) is removed whole
-        text = open(path, encoding="utf-8").read()
-        block = line + "\n"
+        text = open(os.path.join(SRC, rel), encoding="utf-8").read()
+        block = line + "\n"   # the line (or the block of lines of one statement) is removed whole
         hits = [i for i in range(len(text)) if text.startswith(block, i) and (i == 0 or text[i - 1] == "\n")]
-        if len(hits) != 1: print(mid, "line not found exactly once:", len(hits)); sys.exit(1)
-        at = text[:hits[0]].count("\n")
-        status, by, secs = evaluate(rel, text[:hits[0]] + text[hits[0] + len(block):])
-        results.append((mid, rel, at + 1, meaning, status, by, secs))
-        print(f"{mid} {status:9} {rel.split('/')[-1]}:{at + 1}  {by}", flush=True)
-    k = sum(1 for r in results if r[4] == "KILLED"); n = sum(1 for r in results if r[4] != "STILLBORN")
-    print(f"\nmutation score: {k}/{n} killed ({100 * k // max(n, 1)}%)")
-    with open(os.path.join(T, "build", "line-mutants.tsv"), "w") as f:
+        if len(hits) != 1: lost.append(f"{mid}: found {len(hits)} times in {rel}: {line.strip()}")
+        else: found.append((mid, rel, text[:hits[0]].count("\n") + 1, meaning, text[:hits[0]] + text[hits[0] + len(block):]))
+    if lost: sys.exit("\n".join(lost))
+    return found
+
+
+def judge(todo, words, file):
+    """Runs the control and the mutants (id, file, line, meaning, mutated text) and prints and keeps the results."""
+    ids = [a for a in sys.argv[1:] if re.fullmatch(r"[A-Z]\d+", a)]
+    if ids: todo = [t for t in todo if t[0] in ids]
+    at_a_time = int(sys.argv[sys.argv.index("-j") + 1]) if "-j" in sys.argv else 2
+    if not ids:
+        rel = "crowdwatch/core/CrowdLevels.java"
+        status, by, secs = evaluate(rel, open(os.path.join(SRC, rel), encoding="utf-8").read())
+        print(f"control   {'OK, nothing fails without a change' if status == 'SURVIVED' else 'BROKEN: ' + by}  ({secs} s)", flush=True)
+        if status != "SURVIVED": sys.exit("the results would mean nothing")
+    results = []
+    with ThreadPoolExecutor(at_a_time) as pool:
+        jobs = [(t, pool.submit(evaluate, t[1], t[4])) for t in todo]
+        for (mid, rel, at, meaning, _), job in jobs:
+            status, by, secs = job.result()
+            word = words.get(status, status)
+            results.append((mid, rel, at, meaning, word, by, secs))
+            print(f"{mid} {word:9} {rel.split('/')[-1]}:{at}  {by or meaning}  ({secs} s)", flush=True)
+    k = sum(1 for r in results if r[4] == words["KILLED"]); n = sum(1 for r in results if r[4] != "STILLBORN")
+    print(f"\n{k} of {n} {words['KILLED'].lower()}")
+    os.makedirs(os.path.join(T, "build"), exist_ok=True)
+    with open(os.path.join(T, "build", file), "w") as f:
         for r in results: f.write("\t".join(map(str, r)) + "\n")
 
 
 if __name__ == "__main__":
-    main()
+    todo = places()
+    if "--check" in sys.argv: print(f"{len(todo)} lines to delete, all where they should be")
+    else: judge(todo, {"KILLED": "KILLED", "SURVIVED": "SURVIVED"}, "line-mutants.tsv")

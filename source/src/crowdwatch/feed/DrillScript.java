@@ -57,8 +57,12 @@ public final class DrillScript implements CrowdFeed {
             String cmd = mt.group(3).toLowerCase(Locale.ROOT);
             if (!cmd.matches("count|move|incident|lost|alarm|sos|weather|say"))
                 throw new IllegalArgumentException("Drill line " + n + ": unknown command " + cmd);
+            String args = mt.group(4) == null ? "" : mt.group(4).trim();
+            // the exercise should not find out in its sixth minute
+            if (cmd.equals("weather") && !args.matches("-?\\d+(\\.\\d+)?\\s+\\d+(\\.\\d+)?"))
+                throw new IllegalArgumentException("Drill line " + n + ": weather needs a temperature and a humidity, e.g. 41 35");
             d.times.addLast(new long[] {Long.parseLong(mt.group(1)) * 60 + Long.parseLong(mt.group(2))});
-            d.steps.addLast(cmd + " " + (mt.group(4) == null ? "" : mt.group(4).trim()));
+            d.steps.addLast(cmd + " " + args);
         }
         return d;
     }

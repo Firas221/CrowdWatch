@@ -45,7 +45,12 @@ final class Supervision {
     String status(LocalDateTime now, int minutes) {
         if (checkIn == null) return "none checked in";
         long ago = WallTime.between(checkIn, now).toMinutes();
-        return officer + ", checked in " + ago + " min ago" + (ago >= minutes ? " - OVERDUE" : "");
+        return officer + ", checked in " + ago + " min ago" + (overdue(now, minutes) ? " - OVERDUE" : "");
+    }
+
+    /** @return true if nobody has checked in for the period */
+    boolean overdue(LocalDateTime now, int minutes) {
+        return checkIn == null || WallTime.between(checkIn, now).toMinutes() >= minutes;
     }
 
     /**
@@ -53,8 +58,7 @@ final class Supervision {
      *     period); it is then counted as raised
      */
     boolean alertDue(LocalDateTime t, int minutes) {
-        boolean overdue = checkIn == null || WallTime.between(checkIn, t).toMinutes() >= minutes;
-        if (!overdue || (alerted != null && WallTime.between(alerted, t).toMinutes() < minutes)) return false;
+        if (!overdue(t, minutes) || (alerted != null && WallTime.between(alerted, t).toMinutes() < minutes)) return false;
         alerted = t;
         return true;
     }

@@ -27,18 +27,29 @@ jobs:
       - name: No compiler warnings
         if: runner.os != 'Windows'
         run: |
-          find source/src -name '*.java' > /tmp/lint-sources.txt
+          find source/src source/tests -name '*.java' > /tmp/lint-sources.txt
           javac --release 17 -encoding UTF-8 -Xlint:all,-options,-try,-path -Werror \
             -cp "source/lib/*:program/lib/javafx/linux/*" -d /tmp/lint-classes @/tmp/lint-sources.txt
       - name: Build and test (Linux)
         if: runner.os != 'Windows'
         run: ./build.sh
-      # JUnit (with the desktop console tests on a virtual display) and the coverage report
+      # each JUnit test once, watched by the coverage agent (on Windows below they run without it)
       - name: JUnit and coverage (Linux, no display)
         if: runner.os != 'Windows'
+        run: ./testing/run-coverage.sh --disable-ansi-colors
+      # the web console in a real browser: Chrome and its driver come with the runner
+      - name: Web console tests in Chrome (Linux)
+        if: runner.os != 'Windows'
         run: |
-          ./testing/run-junit.sh --disable-ansi-colors
-          ./testing/run-coverage.sh
+          python3 -m venv /tmp/selenium
+          /tmp/selenium/bin/pip install -q selenium==4.55.0
+          CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" /tmp/selenium/bin/python testing/selenium/test_web_console.py
+      # the scripts that plant faults to test the tests: every place they change must still be there
+      - name: Mutation scripts still fit the source
+        if: runner.os != 'Windows'
+        run: |
+          python3 testing/mutation/line_mutants.py --check
+          python3 testing/mutation/seeded_faults.py --check
       # the real jar in Docker containers (Testcontainers): main paths, restart, crash, standby taking over
       - name: Integration tests in containers (Linux)
         if: runner.os != 'Windows'
@@ -102,4 +113,6 @@ jobs:
           path: |
             build/test-output.txt
             testing/build/junit-reports
+            testing/build/parts/*/program/output.txt
+            testing/build/selenium
           if-no-files-found: ignore
