@@ -602,6 +602,82 @@ class DesktopConsoleTest {
     }
 
     @Test
+    void anEvacuationIsExtendedAndEndedZoneByZone() throws Exception {
+        nav("SOS and evacuation");
+        fx(() -> m().evacuate("GATE-A", "Test Officer"));
+        try {
+            refreshNow();
+            fx(() -> {
+                zoneChoice().setValue("GATE-C");
+                return null;
+            });
+            press("Preview on map");
+            assertTrue(shows("Preview with GATE-C added"), texts().toString());
+            assertEquals("GATE-A", m().evacuationZone(), "a preview sends nothing");
+            pressAndAnswer("Extend to this zone", dialog -> {});
+            waitFor(() -> "GATE-A + GATE-C".equals(m().evacuationZone()), "the evacuation is extended");
+            refreshNow();
+            assertTrue(shows("Live plan"), "the live plan again, not the preview");
+            press("End GATE-A only");
+            assertEquals("GATE-C", m().evacuationZone());
+            assertTrue(texts().contains("EVACUATION of GATE-C in progress. Plan sent to every unit:"));
+        } finally {
+            fx(() -> m().endEvacuation("Test Officer"));
+        }
+    }
+
+    @Test
+    void everyProposedEvacuationHasItsOwnButtons() throws Exception {
+        nav("SOS and evacuation");
+        String first = fx(() -> m().alarm("GATE-A", "Smoke") == null ? null : m().proposal()[0]);
+        String second = fx(() -> m().alarm("CHECKIN-1", "Smoke") == null ? null : m().proposals().get(1)[0]);
+        try {
+            refreshNow();
+            for (String zone : new String[] {first, second})
+                assertTrue(shows("EVACUATION PROPOSED for " + zone), zone);
+            press("Dismiss"); // the first card, the oldest proposal
+            assertEquals(second, fx(() -> m().proposal()[0]));
+            press("Dismiss");
+            assertNull(fx(() -> m().proposal()));
+        } finally {
+            fx(() -> {
+                while (m().proposal() != null) m().decideProposal(false, "Test Officer", m().proposal()[0]);
+                return null;
+            });
+        }
+    }
+
+    @Test
+    void aFailedSaveIsABannerOnTheDesktop() throws Exception {
+        fx(() -> {
+            m().noteSave("the disk is full");
+            return null;
+        });
+        refreshNow();
+        assertTrue(banners().contains("NOT SAVED: ") && banners().contains("the disk is full"), banners());
+        fx(() -> {
+            m().noteSave(null);
+            return null;
+        });
+        refreshNow();
+        assertFalse(banners().contains("NOT SAVED: "), banners());
+    }
+
+    private static boolean shows(String start) throws Exception {
+        return texts().stream().anyMatch(t -> t.startsWith(start));
+    }
+
+    /** @return the red banners under the top bar, one per line */
+    private static String banners() throws Exception {
+        return fx(() -> {
+            StringBuilder sb = new StringBuilder();
+            for (Node n : root().lookupAll(".banner-bad"))
+                for (Node l : n.lookupAll(".label")) sb.append(((Label) l).getText()).append('\n');
+            return sb.toString();
+        });
+    }
+
+    @Test
     void aCancelledConfirmationStartsNothing() throws Exception {
         nav("SOS and evacuation");
         pressAndCancel("Evacuate zone");

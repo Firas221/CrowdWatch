@@ -1370,7 +1370,8 @@ public final class CrowdMonitor {
     }
 
     /**
-     * Starts an evacuation of a zone: one area (by ID) or a whole sector (by name).
+     * Starts an evacuation of a zone: one area (by ID), a whole sector or a fire zone (by name). While an evacuation is in
+     * progress it is extended to the zone; for a zone that is being evacuated already the plan is worked out again.
      * <p>
      * The zone's areas are marked as evacuating, so public routes avoid them. An evacuation plan
      * is worked out for every public area: the nearest exit (from the venue's {@code exit:} line)
@@ -1387,10 +1388,27 @@ public final class CrowdMonitor {
         }
     }
 
-    /** Ends the evacuation: areas are open again and every unit is told. */
+    /** Ends the evacuation of every zone: areas are open again and every unit is told. */
     public Result endEvacuation(String by) {
+        return endEvacuation(by, null);
+    }
+
+    /** Ends the evacuation of one zone; the others go on, and every unit is told so. Null or blank ends all. */
+    public Result endEvacuation(String by, String zone) {
         try (Hold lockHeld = write()) {
-            return evacuation.end(by);
+            return evacuation.end(by, zone);
+        }
+    }
+
+    /** @return the zones being evacuated, in the order they were added: {zone, ordered by, since} */
+    public LinkedList<String[]> evacuationZones() {
+        try (Hold lockHeld = read()) {
+            LinkedList<String[]> out = new LinkedList<>();
+            for (Evacuation.Zone z : evacuation.zones())
+                out.addLast(new String[] {
+                    z.name(), z.by(), z.started() == null ? null : z.started().format(HistoryEntry.FORMAT)
+                });
+            return out;
         }
     }
 
@@ -1400,11 +1418,11 @@ public final class CrowdMonitor {
     public static final int SPLIT_PARTS = 4;
 
     /**
-     * The evacuation plan as rows {area, exit, path, walk minutes, "zone" or ""}: the current plan
-     * if an evacuation is in progress, otherwise a preview for {@code zone} (worked out exactly as
-     * {@link #evacuate} would, without marking anything or telling any unit).
+     * The evacuation plan as rows {area, exit, path, walk minutes, "zone" or ""}: the current plan, or a preview of the
+     * plan if {@code zone} were evacuated too (worked out exactly as {@link #evacuate} would, without marking anything or
+     * telling any unit).
      *
-     * @param zone area ID or sector name to preview; ignored while an evacuation is in progress
+     * @param zone area ID, sector or fire zone to preview; null or blank for the evacuation in progress
      * @return the rows; empty if no exits are defined or the zone is unknown
      */
     public LinkedList<String[]> evacuationRows(String zone) {
@@ -1435,17 +1453,49 @@ public final class CrowdMonitor {
         }
     }
 
-    /** @return who ordered the current evacuation, or null */
+    /** @return who ordered the current evacuation (its first zone), or null */
     public String evacuationBy() {
         try (Hold lockHeld = read()) {
-            return evacuation.by;
+            return evacuation.zones().isEmpty() ? null : evacuation.zones().getFirst().by();
         }
     }
 
     /** @return when the current evacuation started, or null */
     public LocalDateTime evacuationStarted() {
         try (Hold lockHeld = read()) {
-            return evacuation.started;
+            return evacuation.zones().isEmpty() ? null : evacuation.zones().getFirst().started();
+        }
+    }
+
+    /** @return the evacuation's zones and the open proposals as the database keeps them: {name, text, time} */
+    public LinkedList<Object[]> emergencyState() {
+        try (Hold lockHeld = read()) {
+            LinkedList<Object[]> out = new LinkedList<>();
+            int k = 0;
+            for (Evacuation.Zone z : evacuation.zones()) {
+                // the first zone is stored as versions before 2.5 stored the only one
+                String name = k == 0 ? "evacuation" : "evacuation " + (k + 1);
+                out.addLast(new Object[] {name, z.name(), z.started()});
+                out.addLast(new Object[] {k == 0 ? "evacuation_by" : name + " by", z.by(), null});
+                k++;
+            }
+            k = 0;
+            for (Object[] p : rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
+            return out;
+        }
+    }
+
+    /** Puts back a further zone of an evacuation loaded from the database (see {@link #restoreState}). */
+    public void restoreEvacuationZone(String zone, String by, LocalDateTime started) {
+        try (Hold lockHeld = write()) {
+            evacuation.restore(zone, by, started);
+        }
+    }
+
+    /** Puts back a proposed evacuation loaded from the database, as {@link #emergencyState} gave it. */
+    public void restoreProposal(String saved, LocalDateTime at) {
+        try (Hold lockHeld = write()) {
+            rules.proposals.restore(saved, at);
         }
     }
 
@@ -1456,15 +1506,16 @@ public final class CrowdMonitor {
     public void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) {
         try (Hold lockHeld = write()) {
             supervision.restore(officerName, checkIn);
-            evacuation.restore(zone, by, started);
+            evacuation.reset();
+            if (zone != null) evacuation.restore(zone, by, started);
             changed();
         }
     }
 
-    /** @return the zone being evacuated, or null if none */
+    /** @return the zone being evacuated ("GATE-A + Landside" if there are several), or null if none */
     public String evacuationZone() {
         try (Hold lockHeld = read()) {
-            return evacuation.zone;
+            return evacuation.zone();
         }
     }
 
@@ -1664,10 +1715,15 @@ public final class CrowdMonitor {
             return rules.alarm(areaId, what);
         }
     }
-    /** The officer starts or dismisses the proposed evacuation. */
+    /** The officer starts or dismisses the proposed evacuation; with several proposed, the zone must be named. */
     public Result decideProposal(boolean start, String by) {
+        return decideProposal(start, by, null);
+    }
+
+    /** The officer starts or dismisses the proposed evacuation of a zone. */
+    public Result decideProposal(boolean start, String by, String zone) {
         try (Hold lockHeld = write()) {
-            return rules.decideProposal(start, by);
+            return rules.decideProposal(start, by, zone);
         }
     }
     /** The officer approves or rejects a drafted public announcement. */
@@ -1682,10 +1738,16 @@ public final class CrowdMonitor {
             return rules.announce(text, by);
         }
     }
-    /** @return the evacuation proposal {zone, reason, time}, or null if none */
+    /** @return the oldest evacuation proposal {zone, reason, time}, or null if none */
     public String[] proposal() {
+        LinkedList<String[]> all = proposals();
+        return all.isEmpty() ? null : all.getFirst();
+    }
+
+    /** @return the evacuations proposed and not decided on yet, oldest first: {zone, reason, time} */
+    public LinkedList<String[]> proposals() {
         try (Hold lockHeld = read()) {
-            return rules.proposal();
+            return rules.proposals.all();
         }
     }
     /** @return drafted announcements waiting for a decision, oldest first */

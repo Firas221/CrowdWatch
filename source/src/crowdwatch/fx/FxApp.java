@@ -1055,19 +1055,22 @@ public final class FxApp extends Application {
         }
     }
 
-    /** Evacuation and supervision banners under the top bar. */
+    /** Storage, evacuation and supervision banners under the top bar. */
     private void refreshBanners() {
         banners.getChildren().clear();
+        if (m.saveProblem() != null)
+            banners.getChildren().add(banner("NOT SAVED: " + m.saveProblem(), "banner-bad"));
+        if (m.backupProblem() != null)
+            banners.getChildren().add(banner("NO BACKUP: " + m.backupProblem(), "banner-bad"));
         if (m.evacuationZone() != null)
             banners.getChildren()
                     .add(banner(
                             "EVACUATION IN PROGRESS: " + m.evacuationZone() + "  -  see SOS and evacuation",
                             "banner-evac"));
-        if (m.proposal() != null)
+        for (String[] p : m.proposals())
             banners.getChildren()
                     .add(banner(
-                            "EVACUATION PROPOSED for " + m.proposal()[0] + ": " + m.proposal()[1]
-                                    + "  -  decide in SOS and evacuation",
+                            "EVACUATION PROPOSED for " + p[0] + ": " + p[1] + "  -  decide in SOS and evacuation",
                             "banner-bad"));
         if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
             banners.getChildren()
@@ -1103,8 +1106,8 @@ public final class FxApp extends Application {
         int missing = 0, doubtful = 0;
         for (Incident i : m.lostCases()) if (i.foundAt == null) missing++;
         for (Area a : m.areaTree().inOrder()) if (a.staleSince != null || a.suspect != null) doubtful++;
-        if (m.proposal() != null)
-            chips.getChildren().add(chip("Evacuation proposed for " + m.proposal()[0], "chip-bad", "emergency"));
+        for (String[] p : m.proposals())
+            chips.getChildren().add(chip("Evacuation proposed for " + p[0], "chip-bad", "emergency"));
         if (missing > 0) chips.getChildren().add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
         if (m.pendingAnnouncements().length > 0)
             chips.getChildren()

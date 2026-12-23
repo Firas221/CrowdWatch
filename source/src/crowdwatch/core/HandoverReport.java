@@ -193,10 +193,17 @@ final class HandoverReport {
         }
     }
 
-    /** Handover report section: a proposed evacuation, messages awaiting approval and scheduled peaks. */
+    /** Handover report section: evacuations in progress and proposed, messages awaiting approval, scheduled peaks. */
     private void reportAwaitingDecisions(StringBuilder sb) {
-        String[] proposal = rules.proposal();
-        if (proposal != null)
+        for (String[] z : m.evacuationZones())
+            sb.append("\nEVACUATION IN PROGRESS: ")
+                    .append(z[0])
+                    .append(", ordered by ")
+                    .append(z[1])
+                    .append(" at ")
+                    .append(z[2])
+                    .append('\n');
+        for (String[] proposal : m.proposals())
             sb.append("\nEVACUATION PROPOSED for ")
                     .append(proposal[0])
                     .append(": ")

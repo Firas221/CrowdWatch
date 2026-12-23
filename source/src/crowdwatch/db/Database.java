@@ -1254,10 +1254,8 @@ public class Database {
             if (g[3] == 1) state.addLast(new Object[] {"gates", g[0] + "," + g[1] + "," + g[2], null});
             if (m.officer() != null)
                 state.addLast(new Object[] {"officer", fit(m.officer(), 400), ts(m.officerCheckInTime())});
-            if (m.evacuationZone() != null) {
-                state.addLast(new Object[] {"evacuation", fit(m.evacuationZone(), 400), ts(m.evacuationStarted())});
-                state.addLast(new Object[] {"evacuation_by", fit(m.evacuationBy(), 400), null});
-            }
+            for (Object[] e : m.emergencyState())
+                state.addLast(new Object[] {fit((String) e[0], 40), fit((String) e[1], 400), ts((LocalDateTime) e[2])});
         }
 
         // one incidents (or incident_archive) row, columns in table order
@@ -1552,10 +1550,12 @@ public class Database {
                         rs.getString("photo"))));
     }
 
-    /** Automation on or off, the officer on duty, a running evacuation and the gate counters. */
+    /** Automation on or off, the officer on duty, a running evacuation, open proposals and the gate counters. */
     private static void loadState(Connection c, CrowdMonitor m) throws SQLException {
         String[] text = new String[3]; // officer, evacuation zone, evacuation started by
         LocalDateTime[] stamp = new LocalDateTime[2]; // officer check-in, evacuation start
+        // further zones of the evacuation and the proposals: "evacuation 2", "evacuation 2 by", "proposal 1" ...
+        crowdwatch.ds.AVLTree<String, Object[]> more = new crowdwatch.ds.AVLTree<>();
         eachRow(c, "SELECT * FROM state", rs -> {
             switch (rs.getString("name")) {
                 case "automation" -> m.restoreAutomation(!"OFF".equals(rs.getString("text")));
@@ -1572,10 +1572,18 @@ public class Database {
                     String[] g = rs.getString("text").split(",");
                     m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
                 }
-                default -> {}
+                default -> more.insert(rs.getString("name"), new Object[] {rs.getString("text"), dt(rs.getTimestamp("stamp"))});
             }
         });
         m.restoreState(text[0], stamp[0], text[1], text[2], stamp[1]);
+        for (int k = 2; more.search("evacuation " + k) != null; k++) {
+            Object[] zone = more.search("evacuation " + k), by = more.search("evacuation " + k + " by");
+            m.restoreEvacuationZone((String) zone[0], by == null ? null : (String) by[0], (LocalDateTime) zone[1]);
+        }
+        for (int k = 1; more.search("proposal " + k) != null; k++) {
+            Object[] p = more.search("proposal " + k);
+            m.restoreProposal((String) p[0], (LocalDateTime) p[1]);
+        }
     }
 
     /** Shuts down the Derby engine cleanly (call once before the program exits). */

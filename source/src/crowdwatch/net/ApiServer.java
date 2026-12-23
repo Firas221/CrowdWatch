@@ -767,7 +767,8 @@ public final class ApiServer {
             case "POST /api/move" -> m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q));
             case "POST /api/countcheck/reset" -> m.resetCountCheck(q.search("officer"));
             case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
-            case "POST /api/proposal" -> m.decideProposal("start".equals(q.search("decision")), q.search("officer"));
+            case "POST /api/proposal" -> m.decideProposal(
+                    "start".equals(q.search("decision")), q.search("officer"), q.search("zone"));
             case "POST /api/announcement" ->
                 m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer"));
             case "POST /api/announce" -> m.announce(q.search("text"), q.search("officer"));
@@ -794,7 +795,7 @@ public final class ApiServer {
                         !"false".equals(q.search("decision")),
                         q.search("note"));
             case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"));
-            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"));
+            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"), q.search("zone"));
             case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
             case "POST /api/automation" -> automation(q);
             default -> null;

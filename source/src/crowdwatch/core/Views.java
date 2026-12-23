@@ -127,10 +127,11 @@ final class Views {
                 + "\n"
                 + "Security officer: " + m.officerStatus() + "; automatic incidents awaiting review: "
                 + m.awaitingReview().length
-                + (evacuation.zone == null
+                + (evacuation.zone() == null
                         ? ""
-                        : "\nEVACUATION IN PROGRESS: " + evacuation.zone + " (ordered by " + evacuation.by + " at "
-                                + evacuation.started.format(HistoryEntry.FORMAT) + ")");
+                        : "\nEVACUATION IN PROGRESS: " + evacuation.zone() + " (ordered by "
+                                + evacuation.zones().getFirst().by() + " at "
+                                + evacuation.zones().getFirst().started().format(HistoryEntry.FORMAT) + ")");
     }
 
     /** @see CrowdMonitor#outdoorAreas() */

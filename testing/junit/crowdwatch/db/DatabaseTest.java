@@ -177,6 +177,30 @@ class DatabaseTest {
         assertFalse(db.eraseArchived(424242, new PersonalText(424242, PersonalText.ERASED)));
     }
 
+    // a standby that takes over, or a restart in the middle of a fire, must know what was going on
+    @Test
+    void anEvacuationOfSeveralZonesAndOpenProposalsSurviveARestart() throws Exception {
+        m.loadVenue(VenueProfile.parse(VENUE + "exit: GATE\narea: YARD | Yard | Outside | PLAZA | 100\nlink: GATE YARD 1\n"), true);
+        assertTrue(m.evacuate("HALL", "Ann").ok);
+        time = time.plusMinutes(1);
+        assertTrue(m.evacuate("GATE", "Bob").ok);
+        assertTrue(m.alarm("YARD", "Smoke | by the bins").ok);
+        db.save(m);
+        CrowdMonitor again = restarted();
+        assertEquals("HALL + GATE", again.evacuationZone());
+        assertEquals("Ann", again.evacuationBy());
+        assertEquals("Bob", again.evacuationZones().get(1)[1]);
+        assertTrue(again.findArea("GATE").evacuating);
+        assertFalse(again.findArea("YARD").evacuating);
+        assertEquals("Outside", again.proposal()[0]);
+        assertEquals("Smoke | by the bins at YARD", again.proposal()[1]);
+        again.endEvacuation("Ann");
+        again.decideProposal(false, "Ann");
+        db.save(again);
+        assertNull(restarted().evacuationZone());
+        assertNull(restarted().proposal());
+    }
+
     @Test
     void theArchivedCountSurvivesARestart() throws Exception {
         archived("Boy, 6", "");

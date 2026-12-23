@@ -283,6 +283,7 @@ tr.sel td { background: rgba(47,124,246,.12); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; background: transparent; padding: 6px 12px; cursor: pointer; font-weight: 700; color: var(--sub); }
 .seg button.on { background: var(--accent); color: #fff; }
+.warn-line { padding: 10px 14px; border-radius: 12px; font-weight: 700; color: var(--CRITICAL); border: 1px solid var(--CRITICAL); }
 .clear-est { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--border); }
 .sos-card { align-self: flex-start; }
 

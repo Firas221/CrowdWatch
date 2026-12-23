@@ -123,8 +123,13 @@ final class ApiViews {
                 .put("officerStatus", m.officerStatus())
                 .put("overdue", m.officer() == null || m.officerStatus().contains("OVERDUE"))
                 .put("evacuation", m.evacuationZone())
+                .raw("evacuations", threes(m.evacuationZones(), "zone", "by", "since"))
                 .put("archived", m.archivedCount())
-                .raw("proposal", proposalJson())
+                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                // the oldest one, for programs written when there was only one
+                .raw("proposal", m.proposal() == null ? "null" : three(m.proposal(), "zone", "reason", "time"))
+                .put("notSaved", m.saveProblem())
+                .put("noBackup", m.backupProblem())
                 .put("signs", m.pendingAnnouncements().length)
                 .put("stale", staleCount())
                 .put("lost", missingCount())
@@ -429,14 +434,22 @@ final class ApiViews {
         return j.end().end().toString();
     }
 
-    /** @return the evacuation in progress with its plan, or a preview of the plan for {@code zone} */
+    /**
+     * @return the evacuation in progress with its plan or, with a zone, a preview of the plan if that zone were evacuated
+     *         too
+     */
     String evacuation(String zone) {
+        boolean preview = zone != null && !zone.isBlank();
         Json j = new Json()
                 .object()
                 .put("active", m.evacuationZone())
-                .put("zone", m.evacuationZone() != null ? m.evacuationZone() : zone)
+                .raw("zones", threes(m.evacuationZones(), "zone", "by", "since"))
+                .put("preview", preview)
+                .put("zone", preview ? zone : m.evacuationZone())
                 .array("rows");
-        for (String[] r : m.evacuationRows(zone))
+        int clear = 0;
+        for (String[] r : m.evacuationRows(zone)) {
+            if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+")) clear = Math.max(clear, Integer.parseInt(r[6]));
             j.object()
                     .put("from", r[0])
                     .put("exit", r[1])
@@ -446,16 +459,11 @@ final class ApiViews {
                     .put("people", r[5])
                     .put("clear", r[6])
                     .end();
-        return j.end().put("clearMinutes", clearAfter(zone)).end().toString();
-    }
-
-    /** @return estimated minutes to clear for the plan just listed (the live one, or the preview worked out by evacuationRows) */
-    private int clearAfter(String zone) {
-        int worst = 0;
-        for (String[] r : m.evacuationRows(zone))
-            if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown())
-                worst = Math.max(worst, Integer.parseInt(r[6]));
-        return worst;
+        }
+        return j.end()
+                .put("clearMinutes", m.evacuationClearMinutesKnown() ? clear : 0)
+                .end()
+                .toString();
     }
 
     /**
@@ -581,17 +589,15 @@ final class ApiViews {
         j.end();
     }
 
-    /** @return the evacuation proposal as JSON, or null */
-    private String proposalJson() {
-        String[] p = m.proposal();
-        if (p == null) return "null";
-        return new Json()
-                .object()
-                .put("zone", p[0])
-                .put("reason", p[1])
-                .put("time", p[2])
-                .end()
-                .toString();
+    /** @return rows of three texts as a JSON array of objects with these names */
+    private static String threes(LinkedList<String[]> rows, String a, String b, String c) {
+        Json j = new Json().array();
+        for (String[] r : rows) j.raw(three(r, a, b, c));
+        return j.end().toString();
+    }
+
+    private static String three(String[] r, String a, String b, String c) {
+        return new Json().object().put(a, r[0]).put(b, r[1]).put(c, r[2]).end().toString();
     }
 
     /** @return number of areas whose sensor data is stale or suspect */
@@ -671,6 +677,8 @@ final class ApiViews {
                     .end();
         return j.end()
                 .put("evacuation", m.evacuationZone())
+                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                .put("notSaved", m.saveProblem())
                 .array("plan")
                 .values(m.evacuationPlan())
                 .end()

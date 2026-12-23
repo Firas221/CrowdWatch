@@ -51,6 +51,8 @@
     PROPOSAL: ['CRITICAL', I.emergency], ALARM: ['CRITICAL', I.incidents], LOST: ['VIOLET', I.lost], SHIFT: ['NORMAL', I.units], ANNOUNCE: ['MODERATE', I.sign] };
   function cssVar(n) { return getComputedStyle(document.body).getPropertyValue('--' + n).trim(); }
   function pill(k, text) { return '<span class="pill k-' + k + '">' + esc(text) + '</span>'; }
+  // a text for the browser's own question boxes, which the page translation does not reach
+  function T(s) { return window.cwT ? window.cwT(s) : s; }
   function initials(name) { var p = String(name || '?').trim().split(/\s+/); return (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : (p[0][1] || ''))).toUpperCase(); }
   function alertTime(a) { return String(a.time).substring(11, 19); }
 
@@ -128,6 +130,8 @@
       return fetch('/api/map', opt).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) S.mapUrl = URL.createObjectURL(b); });
     });
   }
+  // the zone just decided on is no longer a preview; the choice box would otherwise keep showing it
+  function showLivePlan() { S.zone = ''; S.preview = null; if ($('eZone')) $('eZone').value = ''; }
   function loadPreview() {
     return api('/api/evacuation?zone=' + encodeURIComponent(S.zone || '')).then(function (p) { S.preview = p; });
   }
@@ -194,15 +198,18 @@
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
     if (!S.online) b += '<div class="banner down">The server is not answering. The figures below are from the last good update.</div>';
+    if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
+    if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
-    if (o.proposal) b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span>EVACUATION PROPOSED for ' + esc(o.proposal.zone) + ': ' + esc(o.proposal.reason) + '. You decide.</span>'
-      + '<button data-act="propstart">Start evacuation</button><button data-act="propdismiss">Dismiss</button></div>';
+    proposals().forEach(function (p) {
+      b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span>EVACUATION PROPOSED for ' + esc(p.zone) + ': ' + esc(p.reason) + '. You decide.</span>' + proposalButtons(p) + '</div>';
+    });
     if (o.drill) b += '<div class="banner drill">' + icon(I.review, 18) + '<span><b>DRILL</b> - training server: nothing here is real, nothing is saved, the real venue is not affected.</span></div>';
     if (o.overdue) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>' + esc(o.officer ? 'Officer check-in is OVERDUE: ' + o.officerStatus : 'No security officer is on watch.') + '</span><button data-act="checkin">Check in now</button></div>';
     $('banners').innerHTML = b;
     var nav = [['overview', 'Overview'], ['areas', 'Areas and crowd'], ['incidents', 'Incidents', o.incidents.open, o.incidents.CRITICAL ? 'CRITICAL' : 'NORMAL'],
       ['units', 'Units and scouts', o.units.UNREACHABLE || null, 'CRITICAL'], ['lost', 'Lost persons', o.lost || null, 'VIOLET'],
-      ['emergency', 'SOS and evacuation', o.evacuation || o.proposal ? '!' : o.signs || null, o.evacuation || o.proposal ? 'CRITICAL' : 'MODERATE'],
+      ['emergency', 'SOS and evacuation', o.evacuation || proposals().length ? '!' : o.signs || null, o.evacuation || proposals().length ? 'CRITICAL' : 'MODERATE'],
       ['alerts', 'Alerts', fresh || null, 'MODERATE']];
     if (can('OFFICER')) nav.push(['reports', 'Reports']);
     nav.push(['replay', 'Replay']);
@@ -218,6 +225,12 @@
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + online + ' of ' + total + ' devices online</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation ? 'ON' : 'OFF') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>';
+  }
+  function proposals() { return (S.ov && S.ov.proposals) || []; }
+  // the zone goes with the click: another alarm may come in while the officer reads
+  function proposalButtons(p, big) {
+    return '<button' + (big ? ' class="btn-sos"' : '') + ' data-act="propstart" data-arg="' + esc(p.zone) + '">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button>'
+      + '<button' + (big ? ' class="btn"' : '') + ' data-act="propdismiss" data-arg="' + esc(p.zone) + '">Dismiss</button>';
   }
   function shortStatus(s) { s = String(s || ''); var i = s.indexOf('checked in'); return i >= 0 ? s.substring(i) : s; }
 
@@ -246,7 +259,7 @@
   function statusChips() {
     var o = S.ov, c = [];
     c.push(o.automation ? ['LOW', 'Automatic dispatch ON' + (o.autoRule ? ' - ' + o.autoRule : ''), 'settings', false] : ['GRAY', 'Automatic dispatch OFF', 'settings', false]);
-    if (o.proposal) c.push(['CRITICAL', 'Evacuation proposed for ' + o.proposal.zone + ' - decide now', 'emergency', true]);
+    proposals().forEach(function (p) { c.push(['CRITICAL', 'Evacuation proposed for ' + p.zone + ' - decide now', 'emergency', true]); });
     if (o.heat && o.heat.band !== 'NONE') c.push([o.heat.band.indexOf('DANGER') >= 0 ? 'CRITICAL' : 'MODERATE', 'Heat index ' + o.heat.index + '\u00B0C - ' + o.heat.band, 'settings', o.heat.band.indexOf('DANGER') >= 0]);
     if (o.lost) c.push(['VIOLET', o.lost + ' lost person' + (o.lost > 1 ? 's' : '') + ' missing', 'lost', true]);
     if (o.signs) c.push(['MODERATE', o.signs + ' public message' + (o.signs > 1 ? 's' : '') + ' to approve', 'emergency', false]);
@@ -492,7 +505,7 @@
     var map = hasMap() && S.planMode === 'map';
     return '<section class="card wide"><div class="card-head"><div><h2>' + title + '</h2><span class="sub">' + sub + '</span></div><div class="actions">'
       + (hasMap() ? '<div class="seg"><button class="' + (map ? 'on' : '') + '" data-act="plan" data-arg="map">Map</button><button class="' + (map ? '' : 'on') + '" data-act="plan" data-arg="lanes">Lanes</button></div>' : '')
-      + legend() + '</div></div>' + (map ? venueMap(S.ov.evacuation && S.preview ? S.preview.rows : null) : lanes()) + '</section>';
+      + legend() + '</div></div>' + (map ? venueMap(S.ov.evacuation && S.preview && !S.preview.preview ? S.preview.rows : null) : lanes()) + '</section>';
   }
   /**
    * The venue drawing with every area on it in its crowd colour, the number of units there, exits with their
@@ -555,16 +568,24 @@
       return '<tr><td><b>' + esc(r.from) + '</b>' + (r.inZone ? ' ' + pill('HIGH', 'in zone') : '') + '</td><td><span class="exit-tag">' + esc(r.exit) + '</span></td><td class="sub">' + esc(String(r.path).replace(/^\[|\]$/g, '')) + '</td><td>' + esc(r.min) + ' min</td>'
         + '<td>' + fmt(parseInt(r.people, 10) || 0) + '</td><td>' + (r.clear && r.clear !== '-' && p.clearMinutes ? '~' + esc(r.clear) + ' min' : '-') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">' + (p ? 'No plan: the venue has no exits defined or the zone is unknown.' : 'Choose a zone and press Preview to see where everyone would be sent.') + '</div>';
-    var prop = o.proposal ? '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(o.proposal.zone) + '</h2><span class="sub">' + esc(o.proposal.reason) + ' (since ' + esc(o.proposal.time) + '). The system never starts an evacuation by itself.</span></div>'
-      + '<div class="actions"><button class="btn-sos" data-act="propstart">Start evacuation</button><button class="btn" data-act="propdismiss">Dismiss</button></div></div></section>' : '';
+    var prop = proposals().map(function (x) {
+      return '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(x.zone) + '</h2><span class="sub">' + esc(x.reason) + ' (since ' + esc(x.time) + '). The system never starts an evacuation by itself.</span></div>'
+        + '<div class="actions">' + proposalButtons(x, true) + '</div></div></section>';
+    }).join('');
+    var running = (o.evacuations || []).map(function (z) {
+      return '<div class="task"><b>' + esc(z.zone) + '</b><span class="sub">ordered by ' + esc(z.by) + ' at ' + esc(z.since) + '</span>'
+        + (o.evacuations.length > 1 ? '<div class="actions"><button class="btn sm" data-act="evacend" data-arg="' + esc(z.zone) + '">End this zone only</button></div>' : '') + '</div>';
+    }).join('');
+    var form = '<form class="form" data-form="preview"><div class="inline"><label>' + (active ? 'Another zone' : 'Zone') + '<select id="eZone" data-keep>' + zoneOptions(S.zone) + '</select></label><button type="submit" class="btn">Preview plan</button>'
+      + '<button type="button" class="btn-sos" data-act="evacstart"' + (S.zone ? '' : ' disabled') + '>' + (active ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></form>'
+      + (p && p.preview ? '<div class="clear-est">Preview with ' + esc(p.zone) + '. Nothing has been sent yet.</div>' : '');
     return prop + '<div class="row"><section class="card sos-card narrow"><div><h2>' + icon(I.incidents, 18) + ' SOS - someone needs help now</h2><div class="sub">Creates a CRITICAL incident and sends the nearest free units within ' + 5 + ' minutes straight away.</div></div>'
       + '<form class="form" data-form="sos"><label>Where<select id="sArea" data-keep required>' + areaOptions('') + '</select></label><label>What is happening<input id="sText" data-keep maxlength="300" placeholder="e.g. person collapsed near gate A4"></label>'
       + '<button class="btn-white">Send SOS</button></form></section>'
       + '<section class="card wide"><div class="card-head"><div><h2>Evacuation plan</h2><span class="sub">' + (active ? 'Evacuation of <b>' + esc(active) + '</b> is in progress. Units in the zone guide people to their exit; others keep exits clear.' : 'Preview first: every public area is sent to its nearest exit outside the zone, by a route that avoids the zone.') + '</span></div>'
       + (active ? pill('HIGH', 'IN PROGRESS') : '') + '</div>'
-      + (active ? '<div class="actions"><button class="btn-green" data-act="evacend">' + icon(I.check, 16) + ' End evacuation</button></div>'
-        : '<form class="form" data-form="preview"><div class="inline"><label>Zone<select id="eZone" data-keep>' + zoneOptions(S.zone) + '</select></label><button type="submit" class="btn">Preview plan</button><button type="button" class="btn-sos" data-act="evacstart"' + (S.zone ? '' : ' disabled') + '>Start evacuation</button></div></form>')
-      + rows + '</section></div>'
+      + (active ? running + '<div class="actions"><button class="btn-green" data-act="evacend">' + icon(I.check, 16) + ' End evacuation</button></div>' : '')
+      + form + rows + '</section></div>'
       + '<div class="row"><section class="card wide">' + signsCard() + '</section><section class="card narrow"><h2>' + icon(I.incidents, 18) + ' Alarm input</h2>'
       + '<div class="sub">For a fire or other alarm panel without a connection (panels can POST /api/alarm). A unit is sent to check at once and an evacuation of the sector is proposed.</div>'
       + '<form class="form" data-form="alarm"><div class="inline"><label>Where<select id="aArea" data-keep>' + areaOptions('') + '</select></label><label>Alarm<input id="aText" data-keep value="Fire alarm" maxlength="120"></label></div>'
@@ -693,12 +714,16 @@
   }
   function privacyCard() {
     var p = S.privacy;
-    return '<section class="card"><h2>Personal data requests</h2><div class="sub">Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. Every search and erasure is in the audit log.</div>'
+    return '<section class="card"><h2>Personal data requests</h2><div class="sub">Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. That someone searched or erased is in the audit log, what they searched for is not.</div>'
       + '<form class="form" data-form="privacy"><div class="inline"><label>Name, phone or e-mail<input id="pvFind" minlength="3" required data-keep></label><button class="btn">Search</button></div></form>'
       + (p ? '<div class="tbl-wrap"><table><thead><tr><th></th><th>Incident</th><th>Where</th><th>Details</th><th>Contact</th></tr></thead><tbody>'
         + (p.incidents.length ? p.incidents.map(function (i) { return '<tr><td><input type="checkbox" class="pv-id" value="' + i.id + '" aria-label="Select I' + i.id + '"></td><td>I' + i.id + ' ' + esc(i.category) + '<div class="sub">' + esc(i.reported) + ' - ' + esc(i.where) + '</div></td><td>' + esc(i.area) + '</td><td>' + esc(i.details) + '</td><td>' + esc(i.contact || '') + '</td></tr>'; }).join('')
           : '<tr><td colspan="5">Nothing found in incidents.</td></tr>') + '</tbody></table></div>'
-        + '<div class="sub">' + p.messages.length + ' message(s) found as well.</div><div class="actions"><button class="btn" data-act="pv-export">Export as a file</button><button class="btn" data-act="pv-erase">Erase the selected</button></div>' : '')
+        + (p.incomplete ? '<div class="warn-line">This answer is NOT complete: ' + esc(p.incomplete) + '</div>' : '')
+        + '<div class="sub">' + p.messages.length + ' message(s) and ' + p.elsewhere.length + ' other text(s) found as well.</div>'
+        + (p.elsewhere.length ? '<div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Time</th><th>Text</th></tr></thead><tbody>' + p.elsewhere.map(function (x) { return '<tr><td>' + esc(x.where) + '</td><td>' + esc(String(x.time || '').replace('T', ' ')) + '</td><td>' + esc(x.text) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
+        + '<div class="actions"><button class="btn" data-act="pv-export">Export as a file</button><button class="btn" data-act="pv-erase">Erase the selected</button><button class="btn" data-act="pv-erase-text">Erase this text everywhere</button></div>'
+        + '<div class="sub">Erasing an incident also clears its messages, photos and every text that repeats it. Erasing the text itself clears it wherever it stands, also where it belongs to another incident.</div>' : '')
       + '</section>';
   }
   function accessCard() {
@@ -988,20 +1013,21 @@
       case 'onscene': act('/api/onscene', { id: S.sel }); break;
       case 'escalate': act('/api/escalate', { id: S.sel }); break;
       case 'evacstart':
-        modal('red', 'Start evacuation of ' + S.zone + '?', 'Every unit is told at once and public routes avoid the zone',
-          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">Start evacuation</button></div></div>');
+        modal('red', (S.ov.evacuation ? 'Extend the evacuation to ' : 'Start evacuation of ') + S.zone + '?', 'Every unit is told at once and public routes avoid the zone',
+          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></div>');
         break;
-      case 'evacgo': closeModal(); act('/api/evacuate', { zone: S.zone }, loadPreview); break;
-      case 'evacend': act('/api/evacuate/end', {}, function () { S.preview = null; }); break;
+      // the preview's zone is part of the evacuation now, so the live plan is shown again
+      case 'evacgo': closeModal(); act('/api/evacuate', { zone: S.zone }, showLivePlan); break;
+      case 'evacend': act('/api/evacuate/end', { zone: arg }, showLivePlan); break;
       case 'theme': theme(); break;
       case 'logout': logout(); break;
-      case 'propstart': act('/api/proposal', { decision: 'start' }); break;
-      case 'propdismiss': act('/api/proposal', { decision: 'dismiss' }); break;
+      case 'propstart': act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); break;
+      case 'propdismiss': act('/api/proposal', { decision: 'dismiss', zone: arg }); break;
       case 'signok': act('/api/announcement', { id: arg, decision: 'approve' }); break;
       case 'signno': act('/api/announcement', { id: arg, decision: 'reject' }); break;
       case 'foundopen': foundDialog(parseInt(arg, 10)); break;
       case 'handover': handoverDialog(); break;
-      case 'countreset': if (confirm('Reset the count check? Only do this after a full recount: the total now becomes the new starting point.')) act('/api/countcheck/reset', {}); break;
+      case 'countreset': if (confirm(T('Reset the count check? Only do this after a full recount: the total now becomes the new starting point.'))) act('/api/countcheck/reset', {}); break;
       case 'plan': S.planMode = arg; store.set('planMode', arg); render(); break;
       case 'umsg': unitMessages(arg); break;
       case 'report-csv': download(reportUrl('csv'), 'crowdwatch-report.csv'); break;
@@ -1015,7 +1041,10 @@
       case 'pv-erase':
         var ids = Array.prototype.map.call(document.querySelectorAll('.pv-id:checked'), function (c) { return c.value; });
         if (!ids.length) { toast('Select the incidents to erase first.', 'bad'); break; }
-        if (confirm('Erase the personal data of ' + ids.length + ' incident(s)? This cannot be undone.')) act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; });
+        if (confirm(T('Erase the personal data of ' + ids.length + ' incident(s)? This cannot be undone.'))) act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; });
+        break;
+      case 'pv-erase-text':
+        if (confirm(T('Erase this text everywhere it stands? This cannot be undone.') + '\n\n' + S.privacy.find)) act('/api/privacy/erase', { text: S.privacy.find }, function () { S.privacy = null; });
         break;
       case 'ed-download':
         var blob = new Blob([editedVenueText()], { type: 'text/plain' }), a2 = document.createElement('a');
