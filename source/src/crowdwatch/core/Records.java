@@ -1,12 +1,11 @@
 package crowdwatch.core;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 
 /**
  * What the monitor records besides its current state: one frame a minute of every area's count
@@ -99,9 +98,9 @@ public final class Records {
 
     /** Records a frame if the minute has moved on since the last one. */
     void sample(LocalDateTime now) {
-        LocalDateTime minute = now.truncatedTo(ChronoUnit.MINUTES);
+        LocalDateTime minute = WallTime.minute(now);
         Frame last = frames.last();
-        if (last != null && !minute.isAfter(last.minute)) return;
+        if (last != null && !WallTime.after(minute, last.minute)) return;
         Area[] areas = m.areaTree().inOrder().toArray(new Area[0]);
         String[] ids = new String[areas.length], lv = new String[areas.length];
         int[] occ = new int[areas.length];
@@ -291,7 +290,7 @@ public final class Records {
 
     /** @return {temperature, humidity, heat index} or null if no reading in the last 3 hours */
     public double[] weatherNow(LocalDateTime now) {
-        if (weatherAt == null || Duration.between(weatherAt, now).toHours() >= 3) return null;
+        if (weatherAt == null || WallTime.between(weatherAt, now).toHours() >= 3) return null;
         return new double[] {temperature, humidity, heatIndex};
     }
 

@@ -4,8 +4,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Locale;
+import crowdwatch.util.WallTime;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -31,7 +31,7 @@ public final class Totp {
         if (secret == null || code == null) return false;
         String c = code.replaceAll("\\s", "");
         if (!c.matches("\\d{6}")) return false;
-        long step = now.atZone(ZoneId.systemDefault()).toEpochSecond() / 30;
+        long step = WallTime.epochSecond(now) / 30;
         boolean ok = false;
         for (long d = -1; d <= 1; d++)
             ok |= java.security.MessageDigest.isEqual(
@@ -55,7 +55,7 @@ public final class Totp {
 
     /** @return the code for a time (used by the tests and the set-up check) */
     public static String code(String secret, LocalDateTime t) {
-        return code(secret, t.atZone(ZoneId.systemDefault()).toEpochSecond() / 30);
+        return code(secret, WallTime.epochSecond(t) / 30);
     }
 
     static String base32(byte[] b) {

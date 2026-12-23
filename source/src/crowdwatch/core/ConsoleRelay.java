@@ -1,10 +1,10 @@
 package crowdwatch.core;
 
 import java.io.PrintStream;
-import java.time.Duration;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
+import crowdwatch.util.WallTime;
 
 /**
  * Radio-operator relay for server mode: prints unit messages as "RADIO &gt;&gt; unit: text" so an
@@ -42,7 +42,7 @@ public class ConsoleRelay implements UnitChannel {
     /** Prints the message unless the unit's device is online or it is only a "task closed" note. */
     public synchronized void deliver(Unit u, UnitMessage msg) {
         boolean online = u.lastContact != null
-                && Duration.between(u.lastContact, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
+                && WallTime.between(u.lastContact, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
         if (online || msg.kind == MessageKind.RELEASED) {
             skipped++;
             return;

@@ -36,6 +36,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.util.WallTime;
 
 /**
  * The JavaFX console: the CrowdWatch desktop interface, in a Fluent-style layout
@@ -1221,12 +1222,12 @@ public final class FxApp extends Application {
             java.time.LocalDateTime now = m.now();
             long span = a.readings.size() == 0
                     ? 0
-                    : java.time.Duration.between(a.readings.get(0).time, now).getSeconds();
+                    : WallTime.between(a.readings.get(0).time, now).getSeconds();
             boolean minutes = span >= 180;
             ((NumberAxis) chart.getXAxis()).setLabel(minutes ? "minutes ago" : "seconds ago");
             for (int k = 0; k < a.readings.size(); k++) {
                 Reading r = a.readings.get(k);
-                long secs = java.time.Duration.between(r.time, now).getSeconds();
+                long secs = WallTime.between(r.time, now).getSeconds();
                 s.getData().add(new XYChart.Data<>(minutes ? -secs / 60.0 : -secs, r.occupancy));
             }
             chart.setTitle(a.id + " - " + a.name + ": " + a.occupancy + " / " + a.capacity + " (" + a.percent() + "%, "
@@ -1302,7 +1303,7 @@ public final class FxApp extends Application {
             Unit u = us[k];
             Incident t = m.activeIncident(u.id);
             boolean online = u.lastContact != null
-                    && java.time.Duration.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
+                    && WallTime.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
             String task =
                     t == null ? "No task" : t + " " + t.category.label + " at " + t.area.id + " - " + deviceText(t);
             if (u.reinforcing != null)

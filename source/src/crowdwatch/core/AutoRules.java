@@ -3,7 +3,6 @@ package crowdwatch.core;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -12,6 +11,7 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 import java.util.Locale;
 
 /**
@@ -141,7 +141,7 @@ public final class AutoRules {
             m.alert(AlertKind.SENSOR, a.id, "Sensor data from " + a.id + " is coming in again");
         }
         if (previous == null || a.capacity <= 0) return;
-        long secs = Duration.between(previous, now()).getSeconds();
+        long secs = WallTime.between(previous, now()).getSeconds();
         int change = Math.abs(count - before);
         if (secs <= JUMP_SECONDS && change * 100 > v().jumpPercent * a.capacity && a.suspect == null) {
             a.suspect = "count jumped from " + before + " to " + count + " in " + secs + " s";
@@ -170,7 +170,7 @@ public final class AutoRules {
     private void checkSensors(LocalDateTime t, StringBuilder done) {
         for (Area a : m.areaTree().inOrder()) {
             if (a.lastSensor == null || a.staleSince != null) continue;
-            long min = Duration.between(a.lastSensor, t).toMinutes();
+            long min = WallTime.between(a.lastSensor, t).toMinutes();
             if (min < v().staleMinutes) continue;
             a.staleSince = t;
             String asked = askToCount(a, "no sensor data for " + min + " min");
@@ -197,7 +197,7 @@ public final class AutoRules {
         long arrive = v().onSceneMinutes * 60L;
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged == null || i.followUps >= 2) continue;
-            if (Duration.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
+            if (WallTime.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
             if (i.followUps == 0) remindNotArrived(i, u, t, done);
@@ -261,7 +261,7 @@ public final class AutoRules {
             if (a.autoIncident == 0 || a.belowHighSince == null) continue;
             Incident i = m.findIncident(a.autoIncident);
             if (i == null || !i.open() || !i.automatic) continue;
-            long min = Duration.between(a.belowHighSince, t).toMinutes();
+            long min = WallTime.between(a.belowHighSince, t).toMinutes();
             if (min < v().autoCloseMinutes) continue;
             m.resolve(
                     i.id,
@@ -280,7 +280,7 @@ public final class AutoRules {
     private void handleLongWaits(LocalDateTime t, StringBuilder done) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.WAITING || i.waitHandled) continue;
-            if (Duration.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
+            if (WallTime.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
             i.waitHandled = true;
             Unit u = m.bestUnit(i.area, null, i.language, null);
             if (u != null && i.category.skill != null && !i.category.skill.isBlank()) {
@@ -486,7 +486,7 @@ public final class AutoRules {
         if (m.evacuationZone() != null || v().exits.isEmpty()) return;
         for (Area a : m.areaTree().inOrder()) {
             if (a.criticalSince == null || a.restricted) continue;
-            long min = Duration.between(a.criticalSince, t).toMinutes();
+            long min = WallTime.between(a.criticalSince, t).toMinutes();
             if (min < v().proposeMinutes || m.ratePerMinute(a) <= 0) continue;
             setProposal(a.id, "CRITICAL for " + min + " min and still rising (" + a.percent() + "%)");
             done.append("PROPOSED ").append(a.id).append(' ');

@@ -2,7 +2,7 @@ package crowdwatch.core;
 
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.AlertKind;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -36,7 +36,7 @@ final class PublicSigns {
     void expire(LocalDateTime t) {
         for (AutoRules.Announcement a : announcements)
             if (a.status.equals("PROPOSED")
-                    && Duration.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
+                    && WallTime.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
                 a.status = "EXPIRED";
                 a.decided = t;
             }

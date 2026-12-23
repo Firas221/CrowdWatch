@@ -21,6 +21,7 @@ import crowdwatch.db.Database;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
+import crowdwatch.util.WallTime;
 import static crowdwatch.net.ApiServer.err;
 
 /**
@@ -253,7 +254,7 @@ final class ApiExtras {
     private Reply replay(AVLTree<String, String> q) {
         LocalDateTime to = q.search("to") == null ? m.now() : LocalDateTime.parse(q.search("to"));
         LocalDateTime from = q.search("from") == null ? to.minusHours(1) : LocalDateTime.parse(q.search("from"));
-        if (from.isAfter(to) || Duration.between(from, to).toHours() > 24)
+        if (from.isAfter(to) || WallTime.between(from, to).toHours() > 24)
             return Reply.json(400, err("replay at most 24 hours at a time"));
         LinkedList<Records.Frame> frames = frames(from, to);
         Json j = new Json()
@@ -262,7 +263,7 @@ final class ApiExtras {
                 .put("to", to.withNano(0).toString())
                 .array("frames");
         for (Records.Frame f : frames) {
-            j.object().put("t", f.minute.toString()).object("areas");
+            j.object().put("t", f.minute.withNano(0).toString()).object("areas");
             for (int i = 0; i < f.ids.length; i++)
                 j.array(f.ids[i]).value(f.occupancy[i]).value(f.level[i]).end();
             j.end().end();
@@ -671,7 +672,7 @@ final class ApiExtras {
             sample(
                     sb,
                     "crowdwatch_seconds_since_save",
-                    saved == null ? -1 : Duration.between(saved, m.now()).getSeconds());
+                    saved == null ? -1 : WallTime.between(saved, m.now()).getSeconds());
         }
         help(sb, "crowdwatch_requests_total", "Requests answered by the server", "counter");
         sample(sb, "crowdwatch_requests_total", requests.get());

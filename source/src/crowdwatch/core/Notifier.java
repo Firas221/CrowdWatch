@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.util.WallTime;
 
 /**
  * Sends urgent alerts that nobody at a console dealt with to a web address (the venue's
@@ -100,9 +101,9 @@ public final class Notifier implements MonitorListener {
         synchronized (this) {
             LinkedList<Alert> keep = new LinkedList<>();
             for (Alert a : pending) {
-                boolean dealt = seen != null && seen.isAfter(a.time); // a check-in after the alert
+                boolean dealt = seen != null && WallTime.after(seen, a.time); // a check-in after the alert
                 if (dealt) continue;
-                if (Duration.between(a.time, now).toMinutes() >= minutes) due.addLast(a);
+                if (WallTime.between(a.time, now).toMinutes() >= minutes) due.addLast(a);
                 else keep.addLast(a);
             }
             pending.clear();
@@ -127,7 +128,7 @@ public final class Notifier implements MonitorListener {
                 .put("ref", a.ref)
                 .put("text", a.text)
                 .put("time", a.time.withNano(0).toString())
-                .put("minutes", Duration.between(a.time, now).toMinutes())
+                .put("minutes", WallTime.between(a.time, now).toMinutes())
                 .end()
                 .toString();
         try {

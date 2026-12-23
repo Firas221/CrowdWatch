@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.SecureRandom;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
 import javax.crypto.SecretKeyFactory;
@@ -13,6 +14,7 @@ import javax.crypto.spec.PBEKeySpec;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.util.WallTime;
 
 /**
  * Personal logins, roles, scout device codes and the audit log of the network server.
@@ -360,7 +362,7 @@ public class Accounts {
         String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
         StringBuilder code = new StringBuilder();
         for (int k = 0; k < 10; k++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        resets.insert(key(name), new Object[] {tokenKey(code.toString()), now.plusMinutes(RESET_MINUTES)});
+        resets.insert(key(name), new Object[] {tokenKey(code.toString()), WallTime.plus(now, Duration.ofMinutes(RESET_MINUTES))});
         return code.toString();
     }
 
@@ -376,9 +378,9 @@ public class Accounts {
             record(now, name == null ? "?" : name, "-", "password reset", "no reset code issued", false);
             return "no valid reset code for this user: ask an administrator";
         }
-        if (u.lockedUntil != null && now.isBefore(u.lockedUntil))
+        if (u.lockedUntil != null && WallTime.after(u.lockedUntil, now))
             return "locked after " + MAX_FAILURES + " wrong attempts: try again later";
-        if (now.isAfter((LocalDateTime) r[1])) {
+        if (WallTime.after(now, (LocalDateTime) r[1])) {
             resets.delete(key(name));
             return "the reset code has expired: ask an administrator for a new one";
         }
@@ -435,7 +437,7 @@ public class Accounts {
         if (c.token == null) return c;
         User u = user(name);
         String token = token();
-        sessions.insert(tokenKey(token), new Session(u.name, now.plusHours(SESSION_HOURS), now));
+        sessions.insert(tokenKey(token), new Session(u.name, WallTime.plus(now, Duration.ofHours(SESSION_HOURS)), now));
         boolean setUp = mustSetUpTwoStep(u);
         record(
                 now,
@@ -491,7 +493,7 @@ public class Accounts {
             record(now, name == null ? "?" : name, "-", action, "unknown or switched-off user", false);
             return new Login(null, false);
         }
-        if (u.lockedUntil != null && now.isBefore(u.lockedUntil)) {
+        if (u.lockedUntil != null && WallTime.after(u.lockedUntil, now)) {
             record(now, u.name, u.role.name(), action, "locked after " + MAX_FAILURES + " wrong passwords", false);
             return new Login(null, false);
         }
@@ -560,7 +562,7 @@ public class Accounts {
     private void fail(User u, LocalDateTime now, String why, String action) {
         u.failures++;
         if (u.failures >= MAX_FAILURES) {
-            u.lockedUntil = now.plusMinutes(LOCK_MINUTES);
+            u.lockedUntil = WallTime.plus(now, Duration.ofMinutes(LOCK_MINUTES));
             u.failures = 0;
         }
         record(now, u.name, u.role.name(), action, why, false);
@@ -650,7 +652,7 @@ public class Accounts {
         String k = tokenKey(token);
         Session s = sessions.search(k);
         if (s == null) return null;
-        if (now.isAfter(s.expires)) {
+        if (WallTime.after(now, s.expires)) {
             sessions.delete(k);
             return null;
         }
@@ -661,7 +663,7 @@ public class Accounts {
         }
         if (idleMinutes > 0
                 && s.lastSeen != null
-                && java.time.Duration.between(s.lastSeen, now).toMinutes() >= idleMinutes) {
+                && WallTime.between(s.lastSeen, now).toMinutes() >= idleMinutes) {
             sessions.delete(k);
             record(
                     now,

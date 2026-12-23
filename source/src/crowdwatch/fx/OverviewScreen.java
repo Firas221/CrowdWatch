@@ -16,6 +16,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.util.WallTime;
 
 /**
  * The console's Overview screen: the five key numbers with their trend, the venue map, the live floor plan
@@ -374,7 +375,7 @@ final class OverviewScreen {
             if (a != null) {
                 for (int r = 0; r < a.readings.size(); r++) {
                     Reading rd = a.readings.get(r);
-                    double min = -java.time.Duration.between(rd.time, now).getSeconds() / 60.0;
+                    double min = -WallTime.between(rd.time, now).getSeconds() / 60.0;
                     if (min < -60) continue;
                     oldest = Math.min(oldest, min);
                     s.getData().add(new XYChart.Data<>(min, a.capacity == 0 ? 0 : rd.occupancy * 100.0 / a.capacity));

@@ -4,7 +4,7 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 import java.util.Locale;
 
@@ -86,7 +86,7 @@ final class LostPersons {
     void tick(LocalDateTime t, StringBuilder done) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (!i.open() || !i.lostCase() || i.foundAt != null || i.searchMinutes <= 0) continue;
-            long min = Duration.between(i.reported, t).toMinutes();
+            long min = WallTime.between(i.reported, t).toMinutes();
             int wanted = m.venue().lostRadius + (int) (min / m.venue().lostWiden) * m.venue().lostWiden;
             if (wanted > i.searchMinutes) {
                 int before = searchAreas(i).size();

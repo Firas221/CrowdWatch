@@ -1,6 +1,5 @@
 package crowdwatch.core;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import crowdwatch.ds.AVLTree;
@@ -11,6 +10,7 @@ import crowdwatch.model.Alert;
 import crowdwatch.model.Area;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.util.WallTime;
 
 /**
  * Reports over a period: the busiest times of each area (from the minute frames), incidents per
@@ -187,7 +187,7 @@ public final class Reports {
     }
 
     private static double minutes(LocalDateTime a, LocalDateTime b) {
-        return Math.max(0, Duration.between(a, b).getSeconds() / 60.0);
+        return Math.max(0, WallTime.between(a, b).getSeconds() / 60.0);
     }
 
     // the p-th percentile of the values (nearest rank)

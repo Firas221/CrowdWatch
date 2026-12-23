@@ -10,6 +10,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
+import crowdwatch.util.WallTime;
 import java.util.Locale;
 
 import static crowdwatch.net.ApiServer.deviceText;
@@ -93,7 +94,7 @@ final class ApiViews {
     /** @return true if a unit's device has been in contact within the last 30 seconds */
     private boolean online(Unit u) {
         return u.lastContact != null
-                && java.time.Duration.between(u.lastContact, m.now()).getSeconds()
+                && WallTime.between(u.lastContact, m.now()).getSeconds()
                         < crowdwatch.core.ConsoleRelay.DEVICE_ONLINE_SECONDS;
     }
 
@@ -421,7 +422,7 @@ final class ApiViews {
         for (int k = 0; k < a.readings.size(); k++) {
             Reading r = a.readings.get(k);
             j.object()
-                    .put("s", java.time.Duration.between(r.time, m.now()).getSeconds())
+                    .put("s", WallTime.between(r.time, m.now()).getSeconds())
                     .put("n", r.occupancy)
                     .end();
         }

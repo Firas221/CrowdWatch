@@ -18,6 +18,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
+import crowdwatch.util.WallTime;
 
 /**
  * Built-in HTTP server that lets other terminals use the same monitor: a live web dashboard
@@ -989,13 +990,13 @@ public final class ApiServer {
             if (unreachable > 0) problems.addLast(unreachable + " unit(s) unreachable");
             if (m.evacuationZone() != null) problems.addLast("evacuation in progress");
             java.time.LocalDateTime saved = m.lastSaved();
-            if (saved != null && java.time.Duration.between(saved, m.now()).toMinutes() >= 5) {
+            if (saved != null && WallTime.between(saved, m.now()).toMinutes() >= 5) {
                 fail = true;
                 problems.addLast("not saved for "
-                        + java.time.Duration.between(saved, m.now()).toMinutes() + " min");
+                        + WallTime.between(saved, m.now()).toMinutes() + " min");
             }
             java.time.LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
-            if (link.on() && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
+            if (link.on() && WallTime.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
                 problems.addLast("standby has no recent copy");
             if (paused()) problems.addLast(link.why());
         }

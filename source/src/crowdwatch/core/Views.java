@@ -41,7 +41,7 @@ final class Views {
         Incident[] a = open.toArray(new Incident[0]);
         MergeSort.sort(a, (x, y) -> {
             int c = x.priority.compareTo(y.priority);
-            return c != 0 ? c : x.reported.compareTo(y.reported);
+            return c != 0 ? c : Integer.compare(x.id, y.id);
         });
         return a;
     }
@@ -49,7 +49,8 @@ final class Views {
     /** @see CrowdMonitor#incidentsByTime() */
     Incident[] incidentsByTime() {
         Incident[] a = incidents.inOrder().toArray(new Incident[0]);
-        MergeSort.sort(a, (x, y) -> x.reported.compareTo(y.reported));
+        // numbers are given in the order of reporting; local times are not in order when the clocks go back
+        MergeSort.sort(a, (x, y) -> Integer.compare(x.id, y.id));
         return a;
     }
 

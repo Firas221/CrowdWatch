@@ -504,6 +504,16 @@ public class Database {
                 }
             }
         }
+        return asTheyHappened(out);
+    }
+
+    // the database sorts by local time, which puts the two passes of the hour repeated in autumn side by side
+    private static LinkedList<crowdwatch.core.Records.Frame> asTheyHappened(
+            LinkedList<crowdwatch.core.Records.Frame> frames) {
+        crowdwatch.core.Records.Frame[] a = frames.toArray(new crowdwatch.core.Records.Frame[0]);
+        crowdwatch.ds.MergeSort.sort(a, (x, y) -> crowdwatch.util.WallTime.compare(x.minute, y.minute));
+        LinkedList<crowdwatch.core.Records.Frame> out = new LinkedList<>();
+        for (crowdwatch.core.Records.Frame f : a) out.addLast(f);
         return out;
     }
 

@@ -4,6 +4,7 @@ import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.util.WallTime;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -219,7 +220,7 @@ final class HandoverReport {
         AVLTree<String, Integer> kinds = new AVLTree<>();
         int total = 0;
         for (Alert a : m.alerts()) {
-            if (lastHandover != null && !a.time.isAfter(lastHandover)) break;
+            if (lastHandover != null && !WallTime.after(a.time, lastHandover)) break;
             Integer n = kinds.search(a.kind.name());
             kinds.insert(a.kind.name(), n == null ? 1 : n + 1);
             total++;
