@@ -31,6 +31,18 @@ final class StandbyLink {
     private volatile long term = 1;
     private volatile String pausedBy, peer;
     private volatile boolean handingOver, steppedDown;
+    // Until when this server may take changes (System.nanoTime, 0: no limit): it is asked at every change, so nothing is
+    // accepted a moment too late, whatever the timer that renews it is waiting for.
+    private volatile long mayUntil;
+    // somebody at a console decided to go on without the witness and the standby
+    private volatile boolean anyway;
+    // whether the venue's own checks and messages were last told to run
+    private Boolean told;
+    // The standby vouches for this server: it repeats the number of our last answer to it and promises not to take over
+    // for so long after it got that answer. So the promise runs at least from when we sent it.
+    private final java.util.Map<Long, Long> answers = new java.util.LinkedHashMap<>();
+    private long answerNumber = System.nanoTime() & 0xffffffffL;
+    private volatile long promisedUntil;
     private final java.util.concurrent.atomic.AtomicLong changes = new java.util.concurrent.atomic.AtomicLong();
     private final Object changeSignal = new Object();
     // saves soon after each change while a standby follows, so the change reaches it as it happens
@@ -57,7 +69,51 @@ final class StandbyLink {
 
     /** @return why changes are refused, e.g. "changes paused: maintenance" */
     String why() {
-        return role() + (pausedBy != null && !handingOver ? ": " + pausedBy : "");
+        String by = pausedBy != null ? pausedBy : over() ? CUT_OFF : null;
+        return role() + (by != null && !handingOver ? ": " + by : "");
+    }
+
+    /** Why changes are paused when neither the witness nor the standby could be reached in time. */
+    static final String CUT_OFF = "cut off from the witness and the standby";
+
+    /** Changes may be taken until this moment (System.nanoTime), which moves on as long as somebody vouches for it. */
+    void mayUntil(long nanos) {
+        mayUntil = nanos == 0 ? 1 : nanos;
+        enforce();
+    }
+
+    private boolean over() {
+        long until = mayUntil;
+        return until != 0 && !anyway && System.nanoTime() - until >= 0;
+    }
+
+    /** @return until when the standby promised not to take over (System.nanoTime), 0 if it never did */
+    long promisedUntil() {
+        return promisedUntil;
+    }
+
+    /** Stops or starts the venue's own checks, feeds and messages if whether changes are taken is different now. */
+    synchronized void enforce() {
+        if (told == null || told != paused()) sync();
+    }
+
+    /**
+     * An officer decides to take changes although neither the witness nor the standby can be reached: people need help
+     * now. Whoever decides that must know that the other server is not in charge.
+     *
+     * @return null if done, otherwise why not
+     */
+    String goOnAnyway() {
+        if (steppedDown || handingOver) return "another server is in charge" + (peer == null ? "" : ": use " + peer);
+        if (!paused()) return "this server is taking changes already";
+        anyway = true;
+        resume();
+        return null;
+    }
+
+    /** The witness or the standby can be reached again: their word counts from now on. */
+    void notAnyway() {
+        anyway = false;
     }
 
     /** Stops the saving thread (the server stops). */
@@ -175,7 +231,7 @@ final class StandbyLink {
 
     /** @return true while changes are refused (paused, handing over or stepped down) */
     boolean paused() {
-        return pausedBy != null || handingOver || steppedDown;
+        return pausedBy != null || handingOver || steppedDown || over();
     }
 
     /** @return true after a handover was asked for */
@@ -215,8 +271,9 @@ final class StandbyLink {
     }
 
     // the venue's own checks, feeds and outgoing messages run only while this server takes changes
-    private void sync() {
-        if (paused()) m.standBy(role());
+    private synchronized void sync() {
+        told = paused();
+        if (told) m.standBy(role());
         else m.takeCharge();
     }
 
@@ -224,7 +281,7 @@ final class StandbyLink {
     String role() {
         return steppedDown
                 ? "stepped down"
-                : handingOver ? "handing over" : pausedBy != null ? "changes paused" : "main";
+                : handingOver ? "handing over" : pausedBy != null || over() ? "changes paused" : "main";
     }
 
     /**
@@ -268,6 +325,7 @@ final class StandbyLink {
                 wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
         String asked = peerAddress(q, caller, parseLong(q.search("port"), 0));
         if (asked != null && !steppedDown) peer = asked;
+        promise(parseLong(q.search("answer"), -1), parseLong(q.search("promise"), 0));
         crowdwatch.db.Journal j = server.database().journal();
         String epoch = q.search("epoch");
         long from = parseLong(q.search("from"), -1);
@@ -295,7 +353,25 @@ final class StandbyLink {
                 .put("handover", handingOver);
         if (j != null) out.put("epoch", j.epoch);
         if (follows) putEntries(out, j.from(epoch, from, ENTRY_CHARS));
-        ApiServer.send(ex, 200, JSON, out.end().toString());
+        ApiServer.send(ex, 200, JSON, out.put("answer", number()).end().toString());
+    }
+
+    // the standby has our answer with this number, so its promise counts at least from when we gave that answer
+    private void promise(long answer, long millis) {
+        synchronized (answers) {
+            Long at = answers.get(answer);
+            if (at == null || millis <= 0) return;
+            long until = at + Math.min(millis, Witness.MAX_LEASE_MILLIS) * 1_000_000;
+            if (promisedUntil == 0 || until - promisedUntil > 0) promisedUntil = until;
+        }
+    }
+
+    private long number() {
+        synchronized (answers) {
+            answers.put(++answerNumber, System.nanoTime());
+            if (answers.size() > 50) answers.remove(answers.keySet().iterator().next());
+            return answerNumber;
+        }
     }
 
     /** Adds journal entries (Base64) to a changes answer, or "gone" when they are no longer kept. */

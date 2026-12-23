@@ -331,6 +331,7 @@ public class App {
             srv[1] = args[1];
             srv[2] = args[2];
             for (int k = 4; k < args.length; k++) srv[k - 1] = args[k];
+            tookOverNote = s.note();
             String to = headless(srv, https, false, null, args[3], true);
             if (to == null) return;
             args = follow(srv, to);
@@ -367,6 +368,9 @@ public class App {
     private static String headless(String[] args, boolean https, boolean drill, String drillScript) throws Exception {
         return headless(args, https, drill, drillScript, crowdwatch.net.Failover.configuredPeer(), false);
     }
+
+    // what a standby that takes over tells the control room
+    private static String tookOverNote;
 
     // what the shutdown hook stops: the server running now
     private static final java.util.concurrent.atomic.AtomicReference<Runnable> STOP =
@@ -409,6 +413,7 @@ public class App {
                 return failover.peer();
             }
             takeCharge(api, m, term, witness);
+            if (tookOver && tookOverNote != null) m.systemAlert(tookOverNote);
         }
         Watchdog watchdog = new Watchdog(m);
         watchdog.start();

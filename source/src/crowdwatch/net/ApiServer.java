@@ -118,9 +118,11 @@ public final class ApiServer {
         "POST /api/password/reset",
         "GET /metrics"
     };
+    // an officer decides that this server takes changes although it can reach neither the witness nor the standby
+    private static final String GO_ON = "POST /api/goon";
     // changes still allowed while this server is paused or stepped down
     private static final String[] WHILE_PAUSED = {
-        "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout"
+        "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout", GO_ON
     };
     // replies built under the shared read lock: they read the monitor and change nothing in it
     private static final String[] READS = {
@@ -257,6 +259,10 @@ public final class ApiServer {
         if (link.on()) link.changed();
     }
 
+    StandbyLink link() {
+        return link;
+    }
+
     /** @return the term this server is in charge with */
     public long term() {
         return link.term();
@@ -305,6 +311,16 @@ public final class ApiServer {
     /** @return the port it listens on, or 0 while stopped */
     public synchronized int port() {
         return server == null ? 0 : server.getAddress().getPort();
+    }
+
+    /** @return why this server takes no changes, for the consoles, or null while it does */
+    String pausedWhy() {
+        return link.paused() ? link.why() + (link.peer() != null && link.steppedDown() ? "; use " + link.peer() : "") : null;
+    }
+
+    /** @return true if an officer may decide to go on */
+    boolean mayGoOn() {
+        return link.paused() && !link.steppedDown() && !link.handingOver();
     }
 
     /** @return true when this server runs a drill */
@@ -604,18 +620,25 @@ public final class ApiServer {
             link.endpoint(c.ex, c.endpoint, c.q);
             return true;
         }
-        if (c.post() && paused() && !in(c.endpoint, WHILE_PAUSED)) {
-            String to = link.peer();
-            String why = link.why();
-            send(
-                    c.ex,
-                    503,
-                    JSON,
-                    err("this server is not taking changes (" + why + ")"
-                            + (link.steppedDown() && to != null ? "; use " + to : "")));
+        if (c.post() && refusedWhilePaused(c)) {
+            answerPaused(c);
             return true;
         }
         return false;
+    }
+
+    private boolean refusedWhilePaused(Call c) {
+        return paused() && !in(c.endpoint, WHILE_PAUSED);
+    }
+
+    private void answerPaused(Call c) throws IOException {
+        String to = link.peer();
+        send(
+                c.ex,
+                503,
+                JSON,
+                err("this server is not taking changes (" + link.why() + ")"
+                        + (link.steppedDown() && to != null ? "; use " + to : "")));
     }
 
     // null (no browser), an address, localhost, or the name of this computer
@@ -703,6 +726,10 @@ public final class ApiServer {
                             c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)"));
             return true;
         }
+        if (endpoint.equals(GO_ON)) {
+            goOn(c);
+            return true;
+        }
         if (endpoint.equals("POST /api/public/report")) {
             ApiExtras.Reply rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
             cache.clear();
@@ -747,6 +774,17 @@ public final class ApiServer {
 
     private static String cacheKey(Call c) {
         return c.endpoint + "?" + c.ex.getRequestURI().getRawQuery();
+    }
+
+    /** An officer decides to go on without the witness and the standby ({@link StandbyLink#goOnAnyway}). */
+    private void goOn(Call c) throws IOException {
+        String by = c.q.search("officer") == null ? c.who.name : c.q.search("officer"), no = link.goOnAnyway();
+        String done = "This server takes changes again. Make sure that the other server is not in charge as well";
+        if (no == null)
+            m.systemAlert(by + " decided to go on although neither the witness nor the standby can be reached. If the other "
+                    + "server is in charge too, there are two versions of the venue: switch one of them off");
+        audit(c.who, c.endpoint, c.q, no == null, no == null ? done : no);
+        send(c.ex, no == null ? 200 : 422, JSON, answer(no == null, no == null ? done : no));
     }
 
     /** Endpoints of {@link ApiExtras}, with their audit entries and download headers. */
@@ -827,9 +865,14 @@ public final class ApiServer {
         long begun = cache.generation();
         turns.acquireUninterruptibly();
         try (var lockHeld = reading ? m.read() : m.write()) {
-            a = callMonitor(c);
+            // asked again now that it is this change's turn: it may have waited while the time ran out
+            a = c.post() && refusedWhilePaused(c) ? null : callMonitor(c);
         } finally {
             turns.release();
+        }
+        if (a == null) {
+            answerPaused(c);
+            return;
         }
         if (c.post()) cache.clear(); // after the change and before its answer
         int code = a.code;

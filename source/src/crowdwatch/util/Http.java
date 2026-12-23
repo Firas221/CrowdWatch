@@ -5,11 +5,14 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.BooleanSupplier;
 
 /**
  * Outgoing web requests with one time limit for all of it: connecting, sending, and the whole answer.
@@ -56,6 +59,40 @@ public final class Http {
             if (why instanceof Error error) throw error;
             throw new IOException(String.valueOf(why.getMessage()), why);
         }
+    }
+
+    /**
+     * Fetches something large into a file. It may take as long as it needs while more arrives.
+     *
+     * @param stall    how long nothing may arrive
+     * @param giveUp   asked every second; true ends the download (null: never)
+     */
+    public static HttpResponse<Path> download(
+            HttpClient http, HttpRequest rq, Path to, Duration stall, BooleanSupplier giveUp)
+            throws IOException, InterruptedException {
+        CompletableFuture<HttpResponse<Path>> sent = http.sendAsync(rq, HttpResponse.BodyHandlers.ofFile(to));
+        long size = -1, grew = System.nanoTime();
+        while (!sent.isDone()) {
+            try {
+                sent.get(1, TimeUnit.SECONDS);
+            } catch (TimeoutException e) {
+                long now = Files.exists(to) ? Files.size(to) : 0;
+                if (now != size) {
+                    size = now;
+                    grew = System.nanoTime();
+                }
+                boolean stalled = System.nanoTime() - grew > stall.toNanos();
+                if (!stalled && (giveUp == null || !giveUp.getAsBoolean())) continue;
+                sent.cancel(true);
+                throw new HttpTimeoutException(stalled ? "nothing arrived for " + text(stall) : "the server is gone");
+            } catch (ExecutionException e) {
+                break; // finish says what it was
+            } catch (InterruptedException e) {
+                sent.cancel(true);
+                throw e;
+            }
+        }
+        return finish(sent, Duration.ofSeconds(1));
     }
 
     private static String text(Duration d) {

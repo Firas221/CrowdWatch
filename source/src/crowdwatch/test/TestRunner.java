@@ -3550,6 +3550,7 @@ public class TestRunner {
             String frW3 = frCsb.step();
             frAfo.step();
             long frRenewed = System.currentTimeMillis();
+            Thread.sleep(250); // as long as this standby may have promised not to take over
             String frW4 = frCsb.step();
             crowdwatch.net.Failover frCut = new crowdwatch.net.Failover(
                     frAapi, "fo-key", "airport", "http://127.0.0.1:1", "server-a", null, 100, 40, frLog::addLast);

@@ -130,6 +130,8 @@ final class ApiViews {
                 .raw("proposal", m.proposal() == null ? "null" : three(m.proposal(), "zone", "reason", "time"))
                 .put("notSaved", m.saveProblem())
                 .put("noBackup", m.backupProblem())
+                .put("paused", server.pausedWhy())
+                .put("mayGoOn", server.mayGoOn())
                 // another one after a restart with a changed venue file: the page then loads areas and drawing again
                 .put("layout", m.venueFiles() == null ? "" : m.venueFiles().split(" ")[0])
                 .put("signs", m.pendingAnnouncements().length)

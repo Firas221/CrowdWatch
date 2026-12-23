@@ -200,6 +200,7 @@
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
     if (!S.online) b += '<div class="banner down">The server is not answering. The figures below are from the last good update.</div>';
+    if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
     if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
     if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
@@ -1035,6 +1036,11 @@
       case 'logout': logout(); break;
       case 'propstart': act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); break;
       case 'propdismiss': act('/api/proposal', { decision: 'dismiss', zone: arg }); break;
+      case 'goon':
+        modal('red', 'Go on without the other server?', 'This server can reach neither the witness nor the standby. It may be cut off from the network',
+          '<div class="form"><div>Only do this if you know that the other server is not in charge, for example because it is switched off. If both take changes there are two versions of the venue. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="goonyes">Go on anyway</button></div></div>');
+        break;
+      case 'goonyes': closeModal(); act('/api/goon', {}); break;
       case 'signok': act('/api/announcement', { id: arg, decision: 'approve' }); break;
       case 'signno': act('/api/announcement', { id: arg, decision: 'reject' }); break;
       case 'foundopen': foundDialog(parseInt(arg, 10)); break;
