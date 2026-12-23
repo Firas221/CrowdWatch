@@ -3,12 +3,48 @@
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
 `claude/ecstatic-planck-6r4y3j` in nine rounds (7.5, 8, 8.5, 9, 9.5, 9.5, 9.5, 9.5, then 9.7). Round 7 measured it with the usual
 quality tools against set targets; round 8 fixed the slow requests it found and tested the rarer paths; round 9 worked through
-the list of what kept it from 10. The figures come from the code itself
+the list of what kept it from 10. Round 10 (still 9.7) is the Windows work, tested by the owner on a real Windows PC, and the
+faults found while bringing it to `main` in PR #19. The figures come from the code itself
 (about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
 Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
 compare fairly.
 
 ## Rating: 9.7 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
+
+### Round 10: Windows, and what bringing it to `main` found
+
+The rating stays at **9.7**. Eight real faults in the program were fixed, but none of the four items under "What still keeps it from 10"
+changed, and this round adds a fifth (below).
+
+**Faults in the program, found on Windows.** The owner ran it on a real Windows PC; CI now runs the JUnit tests there too
+(`testing/run-junit.bat`, headless on `windows-latest`).
+
+| Fault | Effect | Fix |
+|---|---|---|
+| A user profile that refuses local socket files | On such a PC Java's network selectors failed ("Unable to establish loopback connection"): no server, web console, feed or standby, and not one main-suite case ran | `App.useSocketFolder` puts those files in `crowdwatch-data\sockets` (or `%ProgramData%\CrowdWatch\sockets`); 190 of 190 on that PC |
+| Launchers called `find-java.bat` by bare name | With `NoDefaultCurrentDirectoryInExePath` set (security hardening) every launcher failed | They call `"%~dp0find-java.bat"` |
+| Ending the task on Windows gives no chance to save | Up to a minute of changes lost on "end task", closing the window or uninstalling the service | `stop-server.bat` / `.sh` ask the server to save and exit through `crowdwatch-data/stop-<venue>` and wait for it; the service uninstaller does the same |
+| `add-user` on Java 22+ | `System.console()` exists without a terminal there, so a script read two empty passwords and was told "The passwords differ" | It now says "No console: set CROWDWATCH_PASSWORD" |
+| Derby kept its error log open wherever the first database put it | Windows could not delete that folder | `Database` sets `derby.stream.error.file` explicitly; the test scripts put it in `build/` |
+| The main suite had no guard per scenario | One exception ended the run: every later part silently did not run and no total was printed (a break in SOS hid 136 cases) | Each part and scenario runs in a guard and counts as one failure; a full run checks it reached all 190 cases. Proved by a `SuiteTest` case that breaks SOS on purpose |
+
+**Faults found in PR #19.**
+
+| Fault | Effect | Fix |
+|---|---|---|
+| `Accounts.save()` judged old sessions by the real clock | Every other `Accounts` method uses the time its caller gives (the server's clock, which a drill can set). Under a test's fixed date or a drill clock, saving dropped live sessions. It broke TC-119 on 2 Dec and `AccountsTest` on 18 Dec | `save()` uses the latest time given to `login()` or `session()`, and keeps every session until one is given. `AccountsTest` is back on its fixed date (fails before, passes after); a new test pins that sessions expired over a day ago are still left out |
+| `FolderFeed`, `PollFeed` and `DrillScript`: `stop()` did not wait | A scan, poll or drill step under way could still change the monitor, or hold the feed folder open, after `stop()` returned. Windows CI failed `FeedsTest` on 1 of 2 runs of the same commit, as the temp folder could not be deleted | `Feeds.shutDown()` waits up to 5 s for that run, outside the feed's lock, and not when the caller holds the monitor's lock (a venue switch, where the run waits for that lock); `CrowdMonitor.heldByThisThread()` tells which |
+
+**Tests that were wrong, not the program.** `AutosaveTest` closed its database while a save could still run, and waited
+only 5 s for a first save that takes longer on a CI runner. `LauncherTest` read the output just before the autosave line
+it checks. All three now wait for what they check.
+
+**Also added.** Desktop console tests for the warnings an operator must not miss (an unreachable unit, a lost person still
+missing, doubtful sensor data, an evacuation in progress: each shows while true and goes when it ends) and for starting
+and stopping the network server.
+
+**Checked.** 190/190, JUnit **994/994** on Linux (was 988), lint clean, and CI on Ubuntu and Windows on PR #19's last
+commit. Coverage was not measured again this round, so the round 9 figures stand.
 
 ### Round 9: the list of what kept it from 10
 
@@ -244,8 +280,8 @@ line.
 
 ## What still keeps it from 10
 
-Honestly, after round 9 it is **9.7**. Every item on the round 8 list was worked on, and four real faults were found
-along the way. What is left:
+Honestly, after round 10 it is still **9.7**. Every item on the round 8 list was worked on in round 9, and round 10
+fixed eight more real faults, but did not change any of the items below. What is left:
 
 1. **No person has reviewed the code yet.** `REVIEW-NOTES.md` is an independent pass, not a teammate's review.
    `REVIEW-GUIDE.md` is ready for one, and the notes end with three questions only a person can answer.
@@ -255,6 +291,8 @@ along the way. What is left:
    That is the design, not leftover logic.
 4. **The limits were set from one 4-CPU machine.** They leave a wide margin (about 6 times on capacity), but the
    venues it will really run at may need their own.
+5. **Some tests depend on timing.** Round 10 fixed three that read too early or waited too little, and each failed
+   only sometimes, on one system. Others may still. Windows CI on every push is what finds them.
 
 None of these is a known bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
 focused tests are what make further work on them safe.
