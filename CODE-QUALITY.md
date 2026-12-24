@@ -9,13 +9,19 @@ disks filled, gateways and directories that hang, clocks that change, texts in o
 strangers at the sign-in. The honest rating for that version was **5.5**. Round 11 fixed everything the review found, and
 everything found on the way.
 
+One of the worst faults was missed by the review as well: **buttons that did nothing when a sensor reported while they were being
+pressed**, in the desktop console nearly always. A browser test that failed by chance led to it, and then to a second look at both
+consoles in the hands of a person (below). That is fixed and measured, but it shows that a review by a program's own author, even
+a strict one, does not find everything.
+
 | | Before | Now | What keeps it from more |
 |---|---|---|---|
 | Emergency rules and orders | 5 | **8.5** | never used by a real control room; the wording and the limits need its judgement |
 | Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
 | Security and privacy | 4 | **8** | nobody from outside has tested it |
-| Tests | 7 | **8.5** | the desktop console is the least tested part (68% of its branches) |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,770, `Accounts` 1,276 |
+| The consoles in somebody's hands | 3 | **7.5** | pressed, scrolled and read by robots so far, not by people in a control room |
+| Tests | 7 | **8.5** | the desktop console is the least tested part (72% of its branches) |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,757, `Accounts` 1,276 |
 
 The whole is **8**: the known faults are gone, but the same assistant wrote the fixes, the tests and this rating, and no person
 has reviewed the code yet. See "What still keeps it from 10" below.
@@ -26,12 +32,15 @@ standby together, and keep last night's backup.
 ## Round 11: what the attacks found, and what was done
 
 Nearly every fault was first shown on the running program, not only read in the code. The faults of the program have
-tests now, and 23 of them were planted again afterwards, to see that the tests notice.
+tests now, and 28 of them were planted again afterwards, to see that the tests notice.
 
 ### Measured before and after
 
 | What was tried | Before | Now |
 |---|---|---|
+| Buttons of the open incident in the desktop console ("On scene", "Resolve..."), pressed as people do, for 0.12 s, while sensors report 10 times a second | **60 of 60 presses did nothing**; with 2 reports a second 41 of 60 | 0 of 60 |
+| "Start evacuation" on a proposal, in the same way | **30 of 30 presses did nothing** | it starts at the first |
+| SOS in the web console, pressed the same way | 5 of 250 presses did nothing | 0 of 250 |
 | Network cable of the main server pulled | it took changes for 20 to 24 s, once also after the standby had been given the venue | it stops after 14 s; the standby starts after 21 to 22 s |
 | Witness switched off, everything else fine | the venue stopped | nothing happens: 0 of 107 changes refused |
 | Radio gateway down when somebody calls SOS | the call was never sent | the control room hears at once; the call goes out within 5 s of the gateway's return |
@@ -54,6 +63,14 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | A second fire alarm replaced the first proposal; an alarm during an evacuation proposed nothing | every zone has its own proposal |
 | A running evacuation could not grow: it had to be ended first, which told every unit "resume normal duties" | zones can be added and ended one by one; only units whose orders changed are told |
+| The consoles replaced their buttons while somebody was pressing them (after every change on the desktop, every 3 s in the browser, on the phone page too), so the press did nothing | nothing is drawn anew between pressing and releasing; after 5 s in any case |
+| With the cursor in a field, the page of the web console stood still for as long as it stayed there: 38 s after a fire alarm the proposed evacuation was not on the page | it goes on around the field somebody writes in |
+| A double click on "Send SOS" sent two units if the answer took 0.3 s; one on "Escalate" went up two steps, on the desktop too | the second click is not another wish |
+| After every redraw the keyboard was nowhere, an open incident jumped back to the top while somebody was reading it, and a marked text was gone before it could be copied; a dialog opened with the keyboard left it on the page behind, where Enter pressed SOS again | all stay where they are; the web console can be used without a mouse, rows of tables too |
+| A new user's password, and the ticks on personal data to erase, were gone at the next redraw; a closing note begun for one incident stood in the form of the next | what is entered stays, and only where it was entered |
+| On a page scrolled down neither SOS nor the menu was to be seen | both are always in sight |
+| In light colours the names and percentages on the web console's map were dark on dark; in Arabic four kinds of alert, "on scene" and "off duty" stayed English | readable on any drawing; a test goes through every name there is |
+| The replay's slider moved the picture only at the first click, not with the keys and not when dragged | the picture follows |
 | A message covered the one before it at once: of several answers after a broken connection only the last could be read, and in the desktop console an alert covered a refusal | every message stays for its own time, a refusal for longer; a phone says which answer belongs to what |
 | With several things waiting on a phone, "NOT SENT YET" named only the first | it names all of them |
 | An order, or an urgent alert to the officer's phone, was sent once; if that failed nobody was told | tried again until it is delivered or out of date, and the control room is told both times |
@@ -103,7 +120,8 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web console was never tested by CI | 24 tests in Chrome on every push |
+| The web console was never tested by CI | 34 tests in Chrome on every push |
+| The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
 | TC-180 failed now and then on Ubuntu | Java's HTTP client drops about one request in 2 million; the test no longer counts that against the server |
@@ -117,10 +135,10 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,060 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
-| Coverage | **94.5% of lines, 84.4% of branches** (round 9: 92.3 and 81.1) |
-| 47 faults planted on purpose, 23 of them faults of this round | all 47 noticed; three of them only after this check had shown that a test was too weak |
-| Web console and scout page in Chrome | 26 of 26 |
+| JUnit, the 190-case suite included | **1,063 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
+| 52 faults planted on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
+| Web console and scout page in Chrome | 34 of 34 |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
@@ -132,7 +150,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 3. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
 4. **Four classes are long.** Each has one job, and most of `CrowdMonitor` is one-line entry points that take its lock, but a new
    reader needs time for them. `App` and `Database` also write many class names in full where an import would do.
-5. **The desktop console is the least tested part**, at 68% of its branches.
+5. **The desktop console is the least tested part**, at 72% of its branches.
 6. **Known limits:** without a standby a killed server loses up to 2 seconds. 700 half-sent requests at the same time slow
    everybody down for up to 6 seconds. Daily backups keep erased personal data for up to 7 days.
 
