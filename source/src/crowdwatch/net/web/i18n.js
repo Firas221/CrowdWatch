@@ -373,11 +373,15 @@
     seen.set(key, t);
     return t;
   }
+  // what the server has put in the place of something erased, in a sentence or alone
+  var GONE = { '[erased on resolve]': '[حُذف عند الإغلاق]', '(erased on request)': '(حُذف بناءً على طلب)', '(note erased)': '(حُذفت الملاحظة)' };
+  function gone(s) { Object.keys(GONE).forEach(function (g) { s = s.split(g).join(GONE[g]); }); return s; }
   function lookUp(s, sentences) {
     var t = s.trim();
     if (!t) return null;
     var out = known(t) || fill(PATTERNS, t);
-    if (out != null) return s.replace(t, function () { return out; });
+    if (out == null && gone(t) !== t) out = t;
+    if (out != null) return s.replace(t, function () { return gone(out); });
     if (sentences || !/[A-Za-z]{3}/.test(t)) return null;
     // the page's own lines put together from pieces: the pieces that are known
     var hit = false;

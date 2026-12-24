@@ -156,6 +156,13 @@ class ConsoleCase(unittest.TestCase):
 class OpenConsoleTest(ConsoleCase):
     """A server on this computer without users and keys."""
 
+    def setUp(self):
+        """Every test begins with free units and without proposals, whatever the one before it has left."""
+        super().setUp()
+        self.no_proposals()
+        for i in self.api("/api/incidents"):
+            if i["status"] != "RESOLVED": self.assertTrue(self.api("/api/resolve", {"id": i["id"], "note": "a test has ended"})["ok"], i)
+
     # ---- tests ---------------------------------------------------------------------------
     def test_01_login_page_then_overview(self):
         self.d.get(self.base + "/")
@@ -317,7 +324,6 @@ class OpenConsoleTest(ConsoleCase):
         self.click(f"[data-act=inc][data-arg='{mine}']")
         self.wait.until(lambda d: "onerror" in d.find_element(By.ID, "blade").text)
         self.assertIsNone(self.d.execute_script("return window.pwned || null"))
-        self.no_proposals()
 
     def in_arabic(self):
         self.d.execute_script("cwLang.set('ar')")
@@ -345,6 +351,8 @@ class OpenConsoleTest(ConsoleCase):
         self.in_arabic()
         left = self.d.execute_script("return arguments[0].filter(t => t.trim() && cwT(t, true) === t)", texts)
         self.assertEqual([], left, "without Arabic")
+        left = self.d.execute_script("return arguments[0].map(t => cwT(t, true)).filter(t => t.includes('erased'))", texts)
+        self.assertEqual([], left, "nor what stands where a name was erased")
 
     def test_15_what_people_typed_stays_as_typed_in_arabic(self):
         typed = "Boy, 6, last seen near the meeting point, no unit available there"
@@ -373,15 +381,13 @@ class OpenConsoleTest(ConsoleCase):
 
     def test_17_a_scout_hears_a_task_also_when_a_note_follows(self):
         """The phone sounded only if the newest message was an order: a note right after the task silenced it."""
-        unit = [u for u in self.api("/api/units") if u["status"] == "AVAILABLE"][-1]
-        self.d.get(self.base + "/scout")
-        self.d.find_element(By.ID, "uid").send_keys(unit["id"])
-        self.click("[data-act=start]")
-        self.wait.until(lambda d: unit["name"] in d.find_element(By.ID, "who").text)
+        given_to = lambda number: [i["unit"] for i in self.api("/api/incidents") if i["id"] == number][0]
+        first = self.report("INFO", "GATE-C", "Where is gate C?")
+        unit = [u for u in self.api("/api/units") if u["id"] == given_to(first)][0]    # the nearest one that can do this
+        self.assertTrue(self.api("/api/resolve", {"id": first, "note": "it is here"})["ok"])
+        self.scout(unit)
         self.d.execute_script("window.heard = 0; window.alarm = () => window.heard++")
-        self.api("/api/incidents", {"category": "INFO", "area": unit["area"], "details": "Where is gate C?"})
-        mine = max(i["id"] for i in self.api("/api/incidents"))
-        self.api("/api/reassign", {"id": mine, "unit": unit["id"], "reason": "nearest"})
+        self.assertEqual(unit["id"], given_to(self.report("INFO", "GATE-C", "Where are the toilets?")))
         self.api("/api/message", {"unit": unit["id"], "text": "Thank you"})
         self.wait.until(lambda d: "Thank you" in d.find_element(By.ID, "msgs").text)
         self.assertGreater(self.d.execute_script("return window.heard"), 0)
@@ -477,7 +483,6 @@ class OpenConsoleTest(ConsoleCase):
 
     def test_24_a_press_counts_also_when_the_page_is_drawn_anew_meanwhile(self):
         """One press in fifty on SOS did nothing: the button was replaced between pressing and releasing it."""
-        self.no_proposals()
         self.sign_in()
         self.drawn_anew()
         self.press("main .btn-sos", 3.5)   # the page draws itself every 3 s
@@ -488,7 +493,6 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: "/ Units and scouts" in self.body())
         # the simple console and the phone page
         self.api("/api/alarm", {"area": "GATE-C", "text": "smoke behind the counter"})
-        self.addCleanup(self.no_proposals)
         self.d.get(self.base + "/classic")
         self.d.find_element(By.ID, "officer").send_keys("Khalid")
         self.wait.until(lambda d: self.css("#banner [data-act=propose-dismiss]"))
@@ -509,6 +513,7 @@ class OpenConsoleTest(ConsoleCase):
         self.steadily(lambda: self.d.execute_script("document.querySelector('main [data-act=report]').focus()"), "to reach a button")
         self.drawn_anew()
         self.assertEqual(["report", None], on())
+        self.report("MEDICAL", "GATE-B", "to be opened with the keyboard")
         self.click("#nav [data-arg=incidents]")
         self.wait.until(lambda d: self.css("main tr[data-act=inc]"))
         row = self.css("main tr[data-act=inc]")[0].get_attribute("data-arg")
@@ -582,7 +587,6 @@ class OpenConsoleTest(ConsoleCase):
 
     def test_29_the_page_goes_on_around_somebody_who_writes(self):
         """With the cursor in a field the page stood still, for hours if need be: no new alarm, no new incident."""
-        self.no_proposals()
         self.sign_in()
         self.open_view("SOS and evacuation")
         self.steadily(lambda: self.d.find_element(By.ID, "bcText").click(), "to write")
@@ -590,7 +594,6 @@ class OpenConsoleTest(ConsoleCase):
         field.send_keys("Please go to B", *[Keys.ARROW_LEFT] * 4)
         self.assertNotIn("PROPOSED", self.d.find_element(By.ID, "main").text)
         self.api("/api/alarm", {"area": "GATE-C", "text": "smoke"})
-        self.addCleanup(self.no_proposals)
         self.wait.until(lambda d: "PROPOSED" in d.find_element(By.ID, "main").text)
         field.send_keys("now ")    # the same field, with the cursor where it was
         self.assertEqual("Please go now to B", field.get_attribute("value"))

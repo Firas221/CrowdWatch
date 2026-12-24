@@ -22,7 +22,8 @@
   // ---------- helpers ----------
   function esc(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   // what somebody typed: never translated, and in its own direction (an English report on the Arabic screen, or the reverse)
-  function said(s) { return '<span class="no-i18n" dir="auto">' + esc(s) + '</span>'; }
+  // what somebody typed is never translated; what stands where it was erased is the server's
+  function said(s) { return '<span class="' + (/^(\[erased on resolve\]|\(erased on request\))$/.test(s) ? 'srv' : 'no-i18n') + '" dir="auto">' + esc(s) + '</span>'; }
   function fmt(n) { return n == null ? '-' : Number(n).toLocaleString('en-US'); }
   function pct(a) { return a.capacity > 0 ? Math.round(a.occupancy * 100 / a.capacity) : 0; }
   function icon(d, size, sw) { return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }

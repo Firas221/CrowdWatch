@@ -101,6 +101,17 @@ class PersonalTextTest {
         assertTrue(everything().contains("another lost child"));
     }
 
+    // "the control room" given as the contact: every order lost these words when the case was closed
+    @Test
+    void wordsThatNameNobodyStayInTheServersOwnSentences() {
+        String order = "Assist if you can and tell the control room.";
+        for (String nobody : new String[] {"the control room", "Control room", "our main control room", "the information desk", "none", "No contact"})
+            assertEquals(order, new PersonalText(7, "-").add(nobody).erase(order), nobody);
+        String somebody = "Mrs Haddad in the control room";
+        assertEquals("call -", new PersonalText(7, "-").add(somebody).erase("call " + somebody));
+        assertEquals("(see I1001) called", new PersonalText(1001, "(see I1001)").add("0791234567").erase("0791234567 called"));
+    }
+
     @Test
     void aTextIsFoundAndErasedWhateverItsCase() {
         int id = report("MED", "Call SAMI HADDAD's brother", "sami.haddad@example.com");

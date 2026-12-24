@@ -28,11 +28,18 @@ public final class PersonalText {
         this.instead = instead;
     }
 
-    /** Adds a text to erase, unless it is empty or already erased. */
+    // typed where there is no name to give: the server's own sentences ("tell the control room") use such words too
+    private static final Pattern NOBODY = Pattern.compile(
+            "(the |our )?((main |security )?control room|security room|(information|info|help|service) (desk|point))"
+                    + "|none|nobody|no contact|not known|unknown",
+            Pattern.CASE_INSENSITIVE);
+
+    /** Adds a text to erase, unless it is empty, already erased, or names nobody. */
     public PersonalText add(String text) {
         if (text == null) return this;
         String t = text.trim();
         if (t.length() < 2 || t.startsWith("(erased") || t.equals(crowdwatch.model.Incident.ERASED)) return this;
+        if (NOBODY.matcher(t).matches()) return this;
         words.addLast(t);
         return this;
     }
