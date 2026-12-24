@@ -125,6 +125,18 @@ class MutationKillersTest {
     }
 
     // ---- MinHeap and MergeSort against the Java library, and the merge trace ----
+    @Test void heapForgetsWhatWasPolled() throws Exception {
+        MinHeap<Object> h = new MinHeap<>((x, y) -> Integer.compare(x.hashCode(), y.hashCode()));
+        java.lang.ref.WeakReference<Object> gone = new java.lang.ref.WeakReference<>(addAndPoll(h));
+        for (int i = 0; i < 200 && gone.get() != null; i++) { System.gc(); Thread.sleep(10); }
+        assertNull(gone.get(), "a finished search must not keep its last item in memory");
+    }
+
+    private static Object addAndPoll(MinHeap<Object> h) {
+        h.insert(new Object());
+        return h.poll();
+    }
+
     @Test void heapMatchesPriorityQueueOnRandomInput() {
         Random rnd = new Random(42);
         for (int round = 0; round < 50; round++) {
