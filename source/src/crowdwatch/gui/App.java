@@ -418,6 +418,7 @@ public class App {
         VenueChoice choice = venue(args[1]);
         VenueProfile p = choice.venue();
         int port = args.length > 2 ? Integer.parseInt(args[2]) : 8080;
+        forgetOldStopRequest(stopRequest(p.code, drill));
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         // console output also goes to daily log files (30 days kept)
         java.io.PrintStream out = System.out, err = System.err;
@@ -496,6 +497,19 @@ public class App {
         return db;
     }
 
+    /**
+     * Removes a stop request left over from before, so it cannot stop a new server. This is the first thing a server does:
+     * one that comes while it starts is meant for this one.
+     */
+    private static void forgetOldStopRequest(Path request) {
+        try {
+            java.nio.file.Files.deleteIfExists(request);
+            java.nio.file.Files.deleteIfExists(request.resolveSibling(request.getFileName() + ".done"));
+        } catch (java.io.IOException e) {
+            crowdwatch.util.Log.warn("an old stop request could not be removed: " + request + " (" + e.getMessage() + ")");
+        }
+    }
+
     private static String notStarted(String why) {
         System.out.println("ERROR: " + why);
         System.out.println("Server not started.");
@@ -524,17 +538,9 @@ public class App {
     /**
      * Watches for the stop request: when it appears the server removes it and stops as Ctrl+C would, saving first.
      * This is the way to stop a server gracefully on Windows, where ending a task or a process (the service's
-     * "end task", closing the window) gives the program no chance to save. A request left over from before is
-     * removed at the start, so it cannot stop a new server.
+     * "end task", closing the window) gives the program no chance to save.
      */
     private static void watchForStopRequest(Path request) {
-        try {
-            java.nio.file.Files.deleteIfExists(request);
-            java.nio.file.Files.deleteIfExists(request.resolveSibling(request.getFileName() + ".done"));
-        } catch (java.io.IOException e) {
-            crowdwatch.util.Log.warn("an old stop request could not be removed: " + request + " (" + e.getMessage()
-                    + ")");
-        }
         Thread t = new Thread(
                 () -> {
                     while (true) {

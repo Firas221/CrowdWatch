@@ -161,7 +161,7 @@ class LauncherTest {
         Result open = run(d, Map.of(), "--restore", "airport", today);
         assertEquals(1, open.code);
         assertTrue(open.out.contains("stop the server first"), open.out);
-        assertEquals(0, first.stop());
+        assertEquals(0, first.stop(), first.text());
 
         Result damaged = run(d, Map.of(), "--server", "airport", port);
         assertEquals(1, damaged.code);
@@ -175,7 +175,7 @@ class LauncherTest {
         Run again = start(d, Map.of(), "--server", "airport", port);
         again.await(l -> l.startsWith("CrowdWatch server for"), "and it starts again");
         assertTrue(again.text().contains("Loaded "), again.text());
-        assertEquals(0, again.stop());
+        assertEquals(0, again.stop(), again.text());
     }
 
     // a slip of the pen in the file, and after the next power cut the venue had no server
@@ -194,7 +194,7 @@ class LauncherTest {
         Files.writeString(file, good);
         Run first = start(d, Map.of(), "--server", file.toString(), port);
         first.await(l -> l.startsWith("CrowdWatch server for Hall"), "the server starts");
-        assertEquals(0, first.stop());
+        assertEquals(0, first.stop(), first.text());
 
         Files.writeString(file, bad);
         Run second = start(d, Map.of(), "--server", file.toString(), port);
@@ -202,7 +202,22 @@ class LauncherTest {
         assertTrue(second.text().contains("The venue file cannot be used, so the layout from before stays in use: Line 5: "),
                 second.text());
         assertEquals(200, status("http://127.0.0.1:" + port + "/health"));
-        assertEquals(0, second.stop());
+        assertEquals(0, second.stop(), second.text());
+    }
+
+    // it was taken for one left over from before, and the server ran on
+    @Test
+    void aStopRequestThatComesWhileTheServerStartsIsHeard() throws Exception {
+        Path d = data("early-stop"), request = d.resolve("stop-airport");
+        Files.createDirectories(d);
+        Files.writeString(request, "left over from before\n");
+        Run r = start(d, Map.of(), "--server", "airport", "" + freePort());
+        waitFor(() -> !Files.exists(request), "the old request is removed");
+        assertFalse(r.text().contains("CrowdWatch server for"), "before the server says that it runs: " + r.text());
+        Files.writeString(request, "stop\n");
+        assertTrue(r.p.waitFor(60, TimeUnit.SECONDS), r.text());
+        assertEquals(0, r.p.exitValue(), r.text());
+        assertTrue(r.text().contains("Saved and stopped."), r.text());
     }
 
     @Test
