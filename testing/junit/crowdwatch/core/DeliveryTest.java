@@ -211,6 +211,7 @@ class DeliveryTest {
         final int lines;
         final java.util.concurrent.ConcurrentHashMap<String, CountDownLatch> hangs =
                 new java.util.concurrent.ConcurrentHashMap<>();
+        final java.util.concurrent.atomic.AtomicInteger underWay = new java.util.concurrent.atomic.AtomicInteger();
         volatile int failures; // the next so many deliveries fail
 
         Radio(int lines) {
@@ -229,7 +230,12 @@ class DeliveryTest {
         public void deliver(Unit unit, UnitMessage message) throws Exception {
             CountDownLatch l = hangs.get(unit.id);
             if (l == null) l = hangs.get("*");
-            if (l != null && !l.await(20, TimeUnit.SECONDS)) throw new Exception("hung");
+            underWay.incrementAndGet();
+            try {
+                if (l != null && !l.await(20, TimeUnit.SECONDS)) throw new Exception("hung");
+            } finally {
+                underWay.decrementAndGet();
+            }
             synchronized (this) {
                 if (failures > 0) {
                     failures--;
@@ -346,6 +352,9 @@ class DeliveryTest {
         for (int k = 1; k <= 12; k++) if (k != 9) r.hangs.put("M" + k, release);
         c.addChannel(r);
         c.broadcast("Gate 3 is closed", "Ann");
+        waitFor(() -> r.underWay.get() >= 2, "news go out over two lines");
+        Thread.sleep(300); // long enough for more, if the others were not kept free
+        assertEquals(2, r.underWay.get(), "of four lines, news take half");
         c.findUnit("M9").inbox.clear();
         c.notifyUnit(c.findUnit("M9"), MessageKind.SOS, null, "SOS at HALL");
         waitFor(() -> r.got.contains("M9 SOS"), "lines are kept free for an SOS: " + r.got);

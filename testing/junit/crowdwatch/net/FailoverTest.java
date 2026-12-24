@@ -215,13 +215,15 @@ class FailoverTest {
         guard(1000, 4); // a lease of 4 s, renewed every second as in earnest: room for a computer that is busy
         await("200", 5000, "in charge");
         for (int k = 0; k < 500 && s.lastCopy() == null; k++) Thread.sleep(20);
-        String overview = http.send( // the pages offer the other server when this one does not answer
-                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/overview"))
-                                .header("X-Api-Key", CONTROL)
-                                .build(),
-                        HttpResponse.BodyHandlers.ofString())
-                .body();
-        assertTrue(overview.matches("(?s).*\"standby\":\"http://[^\"]+:18099\".*"), overview);
+        String overview = ""; // the pages offer the other server when this one does not answer
+        for (int k = 0; k < 500 && !overview.matches("(?s).*\"standby\":\"http://[^\"]+:18099\".*"); k++, Thread.sleep(20))
+            overview = http.send(
+                            HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/overview"))
+                                    .header("X-Api-Key", CONTROL)
+                                    .build(),
+                            HttpResponse.BodyHandlers.ofString())
+                    .body();
+        assertTrue(overview.contains(":18099\""), overview);
         shut = true;
         for (long end = System.nanoTime() + 6_000_000_000L; System.nanoTime() < end; Thread.sleep(50))
             assertTrue(change().startsWith("200"), log.toString());

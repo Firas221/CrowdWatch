@@ -51,7 +51,7 @@ review finds them unclear, that is useful feedback. They are also the places mos
 
 ### 1. One lock, one entry point (`core/CrowdMonitor`)
 
-**What a reader sees:** a 1,840-line class where almost every public method is three lines: take the lock,
+**What a reader sees:** a 1,850-line class where almost every public method is three lines: take the lock,
 call a part (`dispatch`, `occupancy`, `evacuation`, `rules`...), return. It looks like needless indirection.
 
 **Why it is so:** one action touches several parts. A count can raise a level, start an automatic
@@ -162,6 +162,11 @@ dispatch is on. Sensor health, shifts and handover reports always run. Each rule
 * **`Locale.ROOT` on every `toUpperCase`/`toLowerCase`:** fixes a real bug on Turkish-language
   computers, where "critical" upper-cased to "CRİTİCAL" and was refused.
   See `VenueLoaderTest.aLowerCasePriorityLoadsOnAComputerSetToTurkish`.
+* **The parameter `once`** on every change from the pages (`net/Repeats`, `web/net.js`, `web/scout.js`): a phone sends an
+  SOS again until it has an answer. If only the answer was lost, the server gives it again and does not raise a second SOS.
+* **`VenueProfile.parse` accepts more than `checked()`:** a venue that was saved by an earlier version must still load; a
+  file, or the venue editor, is held to the stricter rules (`VenueCheck`). `gui/VenueChoice` decides what happens at the
+  start if a file cannot be used.
 * **`// nosemgrep` comments:** each has the reason on the line above it (constant SQL table names,
   TLS limited to 1.2/1.3 in `ApiServer.start`, the plain sensor socket).
 
