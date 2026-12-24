@@ -392,6 +392,9 @@ The location is required.
 The number of people must be 1 to 10,000.
 The security officer on watch (Ann) has not checked in for 960 min. An officer must check in now.
 The sensor connection 'tcp 5020' could not be started (Address already in use): its counts do not come in. Ask the units to count, and look at the feed: line of the venue file
+The standby was not started with the same keys as this server (control key): after a takeover whoever uses them would be refused. Without users and a control key nobody could reach the standby from another computer. Start the standby again with the same keys as this server
+The standby was not started with the same keys as this server (control key, scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
+The standby was not started with the same keys as this server (scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
 The venue file cannot be used, so the layout from before stays in use: Line 5: expected 'keyword: value'
 The venue file cannot be used, so the layout from before stays in use: hall.venue is not saved as UTF-8: save it again with that encoding
 The venue file cannot be used, so the layout from before stays in use: the file /data/hall.venue may not be read

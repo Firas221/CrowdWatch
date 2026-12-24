@@ -33,7 +33,7 @@ Standby:   a second computer that takes over when the main server stops answerin
            5 s apart get no answer, only when the witness agrees; it never takes over without a copy, and refuses to start
            without a witness, so the two never both take changes. If only the witness fails, the venue goes on while the
            standby is connected. A server that is not in charge runs no feeds, automatic checks or outgoing messages.
-           Both servers must run the same version: update them together.
+           Both servers must run the same version and have the same keys: the control room is told if the standby's differ.
            Set CROWDWATCH_PEER on the main server to the standby's address so it
            rejoins as standby after a takeover; program/handover.bat http://<server-in-charge>:8080 moves the venue back (see the guide).
 Arabic:    the web console, the scout page and the visitor page have a language button (العربية): right to left, kept per

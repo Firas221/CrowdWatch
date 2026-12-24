@@ -286,6 +286,16 @@ public final class ApiServer {
         return link.steppedDown();
     }
 
+    /** @return which keys this server was started with ({@link Standby#keysMark}) */
+    String keysMark(String standbyKey) {
+        return Standby.keysMark(standbyKey, apiKey, scoutKey, openToAll);
+    }
+
+    boolean hasUsers() {
+        Accounts a = accounts;
+        return a != null && a.hasUsers();
+    }
+
     /** @return the address of the standby or of the server this one stepped down to, or null */
     public String standbyPeer() {
         return link.peer();

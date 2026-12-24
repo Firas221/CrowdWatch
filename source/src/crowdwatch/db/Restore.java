@@ -82,7 +82,13 @@ public final class Restore {
                 .resolve("restore")
                 .resolve("before-restore-"
                         + LocalDateTime.now().withNano(0).toString().replace(':', '-'));
-        moveAside(db, users, aside, name);
+        try {
+            moveAside(db, users, aside, name);
+        } catch (IOException e) { // everything stays as it was
+            if (!Files.exists(db) && Files.exists(aside.resolve(name))) Files.move(aside.resolve(name), db);
+            throw new IllegalStateException(
+                    "the files of " + name + " cannot be moved (" + e + "): stop every program that uses them. Nothing was changed", e);
+        }
         Path backupUsers = day.toPath().resolve("accounts.txt");
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         try {
@@ -116,7 +122,7 @@ public final class Restore {
     // refuses to restore while a server has the venue's database open, but not because it is damaged: then it is needed
     private static void notInUse(Path db, Database target) {
         String used = "stop the server first: it has the database of this venue open";
-        if (locked(db.resolve("dbex.lck"))) throw new IllegalStateException(used);
+        if (locked(db)) throw new IllegalStateException(used);
         try {
             target.check();
         } catch (SQLException | RuntimeException e) {
@@ -126,10 +132,22 @@ public final class Restore {
         }
     }
 
-    // Derby keeps a lock on this file as long as a database is open, whatever is wrong with the others
-    private static boolean locked(Path file) {
-        if (!Files.exists(file)) return false;
-        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE);
+    /**
+     * How Derby itself marks a database as open, whatever is wrong with its other files. Where an open file can be deleted
+     * (Linux, macOS) it keeps a lock on dbex.lck. On Windows there is no such file: it keeps db.lck open, and that cannot be
+     * deleted then; one that can is left over from a crash.
+     */
+    private static boolean locked(Path db) {
+        Path lock = db.resolve("dbex.lck"), open = db.resolve("db.lck");
+        if (!Files.exists(lock)) {
+            try {
+                Files.deleteIfExists(open);
+                return false;
+            } catch (IOException held) {
+                return true;
+            }
+        }
+        try (FileChannel ch = FileChannel.open(lock, StandardOpenOption.WRITE);
                 FileLock mine = ch.tryLock()) {
             return mine == null;
         } catch (OverlappingFileLockException here) {

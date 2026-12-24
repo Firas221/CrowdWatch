@@ -378,6 +378,36 @@ public final class Standby {
         return this;
     }
 
+    /** Tells the main server which keys this computer will serve with after a takeover ({@link #keysMark}). */
+    public Standby keys(String control, String scout, boolean open) {
+        keys = keysMark(key, control, scout, open);
+        return this;
+    }
+
+    // which keys this computer serves with, as the main server compares it; null if it was not told
+    private String keys;
+
+    /**
+     * Which keys a server was started with, without giving them away: "control.scout.open", each key as a mark that only a
+     * server with the same standby key can compare. A standby without the main server's keys would turn sensors and phones
+     * away when it is needed most.
+     */
+    static String keysMark(String standbyKey, String control, String scout, boolean open) {
+        return mark(standbyKey, "control", control) + "." + mark(standbyKey, "scout", scout) + "." + (open ? "open" : "closed");
+    }
+
+    private static String mark(String standbyKey, String name, String k) {
+        if (k == null || k.isBlank()) return "none";
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(standbyKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] h = mac.doFinal((name + " key " + k).getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(h, 0, 8);
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     /** @return the term this standby took over with, or 0 before a takeover */
     public long newTerm() {
         return newTerm;
@@ -582,6 +612,7 @@ public final class Standby {
     private boolean poll(long waitMillis) throws IOException {
         String q = "?since=" + latest + "&wait=" + waitMillis + "&answer=" + answer + "&promise=" + checkMillis * misses
                 + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "")
+                + (keys == null ? "" : "&keys=" + keys)
                 + (epoch != null
                         ? "&epoch=" + java.net.URLEncoder.encode(epoch, StandardCharsets.UTF_8) + "&from=" + next
                         : "");

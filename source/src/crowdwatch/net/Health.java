@@ -102,5 +102,6 @@ final class Health {
         LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
         if (WallTime.between(copied, now).getSeconds() > 3L * Standby.COPY_SECONDS)
             problems.addLast("standby has no recent copy");
+        if (link.keysProblem() != null) problems.addLast("the standby was not started with the same keys");
     }
 }

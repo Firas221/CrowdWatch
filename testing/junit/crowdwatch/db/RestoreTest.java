@@ -37,6 +37,15 @@ class RestoreTest {
 
         db.close();
         assertThrows(java.sql.SQLException.class, db::check, "it cannot be opened any more");
+        // the same as Windows shows it: no dbex.lck, but a db.lck that cannot be deleted while the database is open
+        Path stored = dir.resolve("stored"), lock = stored.resolve("db.lck");
+        Files.deleteIfExists(stored.resolve("dbex.lck"));
+        Files.deleteIfExists(lock);
+        Files.createDirectories(lock.resolve("held"));
+        assertThrows(IllegalStateException.class, () -> Restore.run(dir.toFile(), "stored", day));
+        Files.delete(lock.resolve("held"));
+        Files.delete(lock);
+        Files.writeString(lock, "left over from a crash");
         String done = Restore.run(dir.toFile(), "stored", day);
         assertTrue(done.startsWith("Restored Stored from the backup of " + day + ": 1 incident(s) in progress"), done);
         CrowdMonitor again = new CrowdMonitor(() -> time);

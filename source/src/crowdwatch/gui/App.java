@@ -340,7 +340,8 @@ public class App {
                             crowdwatch.net.Standby.MISSES,
                             System.out::println)
                     .witness(witness)
-                    .serving(Integer.parseInt(args[2]), https);
+                    .serving(Integer.parseInt(args[2]), https)
+                    .keys(key(args, 4, CONTROL_KEY_VARIABLE), key(args, 5, SCOUT_KEY_VARIABLE), openToAll);
             System.out.println("STANDBY for " + p.name + ": following each change from " + args[3]
                     + " as it happens (and a full copy every " + crowdwatch.net.Standby.COPY_SECONDS
                     + " s); taking over on port " + args[2] + " after " + crowdwatch.net.Standby.MISSES

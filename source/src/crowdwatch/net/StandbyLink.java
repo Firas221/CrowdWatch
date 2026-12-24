@@ -316,6 +316,33 @@ final class StandbyLink {
                 : null;
     }
 
+    // what is wrong with the keys the standby was started with, or null
+    private volatile String keysProblem;
+
+    /** @return what is wrong with the keys the standby was started with, or null */
+    String keysProblem() {
+        return keysProblem;
+    }
+
+    /** Warns now, and not in the middle of an emergency, that the standby would turn people away after a takeover. */
+    private void compareKeys(String theirs) {
+        String[] has = theirs == null ? new String[0] : theirs.split("\\.");
+        if (has.length != 3) return;
+        String[] need = server.keysMark(new String(key, java.nio.charset.StandardCharsets.UTF_8)).split("\\.");
+        String missing = need[0].equals("none") || need[0].equals(has[0]) ? "" : "control key";
+        if (!need[1].equals("none") && !need[1].equals(has[1])) missing += (missing.isEmpty() ? "" : ", ") + "scout key";
+        boolean alone = has[0].equals("none") && !has[2].equals("open") && !server.hasUsers();
+        String problem = (missing.isEmpty()
+                        ? ""
+                        : "The standby was not started with the same keys as this server (" + missing
+                                + "): after a takeover whoever uses them would be refused. ")
+                + (alone ? "Without users and a control key nobody could reach the standby from another computer. " : "");
+        if (!problem.isEmpty()) problem += "Start the standby again with the same keys as this server";
+        else problem = null;
+        if (problem != null && !problem.equals(keysProblem)) m.systemAlert(problem);
+        keysProblem = problem;
+    }
+
     /**
      * The standby asks for the changes after the ones it has, and waits up to 30 s for one (long poll).
      * The answer carries the change counter, the term and role, and the journal entries it has not seen.
@@ -325,6 +352,7 @@ final class StandbyLink {
                 wait = Math.min(30_000, Math.max(0, parseLong(q.search("wait"), 0)));
         String asked = peerAddress(q, caller, parseLong(q.search("port"), 0));
         if (asked != null && !steppedDown) peer = asked;
+        compareKeys(q.search("keys"));
         promise(parseLong(q.search("answer"), -1), parseLong(q.search("promise"), 0));
         crowdwatch.db.Journal j = server.database().journal();
         String epoch = q.search("epoch");
