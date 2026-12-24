@@ -23,6 +23,11 @@ public class App {
      */
     public static final String DATA_DIR = System.getProperty("crowdwatch.data", "crowdwatch-data");
 
+    /** @return true if something was saved for the venue */
+    public static boolean hasDatabase(String code) {
+        return new java.io.File(DATA_DIR, Database.safeName(code)).isDirectory();
+    }
+
     /** @return a path inside the data folder */
     public static Path data(String... parts) {
         return Path.of(DATA_DIR, parts);
@@ -57,7 +62,12 @@ public class App {
      *                 the venue file
      */
     static String loadOrSeed(CrowdMonitor m, Database db, VenueProfile p, boolean tookOver) {
+        IllegalStateException nothing = p.problem() == null
+                ? null
+                : new IllegalStateException(
+                        "The venue file cannot be used (" + p.problem() + "), and no layout is saved for " + p.code);
         if (db == null) {
+            if (nothing != null) throw nothing;
             m.loadVenue(p, true);
             return "Running in memory with sample data for " + p.name + ": nothing will be saved.";
         }
@@ -69,10 +79,21 @@ public class App {
                 return "Loaded " + m.venueName() + " from the database."
                         + (db.fileNote() == null ? "" : " " + db.fileNote() + ".");
         } catch (Exception e) {
-            throw new IllegalStateException("The database for " + p.name + " cannot be used: " + Database.explain(e));
+            throw new IllegalStateException("The database for " + p.name + " cannot be used: " + db.whyNot(e) + wayOut(p.code, db, e));
         }
+        if (nothing != null) throw nothing;
         m.loadVenue(p, true);
         return "New database for " + p.name + " created with its sample data.";
+    }
+
+    // how to go on without the database as it is: with the newest backup, if its files are the trouble
+    private static String wayOut(String code, Database db, Exception e) {
+        if (Database.inUse(e) || e instanceof IllegalStateException || db.diskFull() || !db.writable()) return "";
+        crowdwatch.ds.LinkedList<String> days = crowdwatch.db.Restore.dates(new java.io.File(DATA_DIR), code);
+        return days.isEmpty()
+                ? ""
+                : ". If its files are damaged, bring back the newest backup: java -jar CrowdWatch.jar --restore " + code + " "
+                        + days.getLast();
     }
 
     /** Lowest Java version: the database (Apache Derby 10.17) needs Java 21. */
@@ -224,7 +245,7 @@ public class App {
             System.out.println("Usage: java -jar CrowdWatch.jar --restore <airport|stadium|umrah|file.venue> [date]");
             return;
         }
-        String code = pick(args[1]).code;
+        String code = venue(args[1]).venue().code;
         java.io.File data = new java.io.File(DATA_DIR);
         if (args.length < 3) {
             crowdwatch.ds.LinkedList<String> days = crowdwatch.db.Restore.dates(data, code);
@@ -299,8 +320,11 @@ public class App {
                     "Usage: java -jar CrowdWatch.jar --standby <airport|stadium|umrah|file.venue> <port> <main-server-url> [control-key] [scout-key] [--https]");
             return;
         }
-        VenueProfile p = pick(args[1]);
+        VenueProfile p = venue(args[1]).venue();
         checkStandbySetup(p);
+        if (p.problem() != null)
+            System.out.println("WARNING: the venue file cannot be used (" + p.problem() + "). The standby follows " + p.code
+                    + " all the same; put the file right before this server is ever started on its own.");
         String key = crowdwatch.net.Standby.key();
         while (true) {
             java.io.PrintStream out = System.out, err = System.err;
@@ -390,13 +414,15 @@ public class App {
                     "Usage: java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key] [--https]");
             return null;
         }
-        VenueProfile p = pick(args[1]);
+        VenueChoice choice = venue(args[1]);
+        VenueProfile p = choice.venue();
         int port = args.length > 2 ? Integer.parseInt(args[2]) : 8080;
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         // console output also goes to daily log files (30 days kept)
         java.io.PrintStream out = System.out, err = System.err;
         LogFiles.tee(data("logs"), Database.safeName(p.code) + (drill ? "-drill" : ""));
         Database db = loadForServer(m, p, drill, tookOver);
+        if (choice.news() != null && !drill) m.systemAlert(choice.news());
         crowdwatch.net.Accounts accounts = openAccounts(db, p.code + (drill ? "-drill" : ""));
         crowdwatch.net.ApiServer api = newApi(m, args, accounts, db, drill);
         crowdwatch.net.Failover failover = null;
@@ -421,7 +447,15 @@ public class App {
                 crowdwatch.feed.Feeds.start(m, m.venue().feeds, System.out::println);
         crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, drillScript);
         printWhoCanSignIn(accounts, api, args);
-        int bound = api.start(port, https ? tls() : null);
+        int bound;
+        try {
+            bound = api.start(port, https ? tls(m) : null);
+        } catch (java.net.BindException e) {
+            return notStarted("port " + port + " cannot be used (" + e.getMessage() + "). Another program has it, perhaps another "
+                    + "CrowdWatch server: stop that one, or start this one with another port.");
+        } catch (java.io.IOException e) {
+            return notStarted((https ? "HTTPS cannot be used, look at the certificate and its password: " : "") + e.getMessage());
+        }
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
                 + "://localhost:" + bound + "/  (Ctrl+C to stop)");
         if (db != null) printStorage(db);
@@ -455,12 +489,17 @@ public class App {
         try {
             System.out.println(loadOrSeed(m, db, p, tookOver));
         } catch (IllegalStateException e) {
-            System.out.println("ERROR: " + e.getMessage());
-            System.out.println("Server not started.");
-            System.exit(1);
+            notStarted(e.getMessage());
         }
         connectChannels(m); // after loading, so whoever has an open task or order gets it (again)
         return db;
+    }
+
+    private static String notStarted(String why) {
+        System.out.println("ERROR: " + why);
+        System.out.println("Server not started.");
+        System.exit(1);
+        return null;
     }
 
     /** This server is in charge: the API opens (at once without a witness) and messages go out again. */
@@ -891,9 +930,8 @@ public class App {
             System.out.println("Usage: java -jar CrowdWatch.jar --check-audit <venue>");
             return;
         }
-        VenueProfile p = pick(args[1]);
-        boolean has = new java.io.File(DATA_DIR, Database.safeName(p.code)).isDirectory();
-        Database db = has ? openDatabase(p.code) : null;
+        VenueProfile p = venue(args[1]).venue();
+        Database db = hasDatabase(p.code) ? openDatabase(p.code) : null;
         crowdwatch.net.AuditChain.Result r;
         try {
             r = checkAudit(db, auditFolder(p.code), db == null ? null : db.auditKey(), -1);
@@ -910,8 +948,10 @@ public class App {
      * neither the key store nor the variable exists, a self-signed certificate for this computer
      * is made and its random password kept in crowdwatch-data/tls/keystore-password.txt (readable
      * only by the owner where the file system allows).
+     *
+     * @param m is told how long the certificate is valid, and warns the control room in time
      */
-    public static javax.net.ssl.SSLContext tls() throws java.io.IOException {
+    public static javax.net.ssl.SSLContext tls(CrowdMonitor m) throws java.io.IOException {
         java.io.File ks = new java.io.File(System.getProperty("crowdwatch.keystore", DATA_DIR + "/tls/server.p12"));
         Path pwFile = data("tls", "keystore-password.txt");
         char[] pw = crowdwatch.net.Tls.passwordFromEnvironment();
@@ -935,7 +975,9 @@ public class App {
             System.out.println("Made a self-signed certificate in " + ks
                     + " - browsers will warn until it is trusted; use the venue's own certificate for real use.");
         }
-        return crowdwatch.net.Tls.context(ks, pw);
+        javax.net.ssl.SSLContext context = crowdwatch.net.Tls.context(ks, pw);
+        m.certificateUntil(crowdwatch.net.Tls.validUntil(ks, pw));
+        return context;
     }
 
     /**
@@ -1011,9 +1053,14 @@ public class App {
         if (done != null) System.exit(1);
     }
 
-    /** @return a built-in venue if {@code arg} is its code, otherwise the venue file at that path */
-    public static VenueProfile pick(String arg) throws Exception {
-        for (String code : VenueProfile.BUILT_IN) if (code.equalsIgnoreCase(arg)) return VenueProfile.builtIn(code);
-        return VenueProfile.fromFile(Path.of(arg));
+    // the venue a command names, or a message and exit code 1
+    private static VenueChoice venue(String arg) {
+        try {
+            return VenueChoice.of(arg);
+        } catch (IllegalArgumentException e) {
+            System.out.println("ERROR: " + e.getMessage());
+            System.exit(1);
+            throw e;
+        }
     }
 }

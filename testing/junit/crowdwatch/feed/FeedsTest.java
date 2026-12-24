@@ -246,12 +246,16 @@ class FeedsTest {
         lines.addLast("pigeon 3");
         lines.addLast("tcp notaport");
         LinkedList<String> said = new LinkedList<>();
-        LinkedList<CrowdFeed> running = Feeds.start(monitor(), lines, said::addLast);
+        CrowdMonitor m = monitor();
+        LinkedList<CrowdFeed> running = Feeds.start(m, lines, said::addLast);
         assertEquals(1, running.size());
         assertTrue(running.getFirst().running());
         assertTrue(said.getFirst().startsWith("Sensor feed started: "), said.toString());
         assertTrue(said.get(1).startsWith("Sensor feed not started (pigeon 3): unknown feed pigeon"), said.get(1));
         assertTrue(said.get(2).startsWith("Sensor feed not started (tcp notaport)"), said.get(2));
+        String told = m.alerts().toString(); // the control room does not read the log
+        assertTrue(told.contains("The sensor connection 'pigeon 3' could not be started (unknown feed pigeon"), told);
+        assertTrue(told.contains("The sensor connection 'tcp notaport' could not be started"), told);
         Feeds.stopAll(running);
         assertFalse(running.getFirst().running());
         Feeds.stopAll(null);

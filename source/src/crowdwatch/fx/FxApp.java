@@ -30,6 +30,7 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.feed.CsvFeed;
 import crowdwatch.feed.SimulatedFeed;
 import crowdwatch.gui.App;
+import crowdwatch.gui.VenueChoice;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Alert;
@@ -226,36 +227,39 @@ public final class FxApp extends Application {
     @Override
     public void start(Stage primary) {
         stage = primary;
-        VenueProfile p;
+        VenueChoice choice;
         try {
             Parameters ps = getParameters();
-            p = given != null
-                    ? given
+            choice = given != null
+                    ? new VenueChoice(given, null)
                     : ps == null || ps.getRaw().isEmpty()
                             ? chooseVenue()
-                            : App.pick(ps.getRaw().get(0));
+                            : VenueChoice.of(ps.getRaw().get(0));
         } catch (Exception e) {
             error("Venue not loaded", String.valueOf(e.getMessage()));
             Platform.exit();
             return;
         }
-        if (p == null) {
+        if (choice == null) {
             Platform.exit();
             return;
         }
+        VenueProfile p = choice.venue();
         m = new CrowdMonitor(Clock.SYSTEM);
         db = App.openDatabase(p.code);
         String note;
         try {
             note = App.loadOrSeed(m, db, p);
         } catch (IllegalStateException e) {
-            if (!askMemoryOnly(e.getMessage())) {
+            if (p.problem() != null) error("Venue not loaded", e.getMessage());
+            if (p.problem() != null || !askMemoryOnly(e.getMessage())) {
                 Platform.exit();
                 return;
             }
             db = null;
             note = App.loadOrSeed(m, null, p);
         }
+        if (choice.news() != null) m.systemAlert(choice.news());
         try {
             openAccounts();
         } catch (java.io.IOException e) {
@@ -307,7 +311,7 @@ public final class FxApp extends Application {
     }
 
     /** @return the chosen built-in venue or file, or null if the user cancelled */
-    private VenueProfile chooseVenue() throws Exception {
+    private VenueChoice chooseVenue() {
         ChoiceDialog<String> d =
                 new ChoiceDialog<>("Airport", "Airport", "Stadium", "Umrah (Holy Mosques)", "Open venue file...");
         d.setTitle("CrowdWatch");
@@ -316,10 +320,9 @@ public final class FxApp extends Application {
         if (c == null) return null;
         if (c.startsWith("Open")) {
             File f = files.open(null);
-            return f == null ? null : VenueProfile.fromFile(f.toPath());
+            return f == null ? null : VenueChoice.of(f.getPath());
         }
-        return VenueProfile.builtIn(
-                c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
+        return VenueChoice.of(c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
     }
 
     /** @return true if the user chooses to continue in memory when the database cannot be used */
@@ -859,7 +862,7 @@ public final class FxApp extends Application {
             api.setDatabase(db);
             api.setDataFolder(App.data());
             if (ctl.getText().isBlank() && !logins) api.openToAll(); // confirmed above
-            int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
+            int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls(m) : null);
             String sc = https.isSelected() ? "https" : "http";
             serverState.setText(
                     "Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts " + sc

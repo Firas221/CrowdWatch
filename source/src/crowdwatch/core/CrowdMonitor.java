@@ -553,6 +553,19 @@ public final class CrowdMonitor {
 
     /** Tells the duty officer's phone about urgent alerts nobody dealt with ({@link Notifier}), and what is wrong with it. */
     final DutyPhone dutyPhone = new DutyPhone(this);
+    private final CertificateWatch certificate = new CertificateWatch(this);
+
+    /** @param end the last moment of the server's HTTPS certificate, or null without HTTPS */
+    public void certificateUntil(LocalDateTime end) {
+        try (Hold lockHeld = write()) {
+            certificate.until(end);
+        }
+    }
+
+    /** @return what is wrong with the HTTPS certificate, or null while it is valid for long enough */
+    public String certificateProblem() {
+        return certificate.problem(now());
+    }
 
     /** @return why urgent alerts do not reach the duty officer's phone, or null while they do */
     public String phoneProblem() {
@@ -1367,6 +1380,7 @@ public final class CrowdMonitor {
             checks.run("minute counts", () -> records.sample(t));
             checks.run("saving", () -> storage.watch(t));
             checks.run("delivery", delivery::watch);
+            checks.run("the certificate", () -> certificate.check(t));
             timedChecks.run(t, done);
             checks.run("gate counts", () -> done.append(checkCounts(t)));
             rules.tick(t, done);

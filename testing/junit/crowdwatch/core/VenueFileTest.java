@@ -40,7 +40,7 @@ class VenueFileTest {
         Files.writeString(f, BASE + "stale: soon\n");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> VenueProfile.fromFile(f));
         assertTrue(e.getMessage().contains("5"), e.getMessage());
-        assertTrue(e.getMessage().contains("expected a positive number of minutes"), e.getMessage());
+        assertTrue(e.getMessage().contains("expected a whole number above 0, got"), e.getMessage());
     }
 
     @Test

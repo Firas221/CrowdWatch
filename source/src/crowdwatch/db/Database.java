@@ -226,13 +226,21 @@ public class Database {
      * @return a message for the user
      */
     public static String explain(Throwable e) {
-        for (Throwable t = e; t != null; t = t.getCause()) {
+        if (inUse(e))
+            return "the database is already in use by another CrowdWatch program on this computer. Close it first, or use a different folder.";
+        // "Failed to create database ..., see the next exception for details" helps nobody
+        Throwable last = e;
+        while (last instanceof SQLException q && q.getNextException() != null) last = q.getNextException();
+        return String.valueOf(last.getMessage());
+    }
+
+    /** @return true if a database could not be opened because another program has it open */
+    public static boolean inUse(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause())
             if (t instanceof SQLException q)
                 for (SQLException n = q; n != null; n = n.getNextException())
-                    if (n.getMessage() != null && n.getMessage().contains("Another instance of Derby"))
-                        return "the database is already in use by another CrowdWatch program on this computer. Close it first, or use a different folder.";
-        }
-        return String.valueOf(e.getMessage());
+                    if (n.getMessage() != null && n.getMessage().contains("Another instance of Derby")) return true;
+        return false;
     }
 
     /** @return true if the Derby jar is on the classpath; without it the program runs in memory only */
@@ -442,12 +450,37 @@ public class Database {
                 m.returnArchive(archived);
                 m.records.returnUnsaved(frames);
             }
-            m.noteSave(explain(e));
+            m.noteSave(whyNot(e));
             throw e;
         }
         m.noteSave(null);
         backups.afterSave(m);
     }
+
+    /** @return true if there is no room any more: after that Derby only says that the database may not be changed */
+    public boolean diskFull() {
+        File f = folder.isDirectory() ? folder : folder.getAbsoluteFile().getParentFile();
+        return f.isDirectory() && f.getTotalSpace() > 0 && f.getUsableSpace() < 1L << 20;
+    }
+
+    /** @return true if this program may write into the database's folder, or it is not there yet */
+    public boolean writable() {
+        if (!folder.exists()) return true;
+        File[] in = folder.listFiles();
+        if (!folder.canWrite() || in == null) return false;
+        for (File f : in) if (!f.canWrite()) return false;
+        return true;
+    }
+
+    /** @return why the database cannot be used, for the user: what is really wrong, which Derby does not always say */
+    public String whyNot(Throwable e) {
+        if (diskFull()) return "the disk is full";
+        if (!writable())
+            return "the user '" + System.getProperty("user.name") + "' may not write into " + folder.getAbsolutePath()
+                    + ": start CrowdWatch as the user who owns that folder, or give this one the right to";
+        return explain(e).replaceFirst("\\.$", "");
+    }
+
     // held while an audit row is written; taken after the Database lock when both are needed
     private final Object auditLock = new Object();
 
@@ -1463,9 +1496,9 @@ public class Database {
      * Restores a saved venue into the monitor and, if the venue file was edited since, with the new layout: counts, units
      * and incidents stay as they were saved.
      * <p>
-     * The stored layout stays in use, and the control room is told why, if the file is an older version that was used
-     * before (a copy that was not updated), if an open incident is in an area that is no longer in it, or if it cannot be
-     * loaded at all.
+     * The stored layout stays in use, and the control room is told why, if there is a mistake in the file or it is gone
+     * ({@link VenueProfile#problem()}), if it is an older version that was used before (a copy that was not updated), or if
+     * an open incident is in an area that is no longer in it.
      *
      * @param file the venue file the server was started with, or null to use what is stored
      * @param use  true if a changed file is used; false for a standby that takes over, whose copy of the file may not be
@@ -1497,7 +1530,9 @@ public class Database {
                 m.saved().venueFiles(versions[0]);
                 return true;
             }
-            String no = versions[0].contains(version)
+            String no = file.problem() != null
+                    ? "cannot be used, so the layout from before stays in use: " + file.problem()
+                    : versions[0].contains(version)
                     ? "is an older version, used before. The newer one stays in use; to go back to it on purpose, change "
                             + "anything in it, for example a note"
                     : !use

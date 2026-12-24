@@ -19,6 +19,8 @@ else can do it again, and which test keeps each of them away.
 | Two fire alarms, a fire that spreads, a fire that goes out in one zone | a proposal lost; units told to go home during a fire | `EvacuationProposalTest`, `EvacuationTest`, `EvacuationApiTest` |
 | Typed Hindi, Chinese, emoji, `enc1:`, `<img onerror>` and 400 characters of each into every field | saves that never worked again; a server that refused to start | `StoredTextTest`, Selenium test 13 |
 | Filled the disk, made the backup folder a file, killed the server, cut an audit file in the middle of a letter | nothing saved until a restart; audit entries gone; a server that did not start | `StorageFailureTest`, `AuditTrailTest`, `SafeFileTest` |
+| Made slips of the pen in a venue file, removed it, changed its code | a server that did not start at its next restart; units and crowd alerts that were missing without a word | `VenueProfileRulesTest`, `VenueChoiceTest`, `VenueFileChangeTest`, `LauncherTest` |
+| Started servers with their port taken, a damaged database, a full disk, a folder of another user, a wrong certificate password | riddles and stack traces; a `--restore` that refused a damaged database; a certificate nobody watches | `LauncherTest`, `CertificateTest` |
 | Emptied, cut and removed the accounts file | a server open to everybody | `SignInLimitsTest` |
 | Guessed passwords from one address and from many, used a code twice, let the company directory hang | the administrator locked out; codes that work for anybody; an SOS that waited 15 s | `SignInLimitsTest`, `AccountsTest` |
 | Searched every file on the disk for passwords and names after an ordinary day, and again after "erase" | both were there | `AuditPrivacyTest`, `PersonalTextTest`, `LogFilesTest` |
@@ -34,7 +36,6 @@ else can do it again, and which test keeps each of them away.
 | What | Why it was left |
 |---|---|
 | 700 connections that each send half a request slow everybody down, up to 6 seconds, until the server closes them | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
-| The explanation of a mistake in a venue file is in English only, also on the Arabic console | Its keywords are English, and an administrator reads it. |
 | Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
 | The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
 | `App` and `Database` write many class names in full | A matter of style in a change that was already large. |

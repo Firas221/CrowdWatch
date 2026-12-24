@@ -147,24 +147,35 @@ public class VenueProfile {
         this.text = text;
     }
 
-    // the first ID that is longer than the database can keep, or null
-    private IllegalArgumentException tooLong;
+    // why the venue file cannot be used, or null
+    private String problem;
 
-    private String id(String what, String value, int max, int line) {
-        if (value.length() > max && tooLong == null)
-            tooLong = bad(line, what + " can have at most " + max + " characters, not " + value.length() + ": " + value);
-        return value;
+    /**
+     * A venue whose file cannot be used. Only its code is known, which is enough to go on with the layout in its database.
+     *
+     * @param why what is wrong with the file
+     */
+    public static VenueProfile unusable(String code, String why) {
+        VenueProfile p = new VenueProfile("");
+        p.code = p.name = code;
+        p.problem = why;
+        return p;
+    }
+
+    /** @return why the venue file cannot be used, or null if this is a venue */
+    public String problem() {
+        return problem;
     }
 
     /**
-     * Refuses a venue with an ID that the database would cut: a unit could not be found again after a restart, and with two
-     * that are the same after the cut nothing could be saved. A venue that was saved before is still read ({@link #parse}).
+     * Refuses a venue the program could load, but not as it was meant ({@link VenueCheck}). One that was saved before is
+     * only parsed: it has been in use as it is.
      *
      * @return this
      * @throws IllegalArgumentException with the line number
      */
     public VenueProfile checked() {
-        if (tooLong != null) throw tooLong;
+        VenueCheck.check(this);
         return this;
     }
 
@@ -201,23 +212,12 @@ public class VenueProfile {
     private static void keyword(VenueProfile p, String key, String value, int i) {
         switch (key) {
             case "venue" -> p.name = value;
-            case "code" -> p.code = p.id("the venue's code", value, 40, i).toLowerCase(Locale.ROOT);
+            case "code" -> p.code = value.toLowerCase(Locale.ROOT);
             case "thresholds" -> thresholds(p, value, i);
-            case "area" -> {
-                p.areas.addLast(need(fields(value, "\\|"), 5, i));
-                p.id("an area's ID", p.areas.getLast()[0], 40, i);
-            }
+            case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
             case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
-            case "category" -> {
-                p.categories.addLast(need(fields(value, "\\|"), 3, i));
-                p.id("a category's code", p.categories.getLast()[0], 40, i);
-            }
-            case "unit" -> {
-                p.units.addLast(need(fields(value, "\\|"), 3, i));
-                String[] f = p.units.getLast();
-                p.id("a unit's ID", f[0], 20, i);
-                if (f.length > 3) for (String skill : f[3].split(",")) p.id("a skill", skill.trim(), 40, i);
-            }
+            case "category" -> p.categories.addLast(need(fields(value, "\\|"), 3, i));
+            case "unit" -> p.units.addLast(need(fields(value, "\\|"), 3, i));
             case "occupancy" -> p.occupancy.addLast(need(fields(value, "\\s+"), 2, i));
             case "auto" -> auto(p, value, i);
             case "exit" -> exits(p, value, i);
@@ -525,7 +525,7 @@ public class VenueProfile {
     }
 
     /** @return a whole number, or the error for this line with the given message */
-    private static int whole(String s, int line, String message) {
+    static int whole(String s, int line, String message) {
         try {
             return Integer.parseInt(s);
         } catch (NumberFormatException e) {
@@ -543,7 +543,7 @@ public class VenueProfile {
     }
 
     /** @return the error for a malformed line, numbered from 1 as an editor shows it */
-    private static IllegalArgumentException bad(int line, String message) {
+    static IllegalArgumentException bad(int line, String message) {
         return new IllegalArgumentException("Line " + (line + 1) + ": " + message);
     }
 
@@ -565,14 +565,14 @@ public class VenueProfile {
     }
 
     /** Splits a value by a separator (regular expression) and trims each field. */
-    private static String[] fields(String value, String sep) {
+    static String[] fields(String value, String sep) {
         String[] f = value.split(sep);
         for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
         return f;
     }
 
     /**
-     * Parses a positive number of minutes.
+     * Parses a whole number above 0.
      *
      * @throws IllegalArgumentException naming the line number if it is not a positive number
      */
@@ -582,7 +582,7 @@ public class VenueProfile {
             if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
-        throw bad(line, "expected a positive number of minutes");
+        throw bad(line, "expected a whole number above 0, got '" + value.trim() + "'");
     }
 
     /** @return true for on/yes/true, false for off/no/false; anything else is an error naming the line */

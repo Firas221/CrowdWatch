@@ -5,6 +5,10 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.security.KeyStore;
+import java.security.cert.X509Certificate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import crowdwatch.util.WallTime;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManagerFactory;
@@ -43,6 +47,20 @@ public final class Tls {
             SSLContext c = SSLContext.getInstance("TLS");
             c.init(kmf.getKeyManagers(), null, null);
             return c;
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IOException("the key store " + keyStore + " cannot be used: " + e.getMessage(), e);
+        }
+    }
+
+    /** @return the last moment the first certificate of a key store is valid, or null if it holds none */
+    public static LocalDateTime validUntil(File keyStore, char[] password) throws IOException {
+        try (InputStream in = new FileInputStream(keyStore)) {
+            KeyStore ks = KeyStore.getInstance("PKCS12");
+            ks.load(in, password);
+            for (String alias : java.util.Collections.list(ks.aliases()))
+                if (ks.isKeyEntry(alias) && ks.getCertificate(alias) instanceof X509Certificate x)
+                    return WallTime.local(x.getNotAfter().toInstant().atZone(ZoneId.systemDefault()));
+            return null;
         } catch (java.security.GeneralSecurityException e) {
             throw new IOException("the key store " + keyStore + " cannot be used: " + e.getMessage(), e);
         }

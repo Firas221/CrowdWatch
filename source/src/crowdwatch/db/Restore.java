@@ -2,9 +2,13 @@ package crowdwatch.db;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
 import crowdwatch.core.Clock;
@@ -65,7 +69,7 @@ public final class Restore {
                     + String.join(", ", dates(data, code).toArray(new String[0])));
         Path db = data.toPath().resolve(name), users = data.toPath().resolve("accounts.txt");
         Database target = new Database(db.toString());
-        if (Files.exists(db)) notInUse(target);
+        if (Files.exists(db)) notInUse(db, target);
         Path check = day.toPath().resolve(KEY_CHECK_FILE);
         boolean keyChecked = Files.exists(check);
         if (keyChecked
@@ -109,14 +113,29 @@ public final class Restore {
                 + (Files.exists(aside) ? ". The data from before the restore is in " + aside : ".");
     }
 
-    // refuses to restore while a server has the venue's database open
-    private static void notInUse(Database target) {
+    // refuses to restore while a server has the venue's database open, but not because it is damaged: then it is needed
+    private static void notInUse(Path db, Database target) {
+        String used = "stop the server first: it has the database of this venue open";
+        if (locked(db.resolve("dbex.lck"))) throw new IllegalStateException(used);
         try {
             target.check();
-        } catch (SQLException e) {
-            throw new IllegalStateException("stop the server first: " + Database.explain(e));
+        } catch (SQLException | RuntimeException e) {
+            if (Database.inUse(e)) throw new IllegalStateException(used);
         } finally {
             target.close();
+        }
+    }
+
+    // Derby keeps a lock on this file as long as a database is open, whatever is wrong with the others
+    private static boolean locked(Path file) {
+        if (!Files.exists(file)) return false;
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE);
+                FileLock mine = ch.tryLock()) {
+            return mine == null;
+        } catch (OverlappingFileLockException here) {
+            return true; // open in this program
+        } catch (IOException e) {
+            return false; // the check below decides
         }
     }
 

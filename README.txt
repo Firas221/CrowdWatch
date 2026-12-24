@@ -23,7 +23,8 @@ Server:    program/run-server.bat        -> control room browsers open http://<t
            Requests without the control key: 50/s per address (-Dcrowdwatch.rateLimit=N). Behind a reverse proxy set
            CROWDWATCH_PROXY to its address, so that each caller counts and not the proxy.
 HTTPS:     add --https (or set CROWDWATCH_HTTPS=1 for run-server): uses crowdwatch-data/tls/server.p12 (-Dcrowdwatch.keystore=...,
-           password in CROWDWATCH_KEYSTORE_PASSWORD) or makes a self-signed certificate (browsers warn once until trusted)
+           password in CROWDWATCH_KEYSTORE_PASSWORD) or makes a self-signed certificate (browsers warn once until trusted);
+           the control room is warned from 14 days before the certificate runs out
 Standby:   a second computer that takes over when the main server stops answering. Start the witness on a third computer
            (program/run-witness.bat or ./run-witness.sh), set the same CROWDWATCH_STANDBY_KEY and
            CROWDWATCH_WITNESS=http://<witness>:8090 on both servers, copy the main server's crowdwatch-data/data.key to
@@ -40,7 +41,7 @@ Arabic:    the web console, the scout page and the visitor page have a language 
 Tests:     program/run-tests.bat (or ./run-tests.sh) -> 190 cases, see test-evidence/test-output.txt
 New venue: copy examples/template.venue, edit, open via Venue > Open venue file
            A changed venue file is used at the next start, with counts, units and open incidents kept; an alert says what changed
-           or why the old layout stays in use
+           or why the layout from before stays in use (also if the file has a mistake, which is named with its line, or is gone)
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
            lost-person lookouts with a Found button, 'I found someone who is lost')
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.

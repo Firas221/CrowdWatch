@@ -208,6 +208,60 @@ No unit could be sent: first in the CRITICAL queue
 Not on scene yet for I1001 at ENT: tell the control room where you are, or press On scene when you arrive.
 Not saved since the start (10:00): the last save failed
 Not saved: A venue needs at least one area
+Not saved: Line 8: '70000' is not a port number
+Not saved: Line 8: 'http:///no-host' is not a valid address
+Not saved: Line 8: A is not on the exit: line
+Not saved: Line 8: B and A are linked twice (first in line 4)
+Not saved: Line 8: Not a time of day: 24:00
+Not saved: Line 8: a category needs a code and a name
+Not saved: Line 8: a category's code can have at most 40 characters, not 41: MED
+Not saved: Line 8: a count cannot be negative
+Not saved: Line 8: a skill can have at most 40 characters, not 41: first-aid
+Not saved: Line 8: a unit needs an ID and a name
+Not saved: Line 8: a unit's ID can have at most 20 characters, not 21: STEWARD-NORTH-GATE-1A
+Not saved: Line 8: an area cannot be linked to itself
+Not saved: Line 8: an area needs an ID and a name
+Not saved: Line 8: an area's ID can have at most 40 characters, not 41: HALL
+Not saved: Line 8: auto level must be HIGH or CRITICAL
+Not saved: Line 8: camera needs an http:// or https:// address of the camera's web view
+Not saved: Line 8: density must rise: MODERATE < HIGH < CRITICAL
+Not saved: Line 8: density needs three numbers (people per m2)
+Not saved: Line 8: event time must be HH:MM
+Not saved: Line 8: eventoffset must be smaller than the lowest threshold (50)
+Not saved: Line 8: expected 'keyword: value'
+Not saved: Line 8: expected 'restricted' or nothing, got 'restrcted'
+Not saved: Line 8: expected a number, got 'x'
+Not saved: Line 8: expected a whole number above 0, got 'soon'
+Not saved: Line 8: expected a whole number, got 'many'
+Not saved: Line 8: expected at least 3 fields
+Not saved: Line 8: expected on or off
+Not saved: Line 8: expected the seconds from one look to the next, got 'often'
+Not saved: Line 8: expected the walking minutes (at least 1) or auto, got 'two'
+Not saved: Line 8: feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'
+Not saved: Line 8: gateway needs an http:// or https:// address
+Not saved: Line 8: no area, sector or fire zone called X
+Not saved: Line 8: notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway
+Not saved: Line 8: reinforce needs two numbers (units at HIGH and at CRITICAL)
+Not saved: Line 8: reinforce numbers must be 0-50, the CRITICAL one not smaller
+Not saved: Line 8: scale must be a positive number of metres per map unit
+Not saved: Line 8: shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...
+Not saved: Line 8: shift times must be HH:MM
+Not saved: Line 8: size must be a positive number of square metres
+Not saved: Line 8: the area ID B is used twice (first in line 3)
+Not saved: Line 8: the capacity of an area must be at least 1
+Not saved: Line 8: the category FIRE is not defined
+Not saved: Line 8: the category code MED is used twice (first in line 5)
+Not saved: Line 8: the priority must be CRITICAL, HIGH, NORMAL or LOW, not 'URGENT'
+Not saved: Line 8: the unit ID U1 is used twice (first in line 6)
+Not saved: Line 8: the venue's code can have at most 40 characters, not 41: hall
+Not saved: Line 8: thresholds must rise: MODERATE < HIGH < CRITICAL, e.g. 60 80 95
+Not saved: Line 8: thresholds need 3 numbers
+Not saved: Line 8: unknown area LOBY
+Not saved: Line 8: unknown keyword 'colour'
+Not saved: Line 8: working hours must be HH:MM-HH:MM, not 'mornings'
+Not saved: link A B auto: add a 'scale:' line (metres per map unit)
+Not saved: link A B auto: both areas need a 'pos:' line
+Not saved: link A B: unknown option 'steps' (people per minute, stairs or lift)
 Note: too long (201 characters; at most 200).
 Nothing with that text was found.
 Occupancy cannot be negative.
@@ -315,6 +369,8 @@ TASK I1003 NORMAL: Noise at FAR (Far). Route: you are there. Acknowledge on your
 TASK for M1 not delivered via radio (driver): reach the unit another way. It is tried again
 Task sent to A03's device and radio
 Task sent to A05's device
+The HTTPS certificate has EXPIRED on 2026-12-20: phones and consoles cannot connect any more. Put a new one in its place and start the server again
+The HTTPS certificate is valid only until 2027-01-07: from then on no phone and no console can connect. Put a new one in its place and start the server again
 The SOS location is required.
 The accounts file is damaged (its end is missing). Its last good copy is used: check the users and their roles
 The archive could not be read (no connection): closed incidents are missing
@@ -335,6 +391,12 @@ The database could not be read (no connection): the counts before 10:00 are miss
 The location is required.
 The number of people must be 1 to 10,000.
 The security officer on watch (Ann) has not checked in for 960 min. An officer must check in now.
+The sensor connection 'tcp 5020' could not be started (Address already in use): its counts do not come in. Ask the units to count, and look at the feed: line of the venue file
+The venue file cannot be used, so the layout from before stays in use: Line 5: expected 'keyword: value'
+The venue file cannot be used, so the layout from before stays in use: hall.venue is not saved as UTF-8: save it again with that encoding
+The venue file cannot be used, so the layout from before stays in use: the file /data/hall.venue may not be read
+The venue file cannot be used, so the layout from before stays in use: there is no file /data/hall.venue
+The venue file has another code now, mal instead of mall: this is a new venue with a database of its own. If that was a slip, put the code back and start again
 The venue file is an older version, used before. The newer one stays in use; to go back to it on purpose, change anything in it, for example a note
 The venue file is not the one the other server used, whose layout is in use now. Copy the venue file from that server to this one
 The venue file was changed but cannot be used, so the layout from before stays in use: link: cannot link HALL and NOWHERE

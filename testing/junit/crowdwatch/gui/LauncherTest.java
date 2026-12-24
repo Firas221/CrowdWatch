@@ -138,6 +138,74 @@ class LauncherTest {
     }
 
     @Test
+    void whatKeepsAServerFromStartingIsSaidWithTheWayOut() throws Exception {
+        Path d = data("way-out");
+        String port = "" + freePort();
+        Run first = start(d, Map.of(), "--server", "airport", port);
+        first.await(l -> l.startsWith("CrowdWatch server for"), "the server starts");
+        Result taken = run(data("way-out-2"), Map.of(), "--server", "stadium", port);
+        assertEquals(1, taken.code);
+        assertTrue(taken.out.contains("ERROR: port " + port + " cannot be used"), taken.out);
+        assertFalse(taken.out.contains("Exception"), taken.out);
+        Path https = data("way-out-3");
+        crowdwatch.net.Tls.selfSigned(https.resolve("tls").resolve("server.p12").toFile(), "the-right-one".toCharArray(), "localhost");
+        Result wrong = run(https, Map.of("CROWDWATCH_KEYSTORE_PASSWORD", "the-wrong-one"), "--server", "stadium", "" + freePort(), "", "", "--https");
+        assertEquals(1, wrong.code);
+        assertTrue(wrong.out.contains("ERROR: HTTPS cannot be used, look at the certificate and its password: "), wrong.out);
+        assertFalse(wrong.out.contains("Exception"), wrong.out);
+        String today = java.time.LocalDate.now().toString();
+        Path backup = d.resolve("backups").resolve("airport").resolve(today); // has its name only when it is complete
+        waitFor(() -> Files.isDirectory(backup), "the daily backup is made");
+        // damaged while the server has it open: a restore must not take it away from under the server
+        Files.delete(d.resolve("airport").resolve("service.properties"));
+        Result open = run(d, Map.of(), "--restore", "airport", today);
+        assertEquals(1, open.code);
+        assertTrue(open.out.contains("stop the server first"), open.out);
+        assertEquals(0, first.stop());
+
+        Result damaged = run(d, Map.of(), "--server", "airport", port);
+        assertEquals(1, damaged.code);
+        assertFalse(damaged.out.contains("see the next exception"), damaged.out);
+        java.util.regex.Matcher way = java.util.regex.Pattern.compile(
+                        "bring back the newest backup: java -jar CrowdWatch.jar (--restore) (airport) (\\S+)")
+                .matcher(damaged.out);
+        assertTrue(way.find(), damaged.out);
+        Result restored = run(d, Map.of(), way.group(1), way.group(2), way.group(3));
+        assertEquals(0, restored.code, restored.out);
+        Run again = start(d, Map.of(), "--server", "airport", port);
+        again.await(l -> l.startsWith("CrowdWatch server for"), "and it starts again");
+        assertTrue(again.text().contains("Loaded "), again.text());
+        assertEquals(0, again.stop());
+    }
+
+    // a slip of the pen in the file, and after the next power cut the venue had no server
+    @Test
+    void aMistakeInTheVenueFileDoesNotKeepTheServerFromStarting() throws Exception {
+        Path d = data("hall"), file = dir.resolve("hall.venue");
+        String good = "venue: Hall\ncode: hall\narea: MAIN | Main hall | Ground | HALL | 200\n"
+                + "category: MED | Medical | CRITICAL | first-aid\nunit: M1 | Medic | MAIN | first-aid\n";
+        String bad = good.replace("unit: M1", "unit M1"), port = "" + freePort();
+        Files.writeString(file, bad);
+        Result never = run(d, Map.of(), "--server", file.toString(), port);
+        assertEquals(1, never.code, "nothing is known about this venue yet");
+        assertTrue(never.out.contains("ERROR: The venue file cannot be used (Line 5: expected 'keyword: value')"), never.out);
+        assertFalse(never.out.contains("Exception"), never.out);
+
+        Files.writeString(file, good);
+        Run first = start(d, Map.of(), "--server", file.toString(), port);
+        first.await(l -> l.startsWith("CrowdWatch server for Hall"), "the server starts");
+        assertEquals(0, first.stop());
+
+        Files.writeString(file, bad);
+        Run second = start(d, Map.of(), "--server", file.toString(), port);
+        second.await(l -> l.startsWith("CrowdWatch server for Hall"), "the server starts all the same");
+        assertTrue(second.text().contains("The venue file cannot be used, so the layout from before stays in use: Line 5: "),
+                second.text());
+        assertEquals(200, status("http://127.0.0.1:" + port + "/health"));
+        assertEquals(0, second.stop());
+    }
+
+    @Test
     void aDrillRunsTheSampleDataAndSavesNothing() throws Exception {
         Path d = data("drill");
         int port = freePort();
@@ -314,7 +382,8 @@ class LauncherTest {
         // a server, a drill and a standby that took over all stop on their stop request (see App.stopRequest)
         Path request = null;
         if (args.length > 1 && (args[0].equals("--server") || args[0].equals("--standby")))
-            request = data.resolve("stop-" + args[1].toLowerCase(java.util.Locale.ROOT));
+            request = data.resolve("stop-" + args[1].toLowerCase(java.util.Locale.ROOT)
+                    .replaceAll("^.*[/\\\\](\\w+)\\.venue$", "$1")); // here a file is called as the code in it
         else if (args.length > 1 && args[0].equals("--drill"))
             request = data.resolve("stop-" + args[1].toLowerCase(java.util.Locale.ROOT) + "-drill");
         Run r = new Run(builder(data, env, args).start(), request);

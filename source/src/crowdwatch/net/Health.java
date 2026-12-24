@@ -83,6 +83,7 @@ final class Health {
         else if (m.saveProblem() != null) problems.addLast("the last save failed");
         if (m.backupProblem() != null) problems.addLast(m.backupProblem());
         if (m.phoneProblem() != null) problems.addLast(m.phoneProblem());
+        if (m.certificateProblem() != null) problems.addLast(m.certificateProblem());
         int faults = server.recentFaults();
         if (faults > 0) problems.addLast(faults + " request(s) failed in the last hour, see the log");
     }

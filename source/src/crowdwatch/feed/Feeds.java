@@ -51,6 +51,8 @@ public final class Feeds {
                 if (report != null) report.accept("Sensor feed started: " + f.name());
             } catch (RuntimeException e) {
                 if (report != null) report.accept("Sensor feed not started (" + l + "): " + e.getMessage());
+                m.systemAlert("The sensor connection '" + l + "' could not be started (" + e.getMessage()
+                        + "): its counts do not come in. Ask the units to count, and look at the feed: line of the venue file");
             }
         }
         return out;

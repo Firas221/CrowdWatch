@@ -3,6 +3,7 @@ package crowdwatch.fx;
 import static org.junit.jupiter.api.Assertions.*;
 
 import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.VenueProfile;
 import crowdwatch.gui.App;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.AlertKind;
@@ -70,7 +71,7 @@ class DesktopConsoleTest {
         up.get(30, TimeUnit.SECONDS);
         Platform.setImplicitExit(false);
         fx(() -> {
-            app = new FxApp(App.pick("airport"));
+            app = new FxApp(VenueProfile.builtIn("airport"));
             stage = new Stage();
             app.start(stage);
             return null;
