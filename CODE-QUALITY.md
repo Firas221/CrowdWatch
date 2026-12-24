@@ -95,7 +95,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 | After a slip of the pen in the venue file, or without it, the server did not start any more, nor did a standby that had to take over | it starts with the layout from before, and the control room is told what is wrong with the file |
 | A unit in a misspelled area, a capacity of 0, an ID used twice: the venue ran without that unit or that alert, and nobody knew. Two IDs that differ after 20 characters stopped every save | such a file is refused with its line number (`VenueCheck`) |
 | The main server's lease counted from the answer, by a clock that can be set | from the request, by one that cannot; every change is checked against it |
-| A standby started without the main server's keys turned sensors and phones away after a takeover, and only then would anybody notice | the control room of the main server is told as soon as such a standby connects |
+| A standby started without the main server's keys turned sensors and phones away after a takeover (with `--open` it let everybody in), and only then would anybody notice | the control room of the main server is told as soon as such a standby connects |
 | A standby waited 30 s after a failed first copy, and brought back users deleted since | it tries again within seconds; the old users stay away |
 
 ### The code and its tests
