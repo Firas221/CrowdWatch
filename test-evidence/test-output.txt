@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 736 ms, longest sensor wait during the save 31 ms
+    alerts kept 1000, save took 1236 ms, longest sensor wait during the save 37 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, longest sensor wait under 300 ms
   Actual:   alerts kept 1000, longest sensor wait under 300 ms
@@ -271,7 +271,7 @@ TC-40  A venue cannot be saved into another venue's database
   Result:   PASS
 
   Trace - second program's output:
-    ERROR: The database for Sample International Airport cannot be used: the database is already in use by another CrowdWatch program on this computer. Close it first, or use a different folder.
+    ERROR: The database for Sample International Airport cannot be used: the database is already in use by another CrowdWatch program on this computer. Close it first, or use a different folder
 TC-41  A second program cannot open a database in use: it stops instead of showing sample data
   Expected: exit 1, already in use
   Actual:   exit 1, already in use
@@ -498,7 +498,7 @@ TC-75  The web console page and its files are served without a key; the old dash
   Result:   PASS
 
   Trace - GET /api/overview:
-    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"archived":0,"proposal":null,"signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
+    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"evacuations":[],"archived":0,"proposals":[],"proposal":null,"notSaved":null,"noBackup":null,"paused":null,"mayGoOn":false,"standby":null,"layout":"3d56ccb18c77ccad","signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
 TC-76  GET /api/overview, /api/units and /api/venue give the console everything in three replies; the data still needs the key
   Expected: no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
   Actual:   no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
@@ -639,9 +639,9 @@ TC-99  Backup: the first save of the day copies the database to backups/<venue>/
   Actual:   backup made, 1 day kept
   Result:   PASS
 
-TC-100  GET /health (no key, no venue data): degraded with the reason while no officer is on watch, ok after a check-in
-  Expected: 200 degraded (officer check-in overdue), 200 ok
-  Actual:   200 degraded (officer check-in overdue), 200 ok
+TC-100  GET /health: degraded while no officer is on watch, ok after a check-in; the reason, which tells about the venue, only with the key
+  Expected: without key 200 degraded, no reason; with key 200 degraded (officer check-in overdue), 200 ok
+  Actual:   without key 200 degraded, no reason; with key 200 degraded (officer check-in overdue), 200 ok
   Result:   PASS
 
 TC-101  API: lost cases with search areas; a scout can press Found (scout key) but cannot raise an alarm; handover report as text
@@ -661,7 +661,11 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    [[Ljava.lang.String;@b9750f0 -> [Ljava.lang.String;@2d854c13 -> [Ljava.lang.String;@3577fd9b -> [Ljava.lang.String;@76140ca5 -> [Ljava.lang.String;@47b5c247]
+    FAR | FAR | [FAR] | 0 |  | 0 | 2
+    HALL | NEAR | [HALL -> NEAR] | 1 | zone | 3000 | 5
+    HALL | FAR | [HALL -> FAR] | 4 | zone | 3000 | 6
+    NEAR | NEAR | [NEAR] | 0 |  | 0 | 4
+    UPPER | NEAR | [UPPER -> HALL -> NEAR] | 4 | zone | 200 | 8
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -746,9 +750,9 @@ TC-117  Arabic screens: the language file is served without a key and switches t
 
 PART N - TWO-STEP SIGN-IN, SAVED SESSIONS, DESKTOP APPROVAL, ENCRYPTION, SENSOR FEEDS, SHAPES
 
-TC-118  Two-step sign-in: codes as in RFC 6238; switched on only after a right code from the app; then a sign-in needs the password and the current code
-  Expected: RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in
-  Actual:   RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in
+TC-118  Two-step sign-in: codes as in RFC 6238; switched on only after a right code from the app; then a sign-in needs the password and the current code, and each code works once
+  Expected: RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in, the same code again: refused
+  Actual:   RFC code 287082, wrong set-up code refused, on, no code: asked, wrong code: refused, right code: signed in, the same code again: refused
   Result:   PASS
 
 TC-119  Saved sessions: a sign-in survives a restart of the server, signing out ends it for good; the file holds only a hash of the token and only its owner can read it
@@ -828,9 +832,9 @@ TC-133  Monitoring and the venue editor: /metrics in Prometheus format only with
   Actual:   metrics 401 without key, 200 with people on site, venue file 200 (operator 403), saved 200 (1 file), a wrong file 422
   Result:   PASS
 
-TC-134  Visitor help page: public, GATE-B already chosen from the QR code; reports become incidents marked as visitor reports; 3 reports per phone in 10 minutes; QR codes to print
-  Expected: help 200 with GATE-B selected, 3 accepted (LOST_PERSON), 4th 429, 3 incidents more, QR page with codes
-  Actual:   help 200 with GATE-B selected, 3 accepted (LOST_PERSON), 4th 429, 3 incidents more, QR page with codes
+TC-134  Visitor help page: public, GATE-B already chosen from the QR code; reports become incidents marked as visitor reports; a staff-only area is refused and does not count; after 3 reports from one phone in 10 minutes the next is shown to the control room; QR codes to print
+  Expected: help 200 with GATE-B selected, 3 accepted (LOST_PERSON), staff-only area 400, 4th 200 shown as VISITOR alert, 3 incidents more, QR page with codes
+  Actual:   help 200 with GATE-B selected, 3 accepted (LOST_PERSON), staff-only area 400, 4th 200 shown as VISITOR alert, 3 incidents more, QR page with codes
   Result:   PASS
 
 TC-135  Data-protection request: an administrator finds a person's data by phone number, exports it, and erases it; the rest of the record stays
@@ -893,13 +897,13 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
 PART Q - BACKUP AND RESTORE
 
 TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
-  Expected: users and key check in the backup, listed 2026-12-12, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
-  Actual:   users and key check in the backup, listed 2026-12-12, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Expected: users and key check in the backup, listed 2026-12-24, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-24, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
   Result:   PASS
 
 TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
-  Expected: other data key refused, unknown date refused, lists 2026-12-12, nothing moved
-  Actual:   other data key refused, unknown date refused, lists 2026-12-12, nothing moved
+  Expected: other data key refused, unknown date refused, lists 2026-12-24, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-24, nothing moved
   Result:   PASS
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
@@ -931,97 +935,102 @@ TC-152  Keys: a key in the address is refused with a reason (addresses end up in
   Actual:   address 400 with reason, header 200, POST body 200, POST with key in address 400, nearly right 401, longer 401, scout key 200, same key true, different false, missing false
   Result:   PASS
 
-TC-153  Framing: every page and reply tells browsers not to show it inside another site (X-Frame-Options DENY and frame-ancestors 'none'), so the console cannot be overlaid to trick an operator into clicking
+TC-153  Browsers get an icon (no 404 in the console on every page), and a JSON body is refused with a reason that says to send form fields
+  Expected: icon 200 svg, JSON 415 send form fields
+  Actual:   icon 200 svg, JSON 415 send form fields
+  Result:   PASS
+
+TC-154  Framing: every page and reply tells browsers not to show it inside another site (X-Frame-Options DENY and frame-ancestors 'none'), so the console cannot be overlaid to trick an operator into clicking
   Expected: all 6 refuse framing
   Actual:   all 6 refuse framing
   Result:   PASS
 
-TC-154  Device codes are kept only as SHA-256 in the accounts file, like sign-in tokens; a code from an earlier file still works and is hashed at the next save
+TC-155  Device codes are kept only as SHA-256 in the accounts file, like sign-in tokens; a code from an earlier file still works and is hashed at the next save
   Expected: no plain code in the file, works, old code works, old code hashed
   Actual:   no plain code in the file, works, old code works, old code hashed
   Result:   PASS
 
 PART T - TWO-STEP SIGN-IN REQUIRED FOR OFFICERS AND ADMINISTRATORS
 
-TC-155  Two-step sign-in is required for officers and administrators: with the right password but no authenticator app they get a session that can only set it up; once it is on, the same session gets its full rights and the next sign-in needs the code; operators are not affected
+TC-156  Two-step sign-in is required for officers and administrators: with the right password but no authenticator app they get a session that can only set it up; once it is on, the same session gets its full rights and the next sign-in needs the code; operators are not affected
   Expected: admin set-up only, omar full, sara at the desk set-up only, required: sara yes omar no, switched on, then full rights, next sign-in needs the code
   Actual:   admin set-up only, omar full, sara at the desk set-up only, required: sara yes omar no, switched on, then full rights, next sign-in needs the code
   Result:   PASS
 
-TC-156  On the server an officer without two-step sign-in can only see who they are and set it up; after confirming the code the same session works; it cannot be switched off for the role; an operator signs in as before; the plain dashboard sends such an officer to the web console
+TC-157  On the server an officer without two-step sign-in can only see who they are and set it up; after confirming the code the same session works; it cannot be switched off for the role; an operator signs in as before; the plain dashboard sends such an officer to the web console
   Expected: login 200 set-up, me set-up, areas 403 with reason, change 403, start 200, confirm 200, then areas 200, switch off refused, operator areas 200, plain dashboard: no cookie, message
   Actual:   login 200 set-up, me set-up, areas 403 with reason, change 403, start 200, confirm 200, then areas 200, switch off refused, operator areas 200, plain dashboard: no cookie, message
   Result:   PASS
 
-TC-157  A lost phone: an administrator resets the officer's two-step sign-in and the officer sets up a new app at the next sign-in; the required roles can be changed with crowdwatch.twoStepRoles
+TC-158  A lost phone: an administrator resets the officer's two-step sign-in and the officer sets up a new app at the next sign-in; the required roles can be changed with crowdwatch.twoStepRoles
   Expected: reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only
   Actual:   reset 200, next sign-in set-up only, none: admin full, all roles: operator set-up only
   Result:   PASS
 
 PART U - A SERVER THAT IS NOT IN CHARGE STAYS QUIET
 
-TC-158  While changes are paused the venue stands by: no automatic checks, sensor readings dropped, nothing to the radio or the signs; back in charge, the open task goes out and the checks run again; stepping down stands by for good
+TC-159  While changes are paused the venue stands by: no automatic checks, sensor readings dropped, nothing to the radio or the signs; back in charge, the open task goes out and the checks run again; stepping down stands by for good
   Expected: paused: changes paused, checks none, reading dropped, occupancy kept, radio []; in charge: [A03 TASK], checks run, reading applied; stepped down: stepped down
   Actual:   paused: changes paused, checks none, reading dropped, occupancy kept, radio []; in charge: [A03 TASK], checks run, reading applied; stepped down: stepped down
   Result:   PASS
 
-TC-159  A folder feed leaves its files for the server in charge while paused, and a CSV import is refused; once in charge the file is read
+TC-160  A folder feed leaves its files for the server in charge while paused, and a CSV import is refused; once in charge the file is read
   Expected: paused: file waits, CSV 0 lines; in charge: file done, GATE-B 640
   Actual:   paused: file waits, CSV 0 lines; in charge: file done, GATE-B 640
   Result:   PASS
 
-TC-160  Alerts to the duty officer's phone wait while the server is not in charge, then go out once it is
+TC-161  Alerts to the duty officer's phone wait while the server is not in charge, then go out once it is
   Expected: paused: 0 sent, in charge: 1 sent, gateway got 1
   Actual:   paused: 0 sent, in charge: 1 sent, gateway got 1
   Result:   PASS
 
-TC-161  A standby refuses to start without a witness, so a network split cannot leave two servers in charge
+TC-162  A standby refuses to start without a witness, so a network split cannot leave two servers in charge
   Expected: no witness: refused, with witness: starts
   Actual:   no witness: refused, with witness: starts
   Result:   PASS
 
 PART V - CONSOLE HARDENING: CONTENT SECURITY POLICY AND IDLE SIGN-OUT
 
-TC-162  Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one
+TC-163  Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one
   Expected: strict on 8 of 8, scripts served 5 of 5, inline: none
   Actual:   strict on 8 of 8, scripts served 5 of 5, inline: none
   Result:   PASS
 
-TC-163  A session ends after 30 minutes without activity; the console's own background refresh does not keep it open; a session in use stays open until its 12 hours; crowdwatch.sessionIdleMinutes=0 switches this off
+TC-164  A session ends after 30 minutes without activity; the console's own background refresh does not keep it open; a session in use stays open until its 12 hours; crowdwatch.sessionIdleMinutes=0 switches this off
   Expected: 20 min: open, 45 min background: open, 51 min background: ended, then: ended, in use 5 h: open, audit: signed out after 30 minutes without activity, off: open after 3 h
   Actual:   20 min: open, 45 min background: open, 51 min background: ended, then: ended, in use 5 h: open, audit: signed out after 30 minutes without activity, off: open after 3 h
   Result:   PASS
 
-TC-164  On the server: the sign-in reply says after how many idle minutes the session ends; a request marked as background refresh does not count as activity
+TC-165  On the server: the sign-in reply says after how many idle minutes the session ends; a request marked as background refresh does not count as activity
   Expected: idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401
   Actual:   idle 30, used at 20 min: 200, background at 45 min: 200, background at 55 min: 401
   Result:   PASS
 
 PART W - AUDIT LOG: ENTRIES LINKED SO EDITS SHOW
 
-TC-165  Audit entries are numbered and linked: the log checks intact; a summary changed in the database, or a row deleted from it, is found and named
+TC-166  Audit entries are numbered and linked: the log checks intact; a summary changed in the database, or a row deleted from it, is found and named
   Expected: intact: 6 entries, changed: entry 2 found, deleted: entry 4 found
   Actual:   intact: 6 entries, changed: entry 2 found, deleted: entry 4 found
   Result:   PASS
 
-TC-166  A row put back without the venue's data key does not match its link; entries cut off the end of both copies are found against the running server's count
+TC-167  A row put back without the venue's data key does not match its link; entries cut off the end of both copies are found against the running server's count
   Expected: put back: entry 4 changed, cut: entries 4 to 5 missing
   Actual:   put back: entry 4 changed, cut: entries 4 to 5 missing
   Result:   PASS
 
-TC-167  After a restart (or on the server that takes over) numbering goes on from the newest kept entry; daily files missing entries written while another server was in charge are fine; lines written before entries were linked are skipped; without a database a gap counts
+TC-168  After a restart (or on the server that takes over) numbering goes on from the newest kept entry; daily files missing entries written while another server was in charge are fine; lines written before entries were linked are skipped; without a database a gap counts
   Expected: restart: entry 2 after 1, intact, files only: entries 3 to 3 missing
   Actual:   restart: entry 2 after 1, intact, files only: entries 3 to 3 missing
   Result:   PASS
 
-TC-168  GET /api/audit/check (officer): the console's Check audit log button; an operator is refused
+TC-169  GET /api/audit/check (officer): the console's Check audit log button; an operator is refused
   Expected: officer 200 intact, operator 403
   Actual:   officer 200 intact, operator 403
   Result:   PASS
 
 PART X - DATABASE ENGINE VERSION
 
-TC-169  The database engine is Apache Derby 10.17.1.0 or later, which has the fix for CVE-2022-46337, and runs on Java 21 or later
+TC-170  The database engine is Apache Derby 10.17.1.0 or later, which has the fix for CVE-2022-46337, and runs on Java 21 or later
   Expected: Derby fixed: yes, Java 21 or later: yes
   Actual:   Derby fixed: yes, Java 21 or later: yes
   Result:   PASS
@@ -1029,90 +1038,90 @@ TC-169  The database engine is Apache Derby 10.17.1.0 or later, which has the fi
 PART Y - SAVES WRITE ONLY WHAT CHANGED
 
   Trace - rows written by each save:
-    first save: 15114 (full: true)
+    first save: 15116 (full: true)
     same state again: 0
     one occupancy change and one new incident: 7 (full: false)
-TC-170  After the first save, a save writes only the rows that changed: nothing when nothing changed, a handful for one change
+TC-171  After the first save, a save writes only the rows that changed: nothing when nothing changed, a handful for one change
   Expected: first full, more than 8000 rows; then 0 rows; then fewer than 20 rows, not full
   Actual:   first full, more than 8000 rows; then 0 rows; then fewer than 20 rows, not full
   Result:   PASS
 
-TC-171  A database kept up by small saves loads back the same state as the monitor
+TC-172  A database kept up by small saves loads back the same state as the monitor
   Expected: 4001 incidents, GATE-B 777, last fainted, 1000 alerts, newest I5001 Medical emergency at GATE-B waiting (CRITICAL queue, position 1)
   Actual:   4001 incidents, GATE-B 777, last fainted, 1000 alerts, newest I5001 Medical emergency at GATE-B waiting (CRITICAL queue, position 1)
   Result:   PASS
 
-TC-172  With the alert list full (1000 kept), a new alert adds its row and drops the oldest instead of rewriting the list; the order survives a reload
+TC-173  With the alert list full (1000 kept), a new alert adds its row and drops the oldest instead of rewriting the list; the order survives a reload
   Expected: a few rows, alerts in the same order: 1000 of 1000
   Actual:   a few rows, alerts in the same order: 1000 of 1000
   Result:   PASS
 
-TC-173  Incidents moved to the archive are deleted from the current tables; after forgetSaved (or a failed save) the next save rewrites everything
+TC-174  Incidents moved to the archive are deleted from the current tables; after forgetSaved (or a failed save) the next save rewrites everything
   Expected: archived 2000, current rows 2001, next save full
   Actual:   archived 2000, current rows 2001, next save full
   Result:   PASS
 
 PART Z - STANDBY: EACH CHANGE SENT AS IT HAPPENS
 
-TC-174  Standby follows each change: changes made after the last copy (an incident, a resolved incident, a sensor count, a new login) reach the standby without a new copy, and survive a takeover
+TC-175  Standby follows each change: changes made after the last copy (an incident, a resolved incident, a sensor count, a new login) reach the standby without a new copy, and survive a takeover
   Expected: copied, streamed, same copy, missed 1 of 2, took over, changes after the copy applied, incident with details and contact, other incident RESOLVED, GATE-B 333, omar can sign in, same incidents and alerts as the main server
   Actual:   copied, streamed, same copy, missed 1 of 2, took over, changes after the copy applied, incident with details and contact, other incident RESOLVED, GATE-B 333, omar can sign in, same incidents and alerts as the main server
   Result:   PASS
 
-TC-175  A standby that missed changes (here the main server restarted, so its journal began again) takes a new copy at once and then follows the new journal
+TC-176  A standby that missed changes (here the main server restarted, so its journal began again) takes a new copy at once and then follows the new journal
   Expected: copied, after the restart: watching, copied, then streamed
   Actual:   copied, after the restart: watching, copied, then streamed
   Result:   PASS
 
 PART AA - READS SIDE BY SIDE
 
-TC-176  The monitor lets readers share it: a second reader runs while one holds the read lock, a change waits for it, and a change asked for while only reading is refused instead of waiting forever
+TC-177  The monitor lets readers share it: a second reader runs while one holds the read lock, a change waits for it, and a change asked for while only reading is refused instead of waiting forever
   Expected: second reader ran, writer waited until the reader finished, change while reading refused
   Actual:   second reader ran, writer waited until the reader finished, change while reading refused
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    117610
-TC-177  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
+    216565
+TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
   Result:   PASS
 
-TC-178  Every read-only reply is built under the shared read lock without trying to change the monitor; a device poll still marks the unit online, and a poll that reports the battery takes the write lock and records it
+TC-179  Every read-only reply is built under the shared read lock without trying to change the monitor; a device poll still marks the unit online, and a poll that reports the battery takes the write lock and records it
   Expected: 16 of 16 read replies OK, poll seen, battery 42
   Actual:   16 of 16 read replies OK, poll seen, battery 42
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    12255
-TC-179  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
+    39104
+TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count
   Result:   PASS
 
 PART AB - ROLES FROM DIRECTORY GROUPS
 
-TC-180  Active Directory groups set the role at each sign-in: the highest group wins, a change is written to the audit log and sessions opened with the old role end
+TC-181  Active Directory groups set the role at each sign-in: the highest group wins, a change is written to the audit log and sessions opened with the old role end
   Expected: OPERATOR (CrowdWatch said OFFICER), then ADMIN, old session ended, change in the audit log
   Actual:   OPERATOR (CrowdWatch said OFFICER), then ADMIN, old session ended, change in the audit log
   Result:   PASS
 
-TC-181  A user in none of the CrowdWatch groups is refused even with the right password; a wrong password is refused; a directory user in a group gets an account at first sign-in, one in no group does not
-  Expected: refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account
-  Actual:   refused (not in any CrowdWatch group in the company directory), refused (wrong password), bilal OFFICER directory user, carla refused without an account
+TC-182  A user in none of the CrowdWatch groups is refused even with the right password; a wrong password is refused; a directory user in a group gets an account at first sign-in, one in no group does not
+  Expected: refused (not in any CrowdWatch group in the company directory), refused (wrong password (this computer)), bilal OFFICER directory user, carla refused without an account
+  Actual:   refused (not in any CrowdWatch group in the company directory), refused (wrong password (this computer)), bilal OFFICER directory user, carla refused without an account
   Result:   PASS
 
-TC-182  OpenLDAP groups that list their members (member, memberUid) set the role too, with groups given by their short names
+TC-183  OpenLDAP groups that list their members (member, memberUid) set the role too, with groups given by their short names
   Expected: OFFICER, then ADMIN
   Actual:   OFFICER, then ADMIN
   Result:   PASS
 
-TC-183  With no groups set the directory only checks the password: the role stays as set in CrowdWatch, and a name CrowdWatch does not know is refused
+TC-184  With no groups set the directory only checks the password: the role stays as set in CrowdWatch, and a name CrowdWatch does not know is refused
   Expected: omar ADMIN as before, dana refused, wrong password refused
   Actual:   omar ADMIN as before, dana refused, wrong password refused
   Result:   PASS
 
-TC-184  Sign-ins and audit entries from other threads, with a slow audit copy, never wait on each other for ever, and every entry still links to the one before
+TC-185  Sign-ins and audit entries from other threads, with a slow audit copy, never wait on each other for ever, and every entry still links to the one before
   Expected: 640 of 640 finished, chain intact
   Actual:   640 of 640 finished, chain intact
   Result:   PASS
@@ -1122,14 +1131,14 @@ PART AC - SERVICE: SERVER, STANDBY OR WITNESS
   Trace - service launcher, server:
     exit 0: would start: java -jar CrowdWatch.jar --server airport 8080
     exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https
-TC-185  The service starts the server by default, and the check shows the settings without the keys
+TC-186  The service starts the server by default, and the check shows the settings without the keys
   Expected: exit 0: would start: java -jar CrowdWatch.jar --server airport 8080 | exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https, keys hidden
   Actual:   exit 0: would start: java -jar CrowdWatch.jar --server airport 8080 | exit 0: would start: java -jar CrowdWatch.jar --server stadium 9000 [control-key] [scout-key] --https, keys hidden
   Result:   PASS
 
   Trace - service launcher, standby:
     exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
-TC-186  With ROLE=standby the service starts the standby, following the main server at MAIN_URL
+TC-187  With ROLE=standby the service starts the standby, following the main server at MAIN_URL
   Expected: exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
   Actual:   exit 0: would start: java -jar CrowdWatch.jar --standby airport 8080 http://10.0.0.5:8080 [control-key] --https
   Result:   PASS
@@ -1137,7 +1146,7 @@ TC-186  With ROLE=standby the service starts the standby, following the main ser
   Trace - standby settings missing:
     exit 1: service.conf: set MAIN_URL to the main server's address, e.g. http://192.168.1.10:8080
     exit 1: service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server
-TC-187  A standby without the main server's address or the standby key is refused before it starts
+TC-188  A standby without the main server's address or the standby key is refused before it starts
   Expected: no MAIN_URL: exit 1, no standby key: exit 1
   Actual:   no MAIN_URL: exit 1, no standby key: exit 1
   Result:   PASS
@@ -1146,17 +1155,17 @@ TC-187  A standby without the main server's address or the standby key is refuse
     exit 0: would start: java -jar CrowdWatch.jar --witness 8090
     exit 0: would start: java -jar CrowdWatch.jar --witness 8091
     exit 1: service.conf: set CROWDWATCH_STANDBY_KEY, the same as on the main server and the standby
-TC-188  With ROLE=witness the service starts the witness on PORT (8090 if empty), and needs the standby key
+TC-189  With ROLE=witness the service starts the witness on PORT (8090 if empty), and needs the standby key
   Expected: exit 0: would start: java -jar CrowdWatch.jar --witness 8090 | exit 0: would start: java -jar CrowdWatch.jar --witness 8091 | without the key: exit 1
   Actual:   exit 0: would start: java -jar CrowdWatch.jar --witness 8090 | exit 0: would start: java -jar CrowdWatch.jar --witness 8091 | without the key: exit 1
   Result:   PASS
 
   Trace - unknown role:
     exit 1: service.conf: ROLE must be server, standby or witness
-TC-189  An unknown ROLE is refused
+TC-190  An unknown ROLE is refused
   Expected: exit 1: service.conf: ROLE must be server, standby or witness
   Actual:   exit 1: service.conf: ROLE must be server, standby or witness
   Result:   PASS
 
 =====================================
-TOTAL: 189 passed, 0 failed
+TOTAL: 190 passed, 0 failed
