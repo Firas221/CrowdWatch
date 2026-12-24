@@ -47,15 +47,18 @@ const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 // What is sent from here waits in this list until the server has answered it: an SOS pressed without a connection must not
 // be lost. The list is kept in the browser, so it survives a reload, and every entry has a number, so that the server does
 // it once although it may arrive twice.
-let waiting=[],sending=false;try{waiting=JSON.parse(localStorage.getItem('cwWaiting')||'[]');}catch(e){}
+let waiting=[];try{waiting=JSON.parse(localStorage.getItem('cwWaiting')||'[]');}catch(e){}
 function keep(){try{localStorage.setItem('cwWaiting',JSON.stringify(waiting));}catch(e){} // too large with a photo: then only while the page is open
  const late=waiting.filter(o=>o.tried);$('wait').style.display=late.length?'block':'none';
  $('waitText').textContent=late.length?'NOT SENT YET: '+late.map(o=>T(o.what)+' '+clock(o.at)).join(', ')+'. It is sent as soon as there is a connection. IF IT IS URGENT USE THE RADIO.':'';}
 function post(path,data,what){
  if(path==='/api/position'||path==='/api/duty')waiting=waiting.filter(o=>o.path!==path||!o.tried); // the newest one counts
  waiting.push({once:cwOnce(),path,data,what,at:Date.now()});keep();return send();}
-async function send(){if(sending)return;sending=true;try{while(waiting.length){
- const o=waiting.find(x=>x.path==='/api/sos')||waiting[0],age=Date.now()-o.at,b=new URLSearchParams(o.data);
+// three lanes, so that an SOS never waits behind a photo that a bad connection holds up; each in the order it was pressed
+const LANES=[o=>o.path==='/api/sos',o=>o.path!=='/api/sos'&&!o.data.photo,o=>!!o.data.photo],busy=[false,false,false];
+function send(){return Promise.all(LANES.map(lane)).then(()=>{if(!waiting.length)poll();});}
+async function lane(mine,n){if(busy[n])return;busy[n]=true;try{for(let o;(o=waiting.find(mine));){
+ const age=Date.now()-o.at,b=new URLSearchParams(o.data);
  // the unit may be elsewhere by now; or the other server has this one since long
  if(o.path==='/api/position'&&age>600000||o.handed&&Date.now()-o.handed>300000){waiting=waiting.filter(x=>x!==o);keep();continue;}
  if(age>60000&&b.has('text'))b.set('text',(b.get('text').substring(0,280)+' ('+clock(o.at)+')').trim()); // when it was written
@@ -64,8 +67,7 @@ async function send(){if(sending)return;sending=true;try{while(waiting.length){
   if(r.status>=500||r.status===429)throw new Error('HTTP '+r.status);
   try{j=await r.json();}catch(e){j={message:'HTTP '+r.status};}}
  catch(e){o.tried=true;keep();break;}
- waiting=waiting.filter(x=>x!==o);keep();$('out').textContent=j.message;}}finally{sending=false;}
- if(!waiting.length)poll();}
+ waiting=waiting.filter(x=>x!==o);keep();$('out').textContent=j.message;}}finally{busy[n]=false;}}
 function act(path,what){if(path=='/api/ack')return post(path,{unit},what);if(!task){$('out').textContent='No task.';return;}post(path,{id:task.id},what);}
 function resolve(){if(!task){$('out').textContent='No task.';return;}const n=prompt(T('Closing note (optional)'))??'';post('/api/resolve',{id:task.id,note:n},'Resolved');}
 let layout=null,mapUrl=null;

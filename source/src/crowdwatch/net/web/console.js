@@ -230,7 +230,12 @@
     heard = S.alerts.length ? mark(S.alerts[0]) : '';
     if (fresh.some(function (a) { return URGENT.indexOf(a.kind) >= 0; })) ring(true);
   }
-  function soundLabel() { $('soundLabel').textContent = muted() ? 'Sound off' : audio && audio.state === 'running' ? 'Sound on' : 'Click for sound'; }
+  // with the sound on the icon is enough; the words show when an SOS would not be heard
+  function soundLabel() {
+    var on = !muted() && audio && audio.state === 'running';
+    $('soundLabel').textContent = on ? 'Sound on' : muted() ? 'Sound off' : 'Click for sound';
+    $('soundBtn').classList.toggle('silent', !on);
+  }
 
   // ---------- chrome: header, banners, navigation ----------
   function renderChrome() {

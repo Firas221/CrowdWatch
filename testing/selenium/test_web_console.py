@@ -433,7 +433,8 @@ class OpenConsoleTest(ConsoleCase):
     def test_20_an_sos_is_heard_in_the_control_room(self):
         """Only the desktop console made a sound."""
         self.sign_in()
-        self.wait.until(lambda d: d.find_element(By.ID, "soundLabel").text == "Sound on")
+        label = lambda: self.d.find_element(By.ID, "soundLabel").get_attribute("textContent")   # hidden while it is on
+        self.wait.until(lambda d: label() == "Sound on")
         self.d.execute_script("""window.rang = 0; const make = AudioContext.prototype.createOscillator;
                                  AudioContext.prototype.createOscillator = function () { window.rang++; return make.call(this); };""")
         self.api("/api/occupancy", {"area": "GATE-B", "count": 5})   # nothing urgent
@@ -442,7 +443,7 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/sos", {"area": "GATE-A", "text": "fight"})
         self.wait.until(lambda d: d.execute_script("return window.rang") > 0)
         self.click("#soundBtn")
-        self.assertEqual("Sound off", self.d.find_element(By.ID, "soundLabel").text)
+        self.assertEqual("Sound off", self.d.find_element(By.ID, "soundLabel").text)   # to be seen
         self.d.execute_script("window.rang = 0")
         self.api("/api/sos", {"area": "GATE-A", "text": "another"})
         time.sleep(4)

@@ -272,7 +272,7 @@ public class Database {
      * After a severe error, such as a log it cannot write to, Derby shuts itself down for the whole program and takes its
      * driver with it: no save would work any more until the program is started again.
      */
-    private static boolean startDerbyAgain() {
+    private static synchronized boolean startDerbyAgain() {
         try {
             Class.forName("org.apache.derby.jdbc.EmbeddedDriver").getDeclaredConstructor().newInstance();
             return true;

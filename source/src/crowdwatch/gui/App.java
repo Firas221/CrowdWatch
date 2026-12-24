@@ -777,6 +777,7 @@ public class App {
             saver.stop(30);
             m.awaitListeners(2000);
             if (db == null) {
+                accounts.finishAudit();
                 System.out.println("Stopped (memory only, nothing saved).");
                 return;
             }

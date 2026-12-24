@@ -71,6 +71,16 @@ SEEDS = [
      "a server without users and keys is open to the network"),
     ("S30", "crowdwatch/net/SignInGuard.java", "if (l != null || known.search(pair(name, device)) != null) return l;", "if (l != null) return l;",
      "strangers can lock the administrator out"),
+    ("S31", "crowdwatch/net/AuditTrail.java", "                if (!k.failing) failed(k, x);\n                return;", "                if (!k.failing) failed(k, x);\n                k.waiting.removeFirst();\n                return;",
+     "an audit entry is lost when the disk is full"),
+    ("S32", "crowdwatch/gui/VenueChoice.java", "if (code == null) throw", "if (true) throw",
+     "a slip of the pen in the venue file, and the server does not start any more"),
+    ("S33", "crowdwatch/net/Repeats.java", "            if (e.reply != null) return e.reply;\n", "            if (e.reply != null) break;\n",
+     "an SOS whose answer was lost is raised twice"),
+    ("S34", "crowdwatch/db/Restore.java", "if (Database.inUse(e)) throw", "if (true) throw",
+     "a damaged database cannot be restored"),
+    ("S35", "crowdwatch/core/VenueCheck.java", "        known(f[2], i);\n", "",
+     "a unit in a misspelled area is left out without a word"),
 ]
 
 def places():

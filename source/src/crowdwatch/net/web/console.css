@@ -100,6 +100,10 @@ textarea { resize: vertical; min-height: 70px; }
 .sys-row { display: flex; align-items: center; gap: 8px; }
 .sdot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
 .main { flex: 999 1 560px; min-width: 0; padding: 22px 26px 44px; display: flex; flex-direction: column; gap: 18px; }
+#soundLabel { display: none; }
+#soundBtn.silent { color: #FFAA00; border-color: #FFAA00; }
+#soundBtn.silent #soundLabel { display: inline; white-space: nowrap; }
+body.light #soundBtn.silent { color: #B45309; border-color: #B45309; }
 @media (max-width: 720px) {
   .nav { max-width: none; flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border); }
   .nav-btn { width: auto; flex: none; }
