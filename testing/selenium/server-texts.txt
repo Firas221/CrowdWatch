@@ -395,6 +395,7 @@ The sensor connection 'tcp 5020' could not be started (Address already in use): 
 The standby was not started with the same keys as this server (control key): after a takeover whoever uses them would be refused. Without users and a control key nobody could reach the standby from another computer. Start the standby again with the same keys as this server
 The standby was not started with the same keys as this server (control key, scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
 The standby was not started with the same keys as this server (scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
+The standby was started with --open and without the control key: after a takeover anybody on the network could control it. Start the standby again with the same keys as this server
 The venue file cannot be used, so the layout from before stays in use: Line 5: expected 'keyword: value'
 The venue file cannot be used, so the layout from before stays in use: hall.venue is not saved as UTF-8: save it again with that encoding
 The venue file cannot be used, so the layout from before stays in use: the file /data/hall.venue may not be read

@@ -334,6 +334,7 @@ window.cwServer = {
     [/^The backup could not be copied to the second folder: (.*)\. It is tried again every hour$/, 'تعذّر نسخ النسخة الاحتياطية إلى المجلد الثاني: %1. تُعاد المحاولة كل ساعة'],
     [/^The backup is copied to the second folder again(.*)$/, 'عاد نسخ النسخة الاحتياطية إلى المجلد الثاني%1'],
     [/^The standby was not started with the same keys as this server \((.*?)\): after a takeover whoever uses them would be refused\. (.*)$/, 'لم يُشغّل الخادم الاحتياطي بمفاتيح هذا الخادم نفسها (%1): بعد أن يتولى العمل سيُرفض كل من يستخدمها. %2'],
+    [/^The standby was started with --open and without the control key: after a takeover anybody on the network could control it\. (.*)$/, 'شُغّل الخادم الاحتياطي بالخيار --open ودون مفتاح التحكم: بعد أن يتولى العمل يستطيع أي شخص على الشبكة التحكم به. %1'],
     [/^Without users and a control key nobody could reach the standby from another computer\. (.*)$/, 'دون مستخدمين ومفتاح تحكم لا يمكن لأحد الوصول إلى الخادم الاحتياطي من حاسوب آخر. %1'],
     [/^Start the standby again with the same keys as this server$/, 'أعد تشغيل الخادم الاحتياطي بمفاتيح هذا الخادم نفسها'],
     [/^control key, scout key$/, 'مفتاح التحكم، مفتاح الكشافة'], [/^scout key$/, 'مفتاح الكشافة'],

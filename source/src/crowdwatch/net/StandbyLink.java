@@ -324,21 +324,29 @@ final class StandbyLink {
         return keysProblem;
     }
 
-    /** Warns now, and not in the middle of an emergency, that the standby would turn people away after a takeover. */
+    /** Warns now, and not in the middle of an emergency, that the standby would turn people away after a takeover, or nobody. */
     private void compareKeys(String theirs) {
         String[] has = theirs == null ? new String[0] : theirs.split("\\.");
         if (has.length != 3) return;
         String[] need = server.keysMark(new String(key, java.nio.charset.StandardCharsets.UTF_8)).split("\\.");
         String missing = need[0].equals("none") || need[0].equals(has[0]) ? "" : "control key";
         if (!need[1].equals("none") && !need[1].equals(has[1])) missing += (missing.isEmpty() ? "" : ", ") + "scout key";
-        boolean alone = has[0].equals("none") && !has[2].equals("open") && !server.hasUsers();
-        String problem = (missing.isEmpty()
-                        ? ""
-                        : "The standby was not started with the same keys as this server (" + missing
-                                + "): after a takeover whoever uses them would be refused. ")
-                + (alone ? "Without users and a control key nobody could reach the standby from another computer. " : "");
-        if (!problem.isEmpty()) problem += "Start the standby again with the same keys as this server";
-        else problem = null;
+        boolean asksNobody = has[0].equals("none") && !server.hasUsers(), open = has[2].equals("open");
+        String problem;
+        if (asksNobody && open)
+            problem = need[0].equals("none") && need[2].equals("open")
+                    ? "" // as this server
+                    : "The standby was started with --open and without the control key: after a takeover anybody on the network "
+                            + "could control it. ";
+        else
+            problem = (missing.isEmpty()
+                            ? ""
+                            : "The standby was not started with the same keys as this server (" + missing
+                                    + "): after a takeover whoever uses them would be refused. ")
+                    + (asksNobody
+                            ? "Without users and a control key nobody could reach the standby from another computer. "
+                            : "");
+        problem = problem.isEmpty() ? null : problem + "Start the standby again with the same keys as this server";
         if (problem != null && !problem.equals(keysProblem)) m.systemAlert(problem);
         keysProblem = problem;
     }

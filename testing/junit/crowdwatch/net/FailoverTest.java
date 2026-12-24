@@ -241,18 +241,25 @@ class FailoverTest {
                 + "them would be refused. ",
                 again = "Start the standby again with the same keys as this server";
         for (String[] c : new String[][] {
-            {null, other + "Without users and a control key nobody could reach the standby from another computer. " + again},
-            {"another key", other + again},
-            {CONTROL, null}
+            {null, other + "Without users and a control key nobody could reach the standby from another computer. " + again, ""},
+            {"another key", other + again, ""},
+            {"another key", other + again, "--open"}, // it asks for a key all the same
+            {
+                null,
+                "The standby was started with --open and without the control key: after a takeover anybody on the network could "
+                        + "control it. " + again,
+                "--open"
+            },
+            {CONTROL, null, ""}
         }) {
-            Standby s = standby(200, 4).serving(18097, false).keys(c[0], null, false);
+            Standby s = standby(200, 4).serving(18097, false).keys(c[0], null, !c[2].isEmpty());
             while (!s.step().equals("watching")) Thread.sleep(10);
             assertEquals(c[1], api.link().keysProblem());
             assertEquals(c[1] != null, new Health(m, api, api.link()).check(true).json().contains("the standby was not started with the same keys"));
         }
         List<String> told = new ArrayList<>();
-        for (crowdwatch.model.Alert a : m.alerts()) if (a.text.startsWith("The standby was not")) told.add(a.text);
-        assertEquals(2, told.size(), "each once: " + told);
+        for (crowdwatch.model.Alert a : m.alerts()) if (a.text.startsWith("The standby was ")) told.add(a.text);
+        assertEquals(3, told.size(), "each once: " + told);
         String mark = Standby.keysMark(KEY, CONTROL, "scouts", true);
         assertTrue(mark.matches("[0-9a-f]{16}\\.[0-9a-f]{16}\\.open") && !mark.contains(CONTROL), mark);
         assertNotEquals(mark, Standby.keysMark("another standby key", CONTROL, "scouts", true));
