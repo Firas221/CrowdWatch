@@ -82,7 +82,7 @@
         // the change may be made and only its answer lost: with the same number the server does not make it twice
         if (!form || !e.lost) throw e;
         if (++tries > 2) throw Object.assign(e, { message: 'NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.' });
-        toast('No answer yet: trying again...', 'bad');
+        toast('No answer yet: trying again...', 'bad wait');
         return new Promise(function (ok) { setTimeout(ok, 1500); }).then(go);
       });
     }
@@ -1045,11 +1045,15 @@
       '<form class="form" data-form="sosd"><label>Where<select id="dArea" required>' + areaOptions('') + '</select></label><label>What is happening<input id="dText" maxlength="300" placeholder="optional"></label>'
       + '<div class="dialog-foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn-sos">Send SOS</button></div></form>');
   }
-  var toastTimer;
+  // Every message stays for its own time, a refusal for longer: when the connection comes back, several answers arrive within
+  // milliseconds, and the last one must not cover the others. Only "trying again" ('wait') goes as soon as there is an answer.
   function toast(text, kind) {
-    var t = $('toast');
-    t.textContent = text; t.className = 'toast srv ' + (kind || ''); t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 4200);
+    var box = $('toast'), t = document.createElement('div');
+    [].slice.call(box.children).forEach(function (x) { if (x.said === text || x.classList.contains('wait')) x.remove(); });
+    if (box.children.length > 3) (box.querySelector('.good') || box.firstChild).remove();
+    t.said = text; t.textContent = text; t.className = 'toast srv ' + (kind || '');
+    box.appendChild(t);
+    setTimeout(function () { t.remove(); }, kind === 'bad' ? 8000 : 4200);
   }
 
   // ---------- events ----------

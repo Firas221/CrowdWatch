@@ -1,4 +1,5 @@
-const msg=new URLSearchParams(location.search).get('msg');if(msg)document.getElementById('msg').textContent=msg;
+const say=(text,ok)=>cwSay(document.getElementById('msg'),text,ok);
+const msg=new URLSearchParams(location.search).get('msg');if(msg)say(msg);
 const e=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const v=id=>document.getElementById(id).value;let autoOn=true;
 const off=document.getElementById('officer');off.value=localStorage.getItem('cwOfficer')||'';off.onchange=()=>localStorage.setItem('cwOfficer',off.value);
@@ -10,12 +11,11 @@ async function get(p){const r=await cwFetch(p,H(),8);
  if(r.status==401){if(!ck)location.href='/classic?msg='+encodeURIComponent('Your session has ended (it ends after a while without activity). Please sign in again.');throw 'key';}
  return r;}
 async function ctl(path,data){data.officer=off.value;data.once=cwOnce();if(ck)data.key=K();
- const say=t=>document.getElementById('msg').textContent=t;
  // sent up to three times: with the same number the server does it once, also if only its answer was lost
  for(let n=1;;n++)try{
   const r=await cwFetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(data)},12);
-  let j;try{j=await r.json();}catch(x){j={message:'HTTP '+r.status};}say(j.message);break;
- }catch(lost){if(n==3){say('NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.');break;}say('No answer yet: trying again...');}
+  let j;try{j=await r.json();}catch(x){j={message:'HTTP '+r.status};}say(j.message,j.ok);break;
+ }catch(lost){if(n==3){say('NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.',false);break;}say('No answer yet: trying again...',null);}
  load();}
 function review(id,ok){ctl('/api/review',{id:id,decision:ok?'confirm':'false'});}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;
@@ -50,7 +50,7 @@ document.getElementById('review').innerHTML=s.review.map(x=>`<div>I${x.id} at ${
 document.getElementById('plan').textContent=s.plan.length?'Evacuation plan:\n'+s.plan.join('\n'):'';
 const l=await (await get('/api/alerts')).json();
 document.getElementById('alerts').textContent=l.map(x=>x.time.substring(11,16)+'  '+x.kind+'  '+x.text).join('\n');
-}catch(err){if(err==='key')document.getElementById('msg').textContent='Enter the API key in the Control room section to see the data.';
+}catch(err){if(err==='key')say('Enter the API key in the Control room section to see the data.');
  else document.getElementById('banner').innerHTML=`<div class='b-evac'>THE SERVER IS NOT ANSWERING${seen?'. The figures below are from '+seen:''}. Trying again.</div>`;}
 finally{loading=false;}}
 load();setInterval(load,3000);

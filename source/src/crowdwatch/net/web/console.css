@@ -267,8 +267,9 @@ tr.sel td { background: rgba(47,124,246,.12); }
 .switch input:checked { background: var(--LOW); }
 .switch input:checked::after { left: 23px; }
 
-/* toast */
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 12px; background: #0B1424; color: #fff; border: 1px solid #22304D; box-shadow: 0 14px 40px rgba(0,0,0,.45); font-weight: 600; }
+/* short messages, the newest at the bottom; what is behind them can still be pressed */
+.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+.toast { padding: 12px 18px; border-radius: 12px; background: #0B1424; color: #fff; border: 1px solid #22304D; box-shadow: 0 14px 40px rgba(0,0,0,.45); font-weight: 600; }
 .toast.bad { border-color: #FF4D5E; }
 .toast.good { border-color: #22C55E; }
 .tile.doubt { border-style: dashed; }

@@ -107,8 +107,7 @@
 .banner-evac .label { -fx-text-fill: #1B1300; -fx-font-weight: bold; }
 .banner-bad { -fx-background-color: linear-gradient(to right, #E11D48, #FF4D5E); -fx-padding: 10 18 10 18; }
 .banner-bad .label { -fx-text-fill: #FFFFFF; -fx-font-weight: bold; }
-.toast { -fx-background-color: #0B1424; -fx-border-color: #22304D; -fx-border-radius: 12; -fx-background-radius: 12; -fx-padding: 12 18 12 18; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 24, 0, 0, 8); }
-.toast .label { -fx-text-fill: #FFFFFF; -fx-font-weight: bold; }
+.toast { -fx-text-fill: #FFFFFF; -fx-font-weight: bold; -fx-background-color: #0B1424; -fx-border-color: #22304D; -fx-border-radius: 12; -fx-background-radius: 12; -fx-padding: 12 18 12 18; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 24, 0, 0, 8); }
 
 /* crowd levels and priorities: pills, floor-plan tiles, alert dots (vivid tints) */
 .pill { -fx-background-radius: 10; -fx-border-radius: 10; -fx-padding: 2 9 2 9; -fx-font-size: 11px; -fx-font-weight: bold; }

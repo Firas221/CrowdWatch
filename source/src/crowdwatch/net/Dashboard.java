@@ -93,7 +93,7 @@ table{border-collapse:collapse;width:100%%;font-size:13px}td,th{padding:4px 6px;
 .LOW{background:#e3f4e6}.MODERATE{background:#fff4cc}.HIGH{background:#ffddbb}.CRITICAL{background:#f8c6c6}
 pre{margin:0;font-size:13px;white-space:pre-wrap}form{display:grid;gap:6px;margin-bottom:12px}label{display:grid;font-size:12px;color:#44546a}
 input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#fff;border:0;border-radius:5px;padding:7px;cursor:pointer}
-#msg{padding:8px 18px;background:#fffbe6;border-bottom:1px solid #eee;font-size:14px}#msg:empty{display:none}
+#msg{padding:8px 18px;background:#fffbe6;border-bottom:1px solid #eee;font-size:14px}#msg:empty{display:none}#msg .no{color:#b00020;font-weight:700}
 #banner div{padding:10px 18px;font-weight:700}.b-evac{background:#ff6f00;color:#000}.b-sup{background:#b00020;color:#fff}.b-rev{background:#fff4cc;color:#000}
 .sos{background:#d50000}.row{display:flex;gap:6px}.row button{flex:1}#plan{font-size:12px}
 @media(max-width:900px){main{grid-template-columns:1fr}}

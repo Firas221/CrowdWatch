@@ -152,9 +152,7 @@ public final class FxApp extends Application {
     private final Label venueLabel = new Label();
     private final Label alertBadge = new Label("0");
     private final TextField officerField = new TextField();
-    private final HBox toast = new HBox();
-    private final Label toastText = new Label();
-    private final PauseTransition toastTimer = new PauseTransition(Duration.seconds(3.5));
+    private final VBox toasts = new VBox(8);
     private String view = "overview";
     private Node[] views;
     private final String[] viewIds = {
@@ -382,14 +380,13 @@ public final class FxApp extends Application {
         drawer.pane.setVisible(false);
         StackPane.setAlignment(drawer.pane, Pos.CENTER_RIGHT);
         StackPane.setMargin(drawer.pane, new Insets(52, 0, 0, 0));
-        toast.getStyleClass().add("toast");
-        toast.getChildren().add(toastText);
-        toast.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        toast.setVisible(false);
-        StackPane.setAlignment(toast, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(toast, new Insets(0, 0, 24, 0));
-        toastTimer.setOnFinished(e -> toast.setVisible(false));
-        root.getChildren().setAll(shell, drawer.pane, toast);
+        toasts.setAlignment(Pos.BOTTOM_CENTER);
+        toasts.setFillWidth(false); // each as wide as its text
+        toasts.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        toasts.setMouseTransparent(true); // what is behind a message can still be pressed
+        StackPane.setAlignment(toasts, Pos.BOTTOM_CENTER);
+        StackPane.setMargin(toasts, new Insets(0, 0, 24, 0));
+        root.getChildren().setAll(shell, drawer.pane, toasts);
         if (!root.getStyleClass().contains("dark"))
             root.getStyleClass().add("dark"); // the control-room look is dark by default
         Vivid.startPulse();
@@ -1420,16 +1417,33 @@ public final class FxApp extends Application {
                             : officerField.getText().trim();
             accounts.record(m.now(), who, me != null ? me.role.name() : "DESKTOP", "desktop", r.message, r.ok);
         }
-        say((r.ok ? "" : "Refused: ") + r.message);
+        say((r.ok ? "" : REFUSED) + r.message);
         refresh();
     }
 
-    /** Shows a short message at the bottom of the window for a few seconds. */
+    /**
+     * Shows a short message at the bottom of the window for a few seconds, a refusal for longer. Every message stays for its own
+     * time: an alert that comes right after a click must not cover "Refused: ..." before it was read.
+     */
     void say(String text) {
-        toastText.setText(text);
-        toast.setVisible(true);
-        toastTimer.playFromStart();
+        Label t = new Label(text);
+        t.getStyleClass().add("toast");
+        t.setWrapText(true);
+        t.setMaxWidth(720);
+        var shown = toasts.getChildren();
+        shown.removeIf(n -> ((Label) n).getText().equals(text));
+        if (shown.size() > 3)
+            shown.remove(shown.stream()
+                    .filter(n -> !((Label) n).getText().startsWith(REFUSED))
+                    .findFirst()
+                    .orElse(shown.get(0)));
+        shown.add(t);
+        PauseTransition end = new PauseTransition(Duration.seconds(text.startsWith(REFUSED) ? 8 : 3.5));
+        end.setOnFinished(e -> shown.remove(t));
+        end.play();
     }
+
+    private static final String REFUSED = "Refused: ";
 
     /** Fills a report under the monitor's lock. */
     private void report(String title, java.util.function.Supplier<String> body) {

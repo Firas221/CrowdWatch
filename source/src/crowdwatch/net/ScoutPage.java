@@ -35,7 +35,7 @@ input,button{font:inherit;padding:12px;border-radius:8px;border:0;width:100%%;bo
 .row{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px}
 .ack{background:#2e7d32;color:#fff}.scene{background:#1565c0;color:#fff}.done{background:#455a64;color:#fff}
 #sos{background:#d50000;color:#fff;font-size:22px;font-weight:700;padding:18px;margin-top:14px}
-#out{min-height:22px;color:#ffe082;margin:6px 0}#msgs{font-size:14px;color:#c8d6e5}#msgs div{border-bottom:1px solid #26394d;padding:6px 0}
+#out{min-height:22px;color:#ffe082;margin:6px 0}#out div{margin-top:4px}#out .no{color:#ff9aa4;font-weight:700}#msgs{font-size:14px;color:#c8d6e5}#msgs div{border-bottom:1px solid #26394d;padding:6px 0}
 #evac{display:none;background:#ff6f00;color:#000;font-weight:700;padding:12px;border-radius:8px;margin:8px 0}
 #look div{background:#4a2a6b;border-radius:10px;padding:12px;margin:8px 0;font-size:16px}.found{background:#7c3aed;color:#fff;font-weight:700}
 #foundTask{display:none}

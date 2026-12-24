@@ -1,6 +1,7 @@
 let unit=localStorage.getItem('cwUnit'),key=localStorage.getItem('cwKey')||'',task=null,seen=localStorage.getItem('cwSeen')||'';
 const $=id=>document.getElementById(id);
 const T=s=>window.cwT?cwT(s):s;
+const say=(text,ok,about)=>cwSay($('out'),text,ok,about);
 function start(){unit=$('uid').value.trim().toUpperCase();if(!unit)return;localStorage.setItem('cwUnit',unit);
  if($('key')){key=$('key').value;localStorage.setItem('cwKey',key);}show();}
 function show(){$('setup').style.display='none';$('main').style.display='block';$('who').textContent='Unit '+unit;loadMap().then(poll);setInterval(poll,3000);setInterval(connection,2000);send();awake();}
@@ -12,9 +13,9 @@ let polling=false,lastOk=Date.now(),warned=false,standby='';
 async function poll(){if(polling)return;polling=true;try{
  const r=await cwFetch('/api/unit?id='+encodeURIComponent(unit)+(battery>=0?'&battery='+battery:''),{headers:{'X-Api-Key':key}},8);
  lastOk=Date.now();warned=false;if(waiting.length)send();
- if(r.status==401||r.status==403){$('out').textContent=T('Key not accepted: tap Change unit and enter the scout key.');return;}
+ if(r.status==401||r.status==403){say(T('Key not accepted: tap Change unit and enter the scout key.'));return;}
  const u=await r.json();standby=u.standby||standby;
- if(!u.ok){$('out').textContent=u.message;return;}
+ if(!u.ok){say(u.message);return;}
  $('who').textContent=u.id+' - '+u.name;$('state').textContent=T(u.status)+' @ '+u.area;
  task=u.task;const t=$('task');
  if(task){t.className=task.priority;t.innerHTML='<b>'+(task.category=='SOS'?T('SOS')+' ':'')+'I'+task.id+' '+T(task.priority)+'</b><br>'+esc(task.label)+'<br>'+T('Where')+': <b>'+esc(task.area)+'</b> '+esc(task.areaName)
@@ -29,7 +30,7 @@ async function poll(){if(polling)return;polling=true;try{
  // newest first: every message since the last look counts, so a task is heard also when a note came right after it
  const mark=m=>m.time+m.kind+m.text,old=u.messages.findIndex(m=>mark(m)===seen),fresh=old<0?u.messages:u.messages.slice(0,old);
  if(fresh.length){seen=mark(fresh[0]);localStorage.setItem('cwSeen',seen);if(fresh.some(m=>/TASK|SOS|EVACUATE|REMINDER|LOOKOUT|BACKUP|MOVE|HOLD|CHECK/.test(m.kind)))alarm();}
-}catch(e){if(!e.lost)$('out').textContent=e.message;}finally{polling=false;connection();}}
+}catch(e){if(!e.lost)say(e.message);}finally{polling=false;connection();}}
 const clock=t=>new Date(t).toTimeString().substring(0,5);
 // said clearly, and heard: without a connection no order reaches this phone
 function connection(){const s=(Date.now()-lastOk)/1000,n=$('net');n.style.display=s>10?'block':'none';
@@ -57,11 +58,13 @@ function keep(){try{localStorage.setItem('cwWaiting',JSON.stringify(waiting));}c
  $('waitText').textContent=late.length?'NOT SENT YET: '+late.map(o=>T(o.what)+' '+clock(o.at)).join(', ')+'. It is sent as soon as there is a connection. IF IT IS URGENT USE THE RADIO.':'';}
 function post(path,data,what){
  if(path==='/api/position'||path==='/api/duty')waiting=waiting.filter(o=>o.path!==path||!o.tried); // the newest one counts
- waiting.push({once:cwOnce(),path,data,what,at:Date.now()});keep();return send();}
+ const o={once:cwOnce(),path,data,what,at:Date.now()};
+ o.tried=waiting.some(x=>x.tried&&lane(x)===lane(o)); // behind one that cannot be sent: neither is this one, and the page says so
+ waiting.push(o);keep();return send();}
 // three lanes, so that an SOS never waits behind a photo that a bad connection holds up; each in the order it was pressed
-const LANES=[o=>o.path==='/api/sos',o=>o.path!=='/api/sos'&&!o.data.photo,o=>!!o.data.photo],busy=[false,false,false];
-function send(){return Promise.all(LANES.map(lane)).then(()=>{if(!waiting.length)poll();});}
-async function lane(mine,n){if(busy[n])return;busy[n]=true;try{for(let o;(o=waiting.find(mine));){
+const lane=o=>o.path==='/api/sos'?0:o.data.photo?2:1,busy=[false,false,false];
+function send(){return Promise.all([0,1,2].map(sendLane)).then(()=>{if(!waiting.length)poll();});}
+async function sendLane(n){if(busy[n])return;busy[n]=true;try{for(let o;(o=waiting.find(x=>lane(x)===n));){
  const age=Date.now()-o.at,b=new URLSearchParams(o.data);
  // the unit may be elsewhere by now; or the other server has this one since long
  if(o.path==='/api/position'&&age>600000||o.handed&&Date.now()-o.handed>300000){waiting=waiting.filter(x=>x!==o);keep();continue;}
@@ -70,10 +73,10 @@ async function lane(mine,n){if(busy[n])return;busy[n]=true;try{for(let o;(o=wait
  let j;try{const r=await cwFetch(o.path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:b},o.data.photo?40:10);
   if(r.status>=500||r.status===429)throw new Error('HTTP '+r.status);
   try{j=await r.json();}catch(e){j={message:'HTTP '+r.status};}}
- catch(e){o.tried=true;keep();break;}
- waiting=waiting.filter(x=>x!==o);keep();$('out').textContent=j.message;}}finally{busy[n]=false;}}
-function act(path,what){if(path=='/api/ack')return post(path,{unit},what);if(!task){$('out').textContent='No task.';return;}post(path,{id:task.id},what);}
-function resolve(){if(!task){$('out').textContent='No task.';return;}const n=prompt(T('Closing note (optional)'))??'';post('/api/resolve',{id:task.id,note:n},'Resolved');}
+ catch(e){waiting.forEach(x=>{if(lane(x)===n)x.tried=true;});keep();break;}
+ waiting=waiting.filter(x=>x!==o);keep();say(j.message,j.ok,o.tried?T(o.what)+' '+clock(o.at):'');}}finally{busy[n]=false;}}
+function act(path,what){if(path=='/api/ack')return post(path,{unit},what);if(!task){say('No task.');return;}post(path,{id:task.id},what);}
+function resolve(){if(!task){say('No task.');return;}const n=prompt(T('Closing note (optional)'))??'';post('/api/resolve',{id:task.id,note:n},'Resolved');}
 let layout=null,mapUrl=null;
 let battery=-1;
 try{navigator.getBattery&&navigator.getBattery().then(b=>{const f=()=>battery=Math.round(b.level*100);f();b.addEventListener('levelchange',f);});}catch(e){}
@@ -84,9 +87,9 @@ function duty(on){if(!on&&!confirm(T('End your duty now?')))return;post('/api/du
 function shrink(file){return new Promise((ok,bad)=>{const img=new Image();img.onload=()=>{const k=Math.min(1,1600/Math.max(img.width,img.height));
  const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
  ok(c.toDataURL('image/jpeg',0.8));};img.onerror=bad;img.src=URL.createObjectURL(file);});}
-async function sendMsg(){const t=$('mtext').value.trim(),f=$('mphoto').files[0];if(!t&&!f){$('out').textContent=T('Write a message or add a photo.');return;}
+async function sendMsg(){const t=$('mtext').value.trim(),f=$('mphoto').files[0];if(!t&&!f){say(T('Write a message or add a photo.'));return;}
  const data={unit,text:t};if(task)data.incident=task.id;
- try{if(f)data.photo=await shrink(f);}catch(e){$('out').textContent=T('The photo could not be read.');return;}
+ try{if(f)data.photo=await shrink(f);}catch(e){say(T('The photo could not be read.'));return;}
  $('mtext').value='';$('mphoto').value='';await post('/api/message',data,'Message');}
 async function loadMap(){try{const r=await cwFetch('/api/layout',{headers:{'X-Api-Key':key}},8);layout=await r.json();
  fillHere();if(layout.map&&layout.image){const b=await cwFetch('/api/map',{headers:{'X-Api-Key':key}},20);if(b.ok)mapUrl=URL.createObjectURL(await b.blob());}}catch(e){layout=null;}}

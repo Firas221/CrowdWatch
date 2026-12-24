@@ -173,8 +173,7 @@ class OpenConsoleTest(ConsoleCase):
         Select(self.d.find_element(By.ID, "rArea")).select_by_visible_text("GATE-C")
         self.d.find_element(By.ID, "rDetails").send_keys("Passenger fainted at C4")
         self.d.find_element(By.CSS_SELECTOR, "form[data-form=report] .btn-primary").click()
-        toast = self.wait.until(EC.visibility_of_element_located((By.ID, "toast")))
-        self.assertIn("recorded", toast.text)
+        self.toast("recorded")   # the message of the sign-in may still be there
         self.shot("03-incident-reported")
         new = [i for i in self.api("/api/incidents") if i["id"] not in before]
         self.assertEqual(1, len(new))
@@ -430,6 +429,45 @@ class OpenConsoleTest(ConsoleCase):
         time.sleep(4)
         self.assertEqual("GATE-A", self.api("/api/overview")["evacuation"])
         self.assertEqual([], self.css("#wait img"))
+
+    def test_22_answers_that_come_together_can_all_be_read(self):
+        """The last one covered the others within milliseconds, a refusal too."""
+        self.sign_in()
+        self.toast("checked in")
+        self.d.execute_script("""
+            const real = window.fetch, gate = new Promise(open => window.connected = open);
+            window.fetch = (path, o) => o && o.method === 'POST' ? gate.then(() => real(path, o)) : real(path, o);
+            for (const id of [999901, 999902]) {
+                const b = document.createElement('button');
+                b.dataset.act = 'signok'; b.dataset.arg = id; document.body.append(b); b.click();
+            }
+            document.getElementById('officerBtn').click();""")
+        time.sleep(1)
+        self.d.execute_script("window.connected()")
+        shown = lambda: self.d.find_element(By.ID, "toast").text
+        self.wait.until(lambda d: all(t in shown() for t in ("#999901", "#999902", "checked in")), "all three answers at once")
+        self.shot("22-three-answers")
+        self.wait.until(lambda d: "checked in" not in shown())
+        self.assertIn("#999901", shown(), "a refusal stays longer")
+        self.wait.until(lambda d: shown() == "")
+
+    def test_23_a_phone_shows_every_answer_when_the_connection_is_back(self):
+        unit = self.api("/api/units")[0]
+        self.scout(unit)
+        shown = lambda box: self.d.find_element(By.ID, box).text
+        self.addCleanup(self.offline, False)
+        self.offline(True)
+        self.d.execute_script("""post('/api/onscene', {id: 999903}, 'On scene'); post('/api/message', {unit, text: 'gate B is wet'}, 'Message');
+                                 post('/api/position', {unit: 'NOBODY', area: 'GATE-A'}, 'I am here');""")
+        self.wait.until(lambda d: all(t in shown("wait") for t in ("On scene ", "Message ", "I am here ")))
+        self.offline(False)
+        self.wait.until(lambda d: shown("wait") == "")
+        lines = shown("out").split("\n")
+        self.assertEqual(3, len(lines), lines)
+        for line, what in zip(lines, ("On scene", "Message", "I am here")):
+            self.assertRegex(line, "^" + what + r" \d\d:\d\d: \S", lines)
+        self.assertEqual(2, len(self.css("#out .no")), "the two refusals: " + str(lines))
+        self.shot("23-every-answer")
 
     @unittest.skipIf(os.name == "nt", "a program cannot be stopped for a moment there")
     def test_19_a_server_that_hangs_is_not_shown_as_live(self):

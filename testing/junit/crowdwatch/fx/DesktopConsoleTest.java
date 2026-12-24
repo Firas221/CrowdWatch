@@ -151,6 +151,22 @@ class DesktopConsoleTest {
         });
     }
 
+    // an alert that came right after a click covered "Refused: ..." at once
+    @Test
+    void aMessageDoesNotCoverTheOneBeforeIt() throws Exception {
+        fx(() -> {
+            app.act(crowdwatch.core.Result.fail("the unit is busy"));
+            for (int i = 1; i <= 5; i++) app.say("alert " + i);
+            app.say("alert 5"); // the same again: once
+            return null;
+        });
+        java.util.function.Supplier<List<String>> shown =
+                () -> labelTexts().stream().filter(t -> t.startsWith("alert ") || t.equals("Refused: the unit is busy")).toList();
+        assertEquals(List.of("Refused: the unit is busy", "alert 3", "alert 4", "alert 5"), fx(shown::get));
+        waitFor(() -> shown.get().equals(List.of("Refused: the unit is busy")), "the refusal stays longer than the others");
+        waitFor(() -> shown.get().isEmpty(), "and goes as well");
+    }
+
     @Test
     void aReportIsExportedToTheChosenFileOrSaysWhyNot() throws Exception {
         nav("Reports");
