@@ -104,7 +104,7 @@ public final class Notifier implements MonitorListener {
     /** Urgent alerts loaded from the database that nobody was told about yet. */
     private void takeUp() {
         try (CrowdMonitor.Hold lockHeld = m.write()) {
-            long mark = m.phoneMark();
+            long mark = m.dutyPhone.mark();
             for (Alert a : m.alerts()) { // newest first
                 seen = Math.max(seen, a.number);
                 boolean open = mark >= 0
@@ -167,10 +167,10 @@ public final class Notifier implements MonitorListener {
                 }
             }
         }
-        if (n > 0) m.alertNotified(n);
+        if (n > 0) m.dutyPhone.sent(n);
         int open = waiting();
-        if (why != null) m.alertNotNotified(due.size() - n, why);
-        else if (open == 0) m.phoneQuiet();
+        if (why != null) m.dutyPhone.failed(due.size() - n, why);
+        else if (open == 0) m.dutyPhone.quiet();
         mark();
         return n;
     }
@@ -227,7 +227,7 @@ public final class Notifier implements MonitorListener {
         synchronized (pending) {
             long oldest = seen + 1;
             for (Waiting w : pending) oldest = Math.min(oldest, w.alert.number);
-            m.setPhoneMark(oldest - 1);
+            m.dutyPhone.mark(oldest - 1);
         }
     }
 

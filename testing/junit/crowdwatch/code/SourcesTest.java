@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 class SourcesTest {
     static final Path SOURCES = Path.of("../source/src");
     private static final Pattern DOC = Pattern.compile("/\\*\\*.*?\\*/", Pattern.DOTALL);
+    private static final Pattern IMPORT = Pattern.compile("(?m)^import (?:static )?[\\w.]+\\.(\\w+);$");
 
     private static List<Path> sources() throws IOException {
         try (Stream<Path> all = Files.walk(SOURCES)) {
@@ -37,6 +38,16 @@ class SourcesTest {
             }
         }
         assertTrue(sources().size() > 90, "the sources were found");
+        assertEquals(List.of(), left);
+    }
+
+    @Test void noImportIsLeftOver() throws IOException {
+        List<String> left = new ArrayList<>();
+        for (Path p : sources()) {
+            String s = Files.readString(p), code = s.replaceAll("(?m)^import .*;$", "");
+            for (Matcher m = IMPORT.matcher(s); m.find(); )
+                if (!Pattern.compile("\\b" + m.group(1) + "\\b").matcher(code).find()) left.add(p.getFileName() + ": " + m.group());
+        }
         assertEquals(List.of(), left);
     }
 }

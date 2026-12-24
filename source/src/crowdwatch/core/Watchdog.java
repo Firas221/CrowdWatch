@@ -41,7 +41,7 @@ public final class Watchdog {
                 "watchdog");
         t.setDaemon(true);
         thread = t;
-        monitor.watched(true);
+        monitor.checks.watched(true);
         t.start();
     }
 
@@ -49,7 +49,7 @@ public final class Watchdog {
     public synchronized void stop() {
         Thread t = thread;
         thread = null;
-        monitor.watched(false);
+        monitor.checks.watched(false);
         if (t != null) t.interrupt();
     }
 }

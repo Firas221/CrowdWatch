@@ -331,7 +331,7 @@ class SosAndCountsTest {
 
     @Test
     void savedGateCountsArePutBackAndANewVenueForgetsThem() {
-        m.restoreGateCounts(10, 20, 5, true);
+        m.saved().gateCounts(10, 20, 5, true);
         assertArrayEquals(new long[] {10, 20, 5, 1}, m.gateCounts());
         assertArrayEquals(new long[] {25, 0, -25}, m.countCheck());
         m.loadVenue(VenueProfile.parse(VENUE), true);

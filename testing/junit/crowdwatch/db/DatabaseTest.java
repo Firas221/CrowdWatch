@@ -93,7 +93,7 @@ class DatabaseTest {
 
     @Test
     void gateCountsSurviveARestart() throws Exception {
-        m.restoreGateCounts(120, 40, 15, true);
+        m.saved().gateCounts(120, 40, 15, true);
         db.save(m);
         assertArrayEquals(new long[] {120, 40, 15, 1}, restarted().gateCounts());
     }

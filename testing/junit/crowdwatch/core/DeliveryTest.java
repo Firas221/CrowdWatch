@@ -816,9 +816,9 @@ class DeliveryTest {
 
         CrowdMonitor again = new CrowdMonitor(() -> time);
         again.loadVenue(VenueProfile.parse(VENUE), true);
-        for (Alert a : m.alerts()) again.restoreAlert(a);
-        for (Object[] row : m.emergencyState())
-            if (row[0].equals("phone")) again.restorePhoneOpen(Long.parseLong((String) row[1]));
+        for (Alert a : m.alerts()) again.saved().alert(a);
+        for (Object[] row : m.saved().rows())
+            if (row[0].equals("phone")) again.saved().phoneOpen(Long.parseLong((String) row[1]));
         posted.clear();
         status = 200;
         Notifier next = new Notifier(again, "http://127.0.0.1:" + gateway.getAddress().getPort() + "/notify", 1);

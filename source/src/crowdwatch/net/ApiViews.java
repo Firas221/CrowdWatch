@@ -1,13 +1,10 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
-import java.nio.charset.StandardCharsets;
 import crowdwatch.core.CrowdMonitor;
-import crowdwatch.core.Result;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
-import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.util.WallTime;
@@ -133,7 +130,7 @@ final class ApiViews {
                 .put("paused", server.pausedWhy())
                 .put("mayGoOn", server.mayGoOn())
                 // another one after a restart with a changed venue file: the page then loads areas and drawing again
-                .put("layout", m.venueFiles() == null ? "" : m.venueFiles().split(" ")[0])
+                .put("layout", m.saved().venueFiles() == null ? "" : m.saved().venueFiles().split(" ")[0])
                 .put("signs", m.pendingAnnouncements().length)
                 .put("stale", staleCount())
                 .put("lost", missingCount())

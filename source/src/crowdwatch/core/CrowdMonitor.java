@@ -1,6 +1,5 @@
 package crowdwatch.core;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
@@ -8,7 +7,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 import crowdwatch.ds.*;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import crowdwatch.util.WallTime;
 
 /**
  * The heart of CrowdWatch: holds the venue's data and applies every rule.
@@ -126,6 +124,15 @@ public final class CrowdMonitor {
     final PersonalData personal = new PersonalData(this);
     // the last save and backup, and what is wrong with them (reported by the database)
     private final Storage storage = new Storage(this);
+    // runs the automatic checks one by one
+    final CheckRunner checks = new CheckRunner(this);
+    // what the database keeps beside areas, units and incidents
+    private final SavedState saved = new SavedState(this, supervision, evacuation, gates, alerts);
+
+    /** @return what the database keeps beside areas, units and incidents, and puts back */
+    public SavedState saved() {
+        return saved;
+    }
 
     /**
      * Creates an empty monitor. Call {@link #loadVenue} before using it.
@@ -288,11 +295,6 @@ public final class CrowdMonitor {
         listeners.changed();
     }
 
-    /** Adds a loaded alert at the back of the list; new alerts are numbered after the highest loaded one. */
-    public void restoreAlert(Alert a) {
-        alerts.restore(a);
-    }
-
     /**
      * Records a new alert at the front of the alert list and queues it for every listener.
      * Only the newest {@link #MAX_ALERTS} alerts are kept.
@@ -354,7 +356,7 @@ public final class CrowdMonitor {
     /** Forgets the previous venue: areas, units, incidents, alerts, queues, evacuation, gate counts, automation. */
     private void reset(VenueProfile p) {
         venue = p;
-        venueFiles = VenueChange.fingerprint(p);
+        saved.venueFiles(VenueChange.fingerprint(p));
         levels.setThresholds(p.thresholds);
         areas.clear();
         units.clear();
@@ -548,59 +550,12 @@ public final class CrowdMonitor {
         }
     }
 
-    // the newest alert up to which every urgent one reached the officer's phone or was dealt with; -1: not known
-    private volatile long phoneMark = -1;
-    // why the officer's phone cannot be reached, or null; and when the consoles were last told
-    private volatile String phoneProblem;
-    private LocalDateTime phoneProblemSaid;
-
-    /** @see Notifier */
-    long phoneMark() {
-        return phoneMark;
-    }
-
-    /** @see Notifier */
-    void setPhoneMark(long number) {
-        phoneMark = number;
-    }
+    /** Tells the duty officer's phone about urgent alerts nobody dealt with ({@link Notifier}), and what is wrong with it. */
+    final DutyPhone dutyPhone = new DutyPhone(this);
 
     /** @return why urgent alerts do not reach the duty officer's phone, or null while they do */
     public String phoneProblem() {
-        return phoneProblem;
-    }
-
-    /** No urgent alert waits for the officer's phone any more. */
-    void phoneQuiet() {
-        phoneProblem = null;
-    }
-
-    /** Tells the consoles that urgent alerts could not be sent to the duty officer's phone, at most every 10 minutes. */
-    void alertNotNotified(int n, String why) {
-        try (Hold lockHeld = write()) {
-            boolean first = phoneProblem == null;
-            phoneProblem = n + " urgent alert(s) could not be sent to the duty officer's phone: " + why;
-            if (!first && WallTime.between(phoneProblemSaid, now()).toMinutes() < Storage.REMIND_MINUTES) return;
-            phoneProblemSaid = now();
-            alert(
-                    AlertKind.DELIVERY,
-                    "officer",
-                    n + " urgent alert(s) could NOT be sent to the duty officer's phone (" + why
-                            + "): call the officer yourself. They are sent again until it works or an officer checks in");
-            changed();
-        }
-    }
-
-    /** Notes that urgent alerts were sent to the duty officer's phone because nobody dealt with them. */
-    public void alertNotified(int n) {
-        try (Hold lockHeld = write()) {
-            phoneProblem = null;
-            alert(
-                    AlertKind.NOTIFY,
-                    "officer",
-                    n
-                            + " urgent alert(s) sent to the duty officer's phone: no officer dealt with them at a console in time");
-            changed();
-        }
+        return dutyPhone.problem();
     }
 
     /** Frames, messages and weather (call under the monitor's lock). */
@@ -854,16 +809,6 @@ public final class CrowdMonitor {
     public long[] gateCounts() {
         try (Hold lockHeld = read()) {
             return new long[] {gates.baseline, gates.in, gates.out, gates.counting ? 1 : 0};
-        }
-    }
-
-    /** Restores the gate counts after loading from the database. */
-    public void restoreGateCounts(long baseline, long in, long out, boolean counting) {
-        try (Hold lockHeld = write()) {
-            gates.baseline = baseline;
-            gates.in = in;
-            gates.out = out;
-            gates.counting = counting;
         }
     }
 
@@ -1287,11 +1232,9 @@ public final class CrowdMonitor {
         }
     }
 
-    /** Sets automatic dispatch as it was saved, without raising an alert. */
-    public void restoreAutomation(boolean on) {
-        try (Hold lockHeld = write()) {
-            automation = on;
-        }
+    // puts automatic dispatch back as it was saved, without an alert
+    void setAutomationQuietly(boolean on) {
+        automation = on;
     }
 
     // automation() for the classes that work under the monitor's lock
@@ -1420,53 +1363,22 @@ public final class CrowdMonitor {
             if (venue == null || delivery.standingBy() != null) return "";
             LocalDateTime t = now();
             StringBuilder done = new StringBuilder();
-            rule("minute counts", () -> records.sample(t));
-            rule("saving", () -> storage.watch(t));
-            rule("delivery", delivery::watch);
+            checks.run("minute counts", () -> records.sample(t));
+            checks.run("saving", () -> storage.watch(t));
+            checks.run("delivery", delivery::watch);
             timedChecks.run(t, done);
-            rule("gate counts", () -> done.append(checkCounts(t)));
+            checks.run("gate counts", () -> done.append(checkCounts(t)));
             rules.tick(t, done);
             if (done.length() > 0) changed();
             return done.toString().trim();
         } finally {
-            if (tickedAt != 0) tickedAt = System.nanoTime() | 1;
+            checks.done();
         }
-    }
-
-    // when the automatic checks last finished; 0 while nobody runs them
-    private volatile long tickedAt;
-    // rules that failed, and when the control room was last told
-    private final AVLTree<String, LocalDateTime> failedRules = new AVLTree<>();
-
-    /** The automatic checks are run regularly from now on (or not any more), so it is noticed if they stop. */
-    void watched(boolean on) {
-        tickedAt = on ? System.nanoTime() | 1 : 0;
     }
 
     /** @return seconds since the automatic checks last ran, or -1 if nobody runs them */
     public long secondsSinceTick() {
-        long at = tickedAt;
-        return at == 0 ? -1 : (System.nanoTime() - at) / 1_000_000_000;
-    }
-
-    /**
-     * Runs one automatic check. If it fails, that is written to the log and the control room is told, and the other
-     * checks still run: a mistake in one of them must not take the officer's check-in or the SOS follow-up with it.
-     */
-    void rule(String name, Runnable check) {
-        try {
-            check.run();
-        } catch (RuntimeException e) {
-            crowdwatch.util.Log.error("the automatic check of " + name + " failed", e);
-            LocalDateTime said = failedRules.search(name), t = now();
-            if (said != null && WallTime.between(said, t).toMinutes() < Storage.REMIND_MINUTES) return;
-            failedRules.insert(name, t);
-            alert(
-                    AlertKind.SYSTEM,
-                    "rules",
-                    "The automatic check of " + name + " FAILED (" + e + "). The others go on; look after " + name
-                            + " yourself until it is repaired");
-        }
+        return checks.secondsAgo();
     }
 
     /**
@@ -1618,151 +1530,6 @@ public final class CrowdMonitor {
         }
     }
 
-    /**
-     * @return the evacuation's zones, the open proposals, the public messages waiting for approval and how many alerts the
-     *         officer's phone was not told yet, as the database keeps them: {name, text, time}
-     */
-    public LinkedList<Object[]> emergencyState() {
-        try (Hold lockHeld = read()) {
-            LinkedList<Object[]> out = new LinkedList<>();
-            int k = 0;
-            for (Evacuation.Zone z : evacuation.zones()) {
-                // the first zone is stored as versions before 2.5 stored the only one
-                String name = k == 0 ? "evacuation" : "evacuation " + (k + 1);
-                out.addLast(new Object[] {name, z.name(), z.started()});
-                out.addLast(new Object[] {k == 0 ? "evacuation_by" : name + " by", z.by(), null});
-                k++;
-            }
-            k = 0;
-            for (Object[] p : rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
-            k = 0;
-            for (AutoRules.Announcement a : rules.pending())
-                out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
-            // alerts get new numbers when they are loaded, so what is kept is how many are newer than the mark
-            if (venueFiles != null) out.addLast(new Object[] {"venue_files", venueFiles, null});
-            if (phoneMark >= 0)
-                out.addLast(new Object[] {"phone", Long.toString(Math.max(0, alerts.newest() - phoneMark)), null});
-            return out;
-        }
-    }
-
-    /** Puts back a further zone of an evacuation loaded from the database (see {@link #restoreState}). */
-    public void restoreEvacuationZone(String zone, String by, LocalDateTime started) {
-        try (Hold lockHeld = write()) {
-            evacuation.restore(zone, by, started);
-        }
-    }
-
-    /** Puts back how many of the newest alerts (loaded before) the officer's phone was not told yet. */
-    public void restorePhoneOpen(long open) {
-        phoneMark = Math.max(0, alerts.newest() - open);
-    }
-
-    /** Puts back a public message that waits for approval, as {@link #emergencyState} gave it. */
-    public void restoreSign(String saved, LocalDateTime time) {
-        int bar = saved.indexOf('|');
-        try (Hold lockHeld = write()) {
-            if (bar >= 0) rules.signs.restore(saved.substring(0, bar), saved.substring(bar + 1), time);
-        }
-    }
-
-    // the versions of the venue file used so far (see VenueChange.fingerprint), newest first
-    private String venueFiles;
-
-    /** @return the versions of the venue file used so far, newest first, with blanks between them */
-    public String venueFiles() {
-        return venueFiles;
-    }
-
-    /** Puts back which versions of the venue file were used. */
-    public void restoreVenueFiles(String versions) {
-        venueFiles = versions;
-    }
-
-    /**
-     * After the saved state was loaded into a changed venue: units follow the file. One that is new in it is added, one
-     * whose line changed gets its name and skills, and one that was taken out of it goes, unless it has a task.
-     *
-     * @param was the file used before
-     */
-    public void followVenueFile(VenueProfile was) {
-        try (Hold lockHeld = write()) {
-            for (String[] row : venue.units) {
-                String[] before = VenueChange.row(was.units, row[0]);
-                Unit u = findUnit(row[0]);
-                String[] skills = row.length > 3 ? row[3].split(",") : new String[0];
-                if (u == null) addUnit(row[0], row[1], row[2], skills);
-                else if (before == null || !java.util.Arrays.equals(before, row)) {
-                    u.name = row[1].trim();
-                    u.skills.clear();
-                    for (String s : skills) if (!s.isBlank()) u.skills.addLast(s.trim());
-                }
-            }
-            for (String[] row : was.units) {
-                Unit u = findUnit(row[0]);
-                if (u == null || VenueChange.row(venue.units, row[0]) != null) continue;
-                if (activeIncident(u.id) == null) units.delete(u.id);
-                else u.offAfterTask = true; // it finishes its task first
-            }
-            for (Unit u : units.inOrder()) {
-                if (u.stagedFor != null && findArea(u.stagedFor) == null) u.stagedFor = null;
-                if (u.reinforcing != null && findArea(u.reinforcing) == null) u.reinforcing = u.home = null;
-                if (u.home != null && findArea(u.home) == null) u.home = null;
-            }
-            // other thresholds or capacities: what is HIGH now is dealt with now, not at the next count
-            for (Area a : areas.inOrder()) {
-                CrowdLevel level = rules.events.levelNow(a);
-                LocalDateTime counted = a.updated;
-                if (a.source != null && level != a.level)
-                    applyLevel(a, level, a.source, a.id + " with the changed venue file");
-                a.updated = counted;
-            }
-            changed();
-        }
-    }
-
-    /** @return the area a unit starts in when the one it was in is gone: the one in the venue file, or a public one */
-    public Area postOf(String unitId) {
-        try (Hold lockHeld = read()) {
-            String[] row = VenueChange.row(venue.units, unitId);
-            Area a = row == null ? null : findArea(row[2]);
-            for (Area b : areas.inOrder()) if (a == null && !b.restricted) a = b;
-            return a != null ? a : areas.inOrder().getFirst();
-        }
-    }
-
-    /**
-     * Last step of loading: the phones' message lists are empty after a restart, so whoever has an order in a running
-     * evacuation finds it there again.
-     */
-    public void restoreOrders() {
-        try (Hold lockHeld = write()) {
-            for (Unit u : units.inOrder()) {
-                String order = evacuationOrder(u);
-                if (order != null) u.inbox.add(new UnitMessage(now(), MessageKind.EVACUATE, 0, order));
-            }
-        }
-    }
-
-    /** Puts back a proposed evacuation loaded from the database, as {@link #emergencyState} gave it. */
-    public void restoreProposal(String saved, LocalDateTime at) {
-        try (Hold lockHeld = write()) {
-            rules.proposals.restore(saved, at);
-        }
-    }
-
-    /**
-     * Restores the officer check-in and an evacuation in progress after loading from the database.
-     * The evacuation flags of the areas are re-applied from the zone and the plan is worked out again.
-     */
-    public void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) {
-        try (Hold lockHeld = write()) {
-            supervision.restore(officerName, checkIn);
-            evacuation.reset();
-            if (zone != null) evacuation.restore(zone, by, started);
-            changed();
-        }
-    }
 
     /** @return the zone being evacuated ("GATE-A + Landside" if there are several), or null if none */
     public String evacuationZone() {

@@ -1274,7 +1274,7 @@ public class Database {
             if (g[3] == 1) state.addLast(new Object[] {"gates", g[0] + "," + g[1] + "," + g[2], null});
             if (m.officer() != null)
                 state.addLast(new Object[] {"officer", fit(m.officer(), 400), ts(m.officerCheckInTime())});
-            for (Object[] e : m.emergencyState())
+            for (Object[] e : m.saved().rows())
                 state.addLast(new Object[] {fit((String) e[0], 40), fit((String) e[1], 400), ts((LocalDateTime) e[2])});
         }
 
@@ -1453,7 +1453,7 @@ public class Database {
             String version = file == null ? null : crowdwatch.core.VenueChange.fingerprint(file);
             if (file == null || version.equals(crowdwatch.core.VenueChange.fingerprint(was))) {
                 fill(c, m, was, null, keyKnown[0]);
-                m.restoreVenueFiles(versions[0]);
+                m.saved().venueFiles(versions[0]);
                 return true;
             }
             String no = versions[0].contains(version)
@@ -1472,7 +1472,7 @@ public class Database {
                     no = "was changed but cannot be used, so the layout from before stays in use: " + e.getMessage();
                 }
             if (done == null) fill(c, m, was, null, keyKnown[0]);
-            m.restoreVenueFiles(done == null ? versions[0] : newest(version, versions[0]));
+            m.saved().venueFiles(done == null ? versions[0] : newest(version, versions[0]));
             fileNote = done == null ? "The venue file " + no : "The changed venue file is in use now: " + done;
             m.systemAlert(fileNote);
             return true;
@@ -1542,7 +1542,7 @@ public class Database {
                 throw new IllegalStateException(FieldCipher.WRONG_KEY);
             // one text that cannot be read must not keep the venue from starting
             if (texts.unreadable > 0) m.noteUnreadable(texts.unreadable);
-            if (was != null) m.followVenueFile(was);
+            if (was != null) m.saved().followVenueFile(was);
         }
     }
 
@@ -1577,7 +1577,7 @@ public class Database {
         eachRow(c, "SELECT * FROM units", rs -> {
             String id = rs.getString("id");
             Area at = m.findArea(rs.getString("area")); // null if the area is no longer in the venue file
-            Unit u = new Unit(id, rs.getString("name"), at != null ? at : m.postOf(id));
+            Unit u = new Unit(id, rs.getString("name"), at != null ? at : m.saved().postOf(id));
             u.status = UnitStatus.valueOf(rs.getString("status"));
             u.rules(rs.getString("rules"));
             m.unitTree().insert(u.id, u);
@@ -1659,7 +1659,7 @@ public class Database {
                 }));
         long n = rows.size();
         for (Object[] r : rows)
-            m.restoreAlert(new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
+            m.saved().alert(new Alert(n--, (LocalDateTime) r[0], (AlertKind) r[1], (String) r[2], (String) r[3]));
     }
 
     private static void loadMessages(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
@@ -1685,7 +1685,7 @@ public class Database {
         crowdwatch.ds.AVLTree<String, Object[]> more = new crowdwatch.ds.AVLTree<>();
         eachRow(c, "SELECT * FROM state", rs -> {
             switch (rs.getString("name")) {
-                case "automation" -> m.restoreAutomation(!"OFF".equals(rs.getString("text")));
+                case "automation" -> m.saved().automation(!"OFF".equals(rs.getString("text")));
                 case "officer" -> {
                     text[0] = rs.getString("text");
                     stamp[0] = dt(rs.getTimestamp("stamp"));
@@ -1697,29 +1697,29 @@ public class Database {
                 case "evacuation_by" -> text[2] = rs.getString("text");
                 case "gates" -> {
                     String[] g = rs.getString("text").split(",");
-                    m.restoreGateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
+                    m.saved().gateCounts(Long.parseLong(g[0]), Long.parseLong(g[1]), Long.parseLong(g[2]), true);
                 }
                 case "venue_files", "data_key" -> {} // read before
-                case "phone" -> m.restorePhoneOpen(Long.parseLong(rs.getString("text")));
+                case "phone" -> m.saved().phoneOpen(Long.parseLong(rs.getString("text")));
                 default -> more.insert(
                         rs.getString("name"),
                         new Object[] {texts.read(rs.getString("text")), dt(rs.getTimestamp("stamp"))});
             }
         });
-        m.restoreState(text[0], stamp[0], text[1], text[2], stamp[1]);
+        m.saved().officer(text[0], stamp[0], text[1], text[2], stamp[1]);
         for (int k = 2; more.search("evacuation " + k) != null; k++) {
             Object[] zone = more.search("evacuation " + k), by = more.search("evacuation " + k + " by");
-            m.restoreEvacuationZone((String) zone[0], by == null ? null : (String) by[0], (LocalDateTime) zone[1]);
+            m.saved().evacuationZone((String) zone[0], by == null ? null : (String) by[0], (LocalDateTime) zone[1]);
         }
         for (int k = 1; more.search("proposal " + k) != null; k++) {
             Object[] p = more.search("proposal " + k);
-            m.restoreProposal((String) p[0], (LocalDateTime) p[1]);
+            m.saved().proposal((String) p[0], (LocalDateTime) p[1]);
         }
         for (int k = 1; more.search("sign " + k) != null; k++) {
             Object[] a = more.search("sign " + k);
-            m.restoreSign((String) a[0], (LocalDateTime) a[1]);
+            m.saved().sign((String) a[0], (LocalDateTime) a[1]);
         }
-        m.restoreOrders();
+        m.saved().orders();
     }
 
     /** Shuts down the Derby engine cleanly (call once before the program exits). */

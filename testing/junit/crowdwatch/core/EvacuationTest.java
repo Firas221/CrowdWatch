@@ -356,14 +356,14 @@ class EvacuationTest {
 
     @Test
     void anEvacuationLoadedFromTheDatabaseIsMarkedAndPlannedAgain() {
-        m.restoreState("Ann", time, "WEST", "Bob", time.minusMinutes(5));
+        m.saved().officer("Ann", time, "WEST", "Bob", time.minusMinutes(5));
         assertEquals("WEST", m.evacuationZone());
         assertEquals("Bob", m.evacuationBy());
         assertEquals(time.minusMinutes(5), m.evacuationStarted());
         assertTrue(m.findArea("A").evacuating);
         assertFalse(m.findArea("C").evacuating);
         assertEquals("A (zone) -> E1 via [A -> C -> E1] (5 min)", line("A"));
-        m.restoreState("Ann", time, null, null, null);
+        m.saved().officer("Ann", time, null, null, null);
         assertNull(m.evacuationZone());
         assertTrue(m.findArea("A").evacuating, "no evacuation saved: nothing is marked or cleared");
     }

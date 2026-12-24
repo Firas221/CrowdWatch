@@ -1,18 +1,13 @@
 package crowdwatch.core;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import crowdwatch.util.WallTime;
-import java.util.Locale;
 
 /**
  * The further automatic rules of {@link CrowdMonitor}, kept in their own class so each rule is
@@ -495,18 +490,18 @@ public final class AutoRules {
     /** Runs every rule that depends on time. Called by {@link CrowdMonitor#tick}. */
     void tick(LocalDateTime t, StringBuilder done) {
         if (v() == null) return;
-        m.rule("sensors", () -> checkSensors(t, done));
-        m.rule("working hours", () -> shifts.tick(t, done));
-        m.rule("public messages", () -> signs.expire(t));
+        m.checks.run("sensors", () -> checkSensors(t, done));
+        m.checks.run("working hours", () -> shifts.tick(t, done));
+        m.checks.run("public messages", () -> signs.expire(t));
         if (auto()) {
-            m.rule("tasks under way", () -> followThrough(t, done));
-            m.rule("lost persons", () -> lost.tick(t, done));
+            m.checks.run("tasks under way", () -> followThrough(t, done));
+            m.checks.run("lost persons", () -> lost.tick(t, done));
         }
         // a peak that is over ends in any case, but none starts while automatic dispatch is off
-        m.rule("scheduled peaks", () -> events.tick(t, auto(), done));
+        m.checks.run("scheduled peaks", () -> events.tick(t, auto(), done));
         if (auto()) {
-            m.rule("reinforcement and cover", () -> staffing.tick(t, done));
-            m.rule("evacuation proposals", () -> proposals.tick(t, done));
+            m.checks.run("reinforcement and cover", () -> staffing.tick(t, done));
+            m.checks.run("evacuation proposals", () -> proposals.tick(t, done));
         }
     }
 

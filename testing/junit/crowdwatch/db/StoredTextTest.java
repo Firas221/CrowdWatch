@@ -9,7 +9,6 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Records;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
-import crowdwatch.model.Alert;
 import crowdwatch.model.Incident;
 import crowdwatch.util.WallTime;
 import java.nio.charset.StandardCharsets;

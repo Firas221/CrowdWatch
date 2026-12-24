@@ -17,7 +17,6 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
-import crowdwatch.core.VenueProfile;
 import crowdwatch.util.Log;
 
 /**
