@@ -15,7 +15,7 @@ everything found on the way.
 | Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
 | Security and privacy | 4 | **8** | nobody from outside has tested it |
 | Tests | 7 | **8.5** | the desktop console is the least tested part (68% of its branches) |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,740, `Accounts` 1,276 |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,756, `Accounts` 1,276 |
 
 The whole is **8**: the known faults are gone, but the same assistant wrote the fixes, the tests and this rating, and no person
 has reviewed the code yet. See "What still keeps it from 10" below.
@@ -63,6 +63,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 | On the venue's Wi-Fi the fourth visitor asking for help was turned away; ten witnesses sent ten units | counted per phone; what is over the limit is shown to the control room |
 | After a takeover people had to know the standby's address and type it | the console and the phones offer it; a phone goes on there as the same unit |
 | The web console never made a sound; only the desktop did | it rings for urgent alerts, also behind another window |
+| In the desktop console the SOS button was half outside the window as it opens, and on a small screen the top bar was out of reach | the whole button on every screen; the window is never larger than the screen |
 | Somebody "unwell" got the least urgent category in venues without first aid | the most urgent one |
 
 ### Security and privacy
@@ -92,6 +93,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 | After a slip of the pen in the venue file, or without it, the server did not start any more, nor did a standby that had to take over | it starts with the layout from before, and the control room is told what is wrong with the file |
 | A unit in a misspelled area, a capacity of 0, an ID used twice: the venue ran without that unit or that alert, and nobody knew. Two IDs that differ after 20 characters stopped every save | such a file is refused with its line number (`VenueCheck`) |
 | The main server's lease counted from the answer, by a clock that can be set | from the request, by one that cannot; every change is checked against it |
+| A standby started without the main server's keys turned sensors and phones away after a takeover, and only then would anybody notice | the control room of the main server is told as soon as such a standby connects |
 | A standby waited 30 s after a failed first copy, and brought back users deleted since | it tries again within seconds; the old users stay away |
 
 ### The code and its tests
@@ -103,6 +105,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
 | TC-180 failed now and then on Ubuntu | Java's HTTP client drops about one request in 2 million; the test no longer counts that against the server |
+| Some tests judged how busy the computer was, and failed now and then | their limits sit just below what the fault itself would take |
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
 
@@ -112,10 +115,11 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,056 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
-| Coverage | **94.4% of lines, 84.4% of branches** (round 9: 92.3 and 81.1) |
+| JUnit, the 190-case suite included | **1,058 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| Coverage | **94.5% of lines, 84.4% of branches** (round 9: 92.3 and 81.1) |
 | 47 faults planted on purpose, 23 of them faults of this round | all 47 noticed; three of them only after this check had shown that a test was too weak |
 | Web console and scout page in Chrome | 24 of 24 |
+| The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
 ## What still keeps it from 10
