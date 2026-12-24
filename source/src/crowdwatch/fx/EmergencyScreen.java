@@ -49,6 +49,9 @@ final class EmergencyScreen {
         return new VBox(14, proposalBox, new HBox(14, sosCard, evCard), new HBox(14, lostCard, signsCard));
     }
 
+    // the SOS form is at least this wide
+    private static final int SOS_WIDTH = 320;
+
     /** The SOS form: area and details. */
     private VBox sosCard() {
         TextField sosText = new TextField();
@@ -64,7 +67,7 @@ final class EmergencyScreen {
         sf.addRow(1, new Label("Details"), sosText);
         VBox sosCard = FxApp.card("SOS - person in danger", sosHelp, sf, sos);
         sosCard.setPrefWidth(380);
-        sosCard.setMinWidth(320);
+        sosCard.setMinWidth(SOS_WIDTH);
         return sosCard;
     }
 
@@ -246,7 +249,7 @@ final class EmergencyScreen {
         // the plan on the drawing: the live one, or a preview for the chosen zone
         String pz = zone != null ? addedZone : zonePick.getValue();
         LinkedList<String[]> rows = zone != null || pz != null ? m().evacuationRows(pz) : null;
-        Node em = rows == null || rows.isEmpty() ? null : app.venueMap(rows, 740);
+        Node em = rows == null || rows.isEmpty() ? null : app.venueMap(rows, 740, SOS_WIDTH + 14);
         evacMapBox.getChildren().clear();
         if (em != null) {
             int clear = 0;

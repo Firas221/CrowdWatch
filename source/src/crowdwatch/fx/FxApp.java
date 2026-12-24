@@ -369,9 +369,13 @@ public final class FxApp extends Application {
         VBox main = new VBox(12, pageHeader(), chips, center);
         main.getStyleClass().add("content");
         VBox.setVgrow(center, javafx.scene.layout.Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(main);
-        scroll.setFitToWidth(true);
-        shell.setCenter(scroll);
+        page = new ScrollPane(main);
+        page.setFitToWidth(true);
+        // drawings are made for the window's width; a few pixels more or less, as from a scroll bar, change nothing
+        page.viewportBoundsProperty().addListener((o, was, is) -> {
+            if (Math.abs(is.getWidth() - drawnFor) > 24) scheduleRefresh();
+        });
+        shell.setCenter(page);
         drawer.pane.getStyleClass().add("drawer");
         drawer.pane.setPrefWidth(420);
         drawer.pane.setMaxWidth(420);
@@ -389,7 +393,9 @@ public final class FxApp extends Application {
         if (!root.getStyleClass().contains("dark"))
             root.getStyleClass().add("dark"); // the control-room look is dark by default
         Vivid.startPulse();
-        scene = new Scene(root, 1360, 860);
+        // no larger than the screen: on a small one the top bar, or the end of the page, would be out of reach
+        javafx.geometry.Rectangle2D screen = javafx.stage.Screen.getPrimary().getVisualBounds();
+        scene = new Scene(root, Math.min(1360, screen.getWidth()), Math.min(860, screen.getHeight() - TITLE_BAR));
         scene.getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
         stage.setScene(scene);
         stage.setTitle("CrowdWatch console");
@@ -1146,13 +1152,23 @@ public final class FxApp extends Application {
      * Called under the monitor's lock.
      *
      * @param rows  evacuation rows {area, exit, path, walk, zone, people, clear}, or null for none
-     * @param width width to show it at, in pixels
+     * @param width width to show it at, in pixels, if the window is wide enough: a wider drawing would push the page, and
+     *              with it the SOS button, past the edge of the window
+     * @param beside pixels taken by what stands beside it on the page
      * @return the map, or null if the venue has no layout
      */
-    Node venueMap(LinkedList<String[]> rows, double width) {
+    Node venueMap(LinkedList<String[]> rows, double width, int beside) {
         if (mapView == null) mapView = new VenueMap(m, this::openAreaChart);
-        return mapView.draw(rows, width);
+        drawnFor = page.getViewportBounds().getWidth();
+        return mapView.draw(rows, drawnFor < 400 ? width : Math.min(width, drawnFor - AROUND_A_DRAWING - beside));
     }
+
+    // room for the window's own title bar
+    private static final int TITLE_BAR = 40;
+    // the page with its scroll bar, the width the drawings were last made for, and the edges around a drawing in its card
+    private ScrollPane page;
+    private double drawnFor;
+    private static final int AROUND_A_DRAWING = 100;
 
     /** Opens the areas screen with the area's chart (clicking an area on the map). */
     void openAreaChart(String areaId) {

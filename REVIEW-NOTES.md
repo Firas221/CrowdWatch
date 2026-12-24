@@ -29,6 +29,7 @@ else can do it again, and which test keeps each of them away.
 | Reported help from ten phones on one Wi-Fi, and ten times the same collapse | visitors turned away; ten units sent | `VisitorReportsTest` |
 | Read back every change at once while six screens refreshed | the state from before the change | `ApiFaultsTest` |
 | Restarted the server and let the standby take over in the middle of everything | day shift, held flows, reinforcements and orders forgotten | `DatabaseTest`, `DeliveryTest`, `SosAndCountsTest` |
+| Opened the desktop console from the unpacked zip, on a normal and on a small screen | half of the SOS button outside the window; a top bar out of reach | `DesktopConsoleTest.theSosButtonIsInTheWindowOnEveryScreen` |
 | Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
 | Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
 

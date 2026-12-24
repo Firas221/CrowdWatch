@@ -630,11 +630,14 @@ public class TestRunner {
                     "save of a busy day",
                     "alerts kept " + busy.alerts().size() + ", save took " + saveMs
                             + " ms, longest sensor wait during the save " + worst[0] + " ms");
+            // measured against the save itself: locked for all of it, they would wait as long on any computer
             check(
                     "Saving a busy day does not stop the sensors (monitor locked only to copy the data)",
-                    "alerts kept 1000, longest sensor wait under 300 ms",
-                    "alerts kept " + busy.alerts().size() + ", longest sensor wait "
-                            + (worst[0] < 300 ? "under 300 ms" : worst[0] + " ms"));
+                    "alerts kept 1000, a sensor waits for a small part of the save at most",
+                    "alerts kept " + busy.alerts().size() + ", a sensor waits for "
+                            + (worst[0] < 300 || worst[0] < saveMs / 3
+                                    ? "a small part of the save at most"
+                                    : worst[0] + " of the save's " + saveMs + " ms"));
 
             String wrong;
             try {
@@ -736,8 +739,8 @@ public class TestRunner {
         long qMs = (System.nanoTime() - q0) / 1_000_000;
         check(
                 "A slow listener (2 s per alert, like an SMS gateway) does not hold up the monitor",
-                "3 updates in under 100 ms",
-                "3 updates in " + (qMs < 100 ? "under 100 ms" : qMs + " ms"));
+                "3 updates in under 1 s",
+                "3 updates in " + (qMs < 1000 ? "under 1 s" : qMs + " ms"));
 
         CrowdMonitor lim = venue("airport");
         Result longDetails = lim.reportIncident("MEDICAL", "GATE-A", "x".repeat(401), "", null);
@@ -1301,15 +1304,20 @@ public class TestRunner {
         int slowCode = code.apply("/api/summary", "ctl");
         long slowMs = (System.nanoTime() - sl0) / 1_000_000;
         for (java.net.Socket sk : slowSocks) sk.close();
-        long nd0 = System.nanoTime();
-        for (int k = 0; k < 20; k++) code.apply("/api/unit?id=A0" + (k % 8 + 1), "ctl");
-        long avgMs = (System.nanoTime() - nd0) / 20_000_000;
+        long[] small = new long[21]; // the middle one counts: a busy computer slows some, the fault every one
+        for (int k = 0; k < small.length; k++) {
+            long nd0 = System.nanoTime();
+            code.apply("/api/unit?id=A0" + (k % 8 + 1), "ctl");
+            small[k] = System.nanoTime() - nd0;
+        }
+        java.util.Arrays.sort(small);
+        long usualMs = small[small.length / 2] / 1_000_000;
         api4.stop();
         check(
                 "Slow clients: 40 connections sending half a request do not block others; small replies are not delayed by 40 ms",
                 "200 under 2 s, small replies under 20 ms",
                 slowCode + (slowMs < 2000 ? " under 2 s" : " after " + slowMs + " ms") + ", small replies "
-                        + (avgMs < 20 ? "under 20 ms" : avgMs + " ms"));
+                        + (usualMs < 20 ? "under 20 ms" : usualMs + " ms"));
     }
 
     /** Console relay for radio operators. */

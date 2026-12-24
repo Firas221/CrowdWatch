@@ -122,6 +122,35 @@ class DesktopConsoleTest {
         });
     }
 
+    // the venue map was always drawn 1100 pixels wide: it pushed the page, and half of the SOS button, out of the window
+    @Test
+    void theSosButtonIsInTheWindowOnEveryScreen() throws Exception {
+        double before = fx(stage::getWidth);
+        for (double width : new double[] {1360, 1180}) {
+            fx(() -> {
+                stage.setWidth(width);
+                return null;
+            });
+            for (String screen : new String[] {
+                "Overview", "Areas and crowd", "Incidents", "Units and scouts", "Routes", "SOS and evacuation", "Alerts", "Reports",
+                "Data structures", "Venue and server"
+            }) {
+                nav(screen);
+                waitFor(
+                        () -> {
+                            Button sos = findButton(root(), "SOS");
+                            double right = sos.localToScene(sos.getBoundsInLocal()).getMaxX(), edge = stage.getScene().getWidth();
+                            return right > edge - 80 && right < edge - 8;
+                        },
+                        "the whole SOS button on " + screen + " in a window of " + width);
+            }
+        }
+        fx(() -> {
+            stage.setWidth(before);
+            return null;
+        });
+    }
+
     @Test
     void aReportIsExportedToTheChosenFileOrSaysWhyNot() throws Exception {
         nav("Reports");
