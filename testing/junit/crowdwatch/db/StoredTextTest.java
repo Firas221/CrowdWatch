@@ -85,6 +85,23 @@ class StoredTextTest {
         assertEquals(details, db.searchArchive(words.substring(0, 4)).get(0)[4]);
     }
 
+    // names in a venue file have no limit
+    @Test
+    void namesThatAreLongerThanTheirColumnDoNotStopTheSaves() throws Exception {
+        CrowdMonitor long1 = new CrowdMonitor(() -> time);
+        long1.setAutomation(false);
+        long1.loadVenue(
+                VenueProfile.parse(DatabaseTest.VENUE
+                        .replace("venue: Stored", "venue: " + "Stored ".repeat(30))
+                        .replace("| Medic |", "| " + "Medic ".repeat(30) + "|")),
+                true);
+        long1.reportIncident("MED", "HALL", "saved all the same", "", null);
+        db.save(long1);
+        CrowdMonitor again = restarted();
+        assertTrue(again.findUnit("M1").name.startsWith("Medic Medic") && again.findUnit("M1").name.length() == 80);
+        assertEquals("saved all the same", again.incidentTree().inOrder().getLast().details);
+    }
+
     // a visitor could send this from the public page: the server then refused to start again
     @Test
     void aTextThatLooksEncryptedIsStoredLikeAnyOther() throws Exception {

@@ -52,9 +52,15 @@ public class ConsoleRelay implements UnitChannel {
         this.clock = clock;
     }
 
-    private void print(String line) {
-        if (out != null) out.println(line);
-        if (log != null) log.println(forLog.apply(line));
+    private void print(String who, String text) {
+        if (out != null) out.println(who + text);
+        if (log != null) log.println(who + forLog.apply(withoutMessage(text)));
+    }
+
+    // what the control room writes to a unit may name anyone: the log says only that it wrote
+    private static String withoutMessage(String text) {
+        int start = text.startsWith("FROM CONTROL (") ? text.indexOf("): ") : -1;
+        return start < 0 ? text : text.substring(0, start + 3) + "(message)";
     }
 
     /** @return "Console radio relay" */
@@ -78,10 +84,10 @@ public class ConsoleRelay implements UnitChannel {
                 return;
             }
             lastLookout = key;
-            print("RADIO >> ALL UNITS: " + msg.text.replaceAll("\\. YOU ARE [^.]*", ""));
+            print("RADIO >> ALL UNITS: ", msg.text.replaceAll("\\. YOU ARE [^.]*", ""));
             return;
         }
-        print("RADIO >> " + u.id + " (" + u.name + "): " + msg.text);
+        print("RADIO >> " + u.id + " (" + u.name + "): ", msg.text);
     }
 
     // the last lookout read out, so the same lookout is not repeated for every unit
@@ -90,7 +96,7 @@ public class ConsoleRelay implements UnitChannel {
     /** Prints an approved public message for the PA operator. */
     @Override
     public synchronized void announce(String text) {
-        print("SIGNS/PA >> " + text);
+        print("SIGNS/PA >> ", text);
     }
 
     /** @return how many messages were not printed because the unit's device showed them */

@@ -1544,6 +1544,7 @@ public final class FxApp extends Application {
         sim.stop();
         if (api != null) api.stop();
         if (m != null) m.awaitListeners(1000);
+        if (accounts != null) accounts.finishAudit();
         if (db != null) stopDatabases.run();
         endProcess.run();
     }

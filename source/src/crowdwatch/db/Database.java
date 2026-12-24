@@ -250,7 +250,27 @@ public class Database {
         // Derby would quietly open a new, empty database called "null" in the working folder instead
         if (!folder.getParentFile().isDirectory())
             throw new SQLException("the data folder " + folder.getParent() + " cannot be used: it is no folder");
-        return DriverManager.getConnection(url);
+        try {
+            return DriverManager.getConnection(url);
+        } catch (SQLException e) {
+            if (!NO_DRIVER.equals(e.getSQLState()) || !startDerbyAgain()) throw e;
+            return DriverManager.getConnection(url);
+        }
+    }
+
+    private static final String NO_DRIVER = "08001";
+
+    /**
+     * After a severe error, such as a log it cannot write to, Derby shuts itself down for the whole program and takes its
+     * driver with it: no save would work any more until the program is started again.
+     */
+    private static boolean startDerbyAgain() {
+        try {
+            Class.forName("org.apache.derby.jdbc.EmbeddedDriver").getDeclaredConstructor().newInstance();
+            return true;
+        } catch (ReflectiveOperationException | LinkageError none) {
+            return false;
+        }
     }
 
     // true once the tables are known to be there and up to date; false again after a failed save or a close
@@ -413,7 +433,11 @@ public class Database {
             }
             write(s);
         } catch (SQLException | RuntimeException e) {
-            schemaReady = false; // whatever went wrong, the next save looks at the tables again
+            // Whatever went wrong, the next save opens the database afresh. After a full disk Derby opens it only for
+            // reading, and it would stay so however much room there is again.
+            synchronized (auditLock) {
+                close();
+            }
             try (var lockHeld = m.write()) { // not written: keep them for the next save
                 m.returnArchive(archived);
                 m.records.returnUnsaved(frames);
@@ -446,14 +470,19 @@ public class Database {
         };
     }
 
+    // true after an audit row failed: when it comes again it may be there already
+    private boolean auditInDoubt;
+
     // writes one audit row in its own transaction (and notes it in the journal); the caller holds auditLock
     private void writeAudit(crowdwatch.net.Accounts.Entry e) {
         try (Connection c = open()) {
             schema(c);
+            if (auditInDoubt && hasAudit(c, e)) return;
+            auditInDoubt = true;
             StringBuilder rec = journal == null ? null : new StringBuilder();
             run(
                     c,
-                    "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)",
+                    "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash, seal) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     one(
                             Timestamp.valueOf(e.at),
                             e.user,
@@ -463,12 +492,24 @@ public class Database {
                             e.ok ? 1 : 0,
                             e.seq,
                             e.prev,
-                            e.hash),
+                            e.hash,
+                            e.seal),
                     rec,
                     false);
             if (rec != null) journal.append(rec.toString());
+            auditInDoubt = false;
         } catch (SQLException ex) {
             throw new IllegalStateException(ex);
+        }
+    }
+
+    private static boolean hasAudit(Connection c, crowdwatch.net.Accounts.Entry e) throws SQLException {
+        try (PreparedStatement p = c.prepareStatement("SELECT 1 FROM audit WHERE seq = ? AND hash = ?")) {
+            p.setLong(1, e.seq);
+            p.setString(2, e.hash);
+            try (ResultSet rs = p.executeQuery()) {
+                return rs.next();
+            }
         }
     }
 

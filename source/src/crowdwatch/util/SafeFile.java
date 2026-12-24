@@ -65,7 +65,10 @@ public final class SafeFile {
         }
     }
 
-    /** Adds text to the end of a file, making it first if it is new. */
+    /**
+     * Adds a line to the end of a file, making it first if it is new. It is written whole or not at all: what a full disk
+     * took of it is cut off again. If the file ends in the middle of a line, as after a power cut, this one begins anew.
+     */
     public static void append(Path file, String text) throws IOException {
         if (!Files.exists(file)) {
             privateFolder(file.toAbsolutePath().getParent());
@@ -75,7 +78,22 @@ public final class SafeFile {
                 // another thread was quicker
             }
         }
-        Files.writeString(file, text, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        try (FileChannel ch = FileChannel.open(file, StandardOpenOption.READ, StandardOpenOption.WRITE)) {
+            long end = ch.size();
+            ByteBuffer last = ByteBuffer.allocate(1);
+            boolean cut = end > 0 && !text.isEmpty() && ch.read(last, end - 1) == 1 && last.get(0) != '\n';
+            ByteBuffer b = ByteBuffer.wrap(((cut ? "\n" : "") + text).getBytes(StandardCharsets.UTF_8));
+            try {
+                for (long at = end; b.hasRemaining(); ) at += ch.write(b, at);
+            } catch (IOException e) {
+                try {
+                    ch.truncate(end);
+                } catch (IOException more) {
+                    e.addSuppressed(more);
+                }
+                throw e;
+            }
+        }
     }
 
     // an empty file only its owner can read and write, where the file system can say so
@@ -123,7 +141,8 @@ public final class SafeFile {
         int changed = 0;
         try (DirectoryStream<Path> files = Files.newDirectoryStream(folder, glob)) {
             for (Path f : files) {
-                String[] lines = Files.readString(f, StandardCharsets.UTF_8).split("\n", -1);
+                // not readString: a file cut off in the middle of a letter, as after a power cut, must be read as well
+                String[] lines = new String(Files.readAllBytes(f), StandardCharsets.UTF_8).split("\n", -1);
                 int before = changed;
                 for (int k = 0; k < lines.length; k++) {
                     String now = change.apply(lines[k]);

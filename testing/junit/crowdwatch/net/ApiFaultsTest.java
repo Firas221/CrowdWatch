@@ -295,14 +295,14 @@ class ApiFaultsTest {
             long start = System.nanoTime();
             String r = get("/api/sites").body();
             long ms = (System.nanoTime() - start) / 1_000_000;
-            assertTrue(ms < 7000, "took " + ms + " ms");
+            assertTrue(ms < 11_000, "took " + ms + " ms (one after the other: 12 s)");
             assertEquals(3, asked.get());
             assertTrue(r.contains("\"name\":\"Here\",\"url\":\"http://127.0.0.1:" + port + "\",\"ok\":true"), r);
             assertTrue(r.contains("\"name\":\"Two\",\"url\":\"" + dead + "\",\"ok\":false,\"problem\":\"not answering\""), r);
             assertTrue(r.contains("the address in sites.txt is not valid"), r);
             start = System.nanoTime();
             assertEquals(r, get("/api/sites").body());
-            assertTrue(System.nanoTime() - start < 1_000_000_000L, "the answer is used again for a while");
+            assertTrue(System.nanoTime() - start < 3_000_000_000L, "the answer is used again for a while (asking takes 4 s)");
         }
     }
 

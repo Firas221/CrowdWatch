@@ -48,6 +48,25 @@ class StorageFailureTest {
         return again;
     }
 
+    // a full disk, a share that was gone for a moment: Derby then opens the database only for reading, and kept it so
+    // however much room there was again, until the program was started again - without everything since
+    @Test
+    void savingGoesOnByItselfWhenTheDiskCanBeWrittenAgain() throws Exception {
+        db.save(m);
+        db.close();
+        java.io.File[] logs = dir.resolve("stored/log").toFile().listFiles(f -> f.getName().startsWith("log"));
+        for (java.io.File f : logs) assertTrue(f.setWritable(false, false));
+        org.junit.jupiter.api.Assumptions.assumeFalse(logs[0].canWrite(), "an administrator can write everything");
+        m.reportIncident("MED", "HALL", "While nothing could be saved", "", null);
+        assertThrows(SQLException.class, () -> db.save(m));
+        assertNotNull(m.saveProblem());
+        for (java.io.File f : logs) assertTrue(f.setWritable(true, true));
+        db.save(m);
+        assertNull(m.saveProblem());
+        db.close();
+        assertEquals("While nothing could be saved", restarted(db).incidentTree().inOrder().getLast().details);
+    }
+
     @Test
     void aSaveThatCannotWriteKeepsItsRecordsForTheNextSave() throws Exception {
         Path blocker = dir.resolve("blocker");

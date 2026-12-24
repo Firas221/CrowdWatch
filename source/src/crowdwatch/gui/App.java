@@ -427,7 +427,7 @@ public class App {
         if (db != null) printStorage(db);
         crowdwatch.db.Autosave saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
-        Runnable stop = stopAction(fo, api, feeds, notifier, watchdog, saver, m, db);
+        Runnable stop = stopAction(fo, api, feeds, notifier, watchdog, saver, m, db, accounts);
         STOP.set(stop);
         hookShutdown();
         watchForStopRequest(stopRequest(p.code, drill));
@@ -631,11 +631,12 @@ public class App {
         }
     }
 
-    // what a unit or a visitor wrote may name anyone: the log says only that they wrote
+    // what a unit, a visitor or the control room wrote may name anyone: the log says only that they wrote
     private static String forLog(crowdwatch.model.Alert a) {
         String line = a.toString();
         int text = a.kind == crowdwatch.model.Enums.AlertKind.MESSAGE
                         || a.kind == crowdwatch.model.Enums.AlertKind.VISITOR
+                        || a.kind == crowdwatch.model.Enums.AlertKind.BROADCAST
                 ? line.indexOf(": ")
                 : -1;
         return text < 0 ? line : line.substring(0, text) + ": (message)";
@@ -726,7 +727,8 @@ public class App {
             Watchdog watchdog,
             crowdwatch.db.Autosave saver,
             CrowdMonitor m,
-            Database db) {
+            Database db,
+            crowdwatch.net.Accounts accounts) {
         return () -> {
             if (fo != null) fo.stop();
             api.stop();
@@ -745,6 +747,7 @@ public class App {
             } catch (Exception e) {
                 System.out.println("FINAL SAVE FAILED: " + Database.explain(e));
             }
+            accounts.finishAudit();
         };
     }
 
@@ -800,6 +803,7 @@ public class App {
         int cleaned = cleanOldAudit(a, db, folder, key);
         long seq = -1;
         String hash = null;
+        crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> missing = new crowdwatch.ds.LinkedList<>();
         if (db != null) {
             try {
                 String[] h = db.auditHead();
@@ -813,11 +817,12 @@ public class App {
         }
         crowdwatch.net.Accounts.Entry newest = crowdwatch.net.AuditChain.newest(folder);
         if (newest != null && newest.seq > seq) {
+            if (db != null) missing = crowdwatch.net.AuditChain.after(folder, key, seq, hash, crowdwatch.net.Accounts.AUDIT_WAITING);
             seq = newest.seq;
             hash = newest.hash;
         }
         a.continueChain(key, seq, hash);
-        if (db != null) a.addSink(db.auditSink());
+        if (db != null) a.addSink(db.auditSink(), missing);
         a.addSink(crowdwatch.net.Accounts.dailyFile(folder));
         a.auditCheck(() -> checkAudit(db, folder, key, a.chainHead()));
         if (cleaned > 0)

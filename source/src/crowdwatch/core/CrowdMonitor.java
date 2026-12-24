@@ -478,12 +478,13 @@ public final class CrowdMonitor {
      * can take is dispatched to it.
      *
      * @param skills skills and languages, e.g. "Arabic", "first-aid"
-     * @return refused if the ID or name is missing, the ID is taken, or the area is unknown
+     * @return refused if the ID or name is missing, the ID is taken or longer than 20 characters, or the area is unknown
      */
     public Result addUnit(String id, String name, String areaId, String... skills) {
         try (Hold lockHeld = write()) {
             if (id == null || id.isBlank() || name == null || name.isBlank())
                 return Result.fail("Unit ID and name are required.");
+            if (tooLong("Unit ID", id, 20) != null) return tooLong("Unit ID", id, 20);
             if (findUnit(id) != null) return Result.fail("Unit " + norm(id) + " already exists.");
             Area a = findArea(areaId);
             if (a == null) return Result.fail("Unknown area: " + areaId);

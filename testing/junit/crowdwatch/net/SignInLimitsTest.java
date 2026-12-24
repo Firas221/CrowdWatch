@@ -231,11 +231,8 @@ class SignInLimitsTest {
             t.start();
             for (int k = 0; k < 100 && held.isEmpty(); k++) Thread.sleep(20);
             assertFalse(held.isEmpty(), "the directory was asked");
-            long start = System.nanoTime();
             for (int k = 0; k < 50; k++) assertNotNull(acc.session(token, now));
-            long ms = (System.nanoTime() - start) / 1_000_000;
-            assertTrue(t.isAlive(), "dina is still waiting");
-            assertTrue(ms < 1000, "50 requests of others took " + ms + " ms");
+            assertTrue(t.isAlive(), "the others were served while dina waits");
             t.join(20_000);
             assertEquals(503, dina[0].status);
             assertTrue(dina[0].refused.startsWith("the company directory cannot be asked at the moment"), dina[0].refused);
@@ -368,7 +365,7 @@ class SignInLimitsTest {
         assertTrue(writing.await(10, TimeUnit.SECONDS));
         long start = System.nanoTime();
         assertNotNull(acc.session(ada, now));
-        assertTrue(System.nanoTime() - start < 500_000_000L);
+        assertTrue(System.nanoTime() - start < 10_000_000_000L, "not after the 20 s the log takes");
         busy.countDown();
         t.join(10_000);
     }

@@ -1,7 +1,8 @@
 """Hand-made mutation testing: remove one line on purpose, rebuild, and see whether the tests notice.
 
-For each mutant below, the line is deleted from a copy of the source file, only that file is recompiled, and the tests
-run with the mutated class in front of the real one:
+For each mutant below, the line is deleted from a copy of the source file, that file is recompiled, and the tests run
+with the mutated class in front of the real one. (Java copies a constant into every class that uses it, so a change to
+one means compiling everything again, the tests too: a test that only repeats the constant must not count.)
   1. the JUnit tests of the packages that use the class;
   2. if those notice nothing, all the other JUnit tests and the evidence suite (program/run-tests, 190 cases).
 A mutant is KILLED when a test fails, and SURVIVED when all of them still pass. The first run of all is a control: the
@@ -63,7 +64,7 @@ def run(cmd, cwd, timeout=600):
 
 
 # the speed limits judge the computer, the launcher starts the real classes, and the suite runs on its own below
-LEFT_OUT = ["crowdwatch\\.test\\..*", ".*LimitsTest", "crowdwatch\\.gui\\..*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
+LEFT_OUT = ["crowdwatch\\.test\\..*", ".*\\.(Speed|Operation)LimitsTest", "crowdwatch\\.gui\\..*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
 
 
 def junit(work, out, include, exclude):
@@ -96,6 +97,15 @@ def suite(work, out):
     return re.findall(r"^(TC-\d+)(?:(?!^TC-).)*?Result:   FAIL", text, re.M | re.S)
 
 
+def java_files(*folder):
+    return sorted(glob.glob(os.path.join(ROOT, *folder, "**", "*.java"), recursive=True))
+
+
+def changes_a_constant(rel, mutated_source):
+    before = open(os.path.join(SRC, rel), encoding="utf-8").read().splitlines()
+    return any("static final" in line for line in set(before) - set(mutated_source.splitlines()))
+
+
 def evaluate(rel, mutated_source):
     """Compiles one mutated source file and runs the tests with it. Returns (status, killed by, seconds)."""
     work = tempfile.mkdtemp(prefix="mutant-")
@@ -103,9 +113,16 @@ def evaluate(rel, mutated_source):
         src = os.path.join(work, "src", os.path.basename(rel)); os.makedirs(os.path.dirname(src))
         open(src, "w", encoding="utf-8").write(mutated_source)
         out = os.path.join(work, "classes"); os.makedirs(out)
-        code, msg = run(["javac", "-nowarn", "--release", "21", "-encoding", "UTF-8", "-cp",
-                         os.path.join(T, "build", "main") + ":" + jars(), "-d", out, src], work)
-        if code != 0: return "STILLBORN", "does not compile: " + msg.strip().split("\n")[0], 0
+        built = [os.path.join(T, "build", d) for d in ("main", "suite", "test")]
+        libs = jars().split(":") + glob.glob(os.path.join(ROOT, "program", "lib", "javafx", "linux", "*.jar")) + glob.glob(os.path.join(T, "lib", "*.jar"))
+        steps = [[src]]
+        if changes_a_constant(rel, mutated_source):
+            steps = [[src] + [f for f in java_files("source", "src") if f != os.path.join(SRC, rel)],
+                     java_files("source", "tests"), java_files("testing", "junit")]
+        for files in steps:
+            code, msg = run(["javac", "-nowarn", "--release", "21", "-encoding", "UTF-8", "-cp", ":".join([out] + built + libs),
+                             "-d", out] + files, work)
+            if code != 0: return "STILLBORN", "does not compile: " + msg.strip().split("\n")[0], 0
         t0 = time.time()
         package = rel.split("/")[1]
         near = {"ds": "crowdwatch\\.(ds|core)\\..*", "model": "crowdwatch\\.(model|core)\\..*",

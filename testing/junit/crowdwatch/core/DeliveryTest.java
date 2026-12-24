@@ -575,6 +575,23 @@ class DeliveryTest {
 
     private final ByteArrayOutputStream printed = new ByteArrayOutputStream();
 
+    @Test
+    void theLogOfTheRadioHoldsNoMessagesAndNoDetails() throws Exception {
+        ByteArrayOutputStream log = new ByteArrayOutputStream();
+        m.addChannel(new ConsoleRelay(
+                new PrintStream(printed, true, StandardCharsets.UTF_8),
+                new PrintStream(log, true, StandardCharsets.UTF_8),
+                m::hidePersonal,
+                () -> time));
+        m.messageUnit("M1", "Meet the mother of Layla Marzouk", "Olga", 0);
+        m.broadcast("Look for Layla Marzouk", "Olga");
+        assertTrue(m.awaitListeners(5000));
+        String read = printed.toString(StandardCharsets.UTF_8), kept = log.toString(StandardCharsets.UTF_8);
+        assertTrue(read.contains("Meet the mother of Layla Marzouk") && read.contains("Look for Layla Marzouk"), read);
+        assertTrue(kept.contains("RADIO >> M1 ") && kept.contains("FROM CONTROL (Olga): (message)"), kept);
+        assertFalse(kept.contains("Layla"), kept);
+    }
+
     private ConsoleRelay relay() {
         return new ConsoleRelay(new PrintStream(printed, true, StandardCharsets.UTF_8), () -> time);
     }

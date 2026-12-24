@@ -1,8 +1,58 @@
-# Review notes, round 9
+# Review notes
 
-**Who wrote this:** an independent review pass by the AI assistant that has worked on CrowdWatch. **It is
-not a human teammate's review** and does not replace one: `REVIEW-GUIDE.md` is still for the teammate. This
-pass read the code looking for faults rather than style, and every finding below was checked by running
+Two passes are described here: the strict review of round 11 first, then the one of round 9.
+
+**Who wrote this:** the AI assistant that has worked on CrowdWatch. **It is not a human teammate's review** and does not
+replace one: `REVIEW-GUIDE.md` is still for the teammate.
+
+# Round 11: attacking the running program
+
+The pass of round 9 read the code. This one ran the program and tried to break it, because reading had missed too much. The
+faults, and what the program does now, are listed in `CODE-QUALITY.md`. Here is how they were provoked, so that somebody
+else can do it again, and which test keeps each of them away.
+
+| What was done to the program | What it showed | Tests |
+|---|---|---|
+| Pulled the network cable of the main server, of the witness, and of both (Linux network namespaces, a request every 0.2 s to both servers) | two servers in charge at once; a venue stopped by its witness | `FailoverTest`, `ServerContainersTest` in `testing/integration` |
+| Set the computer's clock through both nights when the clocks change | reminders an hour late, 22 false alarms, sign-in codes refused | `ClockChangeTest`, `WallTimeTest`, `ScheduledEventsTest` |
+| A radio gateway that is down, that hangs, that stops in the middle of an answer | an SOS never sent; all orders held up; all delivery ended without a word | `DeliveryTest`, `HttpGatewayTest` |
+| Two fire alarms, a fire that spreads, a fire that goes out in one zone | a proposal lost; units told to go home during a fire | `EvacuationProposalTest`, `EvacuationTest`, `EvacuationApiTest` |
+| Typed Hindi, Chinese, emoji, `enc1:`, `<img onerror>` and 400 characters of each into every field | saves that never worked again; a server that refused to start | `StoredTextTest`, Selenium test 13 |
+| Filled the disk, made the backup folder a file, killed the server, cut an audit file in the middle of a letter | nothing saved until a restart; audit entries gone; a server that did not start | `StorageFailureTest`, `AuditTrailTest`, `SafeFileTest` |
+| Emptied, cut and removed the accounts file | a server open to everybody | `SignInLimitsTest` |
+| Guessed passwords from one address and from many, used a code twice, let the company directory hang | the administrator locked out; codes that work for anybody; an SOS that waited 15 s | `SignInLimitsTest`, `AccountsTest` |
+| Searched every file on the disk for passwords and names after an ordinary day, and again after "erase" | both were there | `AuditPrivacyTest`, `PersonalTextTest`, `LogFilesTest` |
+| Sent requests as a page of another website | they were carried out | `ApiFaultsTest` |
+| Reported help from ten phones on one Wi-Fi, and ten times the same collapse | visitors turned away; ten units sent | `VisitorReportsTest` |
+| Read back every change at once while six screens refreshed | the state from before the change | `ApiFaultsTest` |
+| Restarted the server and let the standby take over in the middle of everything | day shift, held flows, reinforcements and orders forgotten | `DatabaseTest`, `DeliveryTest`, `SosAndCountsTest` |
+| Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
+| Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
+
+## Noted, not changed
+
+| What | Why it was left |
+|---|---|
+| 700 connections that each send half a request slow everybody down, up to 6 seconds, until the server closes them | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
+| The explanation of a mistake in a venue file is in English only, also on the Arabic console | Its keywords are English, and an administrator reads it. |
+| Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
+| The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
+| `App` and `Database` write many class names in full | A matter of style in a change that was already large. |
+
+## Decisions a person should confirm
+
+1. An order is tried again for **10 minutes**, then given up, unless a newer one takes its place. Is that right for a steward
+   who comes back into radio range after 12?
+2. If neither the witness nor the standby can be reached, the main server **stops taking changes** after 14 seconds, until an
+   officer presses "Go on anyway". Would the control room rather go on by itself, at the risk of two servers in charge?
+3. A visitor's phone may send **3** reports in 10 minutes, and after **4** of one kind from one area the others are shown to the
+   control room instead of sending units. Are these the right numbers for the venue?
+4. A changed venue file is used **at the next start**, not at once.
+5. Wrong passwords lock a name for that device for **5 minutes** after **5** tries.
+
+# Round 9: reading the code for faults
+
+This pass read the code looking for faults rather than style, and every finding below was checked by running
 something. Each finding says what was done about it.
 
 Where it looked: the places where faults hide and tests rarely reach. These are locks taken in two orders,

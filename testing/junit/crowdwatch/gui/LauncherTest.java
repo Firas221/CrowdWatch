@@ -206,18 +206,19 @@ class LauncherTest {
         Run witness = start(data("witness-speed"), Map.of("CROWDWATCH_STANDBY_KEY", KEY), "--witness", "" + port);
         witness.await(l -> l.startsWith("CrowdWatch witness on port"), "the witness starts");
         java.net.http.HttpClient http = java.net.http.HttpClient.newHttpClient();
-        long total = 0;
-        for (int i = 0; i < 25; i++) {
+        long[] took = new long[25];
+        for (int i = 0; i < took.length; i++) {
             java.net.http.HttpRequest r = java.net.http.HttpRequest.newBuilder(
                             URI.create("http://127.0.0.1:" + port + "/witness"))
                     .POST(java.net.http.HttpRequest.BodyPublishers.ofString("server=a"))
                     .build();
             long t0 = System.nanoTime();
             http.send(r, java.net.http.HttpResponse.BodyHandlers.discarding());
-            if (i >= 5) total += System.nanoTime() - t0; // after a warm-up
+            took[i] = System.nanoTime() - t0;
         }
-        long meanMs = total / 20 / 1_000_000;
-        assertTrue(meanMs < 20, "the witness took " + meanMs + " ms on average (about 40 ms means TCP_NODELAY is off)");
+        java.util.Arrays.sort(took); // the middle one: a busy computer slows some answers, the fault every one
+        long ms = took[took.length / 2] / 1_000_000;
+        assertTrue(ms < 20, "the witness usually took " + ms + " ms (about 40 ms means TCP_NODELAY is off)");
     }
 
     @Test

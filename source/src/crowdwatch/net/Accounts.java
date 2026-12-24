@@ -76,6 +76,8 @@ public class Accounts {
     public static final int SESSION_HOURS = 12;
     /** Audit entries kept in memory for the console. */
     public static final int AUDIT_KEPT = 500;
+    /** Entries that wait for a place that cannot be written, at most (some 10 MB); then the oldest are given up. */
+    public static final int AUDIT_WAITING = 20_000;
     /** Shortest password accepted. */
     public static final int MIN_PASSWORD = Passwords.MIN;
     /** The device of a sign-in at this computer's own desktop console. */
@@ -223,7 +225,7 @@ public class Accounts {
     private boolean devicesUnsaved;
     private final SignInGuard guard = new SignInGuard();
     private final SecureRandom random = new SecureRandom();
-    private final AuditTrail trail = new AuditTrail();
+    private final AuditTrail trail = new AuditTrail(5000, text -> this.warn.accept(text));
     // null = memory only
     private final AccountsFile file;
     // one save at a time; taken before this object's lock, never while it is held
@@ -251,7 +253,16 @@ public class Accounts {
 
     /** Adds a place where audit entries are kept for good. */
     public void addSink(Sink s) {
-        trail.addSink(s);
+        addSink(s, new LinkedList<>());
+    }
+
+    /**
+     * Adds a place where audit entries are kept for good.
+     *
+     * @param missing earlier entries it does not have yet: they are written before the next one
+     */
+    public void addSink(Sink s, LinkedList<Entry> missing) {
+        trail.addSink(s, missing);
     }
 
     /** Sets who is told about things the control room should know, such as somebody guessing at an authenticator code. */
@@ -1061,10 +1072,15 @@ public class Accounts {
 
     /**
      * Writes one entry to the audit log (memory, then every sink). A failing sink never stops
-     * the request it records.
+     * the request it records: the entry is written when it works again.
      */
     public void record(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
         trail.record(at, user, role, action, summary, ok);
+    }
+
+    /** Before the program stops: tries once more to write the entries a sink could not take. */
+    public void finishAudit() {
+        trail.writeWaiting();
     }
 
     /**

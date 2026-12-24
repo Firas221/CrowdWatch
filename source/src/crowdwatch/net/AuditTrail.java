@@ -7,38 +7,75 @@ import crowdwatch.net.Accounts.Sink;
 import crowdwatch.util.Log;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
  * The audit log being written: numbers each entry, links it to the one before ({@link AuditChain}), keeps the newest in
  * memory for the consoles and hands every one to the {@link Sink}s (the venue's database, a daily text file).
  * <p>
+ * A sink that fails, as on a full disk, never stops the request it records: its entries wait and are written, in their
+ * order, as soon as it works again. The control room is told both times. An entry left out would look for ever as if
+ * somebody had taken it away.
+ * <p>
  * Writing may take as long as the database is busy. Do not call {@link #record} while holding a lock that other requests
  * need.
  */
 final class AuditTrail {
+    /** A sink, the entries it has not taken yet, oldest first, and how many had to be given up. */
+    private static final class Kept {
+        final Sink to;
+        final LinkedList<Entry> waiting = new LinkedList<>();
+        boolean failing;
+        int late, lost;
+
+        Kept(Sink to) {
+            this.to = to;
+        }
+
+        void add(Entry e) {
+            waiting.addLast(e);
+            if (waiting.size() <= Accounts.AUDIT_WAITING) return;
+            waiting.removeFirst();
+            lost++;
+        }
+    }
+
     // numbering and memory; held for moments only
     private final Object numbers = new Object();
     // one writer at a time, so the sinks get the entries in order
     private final Object writing = new Object();
     private final CircularBuffer<Entry> newest = new CircularBuffer<>(Accounts.AUDIT_KEPT);
-    private final LinkedList<Sink> sinks = new LinkedList<>();
     private final LinkedList<Entry> queued = new LinkedList<>();
+    // guarded by "writing": the sinks, whether a thread tries the failing ones again, and what the control room must hear
+    private final LinkedList<Kept> sinks = new LinkedList<>();
+    private final LinkedList<String> news = new LinkedList<>();
+    private boolean tryingAgain;
+    private final long againMs;
+    private final Consumer<String> tell;
     private byte[] key;
     private long seq = -1;
     private String hash = AuditChain.START;
     private Supplier<AuditChain.Result> checker;
-    private boolean failing;
 
-    void addSink(Sink s) {
-        synchronized (numbers) {
-            sinks.addLast(s);
+    /**
+     * @param againMs how long to wait before a sink that failed is tried again
+     * @param tell    is told when the log cannot be written, and when it is complete again
+     */
+    AuditTrail(long againMs, Consumer<String> tell) {
+        this.againMs = againMs;
+        this.tell = tell;
+    }
+
+    void addSink(Sink s, LinkedList<Entry> missing) {
+        Kept k = new Kept(s);
+        for (Entry e : missing) k.add(e);
+        synchronized (writing) {
+            sinks.addLast(k);
         }
     }
 
-    /**
-     * Writes one entry (memory, then every sink). A failing sink never stops the request it records, but it is reported.
-     */
+    /** Writes one entry (memory, then every sink). */
     void record(LocalDateTime at, String user, String role, String action, String summary, boolean ok) {
         at = at.truncatedTo(ChronoUnit.MILLIS);
         user = clip(user, 40);
@@ -55,8 +92,10 @@ final class AuditTrail {
             queued.addLast(e);
         }
         synchronized (writing) {
-            for (Entry e; (e = next()) != null; ) write(e);
+            for (Entry e; (e = next()) != null; ) for (Kept k : sinks) k.add(e);
+            for (Kept k : sinks) if (!k.failing) write(k);
         }
+        tellNews();
     }
 
     private Entry next() {
@@ -65,20 +104,75 @@ final class AuditTrail {
         }
     }
 
-    private void write(Entry e) {
-        Sink[] to;
-        synchronized (numbers) {
-            to = sinks.toArray(new Sink[0]);
-        }
-        boolean failed = false;
-        for (Sink s : to)
+    // hands a sink what waits for it, oldest first, until it is done or fails
+    private void write(Kept k) {
+        while (!k.waiting.isEmpty()) {
             try {
-                s.write(e);
+                k.to.write(k.waiting.getFirst());
             } catch (RuntimeException x) {
-                failed = true;
-                if (!failing) Log.error("the audit log could not be written completely (entry " + e.seq + ")", x);
+                if (!k.failing) failed(k, x);
+                return;
             }
-        failing = failed; // said once, and again after it worked in between
+            k.waiting.removeFirst();
+            if (k.failing) k.late++;
+        }
+        if (!k.failing) return;
+        news.addLast(
+                k.lost == 0
+                        ? "The audit log is complete again: " + k.late + " entries were added late"
+                        : "The audit log can be written again, but it has a gap: " + k.lost + " entries could not be kept");
+        k.failing = false;
+        k.late = k.lost = 0;
+    }
+
+    private void failed(Kept k, RuntimeException x) {
+        k.failing = true;
+        Log.error("the audit log could not be written (entry " + k.waiting.getFirst().seq + "); it is tried again", x);
+        Throwable why = x;
+        while (why.getCause() != null) why = why.getCause();
+        String reason = why.getMessage() == null ? why.toString() : why.getMessage();
+        news.addLast("The audit log cannot be written (" + reason + "). What is done is kept in memory and added as soon as "
+                + "it works again; it is lost if the server stops before that");
+        if (tryingAgain) return;
+        tryingAgain = true;
+        Thread t = new Thread(
+                () -> {
+                    try {
+                        do Thread.sleep(againMs);
+                        while (!writeWaiting());
+                    } catch (InterruptedException stop) {
+                        Thread.currentThread().interrupt();
+                    }
+                },
+                "audit log");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    /** Tries to write what waits, now. @return true if nothing waits any more */
+    boolean writeWaiting() {
+        boolean done = true;
+        synchronized (writing) {
+            for (Kept k : sinks) {
+                write(k);
+                done &= !k.failing;
+            }
+            if (done) tryingAgain = false;
+        }
+        tellNews();
+        return done;
+    }
+
+    // outside every lock: whoever is told may need others
+    private void tellNews() {
+        while (true) {
+            String text;
+            synchronized (writing) {
+                if (news.isEmpty()) return;
+                text = news.removeFirst();
+            }
+            tell.accept(text);
+        }
     }
 
     void continueFrom(byte[] key, long seq, String hash) {

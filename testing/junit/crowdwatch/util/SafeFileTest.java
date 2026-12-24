@@ -63,6 +63,14 @@ class SafeFileTest {
         assertEquals("rw-------", rights(open));
     }
 
+    @Test void aLineAfterOneThatWasCutOffBeginsAnew() throws IOException {
+        Path log = Files.writeString(dir.resolve("audit.log"), "#1 whole\n#2 cut o"); // as after a power cut
+        SafeFile.append(log, "#3 whole\n");
+        SafeFile.append(log, "#4 whole\n");
+        SafeFile.append(log, "");
+        assertEquals("#1 whole\n#2 cut o\n#3 whole\n#4 whole\n", Files.readString(log));
+    }
+
     @Test void onlyTheLinesThatChangeAreRewritten() throws IOException {
         Path a = Files.writeString(dir.resolve("a.log"), "Lina called\nnothing here\nLina again"),
                 b = Files.writeString(dir.resolve("b.log"), "nothing here\n"),
@@ -73,6 +81,10 @@ class SafeFileTest {
         assertEquals("(erased) called\nnothing here\n(erased) again", Files.readString(a));
         assertEquals(before, Files.getLastModifiedTime(b), "a file without the name is not touched");
         assertEquals("Lina called\n", Files.readString(other));
+
+        Files.write(b, new byte[] {'L', 'i', 'n', 'a', '\n', (byte) 0xD8}); // cut off in the middle of a letter
+        assertEquals(1, SafeFile.rewrite(dir, "b.log", l -> l.replace("Lina", "(erased)")));
+        assertTrue(Files.readString(b).startsWith("(erased)\n"));
         assertEquals(0, SafeFile.rewrite(dir.resolve("no such folder"), "*.log", l -> ""));
     }
 }

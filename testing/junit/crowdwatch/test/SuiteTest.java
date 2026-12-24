@@ -50,6 +50,18 @@ class SuiteTest {
         return tests;
     }
 
+    // they said 189 for months
+    @Test
+    void theDocumentsNameTheNumberOfCases() throws Exception {
+        Path root = PROGRAM.getParent();
+        int named = 0;
+        for (String f : List.of("README.md", "README.txt", "REVIEW-GUIDE.md", "testing/README.md")) {
+            Matcher m = Pattern.compile("\\b(1\\d\\d)[ -](?:test[ -])?cases?\\b").matcher(Files.readString(root.resolve(f)));
+            for (; m.find(); named++) assertEquals(TestRunner.EXPECTED_CASES, Integer.parseInt(m.group(1)), f + ": " + m.group());
+        }
+        assertTrue(named >= 3, "found " + named);
+    }
+
     /**
      * One scenario that throws does not hide the others: part G is run with its SOS scenario broken on purpose; the
      * break is reported as a failure that names it, the run fails, and the six scenarios around it in the same part

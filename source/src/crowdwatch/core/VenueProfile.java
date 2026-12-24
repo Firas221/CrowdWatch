@@ -147,6 +147,27 @@ public class VenueProfile {
         this.text = text;
     }
 
+    // the first ID that is longer than the database can keep, or null
+    private IllegalArgumentException tooLong;
+
+    private String id(String what, String value, int max, int line) {
+        if (value.length() > max && tooLong == null)
+            tooLong = bad(line, what + " can have at most " + max + " characters, not " + value.length() + ": " + value);
+        return value;
+    }
+
+    /**
+     * Refuses a venue with an ID that the database would cut: a unit could not be found again after a restart, and with two
+     * that are the same after the cut nothing could be saved. A venue that was saved before is still read ({@link #parse}).
+     *
+     * @return this
+     * @throws IllegalArgumentException with the line number
+     */
+    public VenueProfile checked() {
+        if (tooLong != null) throw tooLong;
+        return this;
+    }
+
     /**
      * Parses the text of a venue file.
      * <p>
@@ -180,12 +201,23 @@ public class VenueProfile {
     private static void keyword(VenueProfile p, String key, String value, int i) {
         switch (key) {
             case "venue" -> p.name = value;
-            case "code" -> p.code = value.toLowerCase(Locale.ROOT);
+            case "code" -> p.code = p.id("the venue's code", value, 40, i).toLowerCase(Locale.ROOT);
             case "thresholds" -> thresholds(p, value, i);
-            case "area" -> p.areas.addLast(need(fields(value, "\\|"), 5, i));
+            case "area" -> {
+                p.areas.addLast(need(fields(value, "\\|"), 5, i));
+                p.id("an area's ID", p.areas.getLast()[0], 40, i);
+            }
             case "link" -> p.links.addLast(need(fields(value, "\\s+"), 3, i));
-            case "category" -> p.categories.addLast(need(fields(value, "\\|"), 3, i));
-            case "unit" -> p.units.addLast(need(fields(value, "\\|"), 3, i));
+            case "category" -> {
+                p.categories.addLast(need(fields(value, "\\|"), 3, i));
+                p.id("a category's code", p.categories.getLast()[0], 40, i);
+            }
+            case "unit" -> {
+                p.units.addLast(need(fields(value, "\\|"), 3, i));
+                String[] f = p.units.getLast();
+                p.id("a unit's ID", f[0], 20, i);
+                if (f.length > 3) for (String skill : f[3].split(",")) p.id("a skill", skill.trim(), 40, i);
+            }
             case "occupancy" -> p.occupancy.addLast(need(fields(value, "\\s+"), 2, i));
             case "auto" -> auto(p, value, i);
             case "exit" -> exits(p, value, i);
@@ -385,6 +417,7 @@ public class VenueProfile {
      * @param file path to a .venue file (UTF-8)
      * @return the parsed profile
      * @throws IOException if the file cannot be read
+     * @throws IllegalArgumentException with the line number, if there is a mistake in it
      */
     public static VenueProfile fromFile(Path file) throws IOException {
         String text = TextFile.read(file);
@@ -401,7 +434,7 @@ public class VenueProfile {
             }
             sb.append(line).append('\n');
         }
-        return parse(sb.toString());
+        return parse(sb.toString()).checked();
     }
 
     /**

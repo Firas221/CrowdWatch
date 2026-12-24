@@ -2,9 +2,12 @@ package crowdwatch.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.api.Test;
 
 /** The venue file: every value that is read, and every mistake, which is refused with its line number. */
 class VenueProfileRulesTest {
@@ -56,6 +59,26 @@ class VenueProfileRulesTest {
         String got = assertThrows(IllegalArgumentException.class, () -> parse(line)).getMessage();
         assertTrue(got.startsWith("Line 2: "), got);
         assertTrue(got.contains(message), got);
+    }
+
+    // the database keeps 20 characters of a unit's ID: two that are the same so far were one there, and no save worked
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = ';', value = {
+        "unit: STEWARD-NORTH-GATE-1A | Steward | A;     a unit's ID can have at most 20 characters, not 21",
+        "code: %40x;                                    the venue's code can have at most 40 characters, not 41",
+        "area: %40x | Area | Ground | HALL | 100;       an area's ID can have at most 40 characters, not 41",
+        "category: %40x | Label | HIGH;                 a category's code can have at most 40 characters, not 41",
+        "unit: S1 | Steward | A | Arabic, %40x;         a skill can have at most 40 characters, not 41"
+    })
+    void anIdTheDatabaseWouldCutIsRefusedInAFile(String line, String message, @TempDir Path dir) throws Exception {
+        line = line.replace("%40", "y".repeat(40));
+        Path f = Files.writeString(dir.resolve("long.venue"), AREA + line + "\n");
+        String got = assertThrows(IllegalArgumentException.class, () -> VenueProfile.fromFile(f)).getMessage();
+        assertTrue(got.startsWith("Line 2: " + message), got);
+        VenueProfile saved = parse(line); // a venue that was saved with it is still read
+        assertThrows(IllegalArgumentException.class, saved::checked);
+        Files.writeString(f, AREA + line.replace("yx", "y").replace("1A", "1") + "\n");
+        assertDoesNotThrow(() -> VenueProfile.fromFile(f));
     }
 
     @Test

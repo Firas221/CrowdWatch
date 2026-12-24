@@ -488,7 +488,7 @@ final class ApiExtras {
         if (text == null || text.isBlank()) return Reply.refuse(400, "no venue text");
         VenueProfile p;
         try {
-            p = VenueProfile.parse(text);
+            p = VenueProfile.parse(text).checked();
             new CrowdMonitor(() -> m.now()).loadVenue(p, true);
         } catch (RuntimeException e) {
             return Reply.refuse(422, "Not saved: " + e.getMessage());

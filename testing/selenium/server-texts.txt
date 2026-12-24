@@ -318,6 +318,9 @@ Task sent to A05's device
 The SOS location is required.
 The accounts file is damaged (its end is missing). Its last good copy is used: check the users and their roles
 The archive could not be read (no connection): closed incidents are missing
+The audit log can be written again, but it has a gap: 7 entries could not be kept
+The audit log cannot be written (No space left on device). What is done is kept in memory and added as soon as it works again; it is lost if the server stops before that
+The audit log is complete again: 3 entries were added late
 The automatic check of scheduled peaks FAILED (java.time.format.DateTimeParseException: Text 'not a time' could not be parsed at index 0). The others go on; look after scheduled peaks yourself until it is repaired
 The backup could not be copied to the second folder: Permission denied. It is tried again every hour
 The backup is copied to the second folder again (it had failed for 60 min)

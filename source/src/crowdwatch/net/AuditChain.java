@@ -117,7 +117,7 @@ public final class AuditChain {
         Path[] all = files(folder);
         for (int k = all.length - 1; k >= 0; k--) {
             Accounts.Entry last = null;
-            for (String l : Files.readAllLines(all[k], StandardCharsets.UTF_8)) {
+            for (String l : lines(all[k])) {
                 Accounts.Entry e = parse(l);
                 if (e != null) last = e;
             }
@@ -141,12 +141,53 @@ public final class AuditChain {
     public static LinkedList<Accounts.Entry> readFiles(Path folder) throws IOException {
         LinkedList<Accounts.Entry> out = new LinkedList<>();
         for (Path p : files(folder)) {
-            for (String l : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+            for (String l : lines(p)) {
                 Accounts.Entry e = parse(l);
                 if (e != null) out.addLast(e);
             }
         }
         return out;
+    }
+
+    /**
+     * The entries of the daily files that follow on the database's newest one. There are some if the database could not be
+     * written when the program stopped, or was put back from a backup.
+     *
+     * @param seq  the number of the database's newest entry (-1 = none)
+     * @param hash its hash
+     * @param max  none are given if more than this are missing
+     * @return those that genuinely follow, in order: none that somebody made up, and none after a gap
+     */
+    public static LinkedList<Accounts.Entry> after(Path folder, byte[] key, long seq, String hash, int max)
+            throws IOException {
+        LinkedList<Accounts.Entry> out = new LinkedList<>();
+        Path[] all = files(folder);
+        int from = all.length;
+        long oldest = Long.MAX_VALUE;
+        while (from > 0 && oldest > seq + 1)
+            for (String l : lines(all[--from])) {
+                Accounts.Entry e = parse(l);
+                if (e == null) continue;
+                if (e.seq - seq > max) return out;
+                oldest = Math.min(oldest, e.seq);
+            }
+        String prev = seq < 0 ? START : hash;
+        for (; from < all.length; from++)
+            for (String l : lines(all[from])) {
+                Accounts.Entry e = parse(l);
+                if (e == null || e.seq != seq + 1) continue;
+                if (!(e.seal != null ? e.seal.equals(seal(key, e)) : hash(key, prev, e).equals(e.hash))) return out;
+                out.addLast(new Accounts.Entry(
+                        e.seq, e.at, e.user, e.role, e.action, e.summary, e.ok, prev, e.hash, e.seal));
+                seq = e.seq;
+                prev = e.hash;
+            }
+        return out;
+    }
+
+    // a damaged line must not keep the server from starting: the check says what is wrong with it
+    private static String[] lines(Path file) throws IOException {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\r?\n");
     }
 
     /** What a check found. */
