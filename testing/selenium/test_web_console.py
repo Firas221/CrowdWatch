@@ -74,6 +74,7 @@ class ConsoleCase(unittest.TestCase):
         svc = Service(os.environ["CHROMEDRIVER"]) if os.environ.get("CHROMEDRIVER") else None
         cls.d = webdriver.Chrome(options=o, service=svc) if svc else webdriver.Chrome(options=o)
         cls.addClassCleanup(cls.d.quit)
+        cls.d.set_page_load_timeout(30)    # by default five minutes
         # the pages draw themselves anew every 3 s: what was just found may be another element a moment later
         cls.wait = WebDriverWait(cls.d, 15, ignored_exceptions=[StaleElementReferenceException])
 
@@ -428,7 +429,8 @@ class OpenConsoleTest(ConsoleCase):
                               self.base.replace("127.0.0.1", "localhost"))   # another address: this browser knows nothing there
         self.wait.until(EC.element_to_be_clickable((By.ID, "other")))
         self.offline(False)
-        self.d.execute_script("other()")
+        # let go first: the next page asks a question while it still loads, and a command that waits for the page never ends
+        self.d.execute_script("setTimeout(other, 100)")
         self.wait.until(EC.alert_is_present())   # no key on this server: anybody could have written such a link
         self.assertIn("Send it now? SOS", self.d.switch_to.alert.text)
         self.d.switch_to.alert.accept()
