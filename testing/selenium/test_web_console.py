@@ -514,12 +514,26 @@ class OpenConsoleTest(ConsoleCase):
         self.drawn_anew()
         self.assertEqual(["inc", row], on(), "a row of the table")
         self.d.switch_to.active_element.send_keys(Keys.ENTER)
-        self.wait.until(lambda d: self.css("#blade .blade-body"))
+        self.wait.until(lambda d: on() == ["unsel", None], "the keyboard is in the opened incident")
         self.d.set_window_size(1440, 600)
         self.addCleanup(self.d.set_window_size, 1440, 900)
         self.d.execute_script("document.querySelector('#blade .blade-body').scrollTop = 90")
         self.drawn_anew()
         self.assertEqual(90, self.d.execute_script("return document.querySelector('#blade .blade-body').scrollTop"))
+        self.d.switch_to.active_element.send_keys(Keys.ESCAPE)
+        self.wait.until(lambda d: on() == ["inc", row], "and back on its row")
+
+    def test_31_a_text_can_be_copied(self):
+        """The marked text was gone at the next redraw, within 3 s."""
+        self.sign_in()
+        self.drawn_anew()
+        self.d.execute_script("document.getSelection().selectAllChildren(document.querySelector('main h1'))")
+        time.sleep(3.5)
+        self.assertEqual("Overview", self.d.execute_script("return document.getSelection().toString()"))
+        self.open_view("Alerts")    # but what somebody presses comes at once
+        self.wait.until(lambda d: "/ Alerts" in self.body())
+        self.d.execute_script("document.getSelection().selectAllChildren(document.querySelector('main h1'))")
+        self.drawn_anew()           # and the figures do not stand still for long
 
     def test_27_a_double_click_is_one_wish(self):
         """Two SOS and two units, if the answer took a third of a second; "Escalate" went up two steps."""

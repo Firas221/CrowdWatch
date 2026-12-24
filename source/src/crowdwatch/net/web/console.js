@@ -131,8 +131,8 @@
 
   function poll() {
     // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down
-    if (S.busy) { if (Date.now() - S.asked > 12000) offline(); return; }
-    S.busy = true; S.asked = Date.now();
+    if (S.busy) { if (performance.now() - S.asked > 12000) offline(); return; }
+    S.busy = true; S.asked = performance.now();
     var look = function (path) { return api(path, null, 8); };
     Promise.all([look('/api/overview'), look('/api/areas'), look('/api/incidents'), look('/api/alerts'), look('/api/units'),
       S.venue ? Promise.resolve(S.venue) : look('/api/venue'), look('/api/lost'), look('/api/announcements')]).then(function (r) {
@@ -489,7 +489,14 @@
   }
   function renderBlade() {
     var bl = $('blade'), d = S.detail;
-    if (S.sel == null || !d) { bl.hidden = true; return; }
+    if (S.sel == null || !d) {
+      var inside = bl.contains(document.activeElement), back = S.sel == null && bl.back && document.querySelector(bl.back);
+      bl.hidden = true;
+      if (S.sel == null) bl.back = bl.cwOf = null;
+      if (inside && back) back.focus({ preventScroll: true });
+      return;
+    }
+    var opened = bl.cwOf !== S.sel;
     bl.hidden = false;
     if (!d.ok) { cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,#2F7CF6,#8B5CF6)"><button class="x" data-act="unsel" aria-label="Close">x</button><h2>I' + S.sel + '</h2></div><div class="blade-body"><div class="empty">' + esc(d.message) + '</div></div>', S.sel); return; }
     var k = PRI[d.priority], c1 = cssVar(k);
@@ -514,8 +521,10 @@
         + '<form class="form" data-form="resolve"><label>Resolve with a note<textarea id="bNote" data-keep required maxlength="300" placeholder="What was done"></textarea></label><button class="btn-primary">' + icon(I.check, 16) + ' Resolve incident</button></form>' : '')
       + messagesBlock(S.msgs['i' + d.id] || [], d.unit ? '<form class="form" data-form="imsg"><label>Message to ' + esc(d.unit) + '<input id="bMsg" data-keep maxlength="300" placeholder="e.g. Bring the child to ARRIVALS-1"></label><button class="btn">Send</button></form>' : '')
       + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>', S.sel);
+    if (opened) bl.querySelector('.x').focus({ preventScroll: true });   // the keyboard goes with it, and back to the row when it closes
   }
   function select(id) {
+    if (S.sel == null) $('blade').back = cwControl(document.activeElement);
     S.sel = id; S.detail = null;
     api('/api/incident?id=' + id).then(function (d) { S.detail = d; render(); }).catch(fail);
   }

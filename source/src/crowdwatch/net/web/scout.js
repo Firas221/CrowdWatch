@@ -9,10 +9,10 @@ function show(){$('setup').style.display='none';$('main').style.display='block';
 function awake(){try{navigator.wakeLock&&navigator.wakeLock.request('screen').catch(()=>{});}catch(e){}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('main').style.display==='block'){awake();poll();}});
 function alarm(){try{navigator.vibrate&&navigator.vibrate([400,150,400,150,400]);const c=new AudioContext(),o=c.createOscillator();o.frequency.value=880;o.connect(c.destination);o.start();setTimeout(()=>{o.stop();c.close()},700);}catch(e){}}
-let polling=false,lastOk=Date.now(),warned=false,standby='';
+let polling=false,lastOk=Date.now(),okAt=performance.now(),warned=false,standby='';
 async function poll(){if(polling)return;polling=true;try{
  const r=await cwFetch('/api/unit?id='+encodeURIComponent(unit)+(battery>=0?'&battery='+battery:''),{headers:{'X-Api-Key':key}},8);
- lastOk=Date.now();warned=false;if(waiting.length)send();
+ lastOk=Date.now();okAt=performance.now();warned=false;if(waiting.length)send();
  if(r.status==401||r.status==403){say(T('Key not accepted: tap Change unit and enter the scout key.'));return;}
  const u=await r.json();standby=u.standby||standby;
  if(!u.ok){say(u.message);return;}
@@ -37,8 +37,9 @@ function draw(){const u=now;
  if(fresh.length){seen=mark(fresh[0]);localStorage.setItem('cwSeen',seen);if(fresh.some(m=>/TASK|SOS|EVACUATE|REMINDER|LOOKOUT|BACKUP|MOVE|HOLD|CHECK/.test(m.kind)))alarm();}
 }
 const clock=t=>new Date(t).toTimeString().substring(0,5);
-// said clearly, and heard: without a connection no order reaches this phone
-function connection(){const s=(Date.now()-lastOk)/1000,n=$('net');n.style.display=s>10?'block':'none';
+// said clearly, and heard: without a connection no order reaches this phone. By two clocks: one can be set back, the other
+// stops while the phone sleeps
+function connection(){const s=Math.max(Date.now()-lastOk,performance.now()-okAt)/1000,n=$('net');n.style.display=s>10?'block':'none';
  if(s>10)n.textContent='NO CONNECTION since '+clock(lastOk)+'. New orders do not reach this phone: listen to the radio.';
  const go=$('other');go.style.display=s>20&&/^https?:\/\//.test(standby)?'block':'none';
  if(s>20&&!warned){warned=true;alarm();}}

@@ -17,25 +17,33 @@
   };
   // ---- pages that draw themselves anew every few seconds
   // Never between pressing and releasing a button: it would be another button by then, and the press would do nothing. One
-  // press in fifty was lost that way, on SOS too.
-  var pressed = 0, later = [];
+  // press in fifty was lost that way, on SOS too. Nor right after somebody has marked a text, to copy it.
+  // By the clock of performance.now(), which nobody can set: one that is set back would keep old figures on the page.
+  var NOT = -1e9, pressed = NOT, marked = NOT, later = [];
   ['pointerdown', 'keydown'].forEach(function (t) {
-    document.addEventListener(t, function (e) { if (t === 'pointerdown' || e.key === ' ' && !e.repeat) pressed = Date.now(); }, true);
+    document.addEventListener(t, function (e) {
+      marked = NOT;
+      if (t === 'pointerdown' || e.key === ' ' && !e.repeat) pressed = performance.now();
+    }, true);
+  });
+  document.addEventListener('selectionchange', function () {
+    var s = document.getSelection();
+    marked = s && !s.isCollapsed ? performance.now() : NOT;
   });
   ['pointerup', 'pointercancel', 'keyup'].forEach(function (t) {
     document.addEventListener(t, function () {
-      pressed = 0;
+      pressed = NOT;
       setTimeout(function () {   // after the click
-        if (pressed) return;
+        if (pressed !== NOT) return;
         var now = later;
         later = [];
-        now.forEach(function (draw) { draw(); });
+        now.forEach(cwDraw);
       }, 100);
     }, true);
   });
   // draws now, or when nothing is pressed any more; after 5 seconds in any case: old figures are worse than a lost press
   window.cwDraw = function (draw) {
-    if (pressed && Date.now() - pressed < 5000) { if (later.indexOf(draw) < 0) later.push(draw); } else draw();
+    if (performance.now() - Math.max(pressed, marked) < 5000) { if (later.indexOf(draw) < 0) later.push(draw); } else draw();
   };
   // which control this is, to find it again among the new ones; two that do the same are the same
   function control(x) {
