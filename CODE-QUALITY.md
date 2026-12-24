@@ -15,7 +15,7 @@ everything found on the way.
 | Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
 | Security and privacy | 4 | **8** | nobody from outside has tested it |
 | Tests | 7 | **8.5** | the desktop console is the least tested part (68% of its branches) |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,756, `Accounts` 1,276 |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,770, `Accounts` 1,276 |
 
 The whole is **8**: the known faults are gone, but the same assistant wrote the fixes, the tests and this rating, and no person
 has reviewed the code yet. See "What still keeps it from 10" below.
@@ -54,6 +54,8 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | A second fire alarm replaced the first proposal; an alarm during an evacuation proposed nothing | every zone has its own proposal |
 | A running evacuation could not grow: it had to be ended first, which told every unit "resume normal duties" | zones can be added and ended one by one; only units whose orders changed are told |
+| A message covered the one before it at once: of several answers after a broken connection only the last could be read, and in the desktop console an alert covered a refusal | every message stays for its own time, a refusal for longer; a phone says which answer belongs to what |
+| With several things waiting on a phone, "NOT SENT YET" named only the first | it names all of them |
 | An order, or an urgent alert to the officer's phone, was sent once; if that failed nobody was told | tried again until it is delivered or out of date, and the control room is told both times |
 | All messages waited for the slowest one | SOS first, each unit and each channel on its own |
 | Timers used the difference of two local times | they count the time that really passed (`WallTime`) |
@@ -115,10 +117,10 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,059 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| JUnit, the 190-case suite included | **1,060 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
 | Coverage | **94.5% of lines, 84.4% of branches** (round 9: 92.3 and 81.1) |
 | 47 faults planted on purpose, 23 of them faults of this round | all 47 noticed; three of them only after this check had shown that a test was too weak |
-| Web console and scout page in Chrome | 24 of 24 |
+| Web console and scout page in Chrome | 26 of 26 |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
