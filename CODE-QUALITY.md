@@ -96,6 +96,7 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 | Without users and keys the server was open to the network | it listens to its own computer only, unless started with `--open` |
 | A page of another website could send changes | refused |
 | Alerts, histories and messages repeated personal details in plain text; erasing did not reach them | encrypted, and erasing reaches all of them |
+| A contact given as "the control room" took these words out of every other order when the case was closed | words that name nobody stay |
 | Keys were visible on the command line | they can be given in the environment, and the service scripts do that |
 
 ### Data safety and failover
@@ -125,6 +126,7 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
 | TC-180 failed now and then on Ubuntu | Java's HTTP client drops about one request in 2 million; the test no longer counts that against the server |
+| Some browser tests lived on what the others had left behind, and failed now and then | each begins with a tidy venue; they pass in reverse order too |
 | Some tests judged how busy the computer was, and failed now and then | their limits sit just below what the fault itself would take |
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
@@ -135,7 +137,7 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,063 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| JUnit, the 190-case suite included | **1,064 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
 | Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
 | 52 faults planted on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
 | Web console and scout page in Chrome | 34 of 34 |
