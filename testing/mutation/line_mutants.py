@@ -64,7 +64,7 @@ def run(cmd, cwd, timeout=600):
 
 
 # the speed limits judge the computer, the launcher starts the real classes, and the suite runs on its own below
-LEFT_OUT = ["crowdwatch\\.test\\..*", ".*\\.(Speed|Operation)LimitsTest", "crowdwatch\\.gui\\..*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
+LEFT_OUT = ["crowdwatch\\.test\\..*", ".*\\.(Speed|Operation)LimitsTest", "crowdwatch\\.gui\\.Launcher.*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
 
 
 def junit(work, out, include, exclude):
@@ -129,7 +129,7 @@ def evaluate(rel, mutated_source):
                 "util": "crowdwatch\\.(util|core|db)\\..*"}.get(package, "crowdwatch\\." + package + "\\..*")
         n, failed = junit(work, out, [near], [])
         if failed: return "KILLED", short("JUnit", failed), round(time.time() - t0)
-        if n == 0: return "KILLED", "JUnit found no tests to run", round(time.time() - t0)
+        if n == 0: return "NOT JUDGED", "no test ran", round(time.time() - t0)
         _, failed = junit(work, out, ["crowdwatch\\..*"], [near])
         by = [short("JUnit", failed)] if failed else []
         cases = suite(work, out)
@@ -174,7 +174,7 @@ def judge(todo, words, file):
             word = words.get(status, status)
             results.append((mid, rel, at, meaning, word, by, secs))
             print(f"{mid} {word:9} {rel.split('/')[-1]}:{at}  {by or meaning}  ({secs} s)", flush=True)
-    k = sum(1 for r in results if r[4] == words["KILLED"]); n = sum(1 for r in results if r[4] != "STILLBORN")
+    k = sum(1 for r in results if r[4] == words["KILLED"]); n = len(results)
     print(f"\n{k} of {n} {words['KILLED'].lower()}")
     os.makedirs(os.path.join(T, "build"), exist_ok=True)
     with open(os.path.join(T, "build", file), "w") as f:
