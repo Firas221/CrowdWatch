@@ -115,7 +115,7 @@ tests now, and 23 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,058 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| JUnit, the 190-case suite included | **1,059 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
 | Coverage | **94.5% of lines, 84.4% of branches** (round 9: 92.3 and 81.1) |
 | 47 faults planted on purpose, 23 of them faults of this round | all 47 noticed; three of them only after this check had shown that a test was too weak |
 | Web console and scout page in Chrome | 24 of 24 |
