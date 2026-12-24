@@ -37,7 +37,7 @@ textarea{min-height:90px}
 #out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
 .lang{background:#2C4F78;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit}
 .note{font-size:13px;color:#55657F;margin-top:12px}
-</style><script src='/i18n.js'></script></head><body>
+</style><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
 <header><b>Help - %s</b><button class='lang' data-lang-btn>العربية</button></header>
 <main>
 <p><b>What do you need?</b></p>

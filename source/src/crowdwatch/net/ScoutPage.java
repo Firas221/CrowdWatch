@@ -39,9 +39,9 @@ input,button{font:inherit;padding:12px;border-radius:8px;border:0;width:100%%;bo
 #evac{display:none;background:#ff6f00;color:#000;font-weight:700;padding:12px;border-radius:8px;margin:8px 0}
 #look div{background:#4a2a6b;border-radius:10px;padding:12px;margin:8px 0;font-size:16px}.found{background:#7c3aed;color:#fff;font-weight:700}
 #foundTask{display:none}
-#map{display:none;margin:8px 0}#map svg{width:100%%;height:auto;border-radius:10px;background:#0b1322}
+#map{display:none;margin:8px 0}#map svg{direction:ltr;width:100%%;height:auto;border-radius:10px;background:#0b1322}
 html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
-</style><script src='/i18n.js'></script></head><body>
+</style><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
 <header><span id='who'>CrowdWatch Scout</span><span id='state'></span><button data-lang-btn style='width:auto;padding:4px 10px;margin:0;background:#26394d;color:#fff'>العربية</button></header>
 <div id='setup'><p>Enter your unit ID (and the scout key you were given) to start.</p><input id='uid' placeholder='Unit ID, e.g. A03' autocapitalize='characters'>%s
 <button class='ack' data-act='start'>Start</button></div>
@@ -52,7 +52,7 @@ html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
 <button id='foundTask' class='found' data-act='found-task'>Person FOUND (I am with them)</button>
 <div id='look'></div>
 <div class='row'><button class='ack' data-act='ack'>Acknowledge</button><button class='scene' data-act='onscene'>On scene</button><button class='done' data-act='resolve'>Resolved</button></div>
-<div id='out'></div>
+<div id='out' class='srv'></div>
 <button id='sos' data-act='sos'>SOS</button>
 <button class='found' data-act='found-person'>I found someone who is lost</button>
 <h3>Message to the control room</h3>

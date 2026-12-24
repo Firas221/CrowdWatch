@@ -309,6 +309,66 @@ class OpenConsoleTest(ConsoleCase):
         for z in self.api("/api/overview")["proposals"]:
             self.api("/api/proposal", {"decision": "dismiss", "zone": z["zone"]})
 
+    def in_arabic(self):
+        self.d.execute_script("cwLang.set('ar')")
+        self.addCleanup(self.d.execute_script, "cwLang.set('en')")
+
+    def test_14_everything_the_server_says_has_arabic(self):
+        """Alerts, answers, timelines and the orders on a scout's phone: one of each kind, and all of this server's."""
+        with open(os.path.join(os.path.dirname(__file__), "server-texts.txt"), encoding="utf-8") as f:
+            texts = [l.rstrip("\n") for l in f if not l.startswith("#")]
+        self.assertGreater(len(texts), 400)
+        texts += [a["text"] for a in self.api("/api/alerts")]
+        for i in self.api("/api/incidents"):
+            texts += [h["text"] for h in self.api(f"/api/incident?id={i['id']}")["history"]]
+        for u in self.api("/api/units"):
+            texts += [m["text"] for m in self.api(f"/api/unit?id={u['id']}")["messages"]]
+        self.sign_in()
+        self.in_arabic()
+        left = self.d.execute_script("return arguments[0].filter(t => t.trim() && cwT(t, true) === t)", texts)
+        self.assertEqual([], left, "without Arabic")
+
+    def test_15_what_people_typed_stays_as_typed_in_arabic(self):
+        typed = "Boy, 6, last seen near the meeting point, no unit available there"
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": typed, "contact": "the control room"})
+        self.sign_in()
+        self.in_arabic()
+        self.click("#nav [data-arg=lost]")
+        self.wait.until(lambda d: typed in self.body())
+        self.click("#nav [data-arg=alerts]")
+        self.wait.until(lambda d: "GATE-C" in self.body() and "PLEASE" not in self.body())
+
+    def test_16_names_on_the_map_stay_on_their_areas_in_arabic(self):
+        """From right to left they ended where they should begin: outside their area, and cut off at the edge."""
+        self.sign_in()
+        for language in ("en", "ar"):
+            self.d.execute_script("cwLang.set(arguments[0])", language)
+            time.sleep(0.5)
+            off = self.d.execute_script("""
+                return [...document.querySelectorAll('.venue-map .ma')].filter(g => {
+                    const area = g.querySelector('rect, polygon').getBoundingClientRect(), name = g.querySelector('text').getBoundingClientRect();
+                    return name.left < area.left - 2; }).map(g => g.textContent)""")
+            self.assertEqual([], off, "outside their areas in " + language)
+        self.assertGreater(len(self.css(".venue-map .ma")), 10)
+        self.shot("16-arabic-map")
+        self.d.execute_script("cwLang.set('en')")
+
+    def test_17_a_scout_hears_a_task_also_when_a_note_follows(self):
+        """The phone sounded only if the newest message was an order: a note right after the task silenced it."""
+        unit = [u for u in self.api("/api/units") if u["status"] == "AVAILABLE"][-1]
+        self.d.get(self.base + "/scout")
+        self.d.find_element(By.ID, "uid").send_keys(unit["id"])
+        self.click("[data-act=start]")
+        self.wait.until(lambda d: unit["name"] in d.find_element(By.ID, "who").text)
+        self.d.execute_script("window.heard = 0; window.alarm = () => window.heard++")
+        self.api("/api/incidents", {"category": "INFO", "area": unit["area"], "details": "Where is gate C?"})
+        mine = max(i["id"] for i in self.api("/api/incidents"))
+        self.api("/api/reassign", {"id": mine, "unit": unit["id"], "reason": "nearest"})
+        self.api("/api/message", {"unit": unit["id"], "text": "Thank you"})
+        self.wait.until(lambda d: "Thank you" in d.find_element(By.ID, "msgs").text)
+        self.assertGreater(self.d.execute_script("return window.heard"), 0)
+
+
 
 class PersonalLoginsTest(ConsoleCase):
     """A server with users: an officer (needs an authenticator app) and an operator."""

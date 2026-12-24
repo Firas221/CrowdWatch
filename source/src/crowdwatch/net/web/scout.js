@@ -13,16 +13,17 @@ async function poll(){try{
  $('who').textContent=u.id+' - '+u.name;$('state').textContent=T(u.status)+' @ '+u.area;
  task=u.task;const t=$('task');
  if(task){t.className=task.priority;t.innerHTML='<b>'+(task.category=='SOS'?T('SOS')+' ':'')+'I'+task.id+' '+T(task.priority)+'</b><br>'+esc(task.label)+'<br>'+T('Where')+': <b>'+esc(task.area)+'</b> '+esc(task.areaName)
-  +'<br>'+T('Route:')+' '+esc(T(task.route))+'<br>'+(task.details?T('Details:')+' '+esc(task.details)+'<br>':'')+T('Status:')+' '+T(task.status)+(task.acknowledged?' '+T('(acknowledged)'):' - <b>'+T('PLEASE ACKNOWLEDGE')+'</b>');}
+  +'<br>'+T('Route:')+' '+esc(T(task.route))+'<br>'+(task.details?T('Details:')+' <span class="'+(/^Automatic: /.test(task.details)?'srv':'no-i18n')+'" dir="auto">'+esc(task.details)+'</span><br>':'')+T('Status:')+' '+T(task.status)+(task.acknowledged?' '+T('(acknowledged)'):' - <b>'+T('PLEASE ACKNOWLEDGE')+'</b>');}
  else{t.className='none';t.textContent='No task. Stand by.';}
  $('foundTask').style.display=u.lostTask?'block':'none';
  drawMap(u);
- $('look').innerHTML=(u.lookouts||[]).filter(l=>!task||l.id!=task.id).map(l=>'<div><b>LOOKOUT I'+l.id+'</b> (missing '+l.minutes+' min, last seen '+esc(l.area)+')<br>'+esc(l.details)
+ $('look').innerHTML=(u.lookouts||[]).filter(l=>!task||l.id!=task.id).map(l=>'<div><b>LOOKOUT I'+l.id+'</b> (missing '+l.minutes+' min, last seen '+esc(l.area)+')<br><span class="no-i18n" dir="auto">'+esc(l.details)+'</span>'
   +'<button class="found" data-act="found" data-id="'+l.id+'">Found - I am with them</button></div>').join('');
  const ev=$('evac');if(u.evacuation){ev.style.display='block';ev.textContent='EVACUATION IN PROGRESS: '+u.evacuation;}else ev.style.display='none';
- $('msgs').innerHTML=u.messages.map(m=>'<div><b>'+m.time.substring(11,16)+' '+m.kind+'</b> '+esc(m.text)+'</div>').join('');
- const newest=u.messages.length?u.messages[0].time+u.messages[0].kind+u.messages[0].text:'';
- if(newest&&newest!==seen){seen=newest;localStorage.setItem('cwSeen',seen);if(/TASK|SOS|EVACUATE|REMINDER|LOOKOUT|BACKUP|MOVE|HOLD|CHECK/.test(u.messages[0].kind))alarm();}
+ $('msgs').innerHTML=u.messages.map(m=>'<div><b>'+m.time.substring(11,16)+' '+T(m.kind)+'</b> <span class="srv" dir="auto">'+esc(m.text)+'</span></div>').join('');
+ // newest first: every message since the last look counts, so a task is heard also when a note came right after it
+ const mark=m=>m.time+m.kind+m.text,old=u.messages.findIndex(m=>mark(m)===seen),fresh=old<0?u.messages:u.messages.slice(0,old);
+ if(fresh.length){seen=mark(fresh[0]);localStorage.setItem('cwSeen',seen);if(fresh.some(m=>/TASK|SOS|EVACUATE|REMINDER|LOOKOUT|BACKUP|MOVE|HOLD|CHECK/.test(m.kind)))alarm();}
 }catch(e){$('out').textContent='No connection - retrying';}}
 const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function post(path,data){const b=new URLSearchParams(data);if(key)b.set('key',key);

@@ -102,6 +102,7 @@ public final class ApiServer {
         "GET /console.css",
         "GET /console.js",
         "GET /i18n.js",
+        "GET /i18n-server.js",
         "GET /classic.js",
         "GET /scout.js",
         "GET /help.js",
@@ -848,7 +849,7 @@ public final class ApiServer {
             case "GET /favicon.ico", "GET /favicon.svg" -> send(c.ex, 200, "image/svg+xml", resource("favicon.svg"));
             case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
-            case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
+            case "GET /i18n.js", "GET /i18n-server.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
                 send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
             case "GET /scout" ->
                 send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));

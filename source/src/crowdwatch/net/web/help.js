@@ -9,7 +9,7 @@ send.onclick=async()=>{
  const body=new URLSearchParams({kind,area:document.getElementById('area').value,details:document.getElementById('details').value,
   contact:document.getElementById('contact').value,language:document.documentElement.lang==='ar'?'Arabic':'English'});
  try{const r=await fetch('/api/public/report',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body,signal:stop.signal});
-  const j=await r.json();o.className=j.ok?'ok':'bad';o.textContent=T(j.message);if(j.ok)document.getElementById('details').value='';}
+  const j=await r.json();o.className=j.ok?'ok':'bad';o.textContent=window.cwT?cwT(j.message,true):j.message;if(j.ok)document.getElementById('details').value='';}
  catch(e){o.className='bad';o.textContent=T('No connection: please ask a member of staff.');}
  clearTimeout(timer);send.disabled=false;
 };

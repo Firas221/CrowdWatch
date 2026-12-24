@@ -318,3 +318,5 @@ html[dir="rtl"] .tl { padding: 0 16px 12px 0; }
 .hours .hr { display: flex; align-items: center; gap: 8px; }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
 #edMap { width: 100%; height: auto; user-select: none; }
+/* a drawing does not turn round with the page: from right to left its labels would end where they should begin */
+svg { direction: ltr; }

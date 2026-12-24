@@ -21,6 +21,8 @@
 
   // ---------- helpers ----------
   function esc(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // what somebody typed: never translated, and in its own direction (an English report on the Arabic screen, or the reverse)
+  function said(s) { return '<span class="no-i18n" dir="auto">' + esc(s) + '</span>'; }
   function fmt(n) { return n == null ? '-' : Number(n).toLocaleString('en-US'); }
   function pct(a) { return a.capacity > 0 ? Math.round(a.occupancy * 100 / a.capacity) : 0; }
   function icon(d, size, sw) { return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
@@ -200,12 +202,12 @@
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
     if (!S.online) b += '<div class="banner down">The server is not answering. The figures below are from the last good update.</div>';
-    if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
+    if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span class="srv">NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
     if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
     if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
     proposals().forEach(function (p) {
-      b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span>EVACUATION PROPOSED for ' + esc(p.zone) + ': ' + esc(p.reason) + '. You decide.</span>' + proposalButtons(p) + '</div>';
+      b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span class="srv">EVACUATION PROPOSED for ' + esc(p.zone) + ': ' + esc(p.reason) + '. You decide.</span>' + proposalButtons(p) + '</div>';
     });
     if (o.drill) b += '<div class="banner drill">' + icon(I.review, 18) + '<span><b>DRILL</b> - training server: nothing here is real, nothing is saved, the real venue is not affected.</span></div>';
     if (o.overdue) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>' + esc(o.officer ? 'Officer check-in is OVERDUE: ' + o.officerStatus : 'No security officer is on watch.') + '</span><button data-act="checkin">Check in now</button></div>';
@@ -348,7 +350,7 @@
   function alertRow(a) {
     var k = AKIND[a.kind] || ['GRAY', I.alerts];
     return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
-      + '<span class="al-text">' + esc(a.text) + '</span>'
+      + '<span class="al-text srv" dir="auto">' + esc(a.text) + '</span>'
       + (a.kind === 'VISITOR' ? '<div class="actions"><button class="btn sm" data-act="visitorinc" data-arg="' + esc(JSON.stringify([a.ref, a.text])) + '">Report it as an incident</button></div>' : '') + '</div></div>';
   }
   function chart() {
@@ -455,7 +457,7 @@
       + '<span style="font-size:12px;font-weight:700;opacity:.9">I' + d.id + ' - ' + esc(d.priority) + (d.automatic ? ' - AUTOMATIC' : '') + '</span><h2>' + esc(d.label) + ' at ' + esc(d.area) + '</h2>'
       + '<span style="font-size:13px">' + esc(d.status.replace('_', ' ')) + (d.unit ? ' - ' + esc(d.unit) + ': ' + esc(d.device) : ' - ' + esc(d.device)) + '</span></div>'
       + '<div class="blade-body"><dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
-      + '<dt>Details</dt><dd>' + esc(d.details || '-') + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + esc(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
+      + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
       + (d.lost ? '<dt>Lost person</dt><dd>' + (d.foundWhere ? '<b>FOUND at ' + esc(d.foundWhere) + '</b> by ' + esc(d.foundBy) : '<b>MISSING</b> - search ' + esc(d.search.join(', '))) + '</dd><dt>Meeting point</dt><dd>' + esc(d.meeting) + '</dd>' : '')
       + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
       + (acts ? '<div class="blade-actions">' + acts + '</div>' : '')
@@ -463,7 +465,7 @@
         + '<label>Reason<input id="bReason" data-keep placeholder="optional"></label></div><button class="btn"' + (units.length ? '' : ' disabled') + '>Reassign</button></form>'
         + '<form class="form" data-form="resolve"><label>Resolve with a note<textarea id="bNote" data-keep required maxlength="300" placeholder="What was done"></textarea></label><button class="btn-primary">' + icon(I.check, 16) + ' Resolve incident</button></form>' : '')
       + messagesBlock(S.msgs['i' + d.id] || [], d.unit ? '<form class="form" data-form="imsg"><label>Message to ' + esc(d.unit) + '<input id="bMsg" data-keep maxlength="300" placeholder="e.g. Bring the child to ARRIVALS-1"></label><button class="btn">Send</button></form>' : '')
-      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div>' + esc(h.text) + '</div>'; }).join('') + '</div></div>';
+      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>';
     Object.keys(keep).forEach(function (id) { var el = $(id); if (el && keep[id] != null && (el.tagName !== 'SELECT' || el.querySelector('option[value="' + CSS.escape(keep[id]) + '"]'))) el.value = keep[id]; });
     if (focus && $(focus)) $(focus).focus();
   }
@@ -557,7 +559,7 @@
     var pend = S.signs.filter(function (a) { return a.status === 'PROPOSED'; }), done = S.signs.filter(function (a) { return a.status !== 'PROPOSED'; }).slice(0, 5);
     return '<div class="card-head"><div><h2>' + icon(I.sign, 18) + ' Public screens and PA</h2><span class="sub">The system drafts messages (busy areas, evacuation, long-missing persons). Nothing reaches the public until an officer approves it.</span></div></div>'
       + (pend.length ? pend.map(function (a) {
-        return '<div class="task"><span class="sub">#' + a.id + ' drafted ' + esc(a.time) + ' about ' + esc(a.ref) + '</span><b>' + esc(a.text) + '</b><div class="actions">'
+        return '<div class="task"><span class="sub">#' + a.id + ' drafted ' + esc(a.time) + ' about ' + esc(a.ref) + '</span><b>' + said(a.text) + '</b><div class="actions">'
           + '<button class="btn-green" data-act="signok" data-arg="' + a.id + '">Approve and send</button><button class="btn sm" data-act="signno" data-arg="' + a.id + '">Reject</button></div></div>';
       }).join('') : '<div class="empty">No drafts waiting.</div>')
       + '<form class="form" data-form="announce"><div class="inline"><label>Your own message<input id="anText" data-keep maxlength="300" placeholder="e.g. Gate C is closed, please use Gate B"></label><button class="btn-primary">Send to screens and PA</button></div></form>'
@@ -573,7 +575,7 @@
         + '<td>' + fmt(parseInt(r.people, 10) || 0) + '</td><td>' + (r.clear && r.clear !== '-' && p.clearMinutes ? '~' + esc(r.clear) + ' min' : '-') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">' + (p ? 'No plan: the venue has no exits defined or the zone is unknown.' : 'Choose a zone and press Preview to see where everyone would be sent.') + '</div>';
     var prop = proposals().map(function (x) {
-      return '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(x.zone) + '</h2><span class="sub">' + esc(x.reason) + ' (since ' + esc(x.time) + '). The system never starts an evacuation by itself.</span></div>'
+      return '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(x.zone) + '</h2><span class="sub srv">' + esc(x.reason) + ' (since ' + esc(x.time) + '). The system never starts an evacuation by itself.</span></div>'
         + '<div class="actions">' + proposalButtons(x, true) + '</div></div></section>';
     }).join('');
     var running = (o.evacuations || []).map(function (z) {
@@ -614,11 +616,11 @@
     var cards = S.lost.map(function (l) {
       var k = l.found ? 'LOW' : 'VIOLET';
       return '<section class="card unit" style="border-top:3px solid ' + cssVar(k) + '"><div class="unit-head"><span class="u-av" style="background:' + cssVar(k) + '">I' + l.id + '</span>'
-        + '<span class="u-name"><b>' + esc(l.details) + '</b><span class="sub">last seen ' + esc(l.area) + ' (' + esc(l.areaName) + ') - ' + esc(l.reported) + '</span></span>'
+        + '<span class="u-name"><b>' + said(l.details) + '</b><span class="sub">last seen ' + esc(l.area) + ' (' + esc(l.areaName) + ') - ' + esc(l.reported) + '</span></span>'
         + pill(l.found ? 'LOW' : 'CRITICAL', l.found ? 'FOUND' : 'MISSING ' + l.minutes + ' min') + '</div>'
         + (l.found ? '<div class="task"><b>Found at ' + esc(l.foundWhere) + ' by ' + esc(l.foundBy) + '</b><span class="sub">Bring to ' + esc(l.meeting) + ', check identity with the reporter, then resolve.</span></div>'
           : '<div class="task"><span class="sub">Search area (' + l.radius + ' min walk, widens every ' + S.venue.rules.lostWiden + ' min)</span><span>' + l.search.map(function (s) { return '<span class="pill k-VIOLET" style="margin:2px">' + esc(s) + '</span>'; }).join('') + '</span></div>')
-        + '<dl class="kv"><dt>Meeting point</dt><dd>' + esc(l.meeting) + '</dd><dt>On the case</dt><dd>' + esc(l.unit || 'waiting for a unit') + '</dd>' + (l.contact ? '<dt>Reporter</dt><dd>' + esc(l.contact) + (l.language ? ' (' + esc(l.language) + ')' : '') + '</dd>' : '') + '</dl>'
+        + '<dl class="kv"><dt>Meeting point</dt><dd>' + esc(l.meeting) + '</dd><dt>On the case</dt><dd>' + esc(l.unit || 'waiting for a unit') + '</dd>' + (l.contact ? '<dt>Reporter</dt><dd>' + said(l.contact) + (l.language ? ' (' + esc(l.language) + ')' : '') + '</dd>' : '') + '</dl>'
         + '<div class="actions">' + (l.found ? '' : '<button class="btn-green" data-act="foundopen" data-arg="' + l.id + '">Person found...</button>') + '<button class="btn" data-act="inc" data-arg="' + l.id + '">Open case</button></div></section>';
     }).join('');
     return '<div class="row"><section class="card wide"><h2>Report a lost person</h2><div class="sub">A lookout with the description goes to every unit at once, units at exits check people leaving, the search area widens every '
@@ -648,7 +650,7 @@
       + '<dt>Count check</dt><dd>' + (cc ? 'المناطق ' + fmt(cc.counted) + '، البوابات ' + fmt(cc.expected) + ' (الفرق ' + fmt(cc.difference) + ')' + (cc.ok ? '' : ' - <b>لا تتطابق</b>')
         + ' <button class="btn sm" data-act="countreset">Reset after a recount</button>' : 'غير مستخدمة (لا يرسل أي عداد بوابات دخولاً أو خروجاً)') + '</dd>'
       + '<dt>Reinforcement</dt><dd>' + (r.reinforceCritical ? 'تحصل المنطقة المزدحمة على ' + r.reinforceHigh + ' وحدات عند المرتفع و' + r.reinforceCritical + ' عند الحرج ('
-        + esc((r.reinforceSkills.length ? r.reinforceSkills : ['crowd-control', 'security']).join('، ')) + ' أولاً؛ عند المرتفع فقط الوحدات ضمن ' + (r.reinforceMax ? r.reinforceMax + ' دقيقة مشي' : 'أي مسافة') + '، وعند الحرج من أي مسافة)؛ وتعود إلى مواقعها بعد ' + r.reinforceHold + ' دقيقة من الهدوء' : 'متوقف') + '</dd>'
+        + esc((r.reinforceSkills.length ? r.reinforceSkills : ['crowd-control', 'security']).map(T).join('، ')) + ' أولاً؛ عند المرتفع فقط الوحدات ضمن ' + (r.reinforceMax ? r.reinforceMax + ' دقيقة مشي' : 'أي مسافة') + '، وعند الحرج من أي مسافة)؛ وتعود إلى مواقعها بعد ' + r.reinforceHold + ' دقيقة من الهدوء' : 'متوقف') + '</dd>'
       + '<dt>Crowd flow</dt><dd>إيقاف التدفق ' + on(r.holdflow) + '؛ إرسال الوحدات مسبقاً ' + (r.preposition ? 'للمناطق التي ستصبح حرجة خلال ' + r.preposition + ' دقيقة' : 'متوقف') + '؛ تغطية القطاعات ' + on(r.cover) + '</dd>'
       + '<dt>Evacuation</dt><dd>يُقترح بعد ' + r.propose + ' دقيقة من الحرج مع الارتفاع، أو عند إنذار؛ ولا يبدؤه إلا ضابط</dd>'
       + '<dt>Lost persons</dt><dd>نطاق البحث ' + r.lostRadius + ' دقيقة مشي، ويتسع كل ' + r.lostWiden + ' دقيقة؛ نقطة التجمع ' + esc(r.meeting || 'مكان البلاغ') + '</dd>'
@@ -721,11 +723,11 @@
     return '<section class="card"><h2>Personal data requests</h2><div class="sub">Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. That someone searched or erased is in the audit log, what they searched for is not.</div>'
       + '<form class="form" data-form="privacy"><div class="inline"><label>Name, phone or e-mail<input id="pvFind" minlength="3" required data-keep></label><button class="btn">Search</button></div></form>'
       + (p ? '<div class="tbl-wrap"><table><thead><tr><th></th><th>Incident</th><th>Where</th><th>Details</th><th>Contact</th></tr></thead><tbody>'
-        + (p.incidents.length ? p.incidents.map(function (i) { return '<tr><td><input type="checkbox" class="pv-id" value="' + i.id + '" aria-label="Select I' + i.id + '"></td><td>I' + i.id + ' ' + esc(i.category) + '<div class="sub">' + esc(i.reported) + ' - ' + esc(i.where) + '</div></td><td>' + esc(i.area) + '</td><td>' + esc(i.details) + '</td><td>' + esc(i.contact || '') + '</td></tr>'; }).join('')
+        + (p.incidents.length ? p.incidents.map(function (i) { return '<tr><td><input type="checkbox" class="pv-id" value="' + i.id + '" aria-label="Select I' + i.id + '"></td><td>I' + i.id + ' ' + esc(i.category) + '<div class="sub">' + esc(i.reported) + ' - ' + esc(i.where) + '</div></td><td>' + esc(i.area) + '</td><td>' + said(i.details) + '</td><td>' + said(i.contact || '') + '</td></tr>'; }).join('')
           : '<tr><td colspan="5">Nothing found in incidents.</td></tr>') + '</tbody></table></div>'
-        + (p.incomplete ? '<div class="warn-line">This answer is NOT complete: ' + esc(p.incomplete) + '</div>' : '')
+        + (p.incomplete ? '<div class="warn-line srv">This answer is NOT complete: ' + esc(p.incomplete) + '</div>' : '')
         + '<div class="sub">' + p.messages.length + ' message(s) and ' + p.elsewhere.length + ' other text(s) found as well.</div>'
-        + (p.elsewhere.length ? '<div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Time</th><th>Text</th></tr></thead><tbody>' + p.elsewhere.map(function (x) { return '<tr><td>' + esc(x.where) + '</td><td>' + esc(String(x.time || '').replace('T', ' ')) + '</td><td>' + esc(x.text) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
+        + (p.elsewhere.length ? '<div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Time</th><th>Text</th></tr></thead><tbody>' + p.elsewhere.map(function (x) { return '<tr><td>' + esc(x.where) + '</td><td>' + esc(String(x.time || '').replace('T', ' ')) + '</td><td>' + said(x.text) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
         + '<div class="actions"><button class="btn" data-act="pv-export">Export as a file</button><button class="btn" data-act="pv-erase">Erase the selected</button><button class="btn" data-act="pv-erase-text">Erase this text everywhere</button></div>'
         + '<div class="sub">Erasing an incident also clears its messages, photos and every text that repeats it. Erasing the text itself clears it wherever it stands, also where it belongs to another incident.</div>' : '')
       + '</section>';
@@ -786,7 +788,7 @@
   }
   function messagesBlock(list, form) {
     return '<h2>Messages</h2><div class="msgs">' + (list.length ? list.map(function (x) {
-      return '<div class="msg ' + (x.fromUnit ? 'in' : 'out') + '"><div class="sub">' + esc(x.time.replace('T', ' ').substring(11, 16)) + ' - ' + esc(x.fromUnit ? x.unit : x.by) + '</div>' + esc(x.text)
+      return '<div class="msg ' + (x.fromUnit ? 'in' : 'out') + '"><div class="sub">' + esc(x.time.replace('T', ' ').substring(11, 16)) + ' - ' + esc(x.fromUnit ? x.unit : x.by) + '</div>' + said(x.text)
         + (x.photo && S.photoUrl[x.id] !== 'about:blank' ? photoImg(x.id) : x.photo ? '<span class="sub">photo</span>' : '') + '</div>';
     }).join('') : '<div class="sub">No messages yet.</div>') + '</div>' + form;
   }
@@ -815,7 +817,7 @@
     if (!r) return head + '<section class="card"><div class="empty">Choose the period and press Show.</div></section>';
     var k = function (label, v) { return '<div><div class="kpi-value">' + esc(v) + '</div><div class="sub">' + esc(label) + '</div></div>'; };
     var mx = Math.max.apply(null, r.hourly.concat([1]));
-    return head + (r.notes || []).map(function (n) { return '<div class="warn-line">' + esc(n) + '</div>'; }).join('')
+    return head + (r.notes || []).map(function (n) { return '<div class="warn-line srv">' + esc(n) + '</div>'; }).join('')
       + '<section class="card"><h2>Response</h2><div style="display:flex;gap:26px;flex-wrap:wrap">'
       + k('incidents', r.incidents) + k('automatic', r.automatic) + k('median minutes to acknowledge', r.ackMedian < 0 ? '-' : r.ackMedian)
       + k('90% acknowledged within (min)', r.ackP90 < 0 ? '-' : r.ackP90) + k('median minutes to on scene', r.sceneMedian < 0 ? '-' : r.sceneMedian)
@@ -990,7 +992,7 @@
   var toastTimer;
   function toast(text, kind) {
     var t = $('toast');
-    t.textContent = text; t.className = 'toast ' + (kind || ''); t.hidden = false;
+    t.textContent = text; t.className = 'toast srv ' + (kind || ''); t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 4200);
   }
 
