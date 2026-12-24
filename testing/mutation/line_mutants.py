@@ -50,8 +50,9 @@ MUTANTS = [
 
 
 def jars():
-    # the JUnit launcher does not expand "*" in its class path
-    return ":".join(sorted(glob.glob(os.path.join(ROOT, "source", "lib", "*.jar"))))
+    # the JUnit launcher does not expand "*" in its class path; JavaFX, and its headless screen, for the desktop console
+    places = [(ROOT, "source", "lib", "*.jar"), (ROOT, "program", "lib", "javafx", "linux", "*.jar"), (T, "lib", "openjfx-monocle-*.jar")]
+    return ":".join(j for p in places for j in sorted(glob.glob(os.path.join(*p))))
 
 
 def run(cmd, cwd, timeout=600):
@@ -63,11 +64,12 @@ def run(cmd, cwd, timeout=600):
         return 124, "TIMEOUT after %d s" % timeout
 
 
-# the speed limits judge the computer, the launcher starts the real classes, and the suite runs on its own below
+# the speed limits judge the computer, and the suite runs on its own below; the program's start and the desktop console take
+# long, so their tests run only for faults planted there
 LEFT_OUT = ["crowdwatch\\.test\\..*", ".*\\.(Speed|Operation)LimitsTest", "crowdwatch\\.gui\\.Launcher.*", "crowdwatch\\.fx\\..*", "crowdwatch\\.code\\..*"]
 
 
-def junit(work, out, include, exclude):
+def junit(work, out, include, exclude, left_out=LEFT_OUT):
     """Runs JUnit tests with the mutated class first; returns how many ran and the names of those that failed."""
     data = tempfile.mkdtemp(prefix="data-", dir=work)
     cmd = ["java", "-Dcrowdwatch.data=" + data, "-Dderby.stream.error.file=" + os.path.join(data, "derby.log"), "-jar",
@@ -75,7 +77,7 @@ def junit(work, out, include, exclude):
            ":".join([out, os.path.join(T, "build", "main"), os.path.join(T, "build", "suite"), os.path.join(T, "build", "test"), jars()]),
            "--scan-classpath", os.path.join(T, "build", "test"), "--details=summary", "--disable-banner", "--disable-ansi-colors"]
     for x in include: cmd += ["--include-classname", x]
-    for x in LEFT_OUT + exclude: cmd += ["--exclude-classname", x]
+    for x in left_out + exclude: cmd += ["--exclude-classname", x]
     code, text = run(cmd, T)
     if code == 124: return 0, ["hung (timeout)"]
     found = re.search(r"\[\s*(\d+) tests found", text)
@@ -112,9 +114,10 @@ def evaluate(rel, mutated_source):
     try:
         src = os.path.join(work, "src", os.path.basename(rel)); os.makedirs(os.path.dirname(src))
         open(src, "w", encoding="utf-8").write(mutated_source)
-        out = os.path.join(work, "classes"); os.makedirs(out)
+        out = os.path.join(work, "classes")
+        shutil.copytree(os.path.join(T, "build", "main"), out)   # all classes: the launcher's tests start programs from this folder
         built = [os.path.join(T, "build", d) for d in ("main", "suite", "test")]
-        libs = jars().split(":") + glob.glob(os.path.join(ROOT, "program", "lib", "javafx", "linux", "*.jar")) + glob.glob(os.path.join(T, "lib", "*.jar"))
+        libs = jars().split(":") + glob.glob(os.path.join(T, "lib", "*.jar"))
         steps = [[src]]
         if changes_a_constant(rel, mutated_source):
             steps = [[src] + [f for f in java_files("source", "src") if f != os.path.join(SRC, rel)],
@@ -127,7 +130,7 @@ def evaluate(rel, mutated_source):
         package = rel.split("/")[1]
         near = {"ds": "crowdwatch\\.(ds|core)\\..*", "model": "crowdwatch\\.(model|core)\\..*",
                 "util": "crowdwatch\\.(util|core|db)\\..*"}.get(package, "crowdwatch\\." + package + "\\..*")
-        n, failed = junit(work, out, [near], [])
+        n, failed = junit(work, out, [near], [], [x for x in LEFT_OUT if not x.startswith("crowdwatch\\." + package)])
         if failed: return "KILLED", short("JUnit", failed), round(time.time() - t0)
         if n == 0: return "NOT JUDGED", "no test ran", round(time.time() - t0)
         _, failed = junit(work, out, ["crowdwatch\\..*"], [near])

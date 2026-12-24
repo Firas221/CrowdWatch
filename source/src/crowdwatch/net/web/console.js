@@ -108,12 +108,14 @@
   function act(path, form, after) {
     form = form || {};
     if (form.officer === undefined) form.officer = S.officer;
-    return api(path, form).then(function (r) {
-      toast(r.message || (r.ok ? 'Done.' : 'Refused.'), r.ok ? 'good' : 'bad');
-      if (r.ok && after) after(r);
-      poll();
-      return r;
-    }).catch(fail);
+    return cwSingle(path + JSON.stringify(form), function () {
+      return api(path, form).then(function (r) {
+        toast(r.message || (r.ok ? 'Done.' : 'Refused.'), r.ok ? 'good' : 'bad');
+        if (r.ok && after) after(r);
+        poll();
+        return r;
+      }).catch(fail);
+    });
   }
   function fail(e) {
     if (e && e.auth) { ring(false); logout(e.message); return; } // nobody sees an SOS on the sign-in page
@@ -124,7 +126,7 @@
   // old figures must never look like live ones
   function offline() {
     if (S.online) { S.online = false; ring(false); }
-    renderChrome();
+    cwDraw(renderChrome);
   }
 
   function poll() {
@@ -267,7 +269,7 @@
     });
     if (o.drill) b += '<div class="banner drill">' + icon(I.review, 18) + '<span><b>DRILL</b> - training server: nothing here is real, nothing is saved, the real venue is not affected.</span></div>';
     if (o.overdue) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>' + esc(o.officer ? 'Officer check-in is OVERDUE: ' + o.officerStatus : 'No security officer is on watch.') + '</span><button data-act="checkin">Check in now</button></div>';
-    $('banners').innerHTML = b;
+    cwPut($('banners'), b);
     var nav = [['overview', 'Overview'], ['areas', 'Areas and crowd'], ['incidents', 'Incidents', o.incidents.open, o.incidents.CRITICAL ? 'CRITICAL' : 'NORMAL'],
       ['units', 'Units and scouts', o.units.UNREACHABLE || null, 'CRITICAL'], ['lost', 'Lost persons', o.lost || null, 'VIOLET'],
       ['emergency', 'SOS and evacuation', o.evacuation || proposals().length ? '!' : o.signs || null, o.evacuation || proposals().length ? 'CRITICAL' : 'MODERATE'],
@@ -278,14 +280,14 @@
     if (can('ADMIN')) nav.push(['editor', 'Venue editor']);
     nav.push(['settings', 'Venue settings']);
     var online = o.units.online, total = o.units.total;
-    $('nav').innerHTML = nav.map(function (n) {
+    cwPut($('nav'), nav.map(function (n) {
       return '<button class="nav-btn' + (S.view === n[0] ? ' on' : '') + '" data-act="go" data-arg="' + n[0] + '">' + icon(I[n[0]], 18, 2) + '<span class="l">' + n[1] + '</span>'
         + (n[2] ? '<span class="nav-badge" style="background:' + cssVar(n[3]) + '">' + esc(n[2]) + '</span>' : '') + '</button>';
     }).join('') + '<div class="sys"><span class="sys-title">System</span>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(S.online ? 'LOW' : 'CRITICAL') + '"></span>' + (S.online ? 'Server online' : 'Server not answering') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + online + ' of ' + total + ' devices online</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation ? 'ON' : 'OFF') + '</div>'
-      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>';
+      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>');
   }
   function proposals() { return (S.ov && S.ov.proposals) || []; }
   // the zone goes with the click: another alarm may come in while the officer reads
@@ -297,24 +299,17 @@
 
   // ---------- render ----------
   var TITLES = { reports: 'Reports', replay: 'Replay', sites: 'Sites', editor: 'Venue editor', overview: 'Overview', areas: 'Areas and crowd', incidents: 'Incidents', units: 'Units and scouts', lost: 'Lost persons', emergency: 'SOS and evacuation', alerts: 'Alerts', settings: 'Venue settings' };
-  function render() {
+  function render() { cwDraw(draw); }
+  function draw() {
     renderChrome();
     if (!S.ov) return;
-    var main = $('main'), ae = document.activeElement;
-    var typing = ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox' && ae.id !== 'search';
-    if (typing && $('blade').contains(ae)) return;      // do not pull a form away while someone is filling it in
-    if (typing && main.contains(ae)) { renderBlade(); return; }
-    var keep = {}, focus = document.activeElement && document.activeElement.id;
-    main.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
     if (S.view === 'editor' && S.ed && S.ed.dragging) return;   // do not redraw under a dragged area
     var body = ({ overview: vOverview, areas: vAreas, incidents: vIncidents, units: vUnits, lost: vLost, emergency: vEmergency, alerts: vAlerts, settings: vSettings,
       reports: vReports, replay: vReplay, sites: vSites, editor: vEditor }[S.view] || vOverview)();
-    main.innerHTML = '<div class="page-head"><div><div class="crumb">CrowdWatch / ' + esc(S.ov.venue) + ' / ' + TITLES[S.view] + '</div><h1>' + TITLES[S.view] + '</h1></div>'
+    cwPut($('main'), '<div class="page-head"><div><div class="crumb">CrowdWatch / ' + esc(S.ov.venue) + ' / ' + TITLES[S.view] + '</div><h1>' + TITLES[S.view] + '</h1></div>'
       + '<div class="actions"><button class="btn" data-act="report">' + icon(I.plus, 16) + 'Report incident</button>'
       + '<button class="btn" data-act="go" data-arg="emergency">' + icon(I.emergency, 16) + 'Evacuate</button>'
-      + '<button class="btn-sos" data-act="sos">' + icon(I.incidents, 16, 2.4) + 'SOS</button></div></div>' + statusChips() + body;
-    Object.keys(keep).forEach(function (id) { var el = $(id); if (el) { if (el.type === 'checkbox') el.checked = keep[id]; else el.value = keep[id]; } });
-    if (focus && $(focus) && main.contains($(focus))) $(focus).focus();
+      + '<button class="btn-sos" data-act="sos">' + icon(I.incidents, 16, 2.4) + 'SOS</button></div></div>' + statusChips() + body, S.view);
     renderBlade();
   }
   function statusChips() {
@@ -405,7 +400,7 @@
   }
   function alertRow(a) {
     var k = AKIND[a.kind] || ['GRAY', I.alerts];
-    return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
+    return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind.replace('_', ' ')) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
       + '<span class="al-text srv" dir="auto">' + esc(a.text) + '</span>'
       + (a.kind === 'VISITOR' ? '<div class="actions"><button class="btn sm" data-act="visitorinc" data-arg="' + esc(JSON.stringify([a.ref, a.text])) + '">Report it as an incident</button></div>' : '') + '</div></div>';
   }
@@ -467,7 +462,7 @@
     if (!a) return;
     modal('blue', a.id + ' - ' + a.name, a.sector + ' - ' + pct(a) + '% (' + a.level + '), ' + fmt(a.occupancy) + ' of ' + fmt(a.capacity),
       '<form class="form" data-form="count" data-arg="' + esc(a.id) + '"><label>People counted now<input id="fCount" type="number" min="0" required value="' + a.occupancy + '"></label>'
-      + '<div class="inline"><button type="button" class="btn" data-act="adj" data-arg="-10">-10</button><button type="button" class="btn" data-act="adj" data-arg="-1">-1</button><button type="button" class="btn" data-act="adj" data-arg="1">+1</button><button type="button" class="btn" data-act="adj" data-arg="10">+10</button></div>'
+      + '<div class="inline"><button type="button" class="btn" data-act="adj" data-many data-arg="-10">-10</button><button type="button" class="btn" data-act="adj" data-many data-arg="-1">-1</button><button type="button" class="btn" data-act="adj" data-many data-arg="1">+1</button><button type="button" class="btn" data-act="adj" data-many data-arg="10">+10</button></div>'
       + '<div class="sub">Trend: ' + (a.ratePerMinute ? a.ratePerMinute + ' people a minute' : 'steady') + '. Leads to: ' + esc(a.links.join(', ') || 'nothing') + '.</div>'
       + (a.size ? '<div class="sub">Density: <b>' + a.density.toFixed(1) + ' people per m&sup2;</b> on ' + fmt(a.size) + ' m&sup2; (' + esc(a.densityLevel) + '). About 4 per m&sup2; is dangerous, 5 and more risks crushing.</div>' : '')
       + (a.camera ? '<div><a class="btn" href="' + esc(a.camera) + '" target="_blank" rel="noopener noreferrer">Open the camera view</a></div>' : '')
@@ -495,11 +490,8 @@
   function renderBlade() {
     var bl = $('blade'), d = S.detail;
     if (S.sel == null || !d) { bl.hidden = true; return; }
-    var keep = {};
-    bl.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.id] = el.value; });
-    var focus = document.activeElement && bl.contains(document.activeElement) ? document.activeElement.id : null;
     bl.hidden = false;
-    if (!d.ok) { bl.innerHTML = '<div class="blade-head" style="background:linear-gradient(135deg,#2F7CF6,#8B5CF6)"><button class="x" data-act="unsel" aria-label="Close">x</button><h2>I' + S.sel + '</h2></div><div class="blade-body"><div class="empty">' + esc(d.message) + '</div></div>'; return; }
+    if (!d.ok) { cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,#2F7CF6,#8B5CF6)"><button class="x" data-act="unsel" aria-label="Close">x</button><h2>I' + S.sel + '</h2></div><div class="blade-body"><div class="empty">' + esc(d.message) + '</div></div>', S.sel); return; }
     var k = PRI[d.priority], c1 = cssVar(k);
     var units = S.units.filter(function (u) { return u.status === 'AVAILABLE' && u.id !== d.unit; });
     var acts = '';
@@ -509,7 +501,7 @@
       acts += '<button class="btn" data-act="escalate">Escalate</button>';
       if (d.lost && !d.foundWhere) acts += '<button class="btn-green" data-act="foundopen" data-arg="' + d.id + '">Person found...</button>';
     }
-    bl.innerHTML = '<div class="blade-head" style="background:linear-gradient(135deg,' + c1 + ',' + c1 + '99)"><button class="x" data-act="unsel" aria-label="Close">x</button>'
+    cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,' + c1 + ',' + c1 + '99)"><button class="x" data-act="unsel" aria-label="Close">x</button>'
       + '<span style="font-size:12px;font-weight:700;opacity:.9">I' + d.id + ' - ' + esc(d.priority) + (d.automatic ? ' - AUTOMATIC' : '') + '</span><h2>' + esc(d.label) + ' at ' + esc(d.area) + '</h2>'
       + '<span style="font-size:13px">' + esc(d.status.replace('_', ' ')) + (d.unit ? ' - ' + esc(d.unit) + ': ' + esc(d.device) : ' - ' + esc(d.device)) + '</span></div>'
       + '<div class="blade-body"><dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
@@ -521,9 +513,7 @@
         + '<label>Reason<input id="bReason" data-keep placeholder="optional"></label></div><button class="btn"' + (units.length ? '' : ' disabled') + '>Reassign</button></form>'
         + '<form class="form" data-form="resolve"><label>Resolve with a note<textarea id="bNote" data-keep required maxlength="300" placeholder="What was done"></textarea></label><button class="btn-primary">' + icon(I.check, 16) + ' Resolve incident</button></form>' : '')
       + messagesBlock(S.msgs['i' + d.id] || [], d.unit ? '<form class="form" data-form="imsg"><label>Message to ' + esc(d.unit) + '<input id="bMsg" data-keep maxlength="300" placeholder="e.g. Bring the child to ARRIVALS-1"></label><button class="btn">Send</button></form>' : '')
-      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>';
-    Object.keys(keep).forEach(function (id) { var el = $(id); if (el && keep[id] != null && (el.tagName !== 'SELECT' || el.querySelector('option[value="' + CSS.escape(keep[id]) + '"]'))) el.value = keep[id]; });
-    if (focus && $(focus)) $(focus).focus();
+      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>', S.sel);
   }
   function select(id) {
     S.sel = id; S.detail = null;
@@ -573,6 +563,8 @@
    * The venue drawing with every area on it in its crowd colour, the number of units there, exits with their
    * flow, and (when rows are given) the evacuation routes as arrows, thicker for more people.
    */
+  // the venue's drawing may be dark or light, whatever the page is: light letters with a dark edge can be read on both
+  var ONMAP = { LOW: '#86EFAC', MODERATE: '#FFD166', HIGH: '#FDBA74', CRITICAL: '#FFB3BB', GRAY: '#E2E8F0' };
   function venueMap(rows, frame) {
     var L = S.layout, W = L.w, H = L.h, fs = Math.max(11, Math.round(W / 95));
     var byId = {}; S.areas.forEach(function (a) { byId[a.id] = a; });
@@ -589,9 +581,9 @@
       svg += '<g class="ma' + (hot ? ' hot' : '') + '" data-act="area" data-arg="' + esc(p.id) + '"><title>' + esc((a.name || p.id) + ' - ' + (a.restricted ? 'staff only' : pct(a) + '% ' + a.level)) + '</title>'
         + (p.shape ? '<polygon points="' + p.shape.join(' ') + '"' : '<rect x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="8"') + ' stroke-linejoin="round" fill="' + col + '" fill-opacity="' + (a.restricted ? 0.12 : hot ? 0.42 : 0.26) + '" stroke="' + col + '" stroke-width="' + (hot ? 4 : 2)
         + '"' + (p.exit ? ' stroke-dasharray="10 6"' : '') + (a.evacuating ? ' stroke-dasharray="4 4"' : '') + '/>'
-        + '<text x="' + (p.x + 7) + '" y="' + (p.y + fs + 4) + '" font-size="' + fs + '" font-weight="800" fill="' + cssVar('text') + '">' + esc(p.id) + '</text>'
-        + (a.restricted ? '' : '<text x="' + (p.x + 7) + '" y="' + (p.y + 2 * fs + 8) + '" font-size="' + Math.round(fs * 1.25) + '" font-weight="800" fill="' + cssVar(lv + '-t') + '">' + pct(a) + '%</text>')
-        + (p.exit ? '<text x="' + (p.x + p.w - 7) + '" y="' + (p.y + p.h - 8) + '" text-anchor="end" font-size="' + fs + '" font-weight="800" fill="' + cssVar('LOW-t') + '">EXIT' + (p.flow ? ' ' + fmt(p.flow) + '/min' : '') + '</text>' : '')
+        + '<text x="' + (p.x + 7) + '" y="' + (p.y + fs + 4) + '" font-size="' + fs + '" font-weight="800" fill="#fff">' + esc(p.id) + '</text>'
+        + (a.restricted ? '' : '<text x="' + (p.x + 7) + '" y="' + (p.y + 2 * fs + 8) + '" font-size="' + Math.round(fs * 1.25) + '" font-weight="800" fill="' + ONMAP[lv] + '">' + pct(a) + '%</text>')
+        + (p.exit ? '<text x="' + (p.x + p.w - 7) + '" y="' + (p.y + p.h - 8) + '" text-anchor="end" font-size="' + fs + '" font-weight="800" fill="' + ONMAP.LOW + '">EXIT' + (p.flow ? ' ' + fmt(p.flow) + '/min' : '') + '</text>' : '')
         + (unitsAt[p.id] ? '<g><circle cx="' + (p.x + p.w - fs) + '" cy="' + (p.y + fs) + '" r="' + fs * 0.85 + '" fill="' + cssVar('accent') + '"/><text x="' + (p.x + p.w - fs) + '" y="' + (p.y + fs * 1.35) + '" text-anchor="middle" font-size="' + fs + '" font-weight="800" fill="#fff">' + unitsAt[p.id] + '</text></g>' : '')
         + '</g>';
     });
@@ -923,11 +915,18 @@
     var f = rp.frames[Math.min(rp.idx, rp.frames.length - 1)], people = 0, lv = { LOW: 0, MODERATE: 0, HIGH: 0, CRITICAL: 0 };
     Object.keys(f.areas).forEach(function (id) { people += f.areas[id][0]; lv[f.areas[id][1]]++; });
     var shown = rp.alerts.filter(function (a) { return a.time <= f.t + ':59'; }).slice(0, 8);
-    return head + '<div class="row"><section class="card wide"><div class="card-head"><div><h2>' + esc(f.t.replace('T', ' ')) + '</h2><span class="sub">' + fmt(people) + ' people on site - '
+    return head + '<div class="row"><section class="card wide"><div class="card-head"><div id="rpHead"><h2>' + esc(f.t.replace('T', ' ')) + '</h2><span class="sub">' + fmt(people) + ' people on site - '
       + lv.HIGH + ' HIGH, ' + lv.CRITICAL + ' CRITICAL</span></div><div class="actions"><button class="btn" data-act="rp-play">' + (rp.timer ? 'Pause' : 'Play') + '</button>' + legend() + '</div></div>'
       + '<input id="rpSlider" type="range" min="0" max="' + (rp.frames.length - 1) + '" value="' + rp.idx + '" style="width:100%" aria-label="Minute">'
-      + (hasMap() ? venueMap(null, f.areas) : lanes()) + '</section>'
-      + '<section class="card narrow"><h2>Alerts until then</h2>' + (shown.map(alertRow).join('') || '<div class="empty">No alerts yet.</div>') + '</section></div>';
+      + '<div id="rpMap">' + (hasMap() ? venueMap(null, f.areas) : lanes()) + '</div></section>'
+      + '<section class="card narrow"><h2>Alerts until then</h2><div id="rpAlerts">' + (shown.map(alertRow).join('') || '<div class="empty">No alerts yet.</div>') + '</div></section></div>';
+  }
+  // everything but the slider itself, which somebody is moving
+  function followSlider(idx) {
+    S.rp.idx = idx;
+    var now = document.createElement('div');
+    now.innerHTML = vReplay();
+    ['rpHead', 'rpMap', 'rpAlerts'].forEach(function (id) { cwPut($(id), now.querySelector('#' + id).innerHTML); });
   }
 
   // ---------- sites of a head office ----------
@@ -962,15 +961,15 @@
     ids.forEach(function (id) {
       var p = edPos(id), on = S.ed.sel === id, moved = !!S.ed.pos[id];
       svg += '<g data-ed="' + esc(id) + '"><rect x="' + p[0] + '" y="' + p[1] + '" width="' + p[2] + '" height="' + p[3] + '" rx="6" fill="' + cssVar(on ? 'NORMAL' : moved ? 'VIOLET' : 'LOW') + '" fill-opacity="0.3" stroke="' + cssVar(on ? 'NORMAL' : 'LOW') + '" stroke-width="' + (on ? 4 : 2) + '" style="cursor:move"/>'
-        + '<text x="' + (p[0] + 6) + '" y="' + (p[1] + 18) + '" font-size="16" font-weight="800" fill="' + cssVar('text') + '" pointer-events="none">' + esc(id) + '</text>'
+        + '<text x="' + (p[0] + 6) + '" y="' + (p[1] + 18) + '" font-size="16" font-weight="800" fill="#fff" pointer-events="none">' + esc(id) + '</text>'
         + '<rect data-ed-size="' + esc(id) + '" x="' + (p[0] + p[2] - 14) + '" y="' + (p[1] + p[3] - 14) + '" width="14" height="14" fill="' + cssVar('NORMAL') + '" style="cursor:nwse-resize"/></g>';
     });
     svg += '</svg>';
-    var p = S.ed.sel ? edPos(S.ed.sel) : null;
+    var p = S.ed.sel ? edPos(S.ed.sel) : null, at = p ? esc([S.ed.sel].concat(p.map(Math.round)).join(' ')) : '';   // numbers typed for another place are not kept
     return '<div class="row"><section class="card wide"><div class="card-head"><div><h2>Venue editor</h2><span class="sub">Drag an area to move it, drag its blue corner to resize it; click it to type exact numbers. Moved areas turn violet.</span></div></div>' + svg + '</section>'
       + '<section class="card narrow"><h2>' + (p ? esc(S.ed.sel) : 'No area selected') + '</h2>'
-      + (p ? '<form class="form" data-form="ed-pos"><div class="inline"><label>x<input id="edX" type="number" value="' + Math.round(p[0]) + '"></label><label>y<input id="edY" type="number" value="' + Math.round(p[1]) + '"></label></div>'
-        + '<div class="inline"><label>width<input id="edW" type="number" min="10" value="' + Math.round(p[2]) + '"></label><label>height<input id="edH" type="number" min="10" value="' + Math.round(p[3]) + '"></label></div><button class="btn">Apply</button></form>' : '<div class="sub">Click an area on the drawing.</div>')
+      + (p ? '<form class="form" data-form="ed-pos"><div class="inline"><label>x<input id="edX" data-of="' + at + '" type="number" value="' + Math.round(p[0]) + '"></label><label>y<input id="edY" data-of="' + at + '" type="number" value="' + Math.round(p[1]) + '"></label></div>'
+        + '<div class="inline"><label>width<input id="edW" data-of="' + at + '" type="number" min="10" value="' + Math.round(p[2]) + '"></label><label>height<input id="edH" data-of="' + at + '" type="number" min="10" value="' + Math.round(p[3]) + '"></label></div><button class="btn">Apply</button></form>' : '<div class="sub">Click an area on the drawing.</div>')
       + '<h2>Add an area</h2><form class="form" data-form="ed-add"><div class="inline"><label>ID<input id="edId" required maxlength="20" placeholder="GATE-D" data-keep></label><label>Capacity<input id="edCap" type="number" min="1" required data-keep></label></div>'
       + '<label>Name<input id="edName" required maxlength="60" data-keep></label><div class="inline"><label>Sector<input id="edSector" required data-keep></label><label>Type<input id="edType" value="HALL" data-keep></label></div>'
       + '<label>Floor area m&sup2; (optional)<input id="edSize" type="number" min="1" data-keep></label><div class="sub">It appears in the middle of the drawing; drag it into place. Link it to its neighbours in the venue file (link: lines).</div><button class="btn">Add</button></form>'
@@ -1019,12 +1018,25 @@
   });
 
   // ---------- dialogs, toast ----------
+  // whoever opens a dialog with the keyboard is in it, not on the page behind it, and back where they were when it closes
+  function behind(on) { [].forEach.call($('modal').parentElement.children, function (x) { if (x.id !== 'modal' && x.id !== 'toast') x.inert = on; }); }
   function modal(color, title, sub, body) {
     var m = $('modal');
+    if (m.hidden) m.back = cwControl(document.activeElement);
     m.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="dialog-head ' + color + '"><h2>' + esc(title) + '</h2><span class="sub">' + esc(sub) + '</span></div><div class="dialog-body">' + body + '</div></div>';
     m.hidden = false;
+    behind(true);
+    var first = m.querySelector('input,select,textarea') || m.querySelector('button');
+    if (first) first.focus();
   }
-  function closeModal() { $('modal').hidden = true; $('modal').innerHTML = ''; if (!S.ov) { $('app').hidden = true; $('login').hidden = false; } }
+  function closeModal() {
+    var m = $('modal'), back = !m.hidden && m.back;
+    m.hidden = true; m.innerHTML = '';
+    behind(false);
+    if (!S.ov) { $('app').hidden = true; $('login').hidden = false; }
+    back = back && document.querySelector(back);
+    if (back) back.focus({ preventScroll: true });
+  }
   // a visitor's report that no unit was sent for: the form with what the visitor wrote
   function visitorIncident(area, text) {
     var m = /another case: ([\s\S]*?)(?: - contact (.*))?$/.exec(text);
@@ -1137,7 +1149,7 @@
     }
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 'rpSlider' && S.rp) { S.rp.idx = parseInt(e.target.value, 10); var keepFocus = true; render(); if (keepFocus && $('rpSlider')) $('rpSlider').focus(); }
+    if (e.target.id === 'rpSlider' && S.rp) followSlider(parseInt(e.target.value, 10));
   });
   document.addEventListener('change', function (e) {
     if (e.target.id === 'eZone') { S.zone = e.target.value; S.preview = null; if (S.zone) loadPreview().then(render); else render(); }
@@ -1222,6 +1234,7 @@
     soundLabel();
   };
   $('bellBtn').onclick = function () { go('alerts'); };
+  new ResizeObserver(function (e) { document.documentElement.style.setProperty('--topH', e[0].target.offsetHeight + 'px'); }).observe(document.querySelector('.top'));
   $('officerBtn').onclick = function () { act('/api/checkin', {}); };
   $('logoutBtn').onclick = function () { logout(); };
 

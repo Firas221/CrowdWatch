@@ -81,6 +81,16 @@ SEEDS = [
      "a damaged database cannot be restored"),
     ("S35", "crowdwatch/core/VenueCheck.java", "        known(f[2], i);\n", "",
      "a unit in a misspelled area is left out without a word"),
+    ("S36", "crowdwatch/fx/FxApp.java", "        redraw.watch(scene);\n", "",
+     "a press in the desktop console does nothing if a sensor reports before the release"),
+    ("S37", "crowdwatch/fx/Redraw.java", 'if (looks.equals(part.getProperties().put("looks", looks))) return false;', "",
+     "an open incident jumps back to the top while somebody reads it"),
+    ("S38", "crowdwatch/net/StandbyLink.java", 'compareKeys(q.search("keys"));', "",
+     "nobody is told that the standby was started with other keys"),
+    ("S39", "crowdwatch/gui/App.java", "        forgetOldStopRequest(stopRequest(p.code, drill));\n", "",
+     "a stop request left over from before stops the new server"),
+    ("S40", "crowdwatch/fx/FxApp.java", "        DoubleClicks.leaveOut(scene);\n", "",
+     "a double click escalates twice, or presses what was behind the dialog that the first click closed"),
 ]
 
 def places():

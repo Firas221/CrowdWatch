@@ -26,8 +26,8 @@
     // levels, priorities, statuses
     'LOW': 'منخفض', 'MODERATE': 'متوسط', 'HIGH': 'مرتفع', 'CRITICAL': 'حرج', 'NORMAL': 'عادي',
     'Low': 'منخفض', 'Moderate': 'متوسط', 'High': 'مرتفع', 'Critical': 'حرج', 'Normal': 'عادي',
-    'WAITING': 'بالانتظار', 'ASSIGNED': 'مُسند', 'ON_SCENE': 'في الموقع', 'RESOLVED': 'محلول',
-    'AVAILABLE': 'متاح', 'BUSY': 'مشغول', 'OFF_DUTY': 'خارج الخدمة', 'UNREACHABLE': 'لا يمكن الوصول',
+    'WAITING': 'بالانتظار', 'ASSIGNED': 'مُسند', 'ON_SCENE': 'في الموقع', 'ON SCENE': 'في الموقع', 'RESOLVED': 'محلول',
+    'AVAILABLE': 'متاح', 'BUSY': 'مشغول', 'OFF_DUTY': 'خارج الخدمة', 'OFF DUTY': 'خارج الخدمة', 'UNREACHABLE': 'لا يمكن الوصول',
     'Available': 'متاح', 'Busy': 'مشغول', 'Off duty': 'خارج الخدمة', 'Unreachable': 'لا يمكن الوصول',
     'Open': 'مفتوح', 'Resolved': 'محلول', 'On scene': 'في الموقع', 'Waiting for a unit': 'بانتظار وحدة', 'waiting for a unit': 'بانتظار وحدة',
     'IN PROGRESS': 'جارٍ', 'MISSING': 'مفقود', 'Automatic': 'تلقائي', 'AUTO - review': 'تلقائي - للمراجعة',

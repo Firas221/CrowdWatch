@@ -9,6 +9,8 @@ import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.model.Enums.Source;
+import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -23,6 +25,8 @@ import javafx.application.Platform;
 import javafx.scene.Node;
 import javafx.scene.Parent;
 import javafx.scene.control.*;
+import javafx.scene.input.MouseButton;
+import javafx.scene.robot.Robot;
 import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
@@ -139,15 +143,142 @@ class DesktopConsoleTest {
                 waitFor(
                         () -> {
                             Button sos = findButton(root(), "SOS");
-                            double right = sos.localToScene(sos.getBoundsInLocal()).getMaxX(), edge = stage.getScene().getWidth();
+                            double right = sos.localToScene(sos.getLayoutBounds()).getMaxX(), edge = stage.getScene().getWidth();
                             return right > edge - 80 && right < edge - 8;
                         },
                         "the whole SOS button on " + screen + " in a window of " + width);
+                ScrollPane page = fx(() -> {
+                    for (Node n : root().lookupAll(".scroll-pane"))
+                        if (n instanceof ScrollPane p && p.getContent() != null && p.getContent().getStyleClass().contains("content")) return p;
+                    return null;
+                });
+                fx(() -> {
+                    page.setVvalue(1);
+                    root().layout();
+                    javafx.geometry.Bounds sos = findButton(root(), "SOS").localToScene(findButton(root(), "SOS").getLayoutBounds());
+                    assertTrue(sos.getMinY() > 0 && sos.getMaxY() < 300, screen + ", scrolled to its end: " + sos);
+                    page.setVvalue(0);
+                    return null;
+                });
             }
         }
         fx(() -> {
             stage.setWidth(before);
             return null;
+        });
+    }
+
+    // The window refreshes after every change and replaced the button that was just being pressed: with ten sensor reports a
+    // second every press on "On scene", "Resolve..." or "Start evacuation" did nothing.
+    @Test
+    void aPressCountsAlsoWhenSomethingChangesBeforeTheRelease() throws Exception {
+        int id = report("MEDICAL", "GATE-B", "pressed while a sensor reports");
+        fx(() -> {
+            app.openIncident(id);
+            return null;
+        });
+        Robot mouse = fx(Robot::new);
+        nav("Overview");
+        Label people = fx(() -> (Label) root().lookup(".big-number"));
+        hold(mouse, "On scene");
+        String before = fx(people::getText);
+        fx(() -> m().updateOccupancy("GATE-B", 1234, Source.STAFF));
+        Thread.sleep(200);
+        assertEquals(before, fx(people::getText), "nothing is drawn while the button is held");
+        fx(() -> {
+            mouse.mouseRelease(MouseButton.PRIMARY);
+            return null;
+        });
+        waitFor(() -> m().findIncident(id).status == IncidentStatus.ON_SCENE, "the press counts");
+        waitFor(() -> !people.getText().equals(before), "and the window shows the change");
+
+        // a release that is never seen does not leave old figures on the screen
+        fx(() -> {
+            app.redraw.patience = 300;
+            return null;
+        });
+        String then = fx(people::getText);
+        hold(mouse, "Escalate");
+        fx(() -> m().updateOccupancy("GATE-B", 0, Source.STAFF));
+        waitFor(() -> !people.getText().equals(then), "drawn all the same");
+        fx(() -> {
+            app.redraw.patience = 5_000;
+            mouse.mouseRelease(MouseButton.PRIMARY);
+            return m().resolve(id, "the unit is free for the next test");
+        });
+    }
+
+    // "Escalate" went up two steps; and the second click on a button that closes a dialog met the button behind it
+    @Test
+    void theSecondClickOfADoubleClickIsNotAnotherWish() throws Exception {
+        int id = report("INFO", "GATE-B", "clicked twice");
+        fx(() -> {
+            app.openIncident(id);
+            return null;
+        });
+        Robot mouse = fx(Robot::new);
+        hold(mouse, "Escalate");
+        fx(() -> {
+            mouse.mouseRelease(MouseButton.PRIMARY);
+            mouse.mousePress(MouseButton.PRIMARY);
+            mouse.mouseRelease(MouseButton.PRIMARY);
+            return null;
+        });
+        waitFor(() -> m().findIncident(id).priority == Priority.NORMAL, "one step up");
+        Thread.sleep(700); // from here on it is not a double click any more
+        assertEquals(Priority.NORMAL, fx(() -> m().findIncident(id).priority));
+        Stage dialog = fx(() -> {
+            Stage d = new Stage();
+            d.show();
+            return d;
+        });
+        for (Priority after : new Priority[] {Priority.NORMAL, Priority.HIGH}) {
+            fx(() -> {
+                dialog.close(); // by the first click; the second time it is closed already
+                mouse.mousePress(MouseButton.PRIMARY);
+                mouse.mouseRelease(MouseButton.PRIMARY);
+                return null;
+            });
+            Thread.sleep(700);
+            assertEquals(after, fx(() -> m().findIncident(id).priority));
+        }
+        fx(() -> m().resolve(id, "the unit is free for the next test"));
+    }
+
+    // after every change the panel began at the top again, and the keyboard was nowhere
+    @Test
+    void anOpenIncidentStaysWhereItIsBeingRead() throws Exception {
+        int id = report("MEDICAL", "GATE-B", "with a long history");
+        nav("Overview");
+        Label people = fx(() -> (Label) root().lookup(".big-number"));
+        String before = fx(people::getText);
+        fx(() -> {
+            for (int k = 0; k < 40; k++) m().findIncident(id).history.addLast(new HistoryEntry(m().now(), "entry " + k));
+            app.openIncident(id);
+            return null;
+        });
+        Button on = fx(() -> findButton(root(), "Escalate"));
+        ScrollPane reading = fx(() -> {
+            on.requestFocus();
+            for (Node n = on; n != null; n = n.getParent()) if (n instanceof ScrollPane p) return p;
+            return null;
+        });
+        fx(() -> {
+            reading.setVvalue(0.5);
+            return null;
+        });
+        fx(() -> m().updateOccupancy("GATE-B", 321, Source.STAFF));
+        waitFor(() -> !people.getText().equals(before), "the window has refreshed");
+        assertSame(on, fx(() -> stage.getScene().getFocusOwner()), "nothing new about it: the same button");
+        assertEquals(0.5, fx(reading::getVvalue));
+        fx(() -> m().acknowledge(m().findIncident(id).unitId));
+        waitFor(() -> on.getScene() == null, "drawn anew");
+        assertEquals("Escalate", fx(() -> ((Button) stage.getScene().getFocusOwner()).getText()));
+        fx(() -> {
+            ScrollPane now = null;
+            for (Node n = stage.getScene().getFocusOwner(); n != null; n = n.getParent()) if (n instanceof ScrollPane p) now = p;
+            assertEquals(0.5, now.getVvalue(), 0.05);
+            return m().resolve(id, "the unit is free for the next test");
         });
     }
 
@@ -963,6 +1094,30 @@ class DesktopConsoleTest {
         List<String> t = new ArrayList<>();
         for (Node n : root().lookupAll(".label")) if (n instanceof Labeled l && l.getText() != null) t.add(l.getText());
         return t;
+    }
+
+    /** Reports an incident that gets a unit. */
+    private static int report(String category, String area, String details) throws Exception {
+        assertTrue(fx(() -> m().reportIncident(category, area, details, null, null)).ok);
+        Incident i = newest();
+        assertNotNull(i.unitId, "a unit is free");
+        return i.id;
+    }
+
+    /** Presses a button with the mouse and holds it: what a person does, not only what the button does then. */
+    private static void hold(Robot mouse, String text) throws Exception {
+        waitForButton(text, () -> "");
+        Thread.sleep(400); // a press right after the last test's dialog would be the second click of a double click
+        fx(() -> {
+            javafx.geometry.Bounds b = findButton(root(), text).localToScreen(findButton(root(), text).getBoundsInLocal());
+            mouse.mouseMove(b.getCenterX(), b.getCenterY());
+            return null;
+        });
+        Thread.sleep(50);
+        fx(() -> {
+            mouse.mousePress(MouseButton.PRIMARY);
+            return null;
+        });
     }
 
     private static Incident newest() throws Exception {

@@ -117,6 +117,11 @@ body.light #soundBtn.silent { color: #B45309; border-color: #B45309; }
 }
 
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+/* SOS and the menu are in sight however far the page is scrolled; --topH: height of the top bar, set by the page */
+@media (min-width: 721px) {
+  .page-head { position: sticky; top: var(--topH, 53px); z-index: 10; background: var(--bg); margin: -22px -26px -8px; padding: 22px 26px 8px; }
+  .nav { position: sticky; top: var(--topH, 53px); height: calc(100vh - var(--topH, 53px)); overflow-y: auto; }
+}
 .crumb { font-size: 12px; color: var(--sub); }
 h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
 h2 { margin: 0; font-size: 17px; font-weight: 700; }
@@ -281,6 +286,8 @@ tr.sel td { background: rgba(47,124,246,.12); }
 /* venue map */
 .venue-map { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--border); background: var(--tint); }
 .venue-map .ma { cursor: pointer; }
+.venue-map text { paint-order: stroke; stroke: rgba(8, 15, 30, .85); stroke-width: .22em; stroke-linejoin: round; }
+.venue-map circle + text { stroke: none; }
 .venue-map .ma:hover rect { fill-opacity: .55; }
 .venue-map .ma.hot rect { animation: mapPulse 1.6s infinite; }
 @keyframes mapPulse { 0%,100% { stroke-opacity: 1 } 50% { stroke-opacity: .25 } }

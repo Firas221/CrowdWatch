@@ -3,6 +3,8 @@ package crowdwatch.fx;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
+import java.util.ArrayList;
+import java.util.List;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Pos;
@@ -225,21 +227,21 @@ final class EmergencyScreen {
     /** Evacuation state, the plan, and the plan on the drawing (the live one, or a preview for the chosen zone). */
     private void refreshEvacuation() {
         planBox.getChildren().clear();
-        zonesBox.getChildren().clear();
         String zone = m().evacuationZone();
         if (zone == null) addedZone = null;
         start.setText(zone == null ? "Evacuate zone" : "Extend to this zone");
         LinkedList<String[]> zones = m().evacuationZones();
+        List<Node> each = new ArrayList<>();
         if (zones.size() > 1)
             for (String[] z : zones)
-                zonesBox.getChildren()
-                        .add(new HBox(
-                                10,
-                                new Label(z[0] + "  -  ordered by " + z[1] + " at " + z[2]),
-                                FxApp.button(
-                                        "End " + z[0] + " only",
-                                        "btn",
-                                        e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), z[0]))))));
+                each.add(new HBox(
+                        10,
+                        new Label(z[0] + "  -  ordered by " + z[1] + " at " + z[2]),
+                        FxApp.button(
+                                "End " + z[0] + " only",
+                                "btn",
+                                e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), z[0]))))));
+        Redraw.put(zonesBox, each.toArray(new Node[0]));
         evacState.setText(
                 zone == null
                         ? "No evacuation in progress. The plan appears here when one starts."
@@ -267,7 +269,7 @@ final class EmergencyScreen {
 
     /** The evacuations the system proposes, each with the officer's two choices. */
     private void refreshProposals() {
-        proposalBox.getChildren().clear();
+        List<Node> rows = new ArrayList<>();
         for (String[] p : m().proposals()) {
             Label t = new Label("EVACUATION PROPOSED for " + p[0] + ": " + p[1] + " (since " + p[2]
                     + "). The system never starts an evacuation by itself.");
@@ -288,8 +290,9 @@ final class EmergencyScreen {
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("card");
             row.setStyle("-fx-border-color: #FF4D5E;");
-            proposalBox.getChildren().add(row);
+            rows.add(row);
         }
+        Redraw.put(proposalBox, rows.toArray(new Node[0]));
     }
 
     /** @return what the lost-person and sign lists show, to tell when they need rebuilding */

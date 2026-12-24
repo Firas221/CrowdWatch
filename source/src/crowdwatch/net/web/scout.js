@@ -16,6 +16,11 @@ async function poll(){if(polling)return;polling=true;try{
  if(r.status==401||r.status==403){say(T('Key not accepted: tap Change unit and enter the scout key.'));return;}
  const u=await r.json();standby=u.standby||standby;
  if(!u.ok){say(u.message);return;}
+ now=u;cwDraw(draw);
+}catch(e){if(!e.lost)say(e.message);}finally{polling=false;connection();}}
+// what the server said last, on the page; also the task the buttons are about is the one that is shown
+let now;
+function draw(){const u=now;
  $('who').textContent=u.id+' - '+u.name;$('state').textContent=T(u.status)+' @ '+u.area;
  task=u.task;const t=$('task');
  if(task){t.className=task.priority;t.innerHTML='<b>'+(task.category=='SOS'?T('SOS')+' ':'')+'I'+task.id+' '+T(task.priority)+'</b><br>'+esc(task.label)+'<br>'+T('Where')+': <b>'+esc(task.area)+'</b> '+esc(task.areaName)
@@ -23,14 +28,14 @@ async function poll(){if(polling)return;polling=true;try{
  else{t.className='none';t.textContent='No task. Stand by.';}
  $('foundTask').style.display=u.lostTask?'block':'none';
  drawMap(u);
- $('look').innerHTML=(u.lookouts||[]).filter(l=>!task||l.id!=task.id).map(l=>'<div><b>LOOKOUT I'+l.id+'</b> (missing '+l.minutes+' min, last seen '+esc(l.area)+')<br><span class="no-i18n" dir="auto">'+esc(l.details)+'</span>'
-  +'<button class="found" data-act="found" data-id="'+l.id+'">Found - I am with them</button></div>').join('');
+ cwPut($('look'),(u.lookouts||[]).filter(l=>!task||l.id!=task.id).map(l=>'<div><b>LOOKOUT I'+l.id+'</b> (missing '+l.minutes+' min, last seen '+esc(l.area)+')<br><span class="no-i18n" dir="auto">'+esc(l.details)+'</span>'
+  +'<button class="found" data-act="found" data-id="'+l.id+'">Found - I am with them</button></div>').join(''));
  const ev=$('evac');if(u.evacuation){ev.style.display='block';ev.textContent='EVACUATION IN PROGRESS: '+u.evacuation;}else ev.style.display='none';
  $('msgs').innerHTML=u.messages.map(m=>'<div><b>'+m.time.substring(11,16)+' '+T(m.kind)+'</b> <span class="srv" dir="auto">'+esc(m.text)+'</span></div>').join('');
  // newest first: every message since the last look counts, so a task is heard also when a note came right after it
  const mark=m=>m.time+m.kind+m.text,old=u.messages.findIndex(m=>mark(m)===seen),fresh=old<0?u.messages:u.messages.slice(0,old);
  if(fresh.length){seen=mark(fresh[0]);localStorage.setItem('cwSeen',seen);if(fresh.some(m=>/TASK|SOS|EVACUATE|REMINDER|LOOKOUT|BACKUP|MOVE|HOLD|CHECK/.test(m.kind)))alarm();}
-}catch(e){if(!e.lost)say(e.message);}finally{polling=false;connection();}}
+}
 const clock=t=>new Date(t).toTimeString().substring(0,5);
 // said clearly, and heard: without a connection no order reaches this phone
 function connection(){const s=(Date.now()-lastOk)/1000,n=$('net');n.style.display=s>10?'block':'none';
@@ -58,6 +63,7 @@ function keep(){try{localStorage.setItem('cwWaiting',JSON.stringify(waiting));}c
  $('waitText').textContent=late.length?'NOT SENT YET: '+late.map(o=>T(o.what)+' '+clock(o.at)).join(', ')+'. It is sent as soon as there is a connection. IF IT IS URGENT USE THE RADIO.':'';}
 function post(path,data,what){
  if(path==='/api/position'||path==='/api/duty')waiting=waiting.filter(o=>o.path!==path||!o.tried); // the newest one counts
+ if(waiting.some(o=>o.path===path&&JSON.stringify(o.data)===JSON.stringify(data)))return send(); // pressed again while it waits: it is one wish
  const o={once:cwOnce(),path,data,what,at:Date.now()};
  o.tried=waiting.some(x=>x.tried&&lane(x)===lane(o)); // behind one that cannot be sent: neither is this one, and the page says so
  waiting.push(o);keep();return send();}

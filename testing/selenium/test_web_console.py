@@ -5,12 +5,14 @@ headless Chrome through the console as an operator, an officer and a visitor wou
 JSON API. Build first (./build.sh --no-tests).  Run:  python3 testing/selenium/test_web_console.py
 Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the browser's major version).
 """
-import base64, hashlib, hmac, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, unittest
+import base64, hashlib, hmac, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, time, unittest
 import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
-from selenium.common.exceptions import WebDriverException
+from selenium.common.exceptions import StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
@@ -72,7 +74,8 @@ class ConsoleCase(unittest.TestCase):
         svc = Service(os.environ["CHROMEDRIVER"]) if os.environ.get("CHROMEDRIVER") else None
         cls.d = webdriver.Chrome(options=o, service=svc) if svc else webdriver.Chrome(options=o)
         cls.addClassCleanup(cls.d.quit)
-        cls.wait = WebDriverWait(cls.d, 15)
+        # the pages draw themselves anew every 3 s: what was just found may be another element a moment later
+        cls.wait = WebDriverWait(cls.d, 15, ignored_exceptions=[StaleElementReferenceException])
 
     # ---- helpers -------------------------------------------------------------------------
     def api(self, path, form=None):
@@ -85,6 +88,12 @@ class ConsoleCase(unittest.TestCase):
 
     def details(self, incident):
         return self.api(f"/api/incident?id={incident}")["details"] or ""
+
+    def no_proposals(self):
+        """Dismisses the evacuations that alarms have proposed, so that one test does not see those of another."""
+        for p in self.api("/api/overview")["proposals"]:
+            answer = self.api("/api/proposal", {"decision": "dismiss", "zone": p["zone"], "officer": "Khalid"})
+            self.assertTrue(answer["ok"], answer)
 
     def css(self, selector):
         return self.d.find_elements(By.CSS_SELECTOR, selector)
@@ -209,6 +218,8 @@ class OpenConsoleTest(ConsoleCase):
         self.d.find_element(By.ID, "themeBtn").click()
         cls = self.d.find_element(By.TAG_NAME, "body").get_attribute("class")
         self.assertEqual(dark, "light" in cls)
+        self.assertEqual(["#fff"], self.d.execute_script("return [...new Set([...document.querySelectorAll('.venue-map .ma rect + text')].map(t => t.getAttribute('fill')))]"),
+                         "names on the map: light on the drawing, whatever the page is")
 
     def test_08_security_headers(self):
         with urllib.request.urlopen(self.base + "/", timeout=5) as r:
@@ -305,8 +316,7 @@ class OpenConsoleTest(ConsoleCase):
         self.click(f"[data-act=inc][data-arg='{mine}']")
         self.wait.until(lambda d: "onerror" in d.find_element(By.ID, "blade").text)
         self.assertIsNone(self.d.execute_script("return window.pwned || null"))
-        for z in self.api("/api/overview")["proposals"]:
-            self.api("/api/proposal", {"decision": "dismiss", "zone": z["zone"]})
+        self.no_proposals()
 
     def in_arabic(self):
         self.d.execute_script("cwLang.set('ar')")
@@ -317,6 +327,14 @@ class OpenConsoleTest(ConsoleCase):
         with open(os.path.join(os.path.dirname(__file__), "server-texts.txt"), encoding="utf-8") as f:
             texts = [l.rstrip("\n") for l in f if not l.startswith("#")]
         self.assertGreater(len(texts), 400)
+        # and the names of all kinds and states, as the console shows them (NO ACK) and as the phone page does (NO_ACK)
+        with open(os.path.join(ROOT, "source", "src", "crowdwatch", "model", "Enums.java"), encoding="utf-8") as f:
+            code = re.sub(r"/\*.*?\*/|//[^\n]*", "", f.read(), flags=re.S)
+        for kind in ("CrowdLevel", "UnitStatus", "IncidentStatus", "Priority", "AlertKind", "MessageKind"):
+            names = re.findall(r"^\s+([A-Z][A-Z_]+)\b", re.search(r"enum " + kind + r" \{(.*?)[;}]", code, re.S).group(1), re.M)
+            self.assertGreater(len(names), 3, kind)
+            texts += [n.replace("_", " ") for n in names]
+            if kind != "AlertKind": texts += names
         texts += [a["text"] for a in self.api("/api/alerts")]
         for i in self.api("/api/incidents"):
             texts += [h["text"] for h in self.api(f"/api/incident?id={i['id']}")["history"]]
@@ -429,6 +447,190 @@ class OpenConsoleTest(ConsoleCase):
         time.sleep(4)
         self.assertEqual("GATE-A", self.api("/api/overview")["evacuation"])
         self.assertEqual([], self.css("#wait img"))
+
+    def press(self, selector, seconds, times=1):
+        """Presses with the mouse, holds, and releases: what a person does. A click by Selenium takes no time."""
+        self.steadily(lambda: self.d.execute_script("document.querySelector(arguments[0]).scrollIntoView({block: 'center'})", selector), "to find " + selector)
+        x, y = self.d.execute_script("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", selector)
+        mouse = ActionChains(self.d, duration=0)
+        pointer = mouse.w3c_actions.pointer_action
+        pointer.move_to_location(int(x), int(y))
+        for _ in range(times): pointer.pointer_down(); pointer.pause(seconds); pointer.pointer_up(); pointer.pause(0.1)
+        mouse.w3c_actions.perform()
+
+    def open_incident(self, number):
+        self.click("#nav [data-arg=incidents]")
+        self.click("main [data-act=incf]")
+        self.click(f"main tr[data-arg='{number}']")
+        self.wait.until(lambda d: f"I{number} - " in d.find_element(By.ID, "blade").text)
+
+    def report(self, category, area, details):
+        self.assertTrue(self.api("/api/incidents", {"category": category, "area": area, "details": details})["ok"])
+        return max(i["id"] for i in self.api("/api/incidents"))
+
+    def drawn_anew(self):
+        """Waits until the console has replaced its page."""
+        self.d.execute_script("window.anew = false; const o = new MutationObserver(() => { window.anew = true; o.disconnect(); }); o.observe(document.getElementById('main'), {childList: true})")
+        self.wait.until(lambda d: d.execute_script("return window.anew"))
+
+    def test_24_a_press_counts_also_when_the_page_is_drawn_anew_meanwhile(self):
+        """One press in fifty on SOS did nothing: the button was replaced between pressing and releasing it."""
+        self.no_proposals()
+        self.sign_in()
+        self.drawn_anew()
+        self.press("main .btn-sos", 3.5)   # the page draws itself every 3 s
+        self.wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "form[data-form=sosd]")))
+        self.click("#modal [data-act=close]")
+        self.drawn_anew()   # and goes on doing so
+        self.press("#nav [data-arg=units]", 3.5)
+        self.wait.until(lambda d: "/ Units and scouts" in self.body())
+        # the simple console and the phone page
+        self.api("/api/alarm", {"area": "GATE-C", "text": "smoke behind the counter"})
+        self.addCleanup(self.no_proposals)
+        self.d.get(self.base + "/classic")
+        self.d.find_element(By.ID, "officer").send_keys("Khalid")
+        self.wait.until(lambda d: self.css("#banner [data-act=propose-dismiss]"))
+        self.press("#banner [data-act=propose-dismiss]", 3.5)
+        self.wait.until(lambda d: not self.api("/api/overview")["proposals"], "the proposal is dismissed")
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": "girl, 7, yellow coat", "contact": "her aunt"})
+        lost = max(i["id"] for i in self.api("/api/incidents"))
+        self.scout(self.api("/api/units")[0])
+        self.d.execute_script("window.confirm = () => true")
+        self.wait.until(lambda d: self.css(f"#look [data-id='{lost}']"))
+        self.press(f"#look [data-id='{lost}']", 3.5)
+        self.wait.until(lambda d: [c for c in self.api("/api/lost") if c["id"] == lost and c["foundWhere"]], "the person is found")
+
+    def test_25_the_console_can_be_used_with_the_keyboard(self):
+        """The place of the keyboard was lost every 3 s, and what somebody was reading jumped back to the top."""
+        self.sign_in()
+        on = lambda: self.d.execute_script("const f = document.activeElement; return [f.dataset.act, f.dataset.arg]")
+        self.steadily(lambda: self.d.execute_script("document.querySelector('main [data-act=report]').focus()"), "to reach a button")
+        self.drawn_anew()
+        self.assertEqual(["report", None], on())
+        self.click("#nav [data-arg=incidents]")
+        self.wait.until(lambda d: self.css("main tr[data-act=inc]"))
+        row = self.css("main tr[data-act=inc]")[0].get_attribute("data-arg")
+        self.d.execute_script("document.querySelector(`main tr[data-arg='${arguments[0]}']`).focus()", row)
+        self.drawn_anew()
+        self.assertEqual(["inc", row], on(), "a row of the table")
+        self.d.switch_to.active_element.send_keys(Keys.ENTER)
+        self.wait.until(lambda d: self.css("#blade .blade-body"))
+        self.d.set_window_size(1440, 600)
+        self.addCleanup(self.d.set_window_size, 1440, 900)
+        self.d.execute_script("document.querySelector('#blade .blade-body').scrollTop = 90")
+        self.drawn_anew()
+        self.assertEqual(90, self.d.execute_script("return document.querySelector('#blade .blade-body').scrollTop"))
+
+    def test_27_a_double_click_is_one_wish(self):
+        """Two SOS and two units, if the answer took a third of a second; "Escalate" went up two steps."""
+        self.sign_in()
+        self.d.execute_script("""const real = window.fetch; window.fetch = (path, o) => o && o.method === 'POST'
+                                 ? new Promise(go => setTimeout(go, 300)).then(() => real(path, o)) : real(path, o);""")
+        calls = lambda: len([i for i in self.api("/api/incidents") if i["category"] == "SOS"])
+        before = calls()
+        self.click("main .btn-sos")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "dArea")))
+        self.choose("dArea", "GATE-A")
+        self.press("#modal .btn-sos", 0.06, 2)
+        self.wait.until(lambda d: calls() > before)
+        number = self.report("INFO", "GATE-B", "where is the toilet")
+        priority = lambda: [i["priority"] for i in self.api("/api/incidents") if i["id"] == number][0]
+        self.assertEqual("LOW", priority())
+        self.open_incident(number)
+        self.press("#blade [data-act=escalate]", 0.06, 2)
+        self.wait.until(lambda d: priority() != "LOW")
+        time.sleep(1.5)
+        self.assertEqual((before + 1, "NORMAL"), (calls(), priority()))
+        self.open_view("Areas and crowd")      # but buttons that count take every click
+        self.click("main [data-act=area]")
+        count = lambda: int(self.d.find_element(By.ID, "fCount").get_attribute("value"))
+        self.wait.until(EC.visibility_of_element_located((By.ID, "fCount")))
+        was = count()
+        self.press("#modal [data-act=adj][data-arg='10']", 0.06, 2)
+        self.assertEqual(was + 20, count())
+
+    def test_28_a_dialog_opened_with_the_keyboard_has_the_keyboard(self):
+        """It stayed on the page behind, where Enter pressed the button there."""
+        self.sign_in()
+        self.steadily(lambda: self.d.execute_script("document.querySelector('main [data-act=sos]').focus()"), "to reach SOS")
+        self.d.switch_to.active_element.send_keys(Keys.ENTER)
+        self.wait.until(EC.visibility_of_element_located((By.ID, "dArea")))
+        on = lambda: self.d.execute_script("const f = document.activeElement; return f === document.body ? 'the browser' : document.getElementById('modal').contains(f) ? 'dialog' : f.outerHTML")
+        self.assertEqual("dArea", self.d.switch_to.active_element.get_attribute("id"))
+        for _ in range(9):
+            self.d.switch_to.active_element.send_keys(Keys.TAB)
+            self.assertIn(on(), ("dialog", "the browser"))
+        self.d.switch_to.active_element.send_keys(Keys.ESCAPE)
+        self.assertTrue(self.d.execute_script("return document.getElementById('modal').hidden"))
+        self.assertEqual("sos", self.d.switch_to.active_element.get_attribute("data-act"), "back where it was opened")
+
+    def test_29_the_page_goes_on_around_somebody_who_writes(self):
+        """With the cursor in a field the page stood still, for hours if need be: no new alarm, no new incident."""
+        self.no_proposals()
+        self.sign_in()
+        self.open_view("SOS and evacuation")
+        self.steadily(lambda: self.d.find_element(By.ID, "bcText").click(), "to write")
+        field = self.d.find_element(By.ID, "bcText")
+        field.send_keys("Please go to B", *[Keys.ARROW_LEFT] * 4)
+        self.assertNotIn("PROPOSED", self.d.find_element(By.ID, "main").text)
+        self.api("/api/alarm", {"area": "GATE-C", "text": "smoke"})
+        self.addCleanup(self.no_proposals)
+        self.wait.until(lambda d: "PROPOSED" in d.find_element(By.ID, "main").text)
+        field.send_keys("now ")    # the same field, with the cursor where it was
+        self.assertEqual("Please go now to B", field.get_attribute("value"))
+        # what is entered stays, also when the next thing pressed is a box to tick
+        self.open_view("Venue settings")
+        self.steadily(lambda: self.d.find_element(By.ID, "uPass").send_keys("Nine-blue-doors-3"), "to type a password")
+        self.click("#uActive")
+        self.drawn_anew()
+        self.assertEqual(("Nine-blue-doors-3", False), tuple(self.d.execute_script("return [document.getElementById('uPass').value, document.getElementById('uActive').checked]")))
+        # but a note on one incident is not one on the next
+        one, two = self.report("INFO", "GATE-A", "first"), self.report("INFO", "GATE-B", "second")
+        self.open_incident(one)
+        self.steadily(lambda: self.d.find_element(By.ID, "bNote").send_keys("he was thirsty"), "to write a note")
+        self.drawn_anew()
+        self.assertEqual("he was thirsty", self.d.find_element(By.ID, "bNote").get_attribute("value"))
+        self.open_incident(two)
+        self.assertEqual("", self.d.find_element(By.ID, "bNote").get_attribute("value"))
+        self.assertNoScriptErrors()
+
+    def test_30_sos_and_the_menu_stay_in_sight(self):
+        """On a page scrolled to its end neither was to be seen."""
+        self.sign_in()
+        for view in ("overview", "settings", "emergency"):
+            self.click(f"#nav [data-arg={view}]")
+            self.drawn_anew()
+            self.d.execute_script("window.scrollTo(0, document.body.scrollHeight)")
+            time.sleep(0.3)
+            seen = self.d.execute_script("""return ['main .btn-sos', '#nav [data-arg=overview]', '#nav [data-arg=settings]'].filter(s => {
+                const x = document.querySelector(s), r = x.getBoundingClientRect(); return !x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })""")
+            self.assertEqual([], seen, "out of sight on " + view)
+        self.shot("30-scrolled")
+
+    def test_26_the_replay_follows_its_slider(self):
+        """Only the first click moved the picture: not the keyboard, and not dragging."""
+        self.sign_in()
+        self.open_view("Replay")
+        self.d.execute_script("""
+            const real = window.fetch, frames = [0, 1, 2, 3, 4].map(m => ({t: '2026-01-01T10:0' + m, areas: {'GATE-A': [100 * m, 'LOW']}}));
+            window.fetch = (path, o) => String(path).startsWith('/api/replay') ? Promise.resolve(new Response(JSON.stringify({frames, alerts: []}))) : real(path, o);""")
+        self.click("form[data-form=replay-load] .btn-primary")
+        shown = lambda minute: lambda d: f"10:0{minute}" in d.find_element(By.ID, "rpHead").text and f"{minute * 100 or 0} people" in d.find_element(By.ID, "rpHead").text
+        self.wait.until(shown(0))
+        self.d.execute_script("document.getElementById('rpSlider').focus()")
+        for key, minute in ((Keys.END, 4), (Keys.ARROW_LEFT, 3), (Keys.ARROW_LEFT, 2), (Keys.HOME, 0)):
+            self.d.switch_to.active_element.send_keys(key)
+            self.wait.until(shown(minute))
+            self.drawn_anew()    # the keyboard stays on the slider
+        x, y, w = self.d.execute_script("const r = document.getElementById('rpSlider').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]")
+        mouse = ActionChains(self.d, duration=0)
+        mouse.w3c_actions.pointer_action.move_to_location(int(x + 6), int(y)); mouse.w3c_actions.pointer_action.pointer_down()
+        for part in (0.25, 0.5, 0.75): mouse.w3c_actions.pointer_action.move_to_location(int(x + w * part), int(y)); mouse.w3c_actions.pointer_action.pause(0.1)
+        mouse.w3c_actions.perform()
+        self.wait.until(shown(3), "while the button is held")
+        mouse = ActionChains(self.d, duration=0); mouse.w3c_actions.pointer_action.pointer_up(); mouse.w3c_actions.perform()
+        self.drawn_anew()
+        self.wait.until(shown(3))
 
     def test_22_answers_that_come_together_can_all_be_read(self):
         """The last one covered the others within milliseconds, a refusal too."""

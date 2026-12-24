@@ -136,9 +136,8 @@ public final class FxApp extends Application {
 
     /** Stops the database engine on exit (the tests replace it: other tests in the same run still use it). */
     Runnable stopDatabases = Database::shutdown;
-    // true while a refresh is queued on the JavaFX thread
-    private final java.util.concurrent.atomic.AtomicBoolean refreshPending =
-            new java.util.concurrent.atomic.AtomicBoolean();
+    /** Refreshes the window after changes, without getting in the way of the person using it. */
+    final Redraw redraw = new Redraw(this::refresh);
 
     // layout
     private final StackPane root = new StackPane();
@@ -364,7 +363,7 @@ public final class FxApp extends Application {
         VBox top = new VBox(header(), banners);
         shell.setTop(top);
         shell.setLeft(nav());
-        VBox main = new VBox(12, pageHeader(), chips, center);
+        VBox main = new VBox(12, chips, center);
         main.getStyleClass().add("content");
         VBox.setVgrow(center, javafx.scene.layout.Priority.ALWAYS);
         page = new ScrollPane(main);
@@ -373,7 +372,8 @@ public final class FxApp extends Application {
         page.viewportBoundsProperty().addListener((o, was, is) -> {
             if (Math.abs(is.getWidth() - drawnFor) > 24) scheduleRefresh();
         });
-        shell.setCenter(page);
+        VBox.setVgrow(page, javafx.scene.layout.Priority.ALWAYS);
+        shell.setCenter(new VBox(pageHeader(), page)); // SOS stays in sight, however far the page is scrolled
         drawer.pane.getStyleClass().add("drawer");
         drawer.pane.setPrefWidth(420);
         drawer.pane.setMaxWidth(420);
@@ -394,6 +394,8 @@ public final class FxApp extends Application {
         javafx.geometry.Rectangle2D screen = javafx.stage.Screen.getPrimary().getVisualBounds();
         scene = new Scene(root, Math.min(1360, screen.getWidth()), Math.min(860, screen.getHeight() - TITLE_BAR));
         scene.getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
+        redraw.watch(scene);
+        DoubleClicks.leaveOut(scene);
         stage.setScene(scene);
         stage.setTitle("CrowdWatch console");
         stage.getProperties().put("crowdwatch.monitor", m); // lets automated tests reach the monitor
@@ -511,6 +513,7 @@ public final class FxApp extends Application {
         HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
         HBox h = new HBox(8, left, gap, report, evac, sos);
         h.setAlignment(Pos.BOTTOM_LEFT);
+        h.getStyleClass().add("page-head");
         return h;
     }
 
@@ -975,11 +978,7 @@ public final class FxApp extends Application {
 
     /** Called on the monitor's event thread after a change: queues one refresh on the JavaFX thread. */
     private void scheduleRefresh() {
-        if (refreshPending.compareAndSet(false, true))
-            Platform.runLater(() -> {
-                refreshPending.set(false);
-                refresh();
-            });
+        redraw.soon();
     }
 
     /** Reloads what depends on the venue: title, drop-downs and settings. */
@@ -1095,52 +1094,40 @@ public final class FxApp extends Application {
 
     /** Status chips: officer, automation, reviews, unacknowledged tasks, unreachable units. */
     private void refreshChips() {
-        chips.getChildren().clear();
-        chips.getChildren()
-                .add(chip(
-                        "Officer: " + m.officerStatus(),
-                        m.officerOverdue() ? "chip-bad" : "chip-ok",
-                        null));
-        chips.getChildren()
-                .add(chip(
-                        "Automatic dispatch " + (m.automation() ? "ON" : "OFF"),
-                        m.automation() ? "chip-ok" : "chip-warn",
-                        "settings"));
+        java.util.List<Node> now = new java.util.ArrayList<>();
+        now.add(chip("Officer: " + m.officerStatus(), m.officerOverdue() ? "chip-bad" : "chip-ok", null));
+        now.add(chip(
+                "Automatic dispatch " + (m.automation() ? "ON" : "OFF"),
+                m.automation() ? "chip-ok" : "chip-warn",
+                "settings"));
         int review = m.awaitingReview().length;
-        if (review > 0)
-            chips.getChildren().add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
+        if (review > 0) now.add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
         int unack = 0, unreachable = 0;
         for (Incident i : m.openIncidentsByPriority())
             if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
         for (Unit u : m.unitsSorted()) if (u.status == UnitStatus.UNREACHABLE) unreachable++;
-        if (unack > 0) chips.getChildren().add(chip(unack + " task(s) not yet acknowledged", "chip-warn", "incidents"));
-        if (unreachable > 0) chips.getChildren().add(chip(unreachable + " unit(s) UNREACHABLE", "chip-bad", "units"));
-        if (db == null) chips.getChildren().add(chip("NOT SAVED - memory only", "chip-bad", "settings"));
+        if (unack > 0) now.add(chip(unack + " task(s) not yet acknowledged", "chip-warn", "incidents"));
+        if (unreachable > 0) now.add(chip(unreachable + " unit(s) UNREACHABLE", "chip-bad", "units"));
+        if (db == null) now.add(chip("NOT SAVED - memory only", "chip-bad", "settings"));
         int missing = 0, doubtful = 0;
         for (Incident i : m.lostCases()) if (i.foundAt == null) missing++;
         for (Area a : m.areaTree().inOrder()) if (a.staleSince != null || a.suspect != null) doubtful++;
-        for (String[] p : m.proposals())
-            chips.getChildren().add(chip("Evacuation proposed for " + p[0], "chip-bad", "emergency"));
-        if (missing > 0) chips.getChildren().add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
+        for (String[] p : m.proposals()) now.add(chip("Evacuation proposed for " + p[0], "chip-bad", "emergency"));
+        if (missing > 0) now.add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
         if (m.pendingAnnouncements().length > 0)
-            chips.getChildren()
-                    .add(chip(
-                            m.pendingAnnouncements().length + " public message(s) to approve",
-                            "chip-warn",
-                            "emergency"));
-        if (doubtful > 0)
-            chips.getChildren().add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
+            now.add(chip(m.pendingAnnouncements().length + " public message(s) to approve", "chip-warn", "emergency"));
+        if (doubtful > 0) now.add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
         long[] cc = m.countCheck();
         if (cc != null
                 && m.venue().reconcilePercent > 0
                 && Math.abs(cc[2]) > Math.max(50, Math.abs(cc[0]) * m.venue().reconcilePercent / 100))
-            chips.getChildren()
-                    .add(chip(
-                            "Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates "
-                                    + String.format("%,d", cc[0]) + " - recount",
-                            "chip-bad",
-                            "reports"));
-        for (String ev : m.activeEvents()) chips.getChildren().add(chip("Scheduled peak: " + ev, "chip-neutral", null));
+            now.add(chip(
+                    "Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates "
+                            + String.format("%,d", cc[0]) + " - recount",
+                    "chip-bad",
+                    "reports"));
+        for (String ev : m.activeEvents()) now.add(chip("Scheduled peak: " + ev, "chip-neutral", null));
+        Redraw.put(chips, now.toArray(new Node[0]));
     }
 
     /**

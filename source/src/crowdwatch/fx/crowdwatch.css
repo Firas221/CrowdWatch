@@ -66,7 +66,8 @@
     -fx-border-color: transparent transparent transparent #2F7CF6; -fx-border-width: 0 0 0 3; -fx-border-radius: 12 0 0 12; }
 
 /* surfaces */
-.content { -fx-background-color: -cw-bg; -fx-padding: 20 24 32 24; -fx-spacing: 16; }
+.page-head { -fx-background-color: -cw-bg; -fx-padding: 20 24 8 24; }
+.content { -fx-background-color: -cw-bg; -fx-padding: 8 24 32 24; -fx-spacing: 16; }
 .card { -fx-background-color: -cw-surface; -fx-border-color: -cw-border; -fx-border-radius: 18; -fx-background-radius: 18; -fx-padding: 18; -fx-spacing: 10;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.22), 24, 0, 0, 8); }
 .kpi { -fx-background-color: -cw-surface; -fx-border-color: -cw-border; -fx-border-radius: 18; -fx-background-radius: 18; -fx-padding: 14 16 12 16; -fx-cursor: hand; -fx-alignment: top-left;
