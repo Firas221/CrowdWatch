@@ -39,10 +39,14 @@ function connection(){const s=(Date.now()-lastOk)/1000,n=$('net');n.style.displa
 // the server may be gone and the standby in charge: goes on there as the same unit, with what is not sent yet. The part of an
 // address after # stays in the browser, no server sees it
 function other(){waiting.forEach(o=>o.handed=Date.now());keep();location.href=standby+'/scout#'+encodeURIComponent(JSON.stringify({unit,key,waiting:waiting.map(o=>({...o,handed:undefined,data:{...o.data,photo:undefined}}))}));}
+// Anybody can write such a link. So only what a scout can press is taken from it, and where no key proves that it comes from
+// this phone, the person is asked first.
+const PRESSED=['/api/sos','/api/ack','/api/onscene','/api/resolve','/api/message','/api/position','/api/duty','/api/found','/api/foundperson'];
 function arrive(){if(location.hash.length<2)return;try{const a=JSON.parse(decodeURIComponent(location.hash.substring(1)));
- unit=String(a.unit);key=String(a.key);localStorage.setItem('cwUnit',unit);localStorage.setItem('cwKey',key);
- for(const o of a.waiting||[])if(!waiting.some(x=>x.once===o.once))waiting.push(o);keep();}catch(e){}
- history.replaceState(null,'','/scout');}
+ history.replaceState(null,'','/scout');
+ const more=(a.waiting||[]).filter(o=>PRESSED.includes(o.path)&&!waiting.some(x=>x.once===o.once)).map(o=>({once:String(o.once),path:o.path,data:{...o.data},what:String(o.what),at:Number(o.at)}));
+ unit=String(a.unit);key=String(a.key||'');localStorage.setItem('cwUnit',unit);localStorage.setItem('cwKey',key);
+ if(more.length&&(key||confirm(T('Not sent yet. Send it now?')+' '+more.map(o=>T(o.what)+' '+clock(o.at)).join(', '))))waiting.push(...more);keep();}catch(e){}}
 const esc=s=>String(s??'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 // What is sent from here waits in this list until the server has answered it: an SOS pressed without a connection must not
 // be lost. The list is kept in the browser, so it survives a reload, and every entry has a number, so that the server does

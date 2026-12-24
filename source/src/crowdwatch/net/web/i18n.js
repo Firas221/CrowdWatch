@@ -140,7 +140,7 @@
     'Unit ID, e.g. A03': 'رقم الوحدة، مثال A03', 'Device code or scout key': 'رمز الجهاز أو مفتاح الكشافة', 'Scout key': 'مفتاح الكشافة',
     'No task. Stand by.': 'لا مهمة. ابقَ على أهبة الاستعداد.', 'Person FOUND (I am with them)': 'تم العثور على الشخص (أنا معه)',
     'Found - I am with them': 'تم العثور عليه - أنا معه', 'I found someone who is lost': 'وجدت شخصاً تائهاً', 'PLEASE ACKNOWLEDGE': 'يرجى تأكيد الاستلام',
-    'Do not send it': 'لا ترسله', 'Person found': 'عُثر على الشخص', 'No task.': 'لا مهمة.',
+    'Do not send it': 'لا ترسله', 'Not sent yet. Send it now?': 'لم يُرسل بعد. هل ترسله الآن؟', 'Person found': 'عُثر على الشخص', 'No task.': 'لا مهمة.',
     'Key not accepted: tap Change unit and enter the scout key.': 'المفتاح غير مقبول: اضغط تغيير الوحدة وأدخل الرمز.',
     'Closing note (optional)': 'ملاحظة الإغلاق (اختياري)', 'Send SOS from your position?': 'إرسال استغاثة من موقعك؟', 'What is happening? (optional)': 'ماذا يحدث؟ (اختياري)',
     'Describe the person you found (age, clothes, language)': 'صف الشخص الذي وجدته (العمر، الملابس، اللغة)', 'Their contact or companion (optional)': 'وسيلة تواصله أو مرافقه (اختياري)',

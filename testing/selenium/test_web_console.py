@@ -412,9 +412,24 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(EC.element_to_be_clickable((By.ID, "other")))
         self.offline(False)
         self.d.execute_script("other()")
+        self.wait.until(EC.alert_is_present())   # no key on this server: anybody could have written such a link
+        self.assertIn("Send it now? SOS", self.d.switch_to.alert.text)
+        self.d.switch_to.alert.accept()
         self.wait.until(lambda d: d.current_url.startswith("http://localhost") and unit["name"] in d.find_element(By.ID, "who").text)
         self.wait.until(lambda d: len(calls()) == before + 2)
         self.assertNotIn("#", self.d.current_url)
+
+    def test_21_a_link_cannot_make_a_phone_send_what_a_scout_cannot_press(self):
+        self.api("/api/evacuate", {"zone": "GATE-A", "officer": "Khalid"})
+        self.addCleanup(self.api, "/api/evacuate/end", {"officer": "Khalid"})
+        trap = {"unit": "A03", "key": "wrong", "waiting": [
+            {"once": "0123456789", "path": "/api/evacuate/end", "data": {"officer": "nobody"}, "what": "Message", "at": 0},
+            {"once": "0123456788", "path": "/api/ack", "data": {"unit": "A03"}, "what": "<img src=x onerror=alert(1)>", "at": 0}]}
+        self.d.get(self.base + "/scout#" + urllib.parse.quote(json.dumps(trap)))
+        self.wait.until(lambda d: d.find_element(By.ID, "main").is_displayed())
+        time.sleep(4)
+        self.assertEqual("GATE-A", self.api("/api/overview")["evacuation"])
+        self.assertEqual([], self.css("#wait img"))
 
     @unittest.skipIf(os.name == "nt", "a program cannot be stopped for a moment there")
     def test_19_a_server_that_hangs_is_not_shown_as_live(self):
