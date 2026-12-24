@@ -95,7 +95,9 @@
     'e.g. Gate C is closed, please use Gate B': 'مثال: البوابة C مغلقة، يرجى استخدام البوابة B', 'Recent:': 'الأخيرة:',
     'The system drafts messages (busy areas, evacuation, long-missing persons). Nothing reaches the public until an officer approves it.': 'يكتب النظام مسودات الرسائل (المناطق المزدحمة، الإخلاء، المفقودون لفترة طويلة). لا يصل شيء إلى الجمهور قبل اعتماد ضابط.',
     'EVACUATION IN PROGRESS:': 'الإخلاء جارٍ:',
-    'The server is not answering. The figures below are from the last good update.': 'الخادم لا يستجيب. الأرقام أدناه من آخر تحديث ناجح.',
+    'The server cannot be reached. Trying again...': 'تعذّر الوصول إلى الخادم. تُعاد المحاولة...', 'No answer yet: trying again...': 'لا رد بعد: تُعاد المحاولة...',
+    'NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.': 'لم يُؤكد: الخادم لا يستجيب. تحقق مما إذا تم الأمر قبل أن تكرره.', 'The server does not answer.': 'الخادم لا يستجيب.',
+    'Open the standby server': 'افتح الخادم الاحتياطي', 'Sound on': 'الصوت يعمل', 'Sound off': 'الصوت مغلق', 'Click for sound': 'انقر لتشغيل الصوت',
     // alerts
     'All': 'الكل', 'No alerts of this kind.': 'لا توجد تنبيهات من هذا النوع.', 'Newest': 'الأحدث', 'Older alerts are in the reports and the database': 'التنبيهات الأقدم في التقارير وقاعدة البيانات',
     // settings
@@ -138,7 +140,7 @@
     'Unit ID, e.g. A03': 'رقم الوحدة، مثال A03', 'Device code or scout key': 'رمز الجهاز أو مفتاح الكشافة', 'Scout key': 'مفتاح الكشافة',
     'No task. Stand by.': 'لا مهمة. ابقَ على أهبة الاستعداد.', 'Person FOUND (I am with them)': 'تم العثور على الشخص (أنا معه)',
     'Found - I am with them': 'تم العثور عليه - أنا معه', 'I found someone who is lost': 'وجدت شخصاً تائهاً', 'PLEASE ACKNOWLEDGE': 'يرجى تأكيد الاستلام',
-    'No connection - retrying': 'لا يوجد اتصال - إعادة المحاولة', 'No task.': 'لا مهمة.',
+    'Do not send it': 'لا ترسله', 'Person found': 'عُثر على الشخص', 'No task.': 'لا مهمة.',
     'Key not accepted: tap Change unit and enter the scout key.': 'المفتاح غير مقبول: اضغط تغيير الوحدة وأدخل الرمز.',
     'Closing note (optional)': 'ملاحظة الإغلاق (اختياري)', 'Send SOS from your position?': 'إرسال استغاثة من موقعك؟', 'What is happening? (optional)': 'ماذا يحدث؟ (اختياري)',
     'Describe the person you found (age, clothes, language)': 'صف الشخص الذي وجدته (العمر، الملابس، اللغة)', 'Their contact or companion (optional)': 'وسيلة تواصله أو مرافقه (اختياري)',
@@ -230,6 +232,9 @@
   // the page's own texts with numbers or names in them: [pattern, Arabic with $1, $2 ...]; what the server writes is in
   // i18n-server.js
   var PATTERNS = [
+    [/^The server is not answering\. The figures below are from (\d\d:\d\d)\.$/, 'الخادم لا يستجيب. الأرقام أدناه من الساعة $1.'],
+    [/^NO CONNECTION since (\d\d:\d\d)\. New orders do not reach this phone: listen to the radio\.$/, 'لا يوجد اتصال منذ $1. لا تصل الأوامر الجديدة إلى هذا الهاتف: استمع إلى اللاسلكي.'],
+    [/^NOT SENT YET: (.*)\. It is sent as soon as there is a connection\. IF IT IS URGENT USE THE RADIO\.$/, 'لم يُرسل بعد: $1. سيُرسل فور توفر الاتصال. إن كان عاجلاً فاستخدم اللاسلكي.'],
     [/^(\d+) of (\d+) devices online$/, '$1 من $2 أجهزة متصلة'],
     [/^(\d+) critical, (\d+) waiting$/, '$1 حرجة، $2 بالانتظار'],
     [/^of (\d+) on duty$/, 'من $1 في الخدمة'],

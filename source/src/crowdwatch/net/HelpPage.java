@@ -57,7 +57,7 @@ textarea{min-height:90px}
 <div id='out' role='status'></div>
 <p class='note'>In an emergency call the venue's staff or the emergency number. Your details are only used to help you and are deleted after 30 days.</p>
 </main>
-<script src='/help.js'></script></body></html>
+<script src='/net.js'></script><script src='/help.js'></script></body></html>
 """.formatted(ApiServer.html(venue), ApiServer.html(venue), opts);
     }
 }

@@ -122,7 +122,7 @@ input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#ff
 </section><br>
 <section><h2>Alerts</h2><pre id='alerts'></pre></section>
 </div></main>
-<script src='/classic.js'></script></body></html>
+<script src='/net.js'></script><script src='/classic.js'></script></body></html>
 """;
 
     /** @return the text with &amp;, &lt;, &gt; and ' escaped for HTML */

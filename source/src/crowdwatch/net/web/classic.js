@@ -6,12 +6,17 @@ const ck=document.getElementById('ckey');if(ck){ck.value=localStorage.getItem('c
 const K=()=>ck?ck.value:'';
 let touched=true;['pointerdown','keydown','wheel','touchstart'].forEach(t=>document.addEventListener(t,()=>touched=true,{capture:true,passive:true}));
 function H(){const h={'X-Api-Key':K()};if(!touched)h['X-Background']='1';touched=false;return {headers:h};}
-async function get(p){const r=await fetch(p,H());
+async function get(p){const r=await cwFetch(p,H(),8);
  if(r.status==401){if(!ck)location.href='/classic?msg='+encodeURIComponent('Your session has ended (it ends after a while without activity). Please sign in again.');throw 'key';}
  return r;}
-async function ctl(path,data){data.officer=off.value;if(ck)data.key=K();
- const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(data)});
- let j;try{j=await r.json();}catch(x){j={message:'HTTP '+r.status};}document.getElementById('msg').textContent=j.message;load();}
+async function ctl(path,data){data.officer=off.value;data.once=cwOnce();if(ck)data.key=K();
+ const say=t=>document.getElementById('msg').textContent=t;
+ // sent up to three times: with the same number the server does it once, also if only its answer was lost
+ for(let n=1;;n++)try{
+  const r=await cwFetch(path,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(data)},12);
+  let j;try{j=await r.json();}catch(x){j={message:'HTTP '+r.status};}say(j.message);break;
+ }catch(lost){if(n==3){say('NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.');break;}say('No answer yet: trying again...');}
+ load();}
 function review(id,ok){ctl('/api/review',{id:id,decision:ok?'confirm':'false'});}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;
  switch(b.dataset.act){
@@ -26,7 +31,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'confirm':review(b.dataset.id,true);break;
   case 'false':review(b.dataset.id,false);break;
  }});
-async function load(){try{
+let loading=false,seen='';
+async function load(){if(loading)return;loading=true;try{
 document.getElementById('summary').textContent=await (await get('/api/summary')).text();
 const a=await (await get('/api/areas')).json();
 document.getElementById('areas').innerHTML=a.map(x=>`<tr class='${e(x.level)}'><td>${e(x.id)}</td><td>${e(x.name)}</td><td>${x.occupancy}/${x.capacity}</td><td>${x.percent}</td><td>${e(x.level)}</td><td>${x.ratePerMinute>0?'+':''}${x.ratePerMinute}</td><td>${x.minutesToCritical>0?x.minutesToCritical+' min':(x.minutesToCritical==0?'now':'-')}</td></tr>`).join('');
@@ -39,10 +45,12 @@ b+=s.proposals.map(p=>`<div class='b-sup'>EVACUATION PROPOSED for ${e(p.zone)}: 
 if(s.evacuation)b+=`<div class='b-evac'>EVACUATION IN PROGRESS: ${e(s.evacuation)}</div>`;
 if(s.overdue)b+=`<div class='b-sup'>SECURITY OFFICER CHECK-IN NEEDED (${e(s.officer)})</div>`;
 if(s.review.length)b+=`<div class='b-rev'>${s.review.length} automatic dispatch(es) waiting for officer review</div>`;
-document.getElementById('banner').innerHTML=b;
+document.getElementById('banner').innerHTML=b;seen=new Date().toTimeString().substring(0,5);
 document.getElementById('review').innerHTML=s.review.map(x=>`<div>I${x.id} at ${e(x.area)} -> ${e(x.unit??'queued')}<br><small>${e(x.details)}</small><div class='row'><button data-act='confirm' data-id='${x.id}'>Confirm</button><button data-act='false' data-id='${x.id}'>False alarm</button></div></div>`).join('');
 document.getElementById('plan').textContent=s.plan.length?'Evacuation plan:\n'+s.plan.join('\n'):'';
 const l=await (await get('/api/alerts')).json();
 document.getElementById('alerts').textContent=l.map(x=>x.time.substring(11,16)+'  '+x.kind+'  '+x.text).join('\n');
-}catch(err){document.getElementById('msg').textContent=err==='key'?'Enter the API key in the Control room section to see the data.':'Connection lost - retrying';}}
+}catch(err){if(err==='key')document.getElementById('msg').textContent='Enter the API key in the Control room section to see the data.';
+ else document.getElementById('banner').innerHTML=`<div class='b-evac'>THE SERVER IS NOT ANSWERING${seen?'. The figures below are from '+seen:''}. Trying again.</div>`;}
+finally{loading=false;}}
 load();setInterval(load,3000);

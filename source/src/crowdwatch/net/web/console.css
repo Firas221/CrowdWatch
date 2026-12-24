@@ -85,7 +85,7 @@ textarea { resize: vertical; min-height: 70px; }
 .banner.evac { background: linear-gradient(90deg, #FF8A3D, #FFAA00); color: #1B1300; }
 .banner.sup { background: linear-gradient(90deg, #E11D48, #FF4D5E); color: #fff; }
 .banner.down { background: #3A1020; color: #FF9AA4; }
-.banner button { border: 1px solid currentColor; background: transparent; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-weight: 700; color: inherit; }
+.banner button, .banner a { text-decoration: none; border: 1px solid currentColor; background: transparent; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-weight: 700; color: inherit; }
 
 /* layout */
 .body { display: flex; flex-wrap: wrap; align-items: stretch; min-height: calc(100vh - 53px); }

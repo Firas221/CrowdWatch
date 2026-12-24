@@ -129,6 +129,8 @@ final class ApiViews {
                 .put("noBackup", m.backupProblem())
                 .put("paused", server.pausedWhy())
                 .put("mayGoOn", server.mayGoOn())
+                // where the pages can go on when this server does not answer any more
+                .put("standby", server.standbyPeer())
                 // another one after a restart with a changed venue file: the page then loads areas and drawing again
                 .put("layout", m.saved().venueFiles() == null ? "" : m.saved().venueFiles().split(" ")[0])
                 .put("signs", m.pendingAnnouncements().length)
@@ -537,6 +539,7 @@ final class ApiViews {
         inboxAndLookouts(j, u);
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
+                .put("standby", server.standbyPeer())
                 .end()
                 .toString();
     }

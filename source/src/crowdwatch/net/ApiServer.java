@@ -102,6 +102,7 @@ public final class ApiServer {
         "GET /console.js",
         "GET /i18n.js",
         "GET /i18n-server.js",
+        "GET /net.js",
         "GET /classic.js",
         "GET /scout.js",
         "GET /help.js",
@@ -448,6 +449,7 @@ public final class ApiServer {
         boolean control; // the caller holds the control key, or the server is open
         boolean open; // there are neither users nor a control key
         Accounts.Who who;
+        String once; // the change this one makes, if it may be sent again (Repeats); null when it is answered
 
         Call(HttpExchange ex, AVLTree<String, String> q) {
             this.ex = ex;
@@ -515,16 +517,17 @@ public final class ApiServer {
      * Each step either answers the request itself (and returns true) or passes it on to the next.
      */
     private void handle(HttpExchange ex) throws IOException {
+        Call c = null;
         try {
             ex.getResponseHeaders().set("X-Frame-Options", "DENY");
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
-            Call c = readRequest(ex);
+            c = readRequest(ex);
             if (c == null || refusedBeforeSignIn(c)) return;
             c.who = c.control ? SignIn.SYSTEM : signIn.identify(c.acc, ex, c.given);
             // a wrong key counts like ten requests, so nobody can try many
             if (c.who == null && c.given != null && !c.given.isBlank()) limiter.charge(c.address(), WRONG_KEY_COST);
             extras.requests.incrementAndGet();
-            if (refusedAccess(c) || servedOutsideMonitor(c)) return;
+            if (refusedAccess(c) || sentBefore(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
         } catch (IllegalArgumentException | java.time.DateTimeException e) { // a mistake in the request
             send(ex, 400, JSON, err(String.valueOf(e.getMessage())));
@@ -543,7 +546,31 @@ public final class ApiServer {
                             + "affected; check whether your change was made before you repeat it"));
         } finally {
             if (ex.getRequestMethod().equals("POST")) cache.clear(); // also after a fault: part of it may be done
+            if (c != null && c.once != null) repeats.end(c.once, null); // not answered: the next one tries again
         }
+    }
+
+    private final Repeats repeats = new Repeats();
+
+    /** A change that was made before and only its answer was lost: the same answer again. */
+    private boolean sentBefore(Call c) throws IOException {
+        String once = c.q.search("once");
+        c.q.delete("once");
+        if (!c.post() || once == null || !once.matches("[0-9A-Za-z-]{8,64}")) return false;
+        String id = (c.who == null ? c.address() : c.who.name) + " " + c.endpoint + " " + once;
+        Repeats.Reply before = repeats.begin(id);
+        if (before == null) {
+            c.once = id;
+            return false;
+        }
+        sendBytes(c.ex, before.code(), before.type(), before.body());
+        return true;
+    }
+
+    // notes the answer to a change before it is sent: it may get lost on the way
+    private void answered(Call c, int code, String type, byte[] body) {
+        if (c.once != null) repeats.end(c.once, new Repeats.Reply(code, type, body));
+        c.once = null;
     }
 
     // faults of the program while answering requests, and when the last hundred were (for the health check)
@@ -744,6 +771,7 @@ public final class ApiServer {
                     c.q,
                     rp.code < 300,
                     "visitor report");
+            answered(c, rp.code, rp.type, rp.body);
             sendBytes(ex, rp.code, rp.type, rp.body);
             return true;
         }
@@ -817,6 +845,7 @@ public final class ApiServer {
         if (rp.file != null)
             ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
         if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
+        answered(c, rp.code, rp.type, rp.body);
         sendBytes(ex, rp.code, rp.type, rp.body);
     }
 
@@ -848,7 +877,7 @@ public final class ApiServer {
             case "GET /favicon.ico", "GET /favicon.svg" -> send(c.ex, 200, "image/svg+xml", resource("favicon.svg"));
             case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
-            case "GET /i18n.js", "GET /i18n-server.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
+            case "GET /i18n.js", "GET /i18n-server.js", "GET /net.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
                 send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
             case "GET /scout" ->
                 send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
@@ -896,6 +925,7 @@ public final class ApiServer {
         }
         if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body, begun);
         if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
+        if (r != null && code != 303) answered(c, code, type, body.getBytes(StandardCharsets.UTF_8));
         send(c.ex, code, type, body);
     }
 

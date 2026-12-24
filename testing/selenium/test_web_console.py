@@ -5,7 +5,7 @@ headless Chrome through the console as an operator, an officer and a visitor wou
 JSON API. Build first (./build.sh --no-tests).  Run:  python3 testing/selenium/test_web_console.py
 Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the browser's major version).
 """
-import base64, hashlib, hmac, json, os, shutil, socket, struct, subprocess, sys, tempfile, time, unittest
+import base64, hashlib, hmac, json, os, shutil, signal, socket, struct, subprocess, sys, tempfile, time, unittest
 import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
 from selenium.common.exceptions import WebDriverException
@@ -367,6 +367,86 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/message", {"unit": unit["id"], "text": "Thank you"})
         self.wait.until(lambda d: "Thank you" in d.find_element(By.ID, "msgs").text)
         self.assertGreater(self.d.execute_script("return window.heard"), 0)
+
+    def offline(self, on):
+        self.d.set_network_conditions(offline=on, latency=0, throughput=-1)
+
+    def scout(self, unit):
+        self.d.get(self.base + "/scout")
+        self.d.find_element(By.ID, "uid").send_keys(unit["id"])
+        self.click("[data-act=start]")
+        self.wait.until(lambda d: unit["name"] in d.find_element(By.ID, "who").text)
+
+    def test_18_an_sos_without_a_connection_waits_and_arrives_once(self):
+        """Nothing happened: no message, no SOS later, and the page said "retrying"."""
+        calls = lambda: [i["id"] for i in self.api("/api/incidents") if i["category"] == "SOS"]
+        before, unit = len(calls()), self.api("/api/units")[0]
+        self.scout(unit)
+        shown = lambda box: self.d.find_element(By.ID, box).text
+        self.addCleanup(self.offline, False)
+        self.offline(True)
+        self.d.execute_script("window.confirm = () => true; window.prompt = () => 'fight at the gate'")
+        self.click("#sos")
+        self.wait.until(lambda d: "NOT SENT YET: SOS" in shown("wait") and "USE THE RADIO" in shown("wait"))
+        self.wait.until(lambda d: "NO CONNECTION since" in shown("net"))
+        self.shot("18-no-connection")
+        self.assertEqual(before, len(calls()))
+        self.d.get("about:blank")   # the browser is closed; it is sent when the page is opened again
+        self.offline(False)
+        self.d.get(self.base + "/scout")
+        self.wait.until(lambda d: len(calls()) == before + 1)
+        self.wait.until(lambda d: "assigned to" in shown("out") or "NO UNIT" in shown("out"))
+        self.assertEqual("", shown("wait") + shown("net"))
+        time.sleep(4)
+        self.assertEqual(before + 1, len(calls()), "once")
+        self.assertIn("fight at the gate", self.details(max(calls())))
+        self.assertEqual("[]", self.d.execute_script("return localStorage.getItem('cwWaiting')"))
+
+        # the server is gone and the standby in charge: the phone goes on there as the same unit, with the SOS not sent yet
+        self.offline(True)
+        self.d.execute_script("window.confirm = () => true; window.prompt = () => ''")
+        self.click("#sos")
+        self.wait.until(lambda d: "NOT SENT YET: SOS" in shown("wait"))
+        self.d.execute_script("lastOk = Date.now() - 30000; standby = arguments[0]; connection()",
+                              self.base.replace("127.0.0.1", "localhost"))   # another address: this browser knows nothing there
+        self.wait.until(EC.element_to_be_clickable((By.ID, "other")))
+        self.offline(False)
+        self.d.execute_script("other()")
+        self.wait.until(lambda d: d.current_url.startswith("http://localhost") and unit["name"] in d.find_element(By.ID, "who").text)
+        self.wait.until(lambda d: len(calls()) == before + 2)
+        self.assertNotIn("#", self.d.current_url)
+
+    @unittest.skipIf(os.name == "nt", "a program cannot be stopped for a moment there")
+    def test_19_a_server_that_hangs_is_not_shown_as_live(self):
+        """It neither answered nor refused: the console showed LIVE and the old figures for as long as that lasted."""
+        self.sign_in()
+        live = lambda: self.d.find_element(By.ID, "liveText").text
+        self.wait.until(lambda d: live().startswith("LIVE"))
+        os.kill(self.server.process.pid, signal.SIGSTOP)
+        try:
+            self.wait.until(lambda d: live() == "OFFLINE" and "The figures below are from" in d.find_element(By.ID, "banners").text)
+            self.shot("19-server-hangs")
+        finally:
+            os.kill(self.server.process.pid, signal.SIGCONT)
+        self.wait.until(lambda d: live().startswith("LIVE") and "not answering" not in d.find_element(By.ID, "banners").text)
+
+    def test_20_an_sos_is_heard_in_the_control_room(self):
+        """Only the desktop console made a sound."""
+        self.sign_in()
+        self.wait.until(lambda d: d.find_element(By.ID, "soundLabel").text == "Sound on")
+        self.d.execute_script("""window.rang = 0; const make = AudioContext.prototype.createOscillator;
+                                 AudioContext.prototype.createOscillator = function () { window.rang++; return make.call(this); };""")
+        self.api("/api/occupancy", {"area": "GATE-B", "count": 5})   # nothing urgent
+        time.sleep(4)
+        self.assertEqual(0, self.d.execute_script("return window.rang"))
+        self.api("/api/sos", {"area": "GATE-A", "text": "fight"})
+        self.wait.until(lambda d: d.execute_script("return window.rang") > 0)
+        self.click("#soundBtn")
+        self.assertEqual("Sound off", self.d.find_element(By.ID, "soundLabel").text)
+        self.d.execute_script("window.rang = 0")
+        self.api("/api/sos", {"area": "GATE-A", "text": "another"})
+        time.sleep(4)
+        self.assertEqual(0, self.d.execute_script("return window.rang"))
 
 
 

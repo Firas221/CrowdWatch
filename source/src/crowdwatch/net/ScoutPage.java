@@ -7,7 +7,7 @@ package crowdwatch.net;
  * device). The page asks for the unit's task every 3 seconds and shows it in large type with
  * the walking route. On a new task, SOS or evacuation order the phone vibrates and beeps.
  * Buttons: Acknowledge, On scene, Resolved, and a red SOS button that sends the unit's own
- * location as an SOS.
+ * location as an SOS. Without a connection the page says so, and what was pressed is sent as soon as there is one.
  * <p>
  * The key field takes either the shared scout key or the phone's own device code (issued by an
  * officer for one unit; with a device code the phone can only act on that unit's tasks). The
@@ -39,13 +39,18 @@ input,button{font:inherit;padding:12px;border-radius:8px;border:0;width:100%%;bo
 #evac{display:none;background:#ff6f00;color:#000;font-weight:700;padding:12px;border-radius:8px;margin:8px 0}
 #look div{background:#4a2a6b;border-radius:10px;padding:12px;margin:8px 0;font-size:16px}.found{background:#7c3aed;color:#fff;font-weight:700}
 #foundTask{display:none}
+#net,#wait{display:none;background:#d50000;color:#fff;font-weight:700;padding:12px;border-radius:8px;margin:8px 0}#net{background:#000;border:2px solid #ffd54f;color:#ffd54f}
+#wait button{background:#fff;color:#7f0000;margin:10px 0 0}
 #map{display:none;margin:8px 0}#map svg{direction:ltr;width:100%%;height:auto;border-radius:10px;background:#0b1322}
 html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
-</style><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
+</style><script src='/net.js'></script><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
 <header><span id='who'>CrowdWatch Scout</span><span id='state'></span><button data-lang-btn style='width:auto;padding:4px 10px;margin:0;background:#26394d;color:#fff'>العربية</button></header>
 <div id='setup'><p>Enter your unit ID (and the scout key you were given) to start.</p><input id='uid' placeholder='Unit ID, e.g. A03' autocapitalize='characters'>%s
 <button class='ack' data-act='start'>Start</button></div>
 <div id='main'>
+<div id='net'></div>
+<button id='other' class='ack' data-act='other' style='display:none'>Open the standby server</button>
+<div id='wait'><span id='waitText'></span><button data-act='drop'>Do not send it</button></div>
 <div id='evac'></div>
 <div id='task' class='none'>No task. Stand by.</div>
 <div id='map'></div>

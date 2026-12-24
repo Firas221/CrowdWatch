@@ -74,7 +74,21 @@
   // the user touches the page (or any change they send) counts as activity
   var touched = true;
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (t) { document.addEventListener(t, function () { touched = true; }, { capture: true, passive: true }); });
-  function api(path, form) {
+  function api(path, form, seconds) {
+    if (form) form = Object.assign({ once: cwOnce() }, form);
+    var tries = 0;
+    function go() {
+      return ask(path, form, seconds || (!form ? 20 : form.photo ? 40 : 12)).catch(function (e) {
+        // the change may be made and only its answer lost: with the same number the server does not make it twice
+        if (!form || !e.lost) throw e;
+        if (++tries > 2) throw Object.assign(e, { message: 'NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.' });
+        toast('No answer yet: trying again...', 'bad');
+        return new Promise(function (ok) { setTimeout(ok, 1500); }).then(go);
+      });
+    }
+    return go();
+  }
+  function ask(path, form, seconds) {
     var opt = { headers: auth() };
     if (!form && !touched) opt.headers['X-Background'] = '1';
     touched = false;
@@ -85,7 +99,7 @@
       Object.keys(form).forEach(function (k) { if (form[k] != null) p.append(k, form[k]); });
       opt.body = p.toString();
     }
-    return fetch(path, opt).then(function (r) {
+    return cwFetch(path, opt, seconds).then(function (r) {
       if (r.status === 401) { var e = new Error(S.token ? 'Your session has ended (it ends after a while without activity) - please sign in again.' : 'The control key is missing or wrong.'); e.auth = true; throw e; }
       if (r.status === 429) throw new Error('The server says: too many requests.');
       return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { return { ok: false, message: t }; } });
@@ -102,18 +116,27 @@
     }).catch(fail);
   }
   function fail(e) {
-    if (e && e.auth) { logout(e.message); return; }
-    S.online = false; renderChrome();
+    if (e && e.auth) { ring(false); logout(e.message); return; } // nobody sees an SOS on the sign-in page
+    if (e && e.lost) offline();
     toast(e && e.message ? e.message : 'The server cannot be reached.', 'bad');
   }
 
+  // old figures must never look like live ones
+  function offline() {
+    if (S.online) { S.online = false; ring(false); }
+    renderChrome();
+  }
+
   function poll() {
-    if (S.busy) return;
-    S.busy = true;
-    Promise.all([api('/api/overview'), api('/api/areas'), api('/api/incidents'), api('/api/alerts'), api('/api/units'),
-      S.venue ? Promise.resolve(S.venue) : api('/api/venue'), api('/api/lost'), api('/api/announcements')]).then(function (r) {
+    // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down
+    if (S.busy) { if (Date.now() - S.asked > 12000) offline(); return; }
+    S.busy = true; S.asked = Date.now();
+    var look = function (path) { return api(path, null, 8); };
+    Promise.all([look('/api/overview'), look('/api/areas'), look('/api/incidents'), look('/api/alerts'), look('/api/units'),
+      S.venue ? Promise.resolve(S.venue) : look('/api/venue'), look('/api/lost'), look('/api/announcements')]).then(function (r) {
       if (S.ov && S.ov.layout !== r[0].layout) { S.venue = S.layout = null; S.preview = null; return api('/api/venue').then(function (v) { S.venue = v; S.ov = null; }); }
       S.ov = r[0]; S.areas = r[1]; S.incidents = r[2]; S.alerts = r[3]; S.units = r[4]; S.venue = r[5]; S.lost = r[6]; S.signs = r[7]; S.online = true;
+      listen();
       record();
       var waits = [seedChart()];
       if (!S.layout) waits.push(loadLayout());
@@ -123,7 +146,7 @@
       if (S.view === 'sites') waits.push(api('/api/sites').then(function (x) { S.sitesData = x; }));
       if (S.sel != null) waits.push(api('/api/messages?incident=' + S.sel).then(function (x) { if (Array.isArray(x)) S.msgs['i' + S.sel] = x; }));
       return Promise.all(waits);
-    }).then(render).catch(function (e) { fail(e); }).then(function () { S.busy = false; });
+    }).then(render).catch(function (e) { if (e && e.lost) offline(); else fail(e); }).then(function () { S.busy = false; });
   }
   // the venue drawing and where each area is on it (fetched once; the image needs the key, so it is loaded as a blob)
   function loadLayout() {
@@ -183,10 +206,37 @@
     return d === 0 ? 'steady' : (d > 0 ? '+' : '') + d;
   }
 
+  // ---------- sound: an SOS must be heard, also by somebody who is not looking at the screen ----------
+  var URGENT = ['SOS', 'ALARM', 'PROPOSAL', 'EVACUATION', 'SUPERVISION', 'NO_ACK', 'DELIVERY', 'VISITOR'], audio = null, heard = null;
+  function muted() { return store.get('mute') === '1'; }
+  // a browser allows sound only after a click or a key: until then the button in the header asks for one
+  function wake() {
+    try { audio = audio || new AudioContext(); if (audio.state !== 'running') audio.resume().then(soundLabel, function () { }); } catch (e) { }
+    soundLabel();
+  }
+  ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, wake, { capture: true, passive: true }); });
+  function ring(high) {
+    if (muted() || !audio || audio.state !== 'running') return;
+    [0, 0.25, 0.5].forEach(function (at) {
+      var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+      o.frequency.value = high ? 880 : 440; g.gain.value = 0.3;
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.16);
+    });
+  }
+  // rings for urgent alerts that came since the last look (the list has the newest first)
+  function listen() {
+    var mark = function (a) { return a.time + a.kind + a.text; }, last = S.alerts.findIndex(function (a) { return mark(a) === heard; });
+    var fresh = heard === null ? [] : last < 0 ? S.alerts : S.alerts.slice(0, last);
+    heard = S.alerts.length ? mark(S.alerts[0]) : '';
+    if (fresh.some(function (a) { return URGENT.indexOf(a.kind) >= 0; })) ring(true);
+  }
+  function soundLabel() { $('soundLabel').textContent = muted() ? 'Sound off' : audio && audio.state === 'running' ? 'Sound on' : 'Click for sound'; }
+
   // ---------- chrome: header, banners, navigation ----------
   function renderChrome() {
     var o = S.ov;
     $('live').className = 'live' + (S.online ? '' : ' off');
+    soundLabel();
     $('liveText').textContent = S.online ? 'LIVE ' + (o ? o.now.substring(0, 5) : '') : 'OFFLINE';
     if (!o) return;
     $('venueName').textContent = o.venue;
@@ -201,7 +251,8 @@
     $('bellCount').hidden = fresh === 0;
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
-    if (!S.online) b += '<div class="banner down">The server is not answering. The figures below are from the last good update.</div>';
+    if (!S.online) b += '<div class="banner evac"><span>The server is not answering. The figures below are from ' + esc(o.now.substring(0, 5)) + '.</span>'
+      + (/^https?:\/\//.test(o.standby || '') ? '<a href="' + esc(o.standby) + '" target="_blank" rel="noopener">Open the standby server</a>' : '') + '</div>';
     if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span class="srv">NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
     if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
     if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
@@ -1157,6 +1208,10 @@
     toast('Nothing called "' + q + '".', 'bad');
   });
   $('themeBtn').onclick = theme;
+  $('soundBtn').onclick = function () {
+    if (audio && audio.state === 'running') { store.set('mute', muted() ? '0' : '1'); ring(true); }
+    soundLabel();
+  };
   $('bellBtn').onclick = function () { go('alerts'); };
   $('officerBtn').onclick = function () { act('/api/checkin', {}); };
   $('logoutBtn').onclick = function () { logout(); };
@@ -1190,7 +1245,7 @@
   function start() {
     $('login').hidden = true; $('app').hidden = false;
     Promise.all([loadUsers(), loadMe()]).then(poll);
-    clearInterval(S.timer); S.timer = setInterval(function () { if (!document.hidden) poll(); }, POLL_MS);
+    clearInterval(S.timer); S.timer = setInterval(poll, POLL_MS); // also behind another window: an SOS must be heard there
   }
   // shows user name and password when the server has personal logins, otherwise officer name and control key
   function loginMode(user) {
@@ -1247,11 +1302,17 @@
   // redraw in the new language (long generated sentences are written per language)
   document.addEventListener('cwlang', function () { if (S.ov && !$('app').hidden) render(); });
   theme(store.get('theme') || 'dark');
-  fetch('/api/me', { headers: auth() }).then(function (r) { return r.json(); }).then(function (me) {
-    S.logins = !!me.logins;
-    if (me.signedIn && (S.token || S.officer)) {
-      if (S.token) { S.role = me.role; S.officer = me.name; }
-      if (me.twoStepSetUp) twoStepSetUp(); else start();
-    } else logout();
-  }).catch(function () { logout('The server cannot be reached.'); });
+  function begin() {
+    cwFetch('/api/me', { headers: auth() }, 8).then(function (r) { return r.json(); }).then(function (me) {
+      S.logins = !!me.logins; $('lgErr').textContent = '';
+      if (me.signedIn && (S.token || S.officer)) {
+        if (S.token) { S.role = me.role; S.officer = me.name; }
+        if (me.twoStepSetUp) twoStepSetUp(); else start();
+      } else logout();
+    }).catch(function () { // whoever is signed in stays so: the server may be back in a minute
+      $('lgErr').textContent = 'The server cannot be reached. Trying again...';
+      setTimeout(begin, 3000);
+    });
+  }
+  begin();
 })();
