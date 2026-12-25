@@ -10,7 +10,8 @@ public final class Feeds {
     private Feeds() {}
 
     /**
-     * @param line the text after "feed:", e.g. {@code folder counts 10}, {@code poll https://host/counts 15 COUNTER_TOKEN}
+     * @param line the text after "feed:", e.g. {@code folder counts 10} (a path with spaces is fine; a number at the end is the
+     *             interval in seconds), {@code poll https://host/counts 15 COUNTER_TOKEN}
      *             or {@code tcp 5020 10.0.0.7 10.0.0.8}
      * @return the feed (not started)
      * @throws IllegalArgumentException if the line is not understood
@@ -18,8 +19,13 @@ public final class Feeds {
     public static CrowdFeed fromLine(String line) {
         String[] f = line.trim().split("\\s+");
         switch (f[0].toLowerCase(Locale.ROOT)) {
-            case "folder":
-                return new FolderFeed(Path.of(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 10);
+            case "folder": {
+                boolean seconds = f.length > 2 && f[f.length - 1].matches("\\d+");
+                String path = line.trim().replaceFirst("\\S+\\s+", "");
+                return seconds
+                        ? new FolderFeed(Path.of(path.replaceFirst("\\s+\\d+$", "")), Integer.parseInt(f[f.length - 1]))
+                        : new FolderFeed(Path.of(path), 10);
+            }
             case "poll": {
                 String token = f.length > 3 ? System.getenv(f[3]) : null;
                 return new PollFeed(java.net.URI.create(f[1]), f.length > 2 ? Integer.parseInt(f[2]) : 15, token);

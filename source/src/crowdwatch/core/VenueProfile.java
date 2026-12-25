@@ -349,10 +349,17 @@ public class VenueProfile {
 
     /** Reads a {@code map:} line. */
     private static void mapImage(VenueProfile p, String value, int i) {
-        String[] f = need(fields(value, "\\s+"), 3, i);
+        String[] f = need(mapFields(value), 3, i);
         p.mapFile = f[0];
         p.mapWidth = minutes(f[1], i);
         p.mapHeight = minutes(f[2], i);
+    }
+
+    // name, width and height of the drawing; its name, and the folders it is in, may contain spaces ("C:/Users/First Last")
+    private static String[] mapFields(String value) {
+        java.util.regex.Matcher f =
+                java.util.regex.Pattern.compile("(.+?)\\s+(\\d+)\\s+(\\d+)").matcher(value.trim());
+        return f.matches() ? new String[] {f.group(1), f.group(2), f.group(3)} : fields(value, "\\s+");
     }
 
     /** Reads a {@code scale:} line. */
@@ -427,7 +434,7 @@ public class VenueProfile {
         for (String line : text.split("\\r?\\n", -1)) {
             String t = line.trim();
             if (t.toLowerCase(Locale.ROOT).startsWith("map:")) {
-                String[] f = t.substring(4).trim().split("\\s+");
+                String[] f = mapFields(t.substring(4));
                 Path img = file.toAbsolutePath().getParent().resolve(f[0]);
                 if (f.length >= 3 && !Path.of(f[0]).isAbsolute() && Files.exists(img))
                     line = "map: " + img.toAbsolutePath() + " " + f[1] + " " + f[2];

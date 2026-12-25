@@ -235,6 +235,13 @@ class FeedsTest {
     }
 
     @Test
+    void aFeedFolderMayHaveSpacesInItsName() throws Exception {
+        java.nio.file.Path counts = java.nio.file.Files.createDirectories(dir.resolve("gate counts 2026 a"));
+        assertEquals("Folder " + counts + " every 5 s", Feeds.fromLine("folder " + counts + " 5").name());
+        assertEquals("Folder " + counts + " every 10 s", Feeds.fromLine("folder  " + counts).name());
+    }
+
+    @Test
     void feedLinesInAVenueFileStartTheirFeedsOrSayWhyNot() throws Exception {
         assertInstanceOf(FolderFeed.class, Feeds.fromLine("folder " + dir.resolve("x") + " 5"));
         assertInstanceOf(PollFeed.class, Feeds.fromLine("poll http://127.0.0.1:1/c 30 NO_SUCH_TOKEN_VARIABLE"));
