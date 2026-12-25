@@ -84,7 +84,8 @@ class ConsoleCase(unittest.TestCase):
         from selenium.webdriver.webkitgtk.options import Options
         from selenium.webdriver.webkitgtk.service import Service as Driver
         o = Options()
-        o.binary_location = glob.glob("/usr/lib/**/MiniBrowser", recursive=True)[0]
+        # not with "**": it follows links, and LLVM's folders have links back to themselves
+        o.binary_location = (glob.glob("/usr/lib/*/webkit*gtk*/MiniBrowser") + glob.glob("/usr/lib*/webkit*gtk*/MiniBrowser"))[0]
         o.add_argument("--automation")
         d = webdriver.WebKitGTK(options=o, service=Driver(shutil.which("WebKitWebDriver")))
         d.set_window_size(1440, 900)
