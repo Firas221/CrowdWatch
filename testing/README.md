@@ -23,7 +23,7 @@ they found are in `CrowdWatch-Testing-Report.html` at the top of the project.
 Tools in `lib/`: JUnit Platform Console Standalone 1.11.3, PIT 1.17.1 with its JUnit 5 plugin 1.2.1,
 Apache Commons Text 1.12.0 and Lang 3.18.0 (needed by PIT's reports). Selenium is the Python package
 (`pip install selenium`); set `CHROMEDRIVER` to a driver that matches your Chrome's major version, and
-`CHROME` to the browser if it is not the default one. WebKit needs the packages `webkit2gtk-driver` and `xvfb` (Ubuntu, Debian).
+`CHROME` to the browser if it is not the default one. WebKit needs the packages `xvfb` and `webkit2gtk-driver` (`webkitgtk-webdriver` in Ubuntu 26.04).
 
 `run-junit.sh` compiles everything into `build/` first; the fuzzer, PIT and the mutation scripts use that build. The mutation scripts work in
 throwaway folders and leave `program/` and its data alone; with `--check` they only look whether the places they change are still there,

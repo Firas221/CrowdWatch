@@ -121,7 +121,7 @@ jobs:
 
   # the web pages once more in WebKit: every browser on an iPhone is that engine, and scouts have iPhones
   webkit:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04   # from 26.04 on the driver is in another package, webkitgtk-webdriver
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
