@@ -11,15 +11,17 @@ everything found on the way.
 
 One of the worst faults was missed by the review as well: **buttons that did nothing when a sensor reported while they were being
 pressed**, in the desktop console nearly always. A browser test that failed by chance led to it, and then to a second look at both
-consoles in the hands of a person (below). That is fixed and measured, but it shows that a review by a program's own author, even
-a strict one, does not find everything.
+consoles in the hands of a person (below). Then the same happened again: the rating already stood at 8 when the owner asked what was
+still wrong, and a look at the scouts' page *on the screen of a phone*, not only at what it does, found **SOS below the edge of the
+screen whenever the scout had a task**. That made it 7.5, and the page was built anew. All of this is fixed and measured, but it shows
+that a review by a program's own author, even a strict one, does not find everything.
 
 | | Before | Now | What keeps it from more |
 |---|---|---|---|
 | Emergency rules and orders | 5 | **8.5** | never used by a real control room; the wording and the limits need its judgement |
 | Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
 | Security and privacy | 4 | **8** | nobody from outside has tested it |
-| The consoles in somebody's hands | 3 | **7.5** | pressed, scrolled and read by robots so far, not by people in a control room |
+| The consoles and the scouts' phones in somebody's hands | 3 | **8** | pressed, scrolled and read by robots so far, not by people, and never on a real phone |
 | Tests | 7 | **8.5** | the desktop console is the least tested part (72% of its branches) |
 | Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,757, `Accounts` 1,276 |
 
@@ -32,7 +34,7 @@ standby together, and keep last night's backup.
 ## Round 11: what the attacks found, and what was done
 
 Nearly every fault was first shown on the running program, not only read in the code. The faults of the program have
-tests now, and 28 of them were planted again afterwards, to see that the tests notice.
+tests now, and 48 of them were planted again afterwards, to see that the tests notice.
 
 ### Measured before and after
 
@@ -45,6 +47,12 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 | Witness switched off, everything else fine | the venue stopped | nothing happens: 0 of 107 changes refused |
 | Radio gateway down when somebody calls SOS | the call was never sent | the control room hears at once; the call goes out within 5 s of the gateway's return |
 | Radio gateway hangs during an evacuation | the orders on the working radio came 45 s late | at once |
+| SOS on the screen of a phone while the scout has a task (iPhone SE, iPhone 15, Galaxy S23) | **below the edge**: it ended at 850 of 557, 867 of 742 and 836 of 670 pixels | always in sight, and so are Acknowledge, On scene and Resolved: on nine screens from 320 x 480 to a tablet, upright and on the side, also with large text |
+| SOS in a browser whose question boxes are switched off | nothing was sent, and nothing was said | sent; two presses in the same place are enough, nine send one |
+| A finger that slips by 15 or 20 pixels while it is on SOS | 0 of 10 presses counted: the browser took them for scrolling | 10 of 10 |
+| What the control room sends to a phone (message, broadcast, order, lookout, end of an evacuation) | nothing of it on the screen without scrolling, and only orders made a sound | all of it at the top until "Seen" is pressed, and all of it is heard |
+| A scout's phone after its page was loaded again | silent for every new task, and nobody knew | the page says "SOUND IS OFF" until it is touched |
+| The same without a connection | the browser's error page | the page opens with SOS on it (over HTTPS), and what is pressed is sent later |
 | SOS pressed on a phone without a connection | nothing happened, and the page said "retrying" | it waits, the phone says "NOT SENT YET", and it arrives once |
 | Server hangs, or its cable is pulled | the web console went on showing LIVE with old figures | OFFLINE within 12 s, with the time the figures are from |
 | Company directory hangs while somebody signs in | an SOS took 14.8 s | at once |
@@ -73,6 +81,12 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 | The replay's slider moved the picture only at the first click, not with the keys and not when dragged | the picture follows |
 | A message covered the one before it at once: of several answers after a broken connection only the last could be read, and in the desktop console an alert covered a refusal | every message stays for its own time, a refusal for longer; a phone says which answer belongs to what |
 | With several things waiting on a phone, "NOT SENT YET" named only the first | it names all of them |
+| What a unit has to do in an evacuation stood among old messages at the end of the phone's page | at the top for as long as the evacuation lasts |
+| When a lost person's case was closed, every phone rang for an old message, because its text had changed | a message is known by its time |
+| On a server without keys, or with the control key in the phone, what a scout wrote came back to the same phone as a message from the control room, which never saw it; the photo was lost | it reaches the control room whatever key is in the phone |
+| In a venue without a drawing a scout could not say where they are | every place is offered; SOS asks for it too, in case the control room has an old one |
+| The simple console asked before an evacuation with the browser's own box. Where such boxes are switched off, none could be started from it, without a word | it asks in the button itself; the web console asks with its own dialogs |
+| A visitor's answer ("Staff have been told") stood below the edge of the phone's screen | the page scrolls to it |
 | An order, or an urgent alert to the officer's phone, was sent once; if that failed nobody was told | tried again until it is delivered or out of date, and the control room is told both times |
 | All messages waited for the slowest one | SOS first, each unit and each channel on its own |
 | Timers used the difference of two local times | they count the time that really passed (`WallTime`) |
@@ -121,12 +135,12 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web console was never tested by CI | 34 tests in Chrome on every push |
+| The web pages were never tested by CI | 45 tests in Chrome on every push, 41 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
 | TC-180 failed now and then on Ubuntu | Java's HTTP client drops about one request in 2 million; the test no longer counts that against the server |
-| Some browser tests lived on what the others had left behind, and failed now and then | each begins with a tidy venue; they pass in reverse order too |
+| Some browser tests lived on what the others had left behind, and failed now and then | each begins with a tidy venue; they pass in reverse and in random orders too |
 | Some tests judged how busy the computer was, and failed now and then | their limits sit just below what the fault itself would take |
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
@@ -135,26 +149,32 @@ tests now, and 28 of them were planted again afterwards, to see that the tests n
 
 | Check | Result |
 |---|---|
-| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe |
+| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 24 of 24 safe; the 25th, a flood of half-sent requests, is a known limit (below) |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,064 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| JUnit, the 190-case suite included | **1,067 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
 | Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
-| 52 faults planted on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
-| Web console and scout page in Chrome | 34 of 34 |
+| 52 faults planted in the program on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
+| 20 faults planted in the web pages (`web_faults.py`) | all 20 noticed; one only after this check had shown that its test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 45 of 45 |
+| The same in WebKit | 41 of 41; the other 4 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
 ## What still keeps it from 10
 
 1. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one.
-2. **No real control room has used it.** The owner tested the version before this one on Windows. This one has changed a lot, so
-   it needs that test again, and then an exercise with real staff, before any real venue depends on it.
+2. **No real control room has used it, and no real phone.** The owner tested the version before this one on Windows. This one has
+   changed a lot, so it needs that test again, and then an exercise with real staff, before any real venue depends on it. The scouts'
+   page was tried with the screens and the touch of phones, in Chrome and in WebKit, not on a phone: above all, whether an iPhone
+   that is switched to silent rings is not known. Firefox was not tried.
 3. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
 4. **Four classes are long.** Each has one job, and most of `CrowdMonitor` is one-line entry points that take its lock, but a new
    reader needs time for them. `App` and `Database` also write many class names in full where an import would do.
 5. **The desktop console is the least tested part**, at 72% of its branches.
-6. **Known limits:** without a standby a killed server loses up to 2 seconds. 700 half-sent requests at the same time slow
-   everybody down for up to 6 seconds. Daily backups keep erased personal data for up to 7 days.
+6. **Known limits:** without a standby a killed server loses up to 2 seconds. While somebody floods the server with 700
+   half-sent requests, whoever connects anew is cut off for up to 6 seconds and has to try again, which the pages do by
+   themselves; an SOS from a phone that was already connected arrived at once (6 of 6). Daily backups keep erased personal data
+   for up to 7 days.
 
 # Earlier rounds
 

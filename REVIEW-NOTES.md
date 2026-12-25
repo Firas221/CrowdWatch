@@ -35,6 +35,11 @@ else can do it again, and which test keeps each of them away.
 | Clicked twice on everything, with a server that answers after a third of a second | two SOS and two units; "Escalate" went up two steps | Selenium test 27, `DesktopConsoleTest.theSecondClickOfADoubleClickIsNotAnotherWish` |
 | Put the cursor in a field and raised a fire alarm; typed a password and ticked a box; began a note and opened another incident | the page stood still; the password was gone; the note stood in the wrong form | Selenium test 29 |
 | Let several answers arrive in the same instant, as after a broken connection | only the last message could be read, a refusal before it could not; a phone named only the first of the things it had not sent | Selenium tests 22 and 23, `DesktopConsoleTest.aMessageDoesNotCoverTheOneBeforeIt` |
+| Looked at the scouts' page on the screens of nine phones, at the top, in the middle and at the end | with a task SOS and Acknowledge were below the edge; nothing the control room sent was in sight | Selenium tests 32 and 34 |
+| Used that page as somebody in trouble does: pressed long, twice, nine times, with a finger that slips or slides off, with the keyboard open, with "back" | a finger that slipped by 15 pixels did nothing; an iPhone's keyboard would cover the answer | Selenium tests 33, 38, 39 and 42 |
+| Switched off the browser's question boxes, loaded the page again, loaded it while the server was gone | no SOS, without a word; a phone that stays silent; the browser's error page | Selenium tests 33, 35, 36 and 40 |
+| Read in the control room what a scout had written, on a server without keys | nothing: it had gone back to the scout's own phone | `ApiExtrasTest`, Selenium test 41 |
+| Ran the browser tests in WebKit as well, in reverse and in random orders | a long press that WebKit does not report if the button's text is renewed meanwhile (in the new page, before it was finished); tests that leaned on each other | CI runs them in both browsers |
 | Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
 | Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
 
@@ -42,7 +47,7 @@ else can do it again, and which test keeps each of them away.
 
 | What | Why it was left |
 |---|---|
-| 700 connections that each send half a request slow everybody down, up to 6 seconds, until the server closes them | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
+| 700 connections that each send half a request keep out whoever connects anew, up to 6 seconds, until the server closes them; phones and consoles that are already connected go on | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
 | Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
 | The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
 | `App` and `Database` write many class names in full | A matter of style in a change that was already large. |
@@ -57,6 +62,9 @@ else can do it again, and which test keeps each of them away.
    control room instead of sending units. Are these the right numbers for the venue?
 4. A changed venue file is used **at the next start**, not at once.
 5. Wrong passwords lock a name for that device for **5 minutes** after **5** tries.
+6. On a scout's phone an order plays **three** tones and a message or broadcast **one**; an SOS asks one question first, and
+   pressing twice in the same place answers it. Is that what a steward with gloves in a loud hall needs? Only trying it with
+   real phones will tell, also with an iPhone that is switched to silent.
 
 # Round 9: reading the code for faults
 

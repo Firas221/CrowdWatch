@@ -43,8 +43,11 @@ New venue: copy examples/template.venue, edit, open via Venue > Open venue file
            A changed venue file is used at the next start, with counts, units and open incidents kept; an alert says what changed
            or why the layout from before stays in use (also if the file has a mistake, which is named with its line, or is gone)
 Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route and route map, Acknowledge, On scene, Resolved, SOS,
-           lost-person lookouts with a Found button, 'I found someone who is lost'). Without a connection the phone says so, keeps
-           what is pressed and sends it as soon as there is one, an SOS first
+           lost-person lookouts with a Found button, 'I found someone who is lost'). SOS and the answers to a task are always on
+           the screen; what the control room sends is heard, and stands at the top until "Seen" is pressed. After Start, or if the
+           page says SOUND IS OFF, one touch lets it sound. Without a connection the phone says so, keeps what is pressed and
+           sends it as soon as there is one, an SOS first. Keep the page open and the screen on: over HTTPS, with a certificate the
+           phones trust, it keeps the screen on by itself, and it also opens without a connection
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
            if the server stops answering
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.

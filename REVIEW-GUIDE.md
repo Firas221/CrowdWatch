@@ -38,7 +38,7 @@ Skip `source/tests` (`TestRunner`, about 5,000 lines, the original 190-case suit
 ./build.sh                    # builds program/CrowdWatch.jar and runs the 190-case suite
 ./testing/run-junit.sh        # the JUnit tests (each one checks one rule)
 ./testing/run-coverage.sh     # the same tests watched by JaCoCo, report in testing/build/coverage/index.html
-python3 testing/selenium/test_web_console.py   # the web console, scout and visitor pages in Chrome
+python3 testing/selenium/test_web_console.py   # the web console, scout and visitor pages in Chrome (BROWSER=webkit: in WebKit)
 mvn -f testing/integration/pom.xml verify   # the server in Docker containers (needs Docker)
 ```
 
@@ -164,6 +164,8 @@ dispatch is on. Sensor health, shifts and handover reports always run. Each rule
   See `VenueLoaderTest.aLowerCasePriorityLoadsOnAComputerSetToTurkish`.
 * **The parameter `once`** on every change from the pages (`net/Repeats`, `web/net.js`, `web/scout.js`): a phone sends an
   SOS again until it has an answer. If only the answer was lost, the server gives it again and does not raise a second SOS.
+* **The scouts' page asks its own questions** and renews a text only if it differs (`ask`, `write` in `web/scout.js`): boxes of the
+  browser can be switched off, and WebKit reports no click on a button whose text was renewed while it was being pressed.
 * **`VenueProfile.parse` accepts more than `checked()`:** a venue that was saved by an earlier version must still load; a
   file, or the venue editor, is held to the stricter rules (`VenueCheck`). `gui/VenueChoice` decides what happens at the
   start if a file cannot be used.
