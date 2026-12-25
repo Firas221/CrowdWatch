@@ -125,6 +125,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | The HTTPS certificate ran out without a warning: every phone and console is refused on that day | an alert every day from 14 days before |
 | Changes to a venue file were ignored without a word | used at the next start, with all counts and incidents |
 | After a slip of the pen in the venue file, or without it, the server did not start any more, nor did a standby that had to take over | it starts with the layout from before, and the control room is told what is wrong with the file |
+| From a folder with a space in its path, such as `C:/Users/First Last`, no venue file with a drawing could be opened, on any system; and the Windows scripts cut the path short, so neither the service nor `run-server` started with such a file | every folder will do, `Program Files (x86)` too; `stop-server` takes the file as well |
 | A unit in a misspelled area, a capacity of 0, an ID used twice: the venue ran without that unit or that alert, and nobody knew. Two IDs that differ after 20 characters stopped every save | such a file is refused with its line number (`VenueCheck`) |
 | The main server's lease counted from the answer, by a clock that can be set | from the request, by one that cannot; every change is checked against it |
 | A standby started without the main server's keys turned sensors and phones away after a takeover (with `--open` it let everybody in), and only then would anybody notice | the control room of the main server is told as soon as such a standby connects |
@@ -151,7 +152,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 24 of 24 safe; the 25th, a flood of half-sent requests, is a known limit (below) |
 | Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,067 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| JUnit, the 190-case suite included | **1,070 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
 | Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
 | 52 faults planted in the program on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
 | 20 faults planted in the web pages (`web_faults.py`) | all 20 noticed; one only after this check had shown that its test was too weak |
