@@ -38,7 +38,15 @@ class AccountsTest {
         assertNotNull(acc.setUser("sam", null, PW));
         assertNotNull(acc.setUser("sam", Accounts.Role.OPERATOR, null));
         assertNotNull(acc.setUser("sam", Accounts.Role.OPERATOR, "1234567"));
-        assertNull(acc.setUser("sam", Accounts.Role.OPERATOR, "12345678"));
+        assertNull(acc.setUser("sam", Accounts.Role.OPERATOR, "1234567x"));
+    }
+
+    @Test
+    void aPasswordThatAnyoneWouldGuessFirstIsRefused() {
+        for (String p : new String[] {"Password", "12345678", "aaaaaaaa", "abababab", "CrowdWatch", "olga-van-dam"})
+            assertNotNull(acc.setUser("olga-van-dam", Accounts.Role.OPERATOR, p), p);
+        assertNotNull(acc.changePassword("olga", PW, "password1", now));
+        assertNotNull(acc.login("olga", PW, now), "nothing changed");
     }
 
     @Test
@@ -68,14 +76,14 @@ class AccountsTest {
 
     @Test
     void fiveWrongPasswordsLockTheNameEvenAgainstTheRightOne() {
-        for (int k = 0; k < Accounts.MAX_FAILURES; k++) assertNull(acc.login("olga", "wrong-password", now));
-        assertNull(acc.login("olga", PW, now.plusMinutes(1)));
-        assertNotNull(acc.login("olga", PW, now.plusMinutes(Accounts.LOCK_MINUTES + 1)), "the lock lifts");
+        for (int k = 0; k < 5; k++) assertNull(acc.login("olga", "wrong-password", now));
+        assertNull(acc.login("olga", PW, now.plusMinutes(4)));
+        assertNotNull(acc.login("olga", PW, now.plusMinutes(6)), "the lock lifts after 5 minutes");
     }
 
     @Test
     void fourWrongPasswordsDoNotLock() {
-        for (int k = 0; k < Accounts.MAX_FAILURES - 1; k++) acc.login("olga", "wrong-password", now);
+        for (int k = 0; k < 4; k++) acc.login("olga", "wrong-password", now);
         assertNotNull(acc.login("olga", PW, now));
     }
 
@@ -84,11 +92,11 @@ class AccountsTest {
         String token = acc.login("olga", PW, now);
         LocalDateTime t = now;
         // used every 20 minutes, so it never goes idle
-        while (t.isBefore(now.plusHours(Accounts.SESSION_HOURS).minusMinutes(20))) {
+        while (t.isBefore(now.plusHours(12).minusMinutes(20))) {
             t = t.plusMinutes(20);
             assertNotNull(acc.session(token, t), "still open at " + t);
         }
-        assertNull(acc.session(token, now.plusHours(Accounts.SESSION_HOURS).plusMinutes(1)));
+        assertNull(acc.session(token, now.plusHours(12).plusMinutes(1)));
     }
 
     @Test
@@ -196,7 +204,7 @@ class AccountsTest {
         for (int k = 0; k < Accounts.MAX_FAILURES; k++)
             assertEquals("wrong reset code", acc.resetPassword("olga", "AAAAAAAAAA", NEW_PW, now));
         String r = acc.resetPassword("olga", code, NEW_PW, now.plusMinutes(1));
-        assertTrue(r.startsWith("locked after 5 wrong attempts"), r);
+        assertEquals("too many wrong attempts from this device: try again in 4 min", r);
     }
 
     @Test

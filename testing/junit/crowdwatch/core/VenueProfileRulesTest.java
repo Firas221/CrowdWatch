@@ -2,9 +2,12 @@ package crowdwatch.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.api.Test;
 
 /** The venue file: every value that is read, and every mistake, which is refused with its line number. */
 class VenueProfileRulesTest {
@@ -34,8 +37,8 @@ class VenueProfileRulesTest {
         "reinforce: 2 51;                   reinforce numbers must be 0-50",
         "reinforce: x 2;                    reinforce needs two numbers",
         "auto: CROWD LOW;                   auto level must be HIGH or CRITICAL",
-        "ack: 0;                            expected a positive number of minutes",
-        "ack: soon;                         expected a positive number of minutes",
+        "ack: 0;                            expected a whole number above 0, got '0'",
+        "ack: soon;                         expected a whole number above 0, got 'soon'",
         "holdflow: maybe;                   expected on or off",
         "notify: ftp://gateway;             notify needs the http:// or https://",
         "camera: A file://cam;              camera needs an http:// or https://",
@@ -56,6 +59,101 @@ class VenueProfileRulesTest {
         String got = assertThrows(IllegalArgumentException.class, () -> parse(line)).getMessage();
         assertTrue(got.startsWith("Line 2: "), got);
         assertTrue(got.contains(message), got);
+    }
+
+    // each of these was taken as it was: the unit was not there, the area never crowded, and nobody was told
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(delimiter = ';', quoteCharacter = '`', value = {
+        "area: C | Cafe | S | SHOP | many;              expected a whole number, got 'many'",
+        "area: C | Cafe | S | SHOP | 0;                 the capacity of an area must be at least 1",
+        "area: C | Cafe | S | SHOP | -5;                the capacity of an area must be at least 1",
+        "area: b | Twice | S | SHOP | 5;                the area ID B is used twice (first in line 3)",
+        "area: | Cafe | S | SHOP | 5;                   an area needs an ID and a name",
+        "area: C | | S | SHOP | 5;                      an area needs an ID and a name",
+        "area: C | Cafe | S | SHOP | 5 | restrcted;     expected 'restricted' or nothing, got 'restrcted'",
+        "area: %40x | Area | S | SHOP | 5;              an area's ID can have at most 40 characters, not 41",
+        "link: A X 2;                                   unknown area X",
+        "link: A A 2;                                   an area cannot be linked to itself",
+        "link: B A 3;                                   B and A are linked twice (first in line 4)",
+        "category: FIRE | Fire | URGENT;                the priority must be CRITICAL, HIGH, NORMAL or LOW, not 'URGENT'",
+        "category: med | Twice | LOW;                   the category code MED is used twice (first in line 5)",
+        "category: | Fire | LOW;                        a category needs a code and a name",
+        "category: LOST | Lost | HIGH | x | personel;   expected 'personal' or nothing, got 'personel'",
+        "category: %40x | Label | HIGH;                 a category's code can have at most 40 characters, not 41",
+        "unit: U2 | Unit | LOBY | first-aid;            unknown area LOBY",
+        "unit: u1 | Twice | A;                          the unit ID U1 is used twice (first in line 6)",
+        "unit: U2 | | A;                                a unit needs an ID and a name",
+        "unit: U2 | Unit | A | x | 25:00-08:00;         working hours must be HH:MM-HH:MM, not '25:00-08:00'",
+        "unit: U2 | Unit | A | x | mornings;            working hours must be HH:MM-HH:MM, not 'mornings'",
+        "unit: STEWARD-NORTH-GATE-1A | Steward | A;     a unit's ID can have at most 20 characters, not 21",
+        "unit: U2 | Steward | A | Arabic, %40x;         a skill can have at most 40 characters, not 41",
+        "occupancy: A many;                             expected a whole number, got 'many'",
+        "occupancy: A -3;                               a count cannot be negative",
+        "occupancy: X 5;                                unknown area X",
+        "exit: B X;                                     unknown area X",
+        "outdoor: X;                                    unknown area X",
+        "meeting: X;                                    unknown area X",
+        "camera: X http://camera.local/1;               unknown area X",
+        "size: X 50;                                    unknown area X",
+        "pos: X 1 1 5 5;                                unknown area X",
+        "shape: X 0 0 9 0 9 9;                          unknown area X",
+        "exitflow: A 60;                                A is not on the exit: line",
+        "zone: F1 | A X;                                unknown area X",
+        "event: 19:00 | 30 | X | Show;                  no area, sector or fire zone called X",
+        "eventoffset: 60;                               eventoffset must be smaller than the lowest threshold (50)",
+        "auto: FIRE HIGH;                               the category FIRE is not defined",
+        "gateway: radio.local;                          gateway needs an http:// or https:// address",
+        "gateway: http:///no-host;                      'http:///no-host' is not a valid address",
+        "notify: https://sms.local/[x];                 'https://sms.local/[x]' is not a valid address",
+        "feed: tcp many;                                'many' is not a port number",
+        "feed: tcp 70000;                               '70000' is not a port number",
+        "feed: poll sensors.local;                      feed: poll needs an http:// or https:// address",
+        "feed: folder counts often;                     expected the seconds from one look to the next, got 'often'",
+        "code: %40x;                                    the venue's code can have at most 40 characters, not 41"
+    })
+    void whatCouldNotBeMeantIsRefusedInAFile(String line, String message, @TempDir Path dir) throws Exception {
+        String text = AREA + "\narea: B | Gate | S | GATE | 100\nlink: A B 2\ncategory: MED | Medical | CRITICAL | first-aid\n"
+                + "unit: U1 | Medic | A | first-aid\nexit: B\n" + line.replace("%40", "y".repeat(40)) + "\n";
+        Path f = Files.writeString(dir.resolve("wrong.venue"), text);
+        String got = assertThrows(IllegalArgumentException.class, () -> VenueProfile.fromFile(f)).getMessage();
+        assertTrue(got.startsWith("Line 8: " + message), got);
+    }
+
+    @Test
+    void whatIsRightIsNotRefused(@TempDir Path dir) throws Exception {
+        for (String code : VenueProfile.BUILT_IN) assertDoesNotThrow(() -> VenueProfile.builtIn(code).checked(), code);
+        assertDoesNotThrow(() -> VenueProfile.fromFile(Path.of("..", "examples", "template.venue")));
+        String longest = "y".repeat(40);
+        Path f = Files.writeString(dir.resolve("right.venue"), """
+            unit: STEWARD-NORTH-GATE-1 | A unit before its area | LAST | Arabic, %1$s | 7:30 - 23:59
+            event: 19:00 | 30 | fire 1 | Show
+            event: 20:00 | 30 | upstairs | Show
+            exitflow: last 60
+            exit: last
+            auto: %1$s HIGH
+            zone: Fire 1 | %1$s last
+            gateway: https://radio.local:8443/send?to=all
+            notify: http://sms.local/in 3
+            feed: tcp 5020 10.0.0.7
+            feed: poll https://counts.local/now 15 COUNT_TOKEN
+            feed: folder counts
+            code: %1$s
+            category: %1$s | Label | low | | personal
+            area: %1$s | Longest | Upstairs | SHOP | 1 | RESTRICTED
+            area: LAST | Last | Ground | GATE | 5 |
+            link: LAST %1$s 1 60 stairs
+            """.formatted(longest));
+        VenueProfile p = VenueProfile.fromFile(f);
+        new CrowdMonitor(Clock.SYSTEM).loadVenue(p, true);
+        assertEquals(longest, p.code);
+    }
+
+    // a venue that was saved before the program was so strict is still read
+    @Test
+    void whatWasSavedBeforeIsStillRead() {
+        VenueProfile saved = VenueProfile.parse(AREA + "unit: U1 | Medic | LOBY\n");
+        assertThrows(IllegalArgumentException.class, saved::checked);
+        assertDoesNotThrow(() -> new CrowdMonitor(Clock.SYSTEM).loadVenue(saved, true));
     }
 
     @Test

@@ -21,6 +21,9 @@
 
   // ---------- helpers ----------
   function esc(s) { return s == null ? '' : String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  // what somebody typed: never translated, and in its own direction (an English report on the Arabic screen, or the reverse)
+  // what somebody typed is never translated; what stands where it was erased is the server's
+  function said(s) { return '<span class="' + (/^(\[erased on resolve\]|\(erased on request\))$/.test(s) ? 'srv' : 'no-i18n') + '" dir="auto">' + esc(s) + '</span>'; }
   function fmt(n) { return n == null ? '-' : Number(n).toLocaleString('en-US'); }
   function pct(a) { return a.capacity > 0 ? Math.round(a.occupancy * 100 / a.capacity) : 0; }
   function icon(d, size, sw) { return '<svg width="' + (size || 18) + '" height="' + (size || 18) + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (sw || 2.2) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>'; }
@@ -48,9 +51,12 @@
     SYSTEM: ['GRAY', I.settings], AUTO_DISPATCH: ['NORMAL', I.radio], SUPERVISION: ['CRITICAL', I.review], NO_ACK: ['MODERATE', I.radio], SOS: ['CRITICAL', I.incidents],
     EVACUATION: ['HIGH', I.emergency], BROADCAST: ['NORMAL', I.radio], DELIVERY: ['MODERATE', I.radio],
     SENSOR: ['GRAY', I.trend], FOLLOW_UP: ['MODERATE', I.units], FLOW: ['HIGH', I.areas], REPOSITION: ['NORMAL', I.units], EVENT: ['VIOLET', I.alerts],
-    PROPOSAL: ['CRITICAL', I.emergency], ALARM: ['CRITICAL', I.incidents], LOST: ['VIOLET', I.lost], SHIFT: ['NORMAL', I.units], ANNOUNCE: ['MODERATE', I.sign] };
+    PROPOSAL: ['CRITICAL', I.emergency], ALARM: ['CRITICAL', I.incidents], LOST: ['VIOLET', I.lost], SHIFT: ['NORMAL', I.units], ANNOUNCE: ['MODERATE', I.sign],
+    HEAT: ['MODERATE', I.trend], MESSAGE: ['NORMAL', I.radio], BATTERY: ['MODERATE', I.radio], NOTIFY: ['NORMAL', I.radio], VISITOR: ['CRITICAL', I.lost] };
   function cssVar(n) { return getComputedStyle(document.body).getPropertyValue('--' + n).trim(); }
   function pill(k, text) { return '<span class="pill k-' + k + '">' + esc(text) + '</span>'; }
+  // a text for the browser's own question boxes, which the page translation does not reach
+  function T(s) { return window.cwT ? window.cwT(s) : s; }
   function initials(name) { var p = String(name || '?').trim().split(/\s+/); return (p[0][0] + (p.length > 1 ? p[p.length - 1][0] : (p[0][1] || ''))).toUpperCase(); }
   function alertTime(a) { return String(a.time).substring(11, 19); }
 
@@ -69,7 +75,21 @@
   // the user touches the page (or any change they send) counts as activity
   var touched = true;
   ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function (t) { document.addEventListener(t, function () { touched = true; }, { capture: true, passive: true }); });
-  function api(path, form) {
+  function api(path, form, seconds) {
+    if (form) form = Object.assign({ once: cwOnce() }, form);
+    var tries = 0;
+    function go() {
+      return ask(path, form, seconds || (!form ? 20 : form.photo ? 40 : 12)).catch(function (e) {
+        // the change may be made and only its answer lost: with the same number the server does not make it twice
+        if (!form || !e.lost) throw e;
+        if (++tries > 2) throw Object.assign(e, { message: 'NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.' });
+        toast('No answer yet: trying again...', 'bad wait');
+        return new Promise(function (ok) { setTimeout(ok, 1500); }).then(go);
+      });
+    }
+    return go();
+  }
+  function ask(path, form, seconds) {
     var opt = { headers: auth() };
     if (!form && !touched) opt.headers['X-Background'] = '1';
     touched = false;
@@ -80,7 +100,7 @@
       Object.keys(form).forEach(function (k) { if (form[k] != null) p.append(k, form[k]); });
       opt.body = p.toString();
     }
-    return fetch(path, opt).then(function (r) {
+    return cwFetch(path, opt, seconds).then(function (r) {
       if (r.status === 401) { var e = new Error(S.token ? 'Your session has ended (it ends after a while without activity) - please sign in again.' : 'The control key is missing or wrong.'); e.auth = true; throw e; }
       if (r.status === 429) throw new Error('The server says: too many requests.');
       return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { return { ok: false, message: t }; } });
@@ -89,25 +109,37 @@
   function act(path, form, after) {
     form = form || {};
     if (form.officer === undefined) form.officer = S.officer;
-    return api(path, form).then(function (r) {
-      toast(r.message || (r.ok ? 'Done.' : 'Refused.'), r.ok ? 'good' : 'bad');
-      if (r.ok && after) after(r);
-      poll();
-      return r;
-    }).catch(fail);
+    return cwSingle(path + JSON.stringify(form), function () {
+      return api(path, form).then(function (r) {
+        toast(r.message || (r.ok ? 'Done.' : 'Refused.'), r.ok ? 'good' : 'bad');
+        if (r.ok && after) after(r);
+        poll();
+        return r;
+      }).catch(fail);
+    });
   }
   function fail(e) {
-    if (e && e.auth) { logout(e.message); return; }
-    S.online = false; renderChrome();
+    if (e && e.auth) { ring(false); logout(e.message); return; } // nobody sees an SOS on the sign-in page
+    if (e && e.lost) offline();
     toast(e && e.message ? e.message : 'The server cannot be reached.', 'bad');
   }
 
+  // old figures must never look like live ones
+  function offline() {
+    if (S.online) { S.online = false; ring(false); }
+    cwDraw(renderChrome);
+  }
+
   function poll() {
-    if (S.busy) return;
-    S.busy = true;
-    Promise.all([api('/api/overview'), api('/api/areas'), api('/api/incidents'), api('/api/alerts'), api('/api/units'),
-      S.venue ? Promise.resolve(S.venue) : api('/api/venue'), api('/api/lost'), api('/api/announcements')]).then(function (r) {
+    // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down
+    if (S.busy) { if (performance.now() - S.asked > 12000) offline(); return; }
+    S.busy = true; S.asked = performance.now();
+    var look = function (path) { return api(path, null, 8); };
+    Promise.all([look('/api/overview'), look('/api/areas'), look('/api/incidents'), look('/api/alerts'), look('/api/units'),
+      S.venue ? Promise.resolve(S.venue) : look('/api/venue'), look('/api/lost'), look('/api/announcements')]).then(function (r) {
+      if (S.ov && S.ov.layout !== r[0].layout) { S.venue = S.layout = null; S.preview = null; return api('/api/venue').then(function (v) { S.venue = v; S.ov = null; }); }
       S.ov = r[0]; S.areas = r[1]; S.incidents = r[2]; S.alerts = r[3]; S.units = r[4]; S.venue = r[5]; S.lost = r[6]; S.signs = r[7]; S.online = true;
+      listen();
       record();
       var waits = [seedChart()];
       if (!S.layout) waits.push(loadLayout());
@@ -117,7 +149,7 @@
       if (S.view === 'sites') waits.push(api('/api/sites').then(function (x) { S.sitesData = x; }));
       if (S.sel != null) waits.push(api('/api/messages?incident=' + S.sel).then(function (x) { if (Array.isArray(x)) S.msgs['i' + S.sel] = x; }));
       return Promise.all(waits);
-    }).then(render).catch(function (e) { fail(e); }).then(function () { S.busy = false; });
+    }).then(render).catch(function (e) { if (e && e.lost) offline(); else fail(e); }).then(function () { S.busy = false; });
   }
   // the venue drawing and where each area is on it (fetched once; the image needs the key, so it is loaded as a blob)
   function loadLayout() {
@@ -128,6 +160,8 @@
       return fetch('/api/map', opt).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) S.mapUrl = URL.createObjectURL(b); });
     });
   }
+  // the zone just decided on is no longer a preview; the choice box would otherwise keep showing it
+  function showLivePlan() { S.zone = ''; S.preview = null; if ($('eZone')) $('eZone').value = ''; }
   function loadPreview() {
     return api('/api/evacuation?zone=' + encodeURIComponent(S.zone || '')).then(function (p) { S.preview = p; });
   }
@@ -175,10 +209,42 @@
     return d === 0 ? 'steady' : (d > 0 ? '+' : '') + d;
   }
 
+  // ---------- sound: an SOS must be heard, also by somebody who is not looking at the screen ----------
+  var URGENT = ['SOS', 'ALARM', 'PROPOSAL', 'EVACUATION', 'SUPERVISION', 'NO_ACK', 'DELIVERY', 'VISITOR'], audio = null, heard = null;
+  function muted() { return store.get('mute') === '1'; }
+  // a browser allows sound only after a click or a key: until then the button in the header asks for one
+  function wake() {
+    try { audio = audio || new AudioContext(); if (audio.state !== 'running') audio.resume().then(soundLabel, function () { }); } catch (e) { }
+    soundLabel();
+  }
+  ['pointerdown', 'keydown'].forEach(function (t) { document.addEventListener(t, wake, { capture: true, passive: true }); });
+  function ring(high) {
+    if (muted() || !audio || audio.state !== 'running') return;
+    [0, 0.25, 0.5].forEach(function (at) {
+      var o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + at;
+      o.frequency.value = high ? 880 : 440; g.gain.value = 0.3;
+      o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t + 0.16);
+    });
+  }
+  // rings for urgent alerts that came since the last look (the list has the newest first)
+  function listen() {
+    var mark = function (a) { return a.time + a.kind + a.text; }, last = S.alerts.findIndex(function (a) { return mark(a) === heard; });
+    var fresh = heard === null ? [] : last < 0 ? S.alerts : S.alerts.slice(0, last);
+    heard = S.alerts.length ? mark(S.alerts[0]) : '';
+    if (fresh.some(function (a) { return URGENT.indexOf(a.kind) >= 0; })) ring(true);
+  }
+  // with the sound on the icon is enough; the words show when an SOS would not be heard
+  function soundLabel() {
+    var on = !muted() && audio && audio.state === 'running';
+    $('soundLabel').textContent = on ? 'Sound on' : muted() ? 'Sound off' : 'Click for sound';
+    $('soundBtn').classList.toggle('silent', !on);
+  }
+
   // ---------- chrome: header, banners, navigation ----------
   function renderChrome() {
     var o = S.ov;
     $('live').className = 'live' + (S.online ? '' : ' off');
+    soundLabel();
     $('liveText').textContent = S.online ? 'LIVE ' + (o ? o.now.substring(0, 5) : '') : 'OFFLINE';
     if (!o) return;
     $('venueName').textContent = o.venue;
@@ -193,16 +259,21 @@
     $('bellCount').hidden = fresh === 0;
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
-    if (!S.online) b += '<div class="banner down">The server is not answering. The figures below are from the last good update.</div>';
+    if (!S.online) b += '<div class="banner evac"><span>The server is not answering. The figures below are from ' + esc(o.now.substring(0, 5)) + '.</span>'
+      + (/^https?:\/\//.test(o.standby || '') ? '<a href="' + esc(o.standby) + '" target="_blank" rel="noopener">Open the standby server</a>' : '') + '</div>';
+    if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span class="srv">NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
+    if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
+    if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
-    if (o.proposal) b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span>EVACUATION PROPOSED for ' + esc(o.proposal.zone) + ': ' + esc(o.proposal.reason) + '. You decide.</span>'
-      + '<button data-act="propstart">Start evacuation</button><button data-act="propdismiss">Dismiss</button></div>';
+    proposals().forEach(function (p) {
+      b += '<div class="banner sup">' + icon(I.emergency, 18) + '<span class="srv">EVACUATION PROPOSED for ' + esc(p.zone) + ': ' + esc(p.reason) + '. You decide.</span>' + proposalButtons(p) + '</div>';
+    });
     if (o.drill) b += '<div class="banner drill">' + icon(I.review, 18) + '<span><b>DRILL</b> - training server: nothing here is real, nothing is saved, the real venue is not affected.</span></div>';
     if (o.overdue) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>' + esc(o.officer ? 'Officer check-in is OVERDUE: ' + o.officerStatus : 'No security officer is on watch.') + '</span><button data-act="checkin">Check in now</button></div>';
-    $('banners').innerHTML = b;
+    cwPut($('banners'), b);
     var nav = [['overview', 'Overview'], ['areas', 'Areas and crowd'], ['incidents', 'Incidents', o.incidents.open, o.incidents.CRITICAL ? 'CRITICAL' : 'NORMAL'],
       ['units', 'Units and scouts', o.units.UNREACHABLE || null, 'CRITICAL'], ['lost', 'Lost persons', o.lost || null, 'VIOLET'],
-      ['emergency', 'SOS and evacuation', o.evacuation || o.proposal ? '!' : o.signs || null, o.evacuation || o.proposal ? 'CRITICAL' : 'MODERATE'],
+      ['emergency', 'SOS and evacuation', o.evacuation || proposals().length ? '!' : o.signs || null, o.evacuation || proposals().length ? 'CRITICAL' : 'MODERATE'],
       ['alerts', 'Alerts', fresh || null, 'MODERATE']];
     if (can('OFFICER')) nav.push(['reports', 'Reports']);
     nav.push(['replay', 'Replay']);
@@ -210,43 +281,42 @@
     if (can('ADMIN')) nav.push(['editor', 'Venue editor']);
     nav.push(['settings', 'Venue settings']);
     var online = o.units.online, total = o.units.total;
-    $('nav').innerHTML = nav.map(function (n) {
+    cwPut($('nav'), nav.map(function (n) {
       return '<button class="nav-btn' + (S.view === n[0] ? ' on' : '') + '" data-act="go" data-arg="' + n[0] + '">' + icon(I[n[0]], 18, 2) + '<span class="l">' + n[1] + '</span>'
         + (n[2] ? '<span class="nav-badge" style="background:' + cssVar(n[3]) + '">' + esc(n[2]) + '</span>' : '') + '</button>';
     }).join('') + '<div class="sys"><span class="sys-title">System</span>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(S.online ? 'LOW' : 'CRITICAL') + '"></span>' + (S.online ? 'Server online' : 'Server not answering') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + online + ' of ' + total + ' devices online</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation ? 'ON' : 'OFF') + '</div>'
-      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>';
+      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>');
+  }
+  function proposals() { return (S.ov && S.ov.proposals) || []; }
+  // the zone goes with the click: another alarm may come in while the officer reads
+  function proposalButtons(p, big) {
+    return '<button' + (big ? ' class="btn-sos"' : '') + ' data-act="propstart" data-arg="' + esc(p.zone) + '">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button>'
+      + '<button' + (big ? ' class="btn"' : '') + ' data-act="propdismiss" data-arg="' + esc(p.zone) + '">Dismiss</button>';
   }
   function shortStatus(s) { s = String(s || ''); var i = s.indexOf('checked in'); return i >= 0 ? s.substring(i) : s; }
 
   // ---------- render ----------
   var TITLES = { reports: 'Reports', replay: 'Replay', sites: 'Sites', editor: 'Venue editor', overview: 'Overview', areas: 'Areas and crowd', incidents: 'Incidents', units: 'Units and scouts', lost: 'Lost persons', emergency: 'SOS and evacuation', alerts: 'Alerts', settings: 'Venue settings' };
-  function render() {
+  function render() { cwDraw(draw); }
+  function draw() {
     renderChrome();
     if (!S.ov) return;
-    var main = $('main'), ae = document.activeElement;
-    var typing = ae && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName) && ae.type !== 'checkbox' && ae.id !== 'search';
-    if (typing && $('blade').contains(ae)) return;      // do not pull a form away while someone is filling it in
-    if (typing && main.contains(ae)) { renderBlade(); return; }
-    var keep = {}, focus = document.activeElement && document.activeElement.id;
-    main.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.id] = el.type === 'checkbox' ? el.checked : el.value; });
     if (S.view === 'editor' && S.ed && S.ed.dragging) return;   // do not redraw under a dragged area
     var body = ({ overview: vOverview, areas: vAreas, incidents: vIncidents, units: vUnits, lost: vLost, emergency: vEmergency, alerts: vAlerts, settings: vSettings,
       reports: vReports, replay: vReplay, sites: vSites, editor: vEditor }[S.view] || vOverview)();
-    main.innerHTML = '<div class="page-head"><div><div class="crumb">CrowdWatch / ' + esc(S.ov.venue) + ' / ' + TITLES[S.view] + '</div><h1>' + TITLES[S.view] + '</h1></div>'
+    cwPut($('main'), '<div class="page-head"><div><div class="crumb">CrowdWatch / ' + esc(S.ov.venue) + ' / ' + TITLES[S.view] + '</div><h1>' + TITLES[S.view] + '</h1></div>'
       + '<div class="actions"><button class="btn" data-act="report">' + icon(I.plus, 16) + 'Report incident</button>'
       + '<button class="btn" data-act="go" data-arg="emergency">' + icon(I.emergency, 16) + 'Evacuate</button>'
-      + '<button class="btn-sos" data-act="sos">' + icon(I.incidents, 16, 2.4) + 'SOS</button></div></div>' + statusChips() + body;
-    Object.keys(keep).forEach(function (id) { var el = $(id); if (el) { if (el.type === 'checkbox') el.checked = keep[id]; else el.value = keep[id]; } });
-    if (focus && $(focus) && main.contains($(focus))) $(focus).focus();
+      + '<button class="btn-sos" data-act="sos">' + icon(I.incidents, 16, 2.4) + 'SOS</button></div></div>' + statusChips() + body, S.view);
     renderBlade();
   }
   function statusChips() {
     var o = S.ov, c = [];
     c.push(o.automation ? ['LOW', 'Automatic dispatch ON' + (o.autoRule ? ' - ' + o.autoRule : ''), 'settings', false] : ['GRAY', 'Automatic dispatch OFF', 'settings', false]);
-    if (o.proposal) c.push(['CRITICAL', 'Evacuation proposed for ' + o.proposal.zone + ' - decide now', 'emergency', true]);
+    proposals().forEach(function (p) { c.push(['CRITICAL', 'Evacuation proposed for ' + p.zone + ' - decide now', 'emergency', true]); });
     if (o.heat && o.heat.band !== 'NONE') c.push([o.heat.band.indexOf('DANGER') >= 0 ? 'CRITICAL' : 'MODERATE', 'Heat index ' + o.heat.index + '\u00B0C - ' + o.heat.band, 'settings', o.heat.band.indexOf('DANGER') >= 0]);
     if (o.lost) c.push(['VIOLET', o.lost + ' lost person' + (o.lost > 1 ? 's' : '') + ' missing', 'lost', true]);
     if (o.signs) c.push(['MODERATE', o.signs + ' public message' + (o.signs > 1 ? 's' : '') + ' to approve', 'emergency', false]);
@@ -329,10 +399,16 @@
       + '<span class="tile-n">' + fmt(a.occupancy) + ' / ' + fmt(a.capacity) + (a.flowHeld ? ' - HOLD' : '') + '</span>'
       + (a.unitsWanted ? '<span class="tile-units' + (a.unitsHere < a.unitsWanted ? ' short' : '') + '">' + a.unitsHere + ' of ' + a.unitsWanted + ' units</span>' : '') + '</button>';
   }
+  // a unit's message: only who it is from, and about what, is the server's; the rest is what somebody typed
+  function fromUnit(text) {
+    var m = /^(\S+(?: about I\d+)?:) ([\s\S]*?)( \[photo\])?$/.exec(text);
+    return m ? '<span class="srv">' + esc(m[1]) + '</span> ' + said(m[2]) + (m[3] ? ' <span class="srv">[photo]</span>' : '') : esc(text);
+  }
   function alertRow(a) {
     var k = AKIND[a.kind] || ['GRAY', I.alerts];
-    return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
-      + '<span class="al-text">' + esc(a.text) + '</span></div></div>';
+    return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind.replace('_', ' ')) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
+      + (a.kind === 'MESSAGE' ? '<span class="al-text" dir="auto">' + fromUnit(a.text) : '<span class="al-text srv" dir="auto">' + esc(a.text)) + '</span>'
+      + (a.kind === 'VISITOR' ? '<div class="actions"><button class="btn sm" data-act="visitorinc" data-arg="' + esc(JSON.stringify([a.ref, a.text])) + '">Report it as an incident</button></div>' : '') + '</div></div>';
   }
   function chart() {
     var t = S.venue ? S.venue.thresholds : [50, 80, 95], now = Date.now(), oldest = now;
@@ -392,7 +468,7 @@
     if (!a) return;
     modal('blue', a.id + ' - ' + a.name, a.sector + ' - ' + pct(a) + '% (' + a.level + '), ' + fmt(a.occupancy) + ' of ' + fmt(a.capacity),
       '<form class="form" data-form="count" data-arg="' + esc(a.id) + '"><label>People counted now<input id="fCount" type="number" min="0" required value="' + a.occupancy + '"></label>'
-      + '<div class="inline"><button type="button" class="btn" data-act="adj" data-arg="-10">-10</button><button type="button" class="btn" data-act="adj" data-arg="-1">-1</button><button type="button" class="btn" data-act="adj" data-arg="1">+1</button><button type="button" class="btn" data-act="adj" data-arg="10">+10</button></div>'
+      + '<div class="inline"><button type="button" class="btn" data-act="adj" data-many data-arg="-10">-10</button><button type="button" class="btn" data-act="adj" data-many data-arg="-1">-1</button><button type="button" class="btn" data-act="adj" data-many data-arg="1">+1</button><button type="button" class="btn" data-act="adj" data-many data-arg="10">+10</button></div>'
       + '<div class="sub">Trend: ' + (a.ratePerMinute ? a.ratePerMinute + ' people a minute' : 'steady') + '. Leads to: ' + esc(a.links.join(', ') || 'nothing') + '.</div>'
       + (a.size ? '<div class="sub">Density: <b>' + a.density.toFixed(1) + ' people per m&sup2;</b> on ' + fmt(a.size) + ' m&sup2; (' + esc(a.densityLevel) + '). About 4 per m&sup2; is dangerous, 5 and more risks crushing.</div>' : '')
       + (a.camera ? '<div><a class="btn" href="' + esc(a.camera) + '" target="_blank" rel="noopener noreferrer">Open the camera view</a></div>' : '')
@@ -419,12 +495,16 @@
   }
   function renderBlade() {
     var bl = $('blade'), d = S.detail;
-    if (S.sel == null || !d) { bl.hidden = true; return; }
-    var keep = {};
-    bl.querySelectorAll('[data-keep]').forEach(function (el) { keep[el.id] = el.value; });
-    var focus = document.activeElement && bl.contains(document.activeElement) ? document.activeElement.id : null;
+    if (S.sel == null || !d) {
+      var inside = bl.contains(document.activeElement), back = S.sel == null && bl.back && document.querySelector(bl.back);
+      bl.hidden = true;
+      if (S.sel == null) bl.back = bl.cwOf = null;
+      if (inside && back) back.focus({ preventScroll: true });
+      return;
+    }
+    var opened = bl.cwOf !== S.sel;
     bl.hidden = false;
-    if (!d.ok) { bl.innerHTML = '<div class="blade-head" style="background:linear-gradient(135deg,#2F7CF6,#8B5CF6)"><button class="x" data-act="unsel" aria-label="Close">x</button><h2>I' + S.sel + '</h2></div><div class="blade-body"><div class="empty">' + esc(d.message) + '</div></div>'; return; }
+    if (!d.ok) { cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,#2F7CF6,#8B5CF6)"><button class="x" data-act="unsel" aria-label="Close">x</button><h2>I' + S.sel + '</h2></div><div class="blade-body"><div class="empty">' + esc(d.message) + '</div></div>', S.sel); return; }
     var k = PRI[d.priority], c1 = cssVar(k);
     var units = S.units.filter(function (u) { return u.status === 'AVAILABLE' && u.id !== d.unit; });
     var acts = '';
@@ -434,11 +514,11 @@
       acts += '<button class="btn" data-act="escalate">Escalate</button>';
       if (d.lost && !d.foundWhere) acts += '<button class="btn-green" data-act="foundopen" data-arg="' + d.id + '">Person found...</button>';
     }
-    bl.innerHTML = '<div class="blade-head" style="background:linear-gradient(135deg,' + c1 + ',' + c1 + '99)"><button class="x" data-act="unsel" aria-label="Close">x</button>'
+    cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,' + c1 + ',' + c1 + '99)"><button class="x" data-act="unsel" aria-label="Close">x</button>'
       + '<span style="font-size:12px;font-weight:700;opacity:.9">I' + d.id + ' - ' + esc(d.priority) + (d.automatic ? ' - AUTOMATIC' : '') + '</span><h2>' + esc(d.label) + ' at ' + esc(d.area) + '</h2>'
       + '<span style="font-size:13px">' + esc(d.status.replace('_', ' ')) + (d.unit ? ' - ' + esc(d.unit) + ': ' + esc(d.device) : ' - ' + esc(d.device)) + '</span></div>'
       + '<div class="blade-body"><dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
-      + '<dt>Details</dt><dd>' + esc(d.details || '-') + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + esc(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
+      + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
       + (d.lost ? '<dt>Lost person</dt><dd>' + (d.foundWhere ? '<b>FOUND at ' + esc(d.foundWhere) + '</b> by ' + esc(d.foundBy) : '<b>MISSING</b> - search ' + esc(d.search.join(', '))) + '</dd><dt>Meeting point</dt><dd>' + esc(d.meeting) + '</dd>' : '')
       + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
       + (acts ? '<div class="blade-actions">' + acts + '</div>' : '')
@@ -446,11 +526,11 @@
         + '<label>Reason<input id="bReason" data-keep placeholder="optional"></label></div><button class="btn"' + (units.length ? '' : ' disabled') + '>Reassign</button></form>'
         + '<form class="form" data-form="resolve"><label>Resolve with a note<textarea id="bNote" data-keep required maxlength="300" placeholder="What was done"></textarea></label><button class="btn-primary">' + icon(I.check, 16) + ' Resolve incident</button></form>' : '')
       + messagesBlock(S.msgs['i' + d.id] || [], d.unit ? '<form class="form" data-form="imsg"><label>Message to ' + esc(d.unit) + '<input id="bMsg" data-keep maxlength="300" placeholder="e.g. Bring the child to ARRIVALS-1"></label><button class="btn">Send</button></form>' : '')
-      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div>' + esc(h.text) + '</div>'; }).join('') + '</div></div>';
-    Object.keys(keep).forEach(function (id) { var el = $(id); if (el && keep[id] != null && (el.tagName !== 'SELECT' || el.querySelector('option[value="' + CSS.escape(keep[id]) + '"]'))) el.value = keep[id]; });
-    if (focus && $(focus)) $(focus).focus();
+      + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>', S.sel);
+    if (opened) bl.querySelector('.x').focus({ preventScroll: true });   // the keyboard goes with it, and back to the row when it closes
   }
   function select(id) {
+    if (S.sel == null) $('blade').back = cwControl(document.activeElement);
     S.sel = id; S.detail = null;
     api('/api/incident?id=' + id).then(function (d) { S.detail = d; render(); }).catch(fail);
   }
@@ -492,12 +572,14 @@
     var map = hasMap() && S.planMode === 'map';
     return '<section class="card wide"><div class="card-head"><div><h2>' + title + '</h2><span class="sub">' + sub + '</span></div><div class="actions">'
       + (hasMap() ? '<div class="seg"><button class="' + (map ? 'on' : '') + '" data-act="plan" data-arg="map">Map</button><button class="' + (map ? '' : 'on') + '" data-act="plan" data-arg="lanes">Lanes</button></div>' : '')
-      + legend() + '</div></div>' + (map ? venueMap(S.ov.evacuation && S.preview ? S.preview.rows : null) : lanes()) + '</section>';
+      + legend() + '</div></div>' + (map ? venueMap(S.ov.evacuation && S.preview && !S.preview.preview ? S.preview.rows : null) : lanes()) + '</section>';
   }
   /**
    * The venue drawing with every area on it in its crowd colour, the number of units there, exits with their
    * flow, and (when rows are given) the evacuation routes as arrows, thicker for more people.
    */
+  // the venue's drawing may be dark or light, whatever the page is: light letters with a dark edge can be read on both
+  var ONMAP = { LOW: '#86EFAC', MODERATE: '#FFD166', HIGH: '#FDBA74', CRITICAL: '#FFB3BB', GRAY: '#E2E8F0' };
   function venueMap(rows, frame) {
     var L = S.layout, W = L.w, H = L.h, fs = Math.max(11, Math.round(W / 95));
     var byId = {}; S.areas.forEach(function (a) { byId[a.id] = a; });
@@ -514,9 +596,9 @@
       svg += '<g class="ma' + (hot ? ' hot' : '') + '" data-act="area" data-arg="' + esc(p.id) + '"><title>' + esc((a.name || p.id) + ' - ' + (a.restricted ? 'staff only' : pct(a) + '% ' + a.level)) + '</title>'
         + (p.shape ? '<polygon points="' + p.shape.join(' ') + '"' : '<rect x="' + p.x + '" y="' + p.y + '" width="' + p.w + '" height="' + p.h + '" rx="8"') + ' stroke-linejoin="round" fill="' + col + '" fill-opacity="' + (a.restricted ? 0.12 : hot ? 0.42 : 0.26) + '" stroke="' + col + '" stroke-width="' + (hot ? 4 : 2)
         + '"' + (p.exit ? ' stroke-dasharray="10 6"' : '') + (a.evacuating ? ' stroke-dasharray="4 4"' : '') + '/>'
-        + '<text x="' + (p.x + 7) + '" y="' + (p.y + fs + 4) + '" font-size="' + fs + '" font-weight="800" fill="' + cssVar('text') + '">' + esc(p.id) + '</text>'
-        + (a.restricted ? '' : '<text x="' + (p.x + 7) + '" y="' + (p.y + 2 * fs + 8) + '" font-size="' + Math.round(fs * 1.25) + '" font-weight="800" fill="' + cssVar(lv + '-t') + '">' + pct(a) + '%</text>')
-        + (p.exit ? '<text x="' + (p.x + p.w - 7) + '" y="' + (p.y + p.h - 8) + '" text-anchor="end" font-size="' + fs + '" font-weight="800" fill="' + cssVar('LOW-t') + '">EXIT' + (p.flow ? ' ' + fmt(p.flow) + '/min' : '') + '</text>' : '')
+        + '<text x="' + (p.x + 7) + '" y="' + (p.y + fs + 4) + '" font-size="' + fs + '" font-weight="800" fill="#fff">' + esc(p.id) + '</text>'
+        + (a.restricted ? '' : '<text x="' + (p.x + 7) + '" y="' + (p.y + 2 * fs + 8) + '" font-size="' + Math.round(fs * 1.25) + '" font-weight="800" fill="' + ONMAP[lv] + '">' + pct(a) + '%</text>')
+        + (p.exit ? '<text x="' + (p.x + p.w - 7) + '" y="' + (p.y + p.h - 8) + '" text-anchor="end" font-size="' + fs + '" font-weight="800" fill="' + ONMAP.LOW + '">EXIT' + (p.flow ? ' ' + fmt(p.flow) + '/min' : '') + '</text>' : '')
         + (unitsAt[p.id] ? '<g><circle cx="' + (p.x + p.w - fs) + '" cy="' + (p.y + fs) + '" r="' + fs * 0.85 + '" fill="' + cssVar('accent') + '"/><text x="' + (p.x + p.w - fs) + '" y="' + (p.y + fs * 1.35) + '" text-anchor="middle" font-size="' + fs + '" font-weight="800" fill="#fff">' + unitsAt[p.id] + '</text></g>' : '')
         + '</g>';
     });
@@ -540,7 +622,7 @@
     var pend = S.signs.filter(function (a) { return a.status === 'PROPOSED'; }), done = S.signs.filter(function (a) { return a.status !== 'PROPOSED'; }).slice(0, 5);
     return '<div class="card-head"><div><h2>' + icon(I.sign, 18) + ' Public screens and PA</h2><span class="sub">The system drafts messages (busy areas, evacuation, long-missing persons). Nothing reaches the public until an officer approves it.</span></div></div>'
       + (pend.length ? pend.map(function (a) {
-        return '<div class="task"><span class="sub">#' + a.id + ' drafted ' + esc(a.time) + ' about ' + esc(a.ref) + '</span><b>' + esc(a.text) + '</b><div class="actions">'
+        return '<div class="task"><span class="sub">#' + a.id + ' drafted ' + esc(a.time) + ' about ' + esc(a.ref) + '</span><b>' + said(a.text) + '</b><div class="actions">'
           + '<button class="btn-green" data-act="signok" data-arg="' + a.id + '">Approve and send</button><button class="btn sm" data-act="signno" data-arg="' + a.id + '">Reject</button></div></div>';
       }).join('') : '<div class="empty">No drafts waiting.</div>')
       + '<form class="form" data-form="announce"><div class="inline"><label>Your own message<input id="anText" data-keep maxlength="300" placeholder="e.g. Gate C is closed, please use Gate B"></label><button class="btn-primary">Send to screens and PA</button></div></form>'
@@ -555,16 +637,24 @@
       return '<tr><td><b>' + esc(r.from) + '</b>' + (r.inZone ? ' ' + pill('HIGH', 'in zone') : '') + '</td><td><span class="exit-tag">' + esc(r.exit) + '</span></td><td class="sub">' + esc(String(r.path).replace(/^\[|\]$/g, '')) + '</td><td>' + esc(r.min) + ' min</td>'
         + '<td>' + fmt(parseInt(r.people, 10) || 0) + '</td><td>' + (r.clear && r.clear !== '-' && p.clearMinutes ? '~' + esc(r.clear) + ' min' : '-') + '</td></tr>';
     }).join('') + '</tbody></table></div>' : '<div class="empty">' + (p ? 'No plan: the venue has no exits defined or the zone is unknown.' : 'Choose a zone and press Preview to see where everyone would be sent.') + '</div>';
-    var prop = o.proposal ? '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(o.proposal.zone) + '</h2><span class="sub">' + esc(o.proposal.reason) + ' (since ' + esc(o.proposal.time) + '). The system never starts an evacuation by itself.</span></div>'
-      + '<div class="actions"><button class="btn-sos" data-act="propstart">Start evacuation</button><button class="btn" data-act="propdismiss">Dismiss</button></div></div></section>' : '';
+    var prop = proposals().map(function (x) {
+      return '<section class="card" style="border-color:' + cssVar('CRITICAL') + '"><div class="card-head"><div><h2>Evacuation PROPOSED for ' + esc(x.zone) + '</h2><span class="sub srv">' + esc(x.reason) + ' (since ' + esc(x.time) + '). The system never starts an evacuation by itself.</span></div>'
+        + '<div class="actions">' + proposalButtons(x, true) + '</div></div></section>';
+    }).join('');
+    var running = (o.evacuations || []).map(function (z) {
+      return '<div class="task"><b>' + esc(z.zone) + '</b><span class="sub">ordered by ' + esc(z.by) + ' at ' + esc(z.since) + '</span>'
+        + (o.evacuations.length > 1 ? '<div class="actions"><button class="btn sm" data-act="evacend" data-arg="' + esc(z.zone) + '">End this zone only</button></div>' : '') + '</div>';
+    }).join('');
+    var form = '<form class="form" data-form="preview"><div class="inline"><label>' + (active ? 'Another zone' : 'Zone') + '<select id="eZone" data-keep>' + zoneOptions(S.zone) + '</select></label><button type="submit" class="btn">Preview plan</button>'
+      + '<button type="button" class="btn-sos" data-act="evacstart"' + (S.zone ? '' : ' disabled') + '>' + (active ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></form>'
+      + (p && p.preview ? '<div class="clear-est">Preview with ' + esc(p.zone) + '. Nothing has been sent yet.</div>' : '');
     return prop + '<div class="row"><section class="card sos-card narrow"><div><h2>' + icon(I.incidents, 18) + ' SOS - someone needs help now</h2><div class="sub">Creates a CRITICAL incident and sends the nearest free units within ' + 5 + ' minutes straight away.</div></div>'
       + '<form class="form" data-form="sos"><label>Where<select id="sArea" data-keep required>' + areaOptions('') + '</select></label><label>What is happening<input id="sText" data-keep maxlength="300" placeholder="e.g. person collapsed near gate A4"></label>'
       + '<button class="btn-white">Send SOS</button></form></section>'
       + '<section class="card wide"><div class="card-head"><div><h2>Evacuation plan</h2><span class="sub">' + (active ? 'Evacuation of <b>' + esc(active) + '</b> is in progress. Units in the zone guide people to their exit; others keep exits clear.' : 'Preview first: every public area is sent to its nearest exit outside the zone, by a route that avoids the zone.') + '</span></div>'
       + (active ? pill('HIGH', 'IN PROGRESS') : '') + '</div>'
-      + (active ? '<div class="actions"><button class="btn-green" data-act="evacend">' + icon(I.check, 16) + ' End evacuation</button></div>'
-        : '<form class="form" data-form="preview"><div class="inline"><label>Zone<select id="eZone" data-keep>' + zoneOptions(S.zone) + '</select></label><button type="submit" class="btn">Preview plan</button><button type="button" class="btn-sos" data-act="evacstart"' + (S.zone ? '' : ' disabled') + '>Start evacuation</button></div></form>')
-      + rows + '</section></div>'
+      + (active ? running + '<div class="actions"><button class="btn-green" data-act="evacend">' + icon(I.check, 16) + ' End evacuation</button></div>' : '')
+      + form + rows + '</section></div>'
       + '<div class="row"><section class="card wide">' + signsCard() + '</section><section class="card narrow"><h2>' + icon(I.incidents, 18) + ' Alarm input</h2>'
       + '<div class="sub">For a fire or other alarm panel without a connection (panels can POST /api/alarm). A unit is sent to check at once and an evacuation of the sector is proposed.</div>'
       + '<form class="form" data-form="alarm"><div class="inline"><label>Where<select id="aArea" data-keep>' + areaOptions('') + '</select></label><label>Alarm<input id="aText" data-keep value="Fire alarm" maxlength="120"></label></div>'
@@ -589,11 +679,11 @@
     var cards = S.lost.map(function (l) {
       var k = l.found ? 'LOW' : 'VIOLET';
       return '<section class="card unit" style="border-top:3px solid ' + cssVar(k) + '"><div class="unit-head"><span class="u-av" style="background:' + cssVar(k) + '">I' + l.id + '</span>'
-        + '<span class="u-name"><b>' + esc(l.details) + '</b><span class="sub">last seen ' + esc(l.area) + ' (' + esc(l.areaName) + ') - ' + esc(l.reported) + '</span></span>'
+        + '<span class="u-name"><b>' + said(l.details) + '</b><span class="sub">last seen ' + esc(l.area) + ' (' + esc(l.areaName) + ') - ' + esc(l.reported) + '</span></span>'
         + pill(l.found ? 'LOW' : 'CRITICAL', l.found ? 'FOUND' : 'MISSING ' + l.minutes + ' min') + '</div>'
         + (l.found ? '<div class="task"><b>Found at ' + esc(l.foundWhere) + ' by ' + esc(l.foundBy) + '</b><span class="sub">Bring to ' + esc(l.meeting) + ', check identity with the reporter, then resolve.</span></div>'
           : '<div class="task"><span class="sub">Search area (' + l.radius + ' min walk, widens every ' + S.venue.rules.lostWiden + ' min)</span><span>' + l.search.map(function (s) { return '<span class="pill k-VIOLET" style="margin:2px">' + esc(s) + '</span>'; }).join('') + '</span></div>')
-        + '<dl class="kv"><dt>Meeting point</dt><dd>' + esc(l.meeting) + '</dd><dt>On the case</dt><dd>' + esc(l.unit || 'waiting for a unit') + '</dd>' + (l.contact ? '<dt>Reporter</dt><dd>' + esc(l.contact) + (l.language ? ' (' + esc(l.language) + ')' : '') + '</dd>' : '') + '</dl>'
+        + '<dl class="kv"><dt>Meeting point</dt><dd>' + esc(l.meeting) + '</dd><dt>On the case</dt><dd>' + esc(l.unit || 'waiting for a unit') + '</dd>' + (l.contact ? '<dt>Reporter</dt><dd>' + said(l.contact) + (l.language ? ' (' + esc(l.language) + ')' : '') + '</dd>' : '') + '</dl>'
         + '<div class="actions">' + (l.found ? '' : '<button class="btn-green" data-act="foundopen" data-arg="' + l.id + '">Person found...</button>') + '<button class="btn" data-act="inc" data-arg="' + l.id + '">Open case</button></div></section>';
     }).join('');
     return '<div class="row"><section class="card wide"><h2>Report a lost person</h2><div class="sub">A lookout with the description goes to every unit at once, units at exits check people leaving, the search area widens every '
@@ -623,7 +713,7 @@
       + '<dt>Count check</dt><dd>' + (cc ? 'المناطق ' + fmt(cc.counted) + '، البوابات ' + fmt(cc.expected) + ' (الفرق ' + fmt(cc.difference) + ')' + (cc.ok ? '' : ' - <b>لا تتطابق</b>')
         + ' <button class="btn sm" data-act="countreset">Reset after a recount</button>' : 'غير مستخدمة (لا يرسل أي عداد بوابات دخولاً أو خروجاً)') + '</dd>'
       + '<dt>Reinforcement</dt><dd>' + (r.reinforceCritical ? 'تحصل المنطقة المزدحمة على ' + r.reinforceHigh + ' وحدات عند المرتفع و' + r.reinforceCritical + ' عند الحرج ('
-        + esc((r.reinforceSkills.length ? r.reinforceSkills : ['crowd-control', 'security']).join('، ')) + ' أولاً؛ عند المرتفع فقط الوحدات ضمن ' + (r.reinforceMax ? r.reinforceMax + ' دقيقة مشي' : 'أي مسافة') + '، وعند الحرج من أي مسافة)؛ وتعود إلى مواقعها بعد ' + r.reinforceHold + ' دقيقة من الهدوء' : 'متوقف') + '</dd>'
+        + esc((r.reinforceSkills.length ? r.reinforceSkills : ['crowd-control', 'security']).map(T).join('، ')) + ' أولاً؛ عند المرتفع فقط الوحدات ضمن ' + (r.reinforceMax ? r.reinforceMax + ' دقيقة مشي' : 'أي مسافة') + '، وعند الحرج من أي مسافة)؛ وتعود إلى مواقعها بعد ' + r.reinforceHold + ' دقيقة من الهدوء' : 'متوقف') + '</dd>'
       + '<dt>Crowd flow</dt><dd>إيقاف التدفق ' + on(r.holdflow) + '؛ إرسال الوحدات مسبقاً ' + (r.preposition ? 'للمناطق التي ستصبح حرجة خلال ' + r.preposition + ' دقيقة' : 'متوقف') + '؛ تغطية القطاعات ' + on(r.cover) + '</dd>'
       + '<dt>Evacuation</dt><dd>يُقترح بعد ' + r.propose + ' دقيقة من الحرج مع الارتفاع، أو عند إنذار؛ ولا يبدؤه إلا ضابط</dd>'
       + '<dt>Lost persons</dt><dd>نطاق البحث ' + r.lostRadius + ' دقيقة مشي، ويتسع كل ' + r.lostWiden + ' دقيقة؛ نقطة التجمع ' + esc(r.meeting || 'مكان البلاغ') + '</dd>'
@@ -693,12 +783,16 @@
   }
   function privacyCard() {
     var p = S.privacy;
-    return '<section class="card"><h2>Personal data requests</h2><div class="sub">Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. Every search and erasure is in the audit log.</div>'
+    return '<section class="card"><h2>Personal data requests</h2><div class="sub">Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. That someone searched or erased is in the audit log, what they searched for is not.</div>'
       + '<form class="form" data-form="privacy"><div class="inline"><label>Name, phone or e-mail<input id="pvFind" minlength="3" required data-keep></label><button class="btn">Search</button></div></form>'
       + (p ? '<div class="tbl-wrap"><table><thead><tr><th></th><th>Incident</th><th>Where</th><th>Details</th><th>Contact</th></tr></thead><tbody>'
-        + (p.incidents.length ? p.incidents.map(function (i) { return '<tr><td><input type="checkbox" class="pv-id" value="' + i.id + '" aria-label="Select I' + i.id + '"></td><td>I' + i.id + ' ' + esc(i.category) + '<div class="sub">' + esc(i.reported) + ' - ' + esc(i.where) + '</div></td><td>' + esc(i.area) + '</td><td>' + esc(i.details) + '</td><td>' + esc(i.contact || '') + '</td></tr>'; }).join('')
+        + (p.incidents.length ? p.incidents.map(function (i) { return '<tr><td><input type="checkbox" class="pv-id" value="' + i.id + '" aria-label="Select I' + i.id + '"></td><td>I' + i.id + ' ' + esc(i.category) + '<div class="sub">' + esc(i.reported) + ' - ' + esc(i.where) + '</div></td><td>' + esc(i.area) + '</td><td>' + said(i.details) + '</td><td>' + said(i.contact || '') + '</td></tr>'; }).join('')
           : '<tr><td colspan="5">Nothing found in incidents.</td></tr>') + '</tbody></table></div>'
-        + '<div class="sub">' + p.messages.length + ' message(s) found as well.</div><div class="actions"><button class="btn" data-act="pv-export">Export as a file</button><button class="btn" data-act="pv-erase">Erase the selected</button></div>' : '')
+        + (p.incomplete ? '<div class="warn-line srv">This answer is NOT complete: ' + esc(p.incomplete) + '</div>' : '')
+        + '<div class="sub">' + p.messages.length + ' message(s) and ' + p.elsewhere.length + ' other text(s) found as well.</div>'
+        + (p.elsewhere.length ? '<div class="tbl-wrap"><table><thead><tr><th>Where</th><th>Time</th><th>Text</th></tr></thead><tbody>' + p.elsewhere.map(function (x) { return '<tr><td>' + esc(x.where) + '</td><td>' + esc(String(x.time || '').replace('T', ' ')) + '</td><td>' + said(x.text) + '</td></tr>'; }).join('') + '</tbody></table></div>' : '')
+        + '<div class="actions"><button class="btn" data-act="pv-export">Export as a file</button><button class="btn" data-act="pv-erase">Erase the selected</button><button class="btn" data-act="pv-erase-text">Erase this text everywhere</button></div>'
+        + '<div class="sub">Erasing an incident also clears its messages, photos and every text that repeats it. Erasing the text itself clears it wherever it stands, also where it belongs to another incident.</div>' : '')
       + '</section>';
   }
   function accessCard() {
@@ -757,7 +851,7 @@
   }
   function messagesBlock(list, form) {
     return '<h2>Messages</h2><div class="msgs">' + (list.length ? list.map(function (x) {
-      return '<div class="msg ' + (x.fromUnit ? 'in' : 'out') + '"><div class="sub">' + esc(x.time.replace('T', ' ').substring(11, 16)) + ' - ' + esc(x.fromUnit ? x.unit : x.by) + '</div>' + esc(x.text)
+      return '<div class="msg ' + (x.fromUnit ? 'in' : 'out') + '"><div class="sub">' + esc(x.time.replace('T', ' ').substring(11, 16)) + ' - ' + esc(x.fromUnit ? x.unit : x.by) + '</div>' + said(x.text)
         + (x.photo && S.photoUrl[x.id] !== 'about:blank' ? photoImg(x.id) : x.photo ? '<span class="sub">photo</span>' : '') + '</div>';
     }).join('') : '<div class="sub">No messages yet.</div>') + '</div>' + form;
   }
@@ -786,7 +880,8 @@
     if (!r) return head + '<section class="card"><div class="empty">Choose the period and press Show.</div></section>';
     var k = function (label, v) { return '<div><div class="kpi-value">' + esc(v) + '</div><div class="sub">' + esc(label) + '</div></div>'; };
     var mx = Math.max.apply(null, r.hourly.concat([1]));
-    return head + '<section class="card"><h2>Response</h2><div style="display:flex;gap:26px;flex-wrap:wrap">'
+    return head + (r.notes || []).map(function (n) { return '<div class="warn-line srv">' + esc(n) + '</div>'; }).join('')
+      + '<section class="card"><h2>Response</h2><div style="display:flex;gap:26px;flex-wrap:wrap">'
       + k('incidents', r.incidents) + k('automatic', r.automatic) + k('median minutes to acknowledge', r.ackMedian < 0 ? '-' : r.ackMedian)
       + k('90% acknowledged within (min)', r.ackP90 < 0 ? '-' : r.ackP90) + k('median minutes to on scene', r.sceneMedian < 0 ? '-' : r.sceneMedian)
       + k('90% on scene within (min)', r.sceneP90 < 0 ? '-' : r.sceneP90) + k('check-in overdue', r.overdue) + k('unit did not answer', r.noAnswer) + k('SOS', r.sos) + '</div></section>'
@@ -835,11 +930,18 @@
     var f = rp.frames[Math.min(rp.idx, rp.frames.length - 1)], people = 0, lv = { LOW: 0, MODERATE: 0, HIGH: 0, CRITICAL: 0 };
     Object.keys(f.areas).forEach(function (id) { people += f.areas[id][0]; lv[f.areas[id][1]]++; });
     var shown = rp.alerts.filter(function (a) { return a.time <= f.t + ':59'; }).slice(0, 8);
-    return head + '<div class="row"><section class="card wide"><div class="card-head"><div><h2>' + esc(f.t.replace('T', ' ')) + '</h2><span class="sub">' + fmt(people) + ' people on site - '
+    return head + '<div class="row"><section class="card wide"><div class="card-head"><div id="rpHead"><h2>' + esc(f.t.replace('T', ' ')) + '</h2><span class="sub">' + fmt(people) + ' people on site - '
       + lv.HIGH + ' HIGH, ' + lv.CRITICAL + ' CRITICAL</span></div><div class="actions"><button class="btn" data-act="rp-play">' + (rp.timer ? 'Pause' : 'Play') + '</button>' + legend() + '</div></div>'
       + '<input id="rpSlider" type="range" min="0" max="' + (rp.frames.length - 1) + '" value="' + rp.idx + '" style="width:100%" aria-label="Minute">'
-      + (hasMap() ? venueMap(null, f.areas) : lanes()) + '</section>'
-      + '<section class="card narrow"><h2>Alerts until then</h2>' + (shown.map(alertRow).join('') || '<div class="empty">No alerts yet.</div>') + '</section></div>';
+      + '<div id="rpMap">' + (hasMap() ? venueMap(null, f.areas) : lanes()) + '</div></section>'
+      + '<section class="card narrow"><h2>Alerts until then</h2><div id="rpAlerts">' + (shown.map(alertRow).join('') || '<div class="empty">No alerts yet.</div>') + '</div></section></div>';
+  }
+  // everything but the slider itself, which somebody is moving
+  function followSlider(idx) {
+    S.rp.idx = idx;
+    var now = document.createElement('div');
+    now.innerHTML = vReplay();
+    ['rpHead', 'rpMap', 'rpAlerts'].forEach(function (id) { cwPut($(id), now.querySelector('#' + id).innerHTML); });
   }
 
   // ---------- sites of a head office ----------
@@ -874,15 +976,15 @@
     ids.forEach(function (id) {
       var p = edPos(id), on = S.ed.sel === id, moved = !!S.ed.pos[id];
       svg += '<g data-ed="' + esc(id) + '"><rect x="' + p[0] + '" y="' + p[1] + '" width="' + p[2] + '" height="' + p[3] + '" rx="6" fill="' + cssVar(on ? 'NORMAL' : moved ? 'VIOLET' : 'LOW') + '" fill-opacity="0.3" stroke="' + cssVar(on ? 'NORMAL' : 'LOW') + '" stroke-width="' + (on ? 4 : 2) + '" style="cursor:move"/>'
-        + '<text x="' + (p[0] + 6) + '" y="' + (p[1] + 18) + '" font-size="16" font-weight="800" fill="' + cssVar('text') + '" pointer-events="none">' + esc(id) + '</text>'
+        + '<text x="' + (p[0] + 6) + '" y="' + (p[1] + 18) + '" font-size="16" font-weight="800" fill="#fff" pointer-events="none">' + esc(id) + '</text>'
         + '<rect data-ed-size="' + esc(id) + '" x="' + (p[0] + p[2] - 14) + '" y="' + (p[1] + p[3] - 14) + '" width="14" height="14" fill="' + cssVar('NORMAL') + '" style="cursor:nwse-resize"/></g>';
     });
     svg += '</svg>';
-    var p = S.ed.sel ? edPos(S.ed.sel) : null;
+    var p = S.ed.sel ? edPos(S.ed.sel) : null, at = p ? esc([S.ed.sel].concat(p.map(Math.round)).join(' ')) : '';   // numbers typed for another place are not kept
     return '<div class="row"><section class="card wide"><div class="card-head"><div><h2>Venue editor</h2><span class="sub">Drag an area to move it, drag its blue corner to resize it; click it to type exact numbers. Moved areas turn violet.</span></div></div>' + svg + '</section>'
       + '<section class="card narrow"><h2>' + (p ? esc(S.ed.sel) : 'No area selected') + '</h2>'
-      + (p ? '<form class="form" data-form="ed-pos"><div class="inline"><label>x<input id="edX" type="number" value="' + Math.round(p[0]) + '"></label><label>y<input id="edY" type="number" value="' + Math.round(p[1]) + '"></label></div>'
-        + '<div class="inline"><label>width<input id="edW" type="number" min="10" value="' + Math.round(p[2]) + '"></label><label>height<input id="edH" type="number" min="10" value="' + Math.round(p[3]) + '"></label></div><button class="btn">Apply</button></form>' : '<div class="sub">Click an area on the drawing.</div>')
+      + (p ? '<form class="form" data-form="ed-pos"><div class="inline"><label>x<input id="edX" data-of="' + at + '" type="number" value="' + Math.round(p[0]) + '"></label><label>y<input id="edY" data-of="' + at + '" type="number" value="' + Math.round(p[1]) + '"></label></div>'
+        + '<div class="inline"><label>width<input id="edW" data-of="' + at + '" type="number" min="10" value="' + Math.round(p[2]) + '"></label><label>height<input id="edH" data-of="' + at + '" type="number" min="10" value="' + Math.round(p[3]) + '"></label></div><button class="btn">Apply</button></form>' : '<div class="sub">Click an area on the drawing.</div>')
       + '<h2>Add an area</h2><form class="form" data-form="ed-add"><div class="inline"><label>ID<input id="edId" required maxlength="20" placeholder="GATE-D" data-keep></label><label>Capacity<input id="edCap" type="number" min="1" required data-keep></label></div>'
       + '<label>Name<input id="edName" required maxlength="60" data-keep></label><div class="inline"><label>Sector<input id="edSector" required data-keep></label><label>Type<input id="edType" value="HALL" data-keep></label></div>'
       + '<label>Floor area m&sup2; (optional)<input id="edSize" type="number" min="1" data-keep></label><div class="sub">It appears in the middle of the drawing; drag it into place. Link it to its neighbours in the venue file (link: lines).</div><button class="btn">Add</button></form>'
@@ -931,12 +1033,38 @@
   });
 
   // ---------- dialogs, toast ----------
+  // whoever opens a dialog with the keyboard is in it, not on the page behind it, and back where they were when it closes
+  function behind(on) { [].forEach.call($('modal').parentElement.children, function (x) { if (x.id !== 'modal' && x.id !== 'toast') x.inert = on; }); }
   function modal(color, title, sub, body) {
     var m = $('modal');
+    if (m.hidden) m.back = cwControl(document.activeElement);
     m.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" aria-label="' + esc(title) + '"><div class="dialog-head ' + color + '"><h2>' + esc(title) + '</h2><span class="sub">' + esc(sub) + '</span></div><div class="dialog-body">' + body + '</div></div>';
     m.hidden = false;
+    behind(true);
+    var first = m.querySelector('input,select,textarea') || m.querySelector('button');
+    if (first) first.focus();
   }
-  function closeModal() { $('modal').hidden = true; $('modal').innerHTML = ''; if (!S.ov) { $('app').hidden = true; $('login').hidden = false; } }
+  function closeModal() {
+    var m = $('modal'), back = !m.hidden && m.back;
+    m.hidden = true; m.innerHTML = '';
+    behind(false);
+    if (!S.ov) { $('app').hidden = true; $('login').hidden = false; }
+    back = back && document.querySelector(back);
+    if (back) back.focus({ preventScroll: true });
+  }
+  // asked by the page itself: the browser's own box can be switched off, and then says "no" without a word
+  function sure(title, text, about, yes, then) {
+    S.sure = then;
+    modal('red', title, text, '<div class="form">' + (about ? '<div class="no-i18n" dir="auto">' + esc(about) + '</div>' : '')
+      + '<div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="sure">' + yes + '</button></div></div>');
+  }
+  // a visitor's report that no unit was sent for: the form with what the visitor wrote
+  function visitorIncident(area, text) {
+    var m = /another case: ([\s\S]*?)(?: - contact (.*))?$/.exec(text);
+    reportDialog();
+    $('rArea').value = area;
+    if (m) { $('rDetails').value = m[1]; $('rContact').value = m[2] || ''; }
+  }
   function reportDialog() {
     var v = S.venue;
     modal('blue', 'Report incident', 'It is sent to the nearest free unit with the right skills',
@@ -950,11 +1078,15 @@
       '<form class="form" data-form="sosd"><label>Where<select id="dArea" required>' + areaOptions('') + '</select></label><label>What is happening<input id="dText" maxlength="300" placeholder="optional"></label>'
       + '<div class="dialog-foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn-sos">Send SOS</button></div></form>');
   }
-  var toastTimer;
+  // Every message stays for its own time, a refusal for longer: when the connection comes back, several answers arrive within
+  // milliseconds, and the last one must not cover the others. Only "trying again" ('wait') goes as soon as there is an answer.
   function toast(text, kind) {
-    var t = $('toast');
-    t.textContent = text; t.className = 'toast ' + (kind || ''); t.hidden = false;
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.hidden = true; }, 4200);
+    var box = $('toast'), t = document.createElement('div');
+    [].slice.call(box.children).forEach(function (x) { if (x.said === text || x.classList.contains('wait')) x.remove(); });
+    if (box.children.length > 3) (box.querySelector('.good') || box.firstChild).remove();
+    t.said = text; t.textContent = text; t.className = 'toast srv ' + (kind || '');
+    box.appendChild(t);
+    setTimeout(function () { t.remove(); }, kind === 'bad' ? 8000 : 4200);
   }
 
   // ---------- events ----------
@@ -981,6 +1113,7 @@
       case 'incf': S.incFilter = arg; render(); break;
       case 'alf': S.alertFilter = arg; render(); break;
       case 'report': reportDialog(); break;
+      case 'visitorinc': var vr = JSON.parse(arg); visitorIncident(vr[0], vr[1]); break;
       case 'sos': sosDialog(); break;
       case 'checkin': act('/api/checkin', {}); break;
       case 'auto': act('/api/automation', { on: el.checked ? '1' : '0' }); break;
@@ -988,20 +1121,27 @@
       case 'onscene': act('/api/onscene', { id: S.sel }); break;
       case 'escalate': act('/api/escalate', { id: S.sel }); break;
       case 'evacstart':
-        modal('red', 'Start evacuation of ' + S.zone + '?', 'Every unit is told at once and public routes avoid the zone',
-          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">Start evacuation</button></div></div>');
+        modal('red', (S.ov.evacuation ? 'Extend the evacuation to ' : 'Start evacuation of ') + S.zone + '?', 'Every unit is told at once and public routes avoid the zone',
+          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></div>');
         break;
-      case 'evacgo': closeModal(); act('/api/evacuate', { zone: S.zone }, loadPreview); break;
-      case 'evacend': act('/api/evacuate/end', {}, function () { S.preview = null; }); break;
+      // the preview's zone is part of the evacuation now, so the live plan is shown again
+      case 'evacgo': closeModal(); act('/api/evacuate', { zone: S.zone }, showLivePlan); break;
+      case 'evacend': act('/api/evacuate/end', { zone: arg }, showLivePlan); break;
       case 'theme': theme(); break;
       case 'logout': logout(); break;
-      case 'propstart': act('/api/proposal', { decision: 'start' }); break;
-      case 'propdismiss': act('/api/proposal', { decision: 'dismiss' }); break;
+      case 'propstart': act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); break;
+      case 'propdismiss': act('/api/proposal', { decision: 'dismiss', zone: arg }); break;
+      case 'goon':
+        modal('red', 'Go on without the other server?', 'This server can reach neither the witness nor the standby. It may be cut off from the network',
+          '<div class="form"><div>Only do this if you know that the other server is not in charge, for example because it is switched off. If both take changes there are two versions of the venue. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="goonyes">Go on anyway</button></div></div>');
+        break;
+      case 'goonyes': closeModal(); act('/api/goon', {}); break;
       case 'signok': act('/api/announcement', { id: arg, decision: 'approve' }); break;
       case 'signno': act('/api/announcement', { id: arg, decision: 'reject' }); break;
       case 'foundopen': foundDialog(parseInt(arg, 10)); break;
       case 'handover': handoverDialog(); break;
-      case 'countreset': if (confirm('Reset the count check? Only do this after a full recount: the total now becomes the new starting point.')) act('/api/countcheck/reset', {}); break;
+      case 'countreset': sure('Reset the count check?', 'Only do this after a full recount: the total now becomes the new starting point.', '', 'Reset', function () { act('/api/countcheck/reset', {}); }); break;
+      case 'sure': var then = S.sure; closeModal(); then(); break;
       case 'plan': S.planMode = arg; store.set('planMode', arg); render(); break;
       case 'umsg': unitMessages(arg); break;
       case 'report-csv': download(reportUrl('csv'), 'crowdwatch-report.csv'); break;
@@ -1015,7 +1155,11 @@
       case 'pv-erase':
         var ids = Array.prototype.map.call(document.querySelectorAll('.pv-id:checked'), function (c) { return c.value; });
         if (!ids.length) { toast('Select the incidents to erase first.', 'bad'); break; }
-        if (confirm('Erase the personal data of ' + ids.length + ' incident(s)? This cannot be undone.')) act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; });
+        sure('Erase the personal data of ' + ids.length + ' incident(s)?', 'This cannot be undone.', '', 'Erase', function () { act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; }); });
+        break;
+      case 'pv-erase-text':
+        var text = S.privacy.find;
+        sure('Erase this text everywhere it stands?', 'This cannot be undone.', text, 'Erase', function () { act('/api/privacy/erase', { text: text }, function () { S.privacy = null; }); });
         break;
       case 'ed-download':
         var blob = new Blob([editedVenueText()], { type: 'text/plain' }), a2 = document.createElement('a');
@@ -1028,7 +1172,7 @@
     }
   });
   document.addEventListener('input', function (e) {
-    if (e.target.id === 'rpSlider' && S.rp) { S.rp.idx = parseInt(e.target.value, 10); var keepFocus = true; render(); if (keepFocus && $('rpSlider')) $('rpSlider').focus(); }
+    if (e.target.id === 'rpSlider' && S.rp) followSlider(parseInt(e.target.value, 10));
   });
   document.addEventListener('change', function (e) {
     if (e.target.id === 'eZone') { S.zone = e.target.value; S.preview = null; if (S.zone) loadPreview().then(render); else render(); }
@@ -1108,7 +1252,12 @@
     toast('Nothing called "' + q + '".', 'bad');
   });
   $('themeBtn').onclick = theme;
+  $('soundBtn').onclick = function () {
+    if (audio && audio.state === 'running') { store.set('mute', muted() ? '0' : '1'); ring(true); }
+    soundLabel();
+  };
   $('bellBtn').onclick = function () { go('alerts'); };
+  new ResizeObserver(function (e) { document.documentElement.style.setProperty('--topH', e[0].target.offsetHeight + 'px'); }).observe(document.querySelector('.top'));
   $('officerBtn').onclick = function () { act('/api/checkin', {}); };
   $('logoutBtn').onclick = function () { logout(); };
 
@@ -1141,7 +1290,7 @@
   function start() {
     $('login').hidden = true; $('app').hidden = false;
     Promise.all([loadUsers(), loadMe()]).then(poll);
-    clearInterval(S.timer); S.timer = setInterval(function () { if (!document.hidden) poll(); }, POLL_MS);
+    clearInterval(S.timer); S.timer = setInterval(poll, POLL_MS); // also behind another window: an SOS must be heard there
   }
   // shows user name and password when the server has personal logins, otherwise officer name and control key
   function loginMode(user) {
@@ -1198,11 +1347,17 @@
   // redraw in the new language (long generated sentences are written per language)
   document.addEventListener('cwlang', function () { if (S.ov && !$('app').hidden) render(); });
   theme(store.get('theme') || 'dark');
-  fetch('/api/me', { headers: auth() }).then(function (r) { return r.json(); }).then(function (me) {
-    S.logins = !!me.logins;
-    if (me.signedIn && (S.token || S.officer)) {
-      if (S.token) { S.role = me.role; S.officer = me.name; }
-      if (me.twoStepSetUp) twoStepSetUp(); else start();
-    } else logout();
-  }).catch(function () { logout('The server cannot be reached.'); });
+  function begin() {
+    cwFetch('/api/me', { headers: auth() }, 8).then(function (r) { return r.json(); }).then(function (me) {
+      S.logins = !!me.logins; $('lgErr').textContent = '';
+      if (me.signedIn && (S.token || S.officer)) {
+        if (S.token) { S.role = me.role; S.officer = me.name; }
+        if (me.twoStepSetUp) twoStepSetUp(); else start();
+      } else logout();
+    }).catch(function () { // whoever is signed in stays so: the server may be back in a minute
+      $('lgErr').textContent = 'The server cannot be reached. Trying again...';
+      setTimeout(begin, 3000);
+    });
+  }
+  begin();
 })();

@@ -1,13 +1,13 @@
 package crowdwatch.feed;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.TextFile;
+import crowdwatch.util.Timers;
 import java.util.Locale;
 
 /**
@@ -40,7 +40,7 @@ public final class DrillScript implements CrowdFeed {
      * @throws IllegalArgumentException naming the line if one is not understood
      */
     public static DrillScript read(Path file) throws IOException {
-        return parse(file.getFileName().toString(), Files.readString(file, StandardCharsets.UTF_8));
+        return parse(file.getFileName().toString(), TextFile.read(file));
     }
 
     /** Parses drill text. */
@@ -57,8 +57,12 @@ public final class DrillScript implements CrowdFeed {
             String cmd = mt.group(3).toLowerCase(Locale.ROOT);
             if (!cmd.matches("count|move|incident|lost|alarm|sos|weather|say"))
                 throw new IllegalArgumentException("Drill line " + n + ": unknown command " + cmd);
+            String args = mt.group(4) == null ? "" : mt.group(4).trim();
+            // the exercise should not find out in its sixth minute
+            if (cmd.equals("weather") && !args.matches("-?\\d+(\\.\\d+)?\\s+\\d+(\\.\\d+)?"))
+                throw new IllegalArgumentException("Drill line " + n + ": weather needs a temperature and a humidity, e.g. 41 35");
             d.times.addLast(new long[] {Long.parseLong(mt.group(1)) * 60 + Long.parseLong(mt.group(2))});
-            d.steps.addLast(cmd + " " + (mt.group(4) == null ? "" : mt.group(4).trim()));
+            d.steps.addLast(cmd + " " + args);
         }
         return d;
     }
@@ -79,14 +83,13 @@ public final class DrillScript implements CrowdFeed {
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
         monitor = m;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "drill");
-            t.setDaemon(true);
-            return t;
-        });
+        timer = Timers.one("drill");
         for (int k = 0; k < steps.size(); k++) {
             String step = steps.get(k);
-            timer.schedule(() -> run(m, step), times.get(k)[0], java.util.concurrent.TimeUnit.SECONDS);
+            timer.schedule(
+                    Timers.guarded("drill: " + step, () -> run(m, step)),
+                    times.get(k)[0],
+                    java.util.concurrent.TimeUnit.SECONDS);
         }
     }
 

@@ -4,7 +4,7 @@ import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
 import crowdwatch.model.Enums.*;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -25,9 +25,9 @@ final class TimedChecks {
 
     /** Runs the three checks at time t. */
     void run(LocalDateTime t, StringBuilder done) {
-        supervision(t, done);
-        chaseAcknowledgements(t, done);
-        archiveResolved(t, done);
+        m.checks.run("the officer's check-in", () -> supervision(t, done));
+        m.checks.run("tasks not acknowledged", () -> chaseAcknowledgements(t, done));
+        m.checks.run("closed incidents", () -> archiveResolved(t, done));
     }
 
     /** A SUPERVISION alert when no officer has checked in for the supervision time (once per period). */
@@ -42,7 +42,7 @@ final class TimedChecks {
                                     ? "No security officer has checked in"
                                     : "The security officer on watch (" + supervision.officer()
                                             + ") has not checked in for "
-                                            + Duration.between(officerCheckIn, t)
+                                            + WallTime.between(officerCheckIn, t)
                                                     .toMinutes() + " min")
                             + (waiting > 0 ? "; " + waiting + " automatic incident(s) await review" : "")
                             + ". An officer must check in now.");
@@ -55,7 +55,7 @@ final class TimedChecks {
         long ackSeconds = (m.venue().ackMinutes) * 60L;
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null || i.notified == null) continue;
-            if (Duration.between(i.notified, t).getSeconds() < ackSeconds) continue;
+            if (WallTime.between(i.notified, t).getSeconds() < ackSeconds) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
             if (i.reminders == 0) remindUnacknowledged(i, u, t, done);
@@ -106,7 +106,7 @@ final class TimedChecks {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.open()
                     || i.resolved == null
-                    || Duration.between(i.resolved, t).getSeconds() < archiveSeconds) continue;
+                    || WallTime.between(i.resolved, t).getSeconds() < archiveSeconds) continue;
             m.incidentTree().delete(i.id);
             archive.add(i);
             moved++;

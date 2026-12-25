@@ -9,6 +9,8 @@ import java.nio.file.StandardCopyOption;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.Http;
+import crowdwatch.util.Timers;
 
 /**
  * Picks up count files that a counting system drops into a folder (many camera and door-counter
@@ -37,12 +39,7 @@ public class FolderFeed implements CrowdFeed {
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
         monitor = m;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "feed-folder");
-            t.setDaemon(true);
-            return t;
-        });
-        timer.scheduleWithFixedDelay(() -> scan(m), 0, seconds, java.util.concurrent.TimeUnit.SECONDS);
+        timer = Timers.every("feed-folder", 0, seconds, java.util.concurrent.TimeUnit.SECONDS, () -> scan(m));
     }
 
     /** Reads every waiting file once (also called by the tests). */
@@ -52,20 +49,30 @@ public class FolderFeed implements CrowdFeed {
             Files.createDirectories(folder);
             try (DirectoryStream<Path> ds = Files.newDirectoryStream(folder, "*.{csv,txt,CSV,TXT}")) {
                 for (Path f : ds) {
-                    LinkedList<String> problems = new LinkedList<>();
-                    int ok = LineFormat.applyAll(
-                            m, Files.readString(f, StandardCharsets.UTF_8), Source.SENSOR, problems);
-                    for (String p : problems) note(f.getFileName() + " " + p);
-                    Path to = folder.resolve(ok > 0 || problems.isEmpty() ? "done" : "failed");
-                    Files.createDirectories(to);
-                    Files.move(f, to.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING);
-                    files++;
-                    lines += ok;
+                    try {
+                        read(m, f);
+                    } catch (IOException | RuntimeException e) { // the other files are still read
+                        note(f.getFileName() + ": " + Http.why(e));
+                    }
                 }
             }
         } catch (IOException | RuntimeException e) {
-            note("folder " + folder + ": " + e.getMessage());
+            note("folder " + folder + ": " + Http.why(e));
         }
+    }
+
+    /** Applies one file's counts and moves it to "done", or to "failed" if nothing in it was understood. */
+    private void read(CrowdMonitor m, Path f) throws IOException {
+        LinkedList<String> problems = new LinkedList<>();
+        // bytes that are no UTF-8 become a mark that no line with a count contains: that line fails, not the file
+        String text = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+        int ok = LineFormat.applyAll(m, text, Source.SENSOR, problems);
+        for (String p : problems) note(f.getFileName() + " " + p);
+        Path to = folder.resolve(ok > 0 || problems.isEmpty() ? "done" : "failed");
+        Files.createDirectories(to);
+        Files.move(f, to.resolve(f.getFileName()), StandardCopyOption.REPLACE_EXISTING);
+        files++;
+        lines += ok;
     }
 
     private synchronized void note(String s) {

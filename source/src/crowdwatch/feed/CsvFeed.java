@@ -1,13 +1,12 @@
 package crowdwatch.feed;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.TextFile;
 import java.util.Locale;
 
 /**
@@ -44,7 +43,7 @@ public class CsvFeed implements CrowdFeed {
     /** Reads the file and applies every valid line. A read error is added to the log. */
     public void start(CrowdMonitor monitor) {
         try {
-            applied = apply(monitor, Files.readString(file, StandardCharsets.UTF_8));
+            applied = apply(monitor, TextFile.read(file));
         } catch (IOException e) {
             log.addLast("Cannot read " + file + ": " + e.getMessage());
         }
@@ -64,11 +63,8 @@ public class CsvFeed implements CrowdFeed {
         }
         String[] lines = csv.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()
-                    || line.startsWith("#")
-                    || line.toLowerCase(Locale.ROOT).startsWith("area")) continue;
-            String[] f = line.split(",");
+            String[] f = LineFormat.fields(lines[i]);
+            if (f == null) continue;
             if (f.length < 2) {
                 log.addLast("Line " + (i + 1) + ": expected area,count");
                 continue;

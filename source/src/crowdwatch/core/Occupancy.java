@@ -13,7 +13,7 @@ import crowdwatch.model.Enums.Priority;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -84,7 +84,7 @@ final class Occupancy {
         if (a.trendWarned) return null;
         a.trendWarned = true;
         if (a.lastTrendAlert != null
-                && Duration.between(a.lastTrendAlert, m.now()).toMinutes() < TREND_COOLDOWN_MINUTES) return null;
+                && WallTime.between(a.lastTrendAlert, m.now()).toMinutes() < TREND_COOLDOWN_MINUTES) return null;
         a.lastTrendAlert = m.now();
         m.alert(
                 AlertKind.TREND,

@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.util.TextFile;
 import java.util.Locale;
 
 /**
@@ -146,6 +147,38 @@ public class VenueProfile {
         this.text = text;
     }
 
+    // why the venue file cannot be used, or null
+    private String problem;
+
+    /**
+     * A venue whose file cannot be used. Only its code is known, which is enough to go on with the layout in its database.
+     *
+     * @param why what is wrong with the file
+     */
+    public static VenueProfile unusable(String code, String why) {
+        VenueProfile p = new VenueProfile("");
+        p.code = p.name = code;
+        p.problem = why;
+        return p;
+    }
+
+    /** @return why the venue file cannot be used, or null if this is a venue */
+    public String problem() {
+        return problem;
+    }
+
+    /**
+     * Refuses a venue the program could load, but not as it was meant ({@link VenueCheck}). One that was saved before is
+     * only parsed: it has been in use as it is.
+     *
+     * @return this
+     * @throws IllegalArgumentException with the line number
+     */
+    public VenueProfile checked() {
+        VenueCheck.check(this);
+        return this;
+    }
+
     /**
      * Parses the text of a venue file.
      * <p>
@@ -160,6 +193,7 @@ public class VenueProfile {
      * @throws IllegalArgumentException with the line number, if a line is malformed or there are no areas
      */
     public static VenueProfile parse(String text) {
+        text = TextFile.withoutMark(text);
         VenueProfile p = new VenueProfile(text);
         String[] lines = text.split("\\r?\\n");
         for (int i = 0; i < lines.length; i++) {
@@ -315,10 +349,17 @@ public class VenueProfile {
 
     /** Reads a {@code map:} line. */
     private static void mapImage(VenueProfile p, String value, int i) {
-        String[] f = need(fields(value, "\\s+"), 3, i);
+        String[] f = need(mapFields(value), 3, i);
         p.mapFile = f[0];
         p.mapWidth = minutes(f[1], i);
         p.mapHeight = minutes(f[2], i);
+    }
+
+    // name, width and height of the drawing; its name, and the folders it is in, may contain spaces ("C:/Users/First Last")
+    private static String[] mapFields(String value) {
+        java.util.regex.Matcher f =
+                java.util.regex.Pattern.compile("(.+?)\\s+(\\d+)\\s+(\\d+)").matcher(value.trim());
+        return f.matches() ? new String[] {f.group(1), f.group(2), f.group(3)} : fields(value, "\\s+");
     }
 
     /** Reads a {@code scale:} line. */
@@ -383,23 +424,24 @@ public class VenueProfile {
      * @param file path to a .venue file (UTF-8)
      * @return the parsed profile
      * @throws IOException if the file cannot be read
+     * @throws IllegalArgumentException with the line number, if there is a mistake in it
      */
     public static VenueProfile fromFile(Path file) throws IOException {
-        String text = Files.readString(file, StandardCharsets.UTF_8);
+        String text = TextFile.read(file);
         // a map drawing named relative to the venue file is stored with its full path, so it is still
         // found when the venue is later loaded from the database
         StringBuilder sb = new StringBuilder();
         for (String line : text.split("\\r?\\n", -1)) {
             String t = line.trim();
             if (t.toLowerCase(Locale.ROOT).startsWith("map:")) {
-                String[] f = t.substring(4).trim().split("\\s+");
+                String[] f = mapFields(t.substring(4));
                 Path img = file.toAbsolutePath().getParent().resolve(f[0]);
                 if (f.length >= 3 && !Path.of(f[0]).isAbsolute() && Files.exists(img))
                     line = "map: " + img.toAbsolutePath() + " " + f[1] + " " + f[2];
             }
             sb.append(line).append('\n');
         }
-        return parse(sb.toString());
+        return parse(sb.toString()).checked();
     }
 
     /**
@@ -431,7 +473,6 @@ public class VenueProfile {
         return d == Math.rint(d) ? String.valueOf((long) d) : String.valueOf(d);
     }
 
-    /** Checks that a text is a number (used for positions), naming the line if not. */
     /** thresholds: three whole percentages that rise, e.g. 60 80 95 (MODERATE, HIGH, CRITICAL). */
     private static void thresholds(VenueProfile p, String value, int i) {
         String[] t = value.split("\\s+");
@@ -491,7 +532,7 @@ public class VenueProfile {
     }
 
     /** @return a whole number, or the error for this line with the given message */
-    private static int whole(String s, int line, String message) {
+    static int whole(String s, int line, String message) {
         try {
             return Integer.parseInt(s);
         } catch (NumberFormatException e) {
@@ -509,7 +550,7 @@ public class VenueProfile {
     }
 
     /** @return the error for a malformed line, numbered from 1 as an editor shows it */
-    private static IllegalArgumentException bad(int line, String message) {
+    static IllegalArgumentException bad(int line, String message) {
         return new IllegalArgumentException("Line " + (line + 1) + ": " + message);
     }
 
@@ -531,14 +572,14 @@ public class VenueProfile {
     }
 
     /** Splits a value by a separator (regular expression) and trims each field. */
-    private static String[] fields(String value, String sep) {
+    static String[] fields(String value, String sep) {
         String[] f = value.split(sep);
         for (int i = 0; i < f.length; i++) f[i] = f[i].trim();
         return f;
     }
 
     /**
-     * Parses a positive number of minutes.
+     * Parses a whole number above 0.
      *
      * @throws IllegalArgumentException naming the line number if it is not a positive number
      */
@@ -548,7 +589,7 @@ public class VenueProfile {
             if (v > 0) return v;
         } catch (NumberFormatException ignored) {
         }
-        throw bad(line, "expected a positive number of minutes");
+        throw bad(line, "expected a whole number above 0, got '" + value.trim() + "'");
     }
 
     /** @return true for on/yes/true, false for off/no/false; anything else is an error naming the line */

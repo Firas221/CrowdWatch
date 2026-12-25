@@ -145,10 +145,65 @@ class EvacuationProposalTest {
         assertFalse(m.decideProposal(true, "Olga").ok);
     }
 
+    // the second alarm took the place of the first, and nobody was told that the first was gone
     @Test
-    void duringAnEvacuationNoNewProposalIsMade() {
+    void aSecondAlarmIsProposedNextToTheFirst() {
+        m.alarm("SHOP", "Smoke");
+        time = time.plusMinutes(1);
+        Result r = m.alarm("HALL", null);
+        assertTrue(r.message.endsWith("Evacuation of Hall block proposed."), r.message);
+        assertEquals(2, m.proposals().size());
+        assertEquals("South", m.proposal()[0], "the oldest first");
+        assertEquals("Hall block", m.proposals().get(1)[0]);
+        assertTrue(m.alerts().getFirst().text.endsWith("2 proposals await a decision."), m.alerts().getFirst().text);
+
+        Result which = m.decideProposal(true, "Olga");
+        assertEquals("Several evacuations are proposed (South, Hall block): say which zone.", which.message);
+        assertTrue(m.decideProposal(false, "Olga", "south").ok);
+        assertTrue(m.decideProposal(true, "Olga", "Hall block").ok);
+        assertEquals("Hall block", m.evacuationZone());
+        assertTrue(m.proposals().isEmpty());
+        assertEquals("No evacuation is proposed.", m.decideProposal(true, "Olga", "South").message);
+    }
+
+    @Test
+    void anotherAlarmInTheSameZoneAddsItsReason() {
+        m.alarm("SHOP", "Smoke");
+        m.alarm("SHOP", "Sprinkler");
+        m.alarm("SHOP", "Smoke");
+        assertEquals(1, m.proposals().size());
+        assertEquals("Smoke at SHOP; Sprinkler at SHOP", m.proposal()[1]);
+    }
+
+    @Test
+    void anAlarmDuringAnEvacuationIsProposedAndExtendsIt() {
+        assertTrue(m.evacuate("North", "Olga").ok);
+        Result r = m.alarm("SHOP", "Smoke");
+        assertTrue(r.message.endsWith("Evacuation of South proposed."), r.message);
+        assertTrue(m.decideProposal(true, "Olga").ok);
+        assertEquals("North + South", m.evacuationZone());
+        r = m.alarm("SHOP", "Smoke again");
+        assertTrue(r.message.endsWith("South is being evacuated already."), r.message);
+        assertNull(m.proposal());
+    }
+
+    @Test
+    void aCrowdThatBecomesDangerousDuringAnEvacuationIsProposedToo() {
         assertTrue(m.evacuate("North", "Olga").ok);
         rising(12);
+        assertEquals("SHOP", m.proposal()[0]);
+        m.evacuate("South", "Olga"); // covers it
         assertNull(m.proposal());
+    }
+
+    @Test
+    void aDismissedCrowdProposalComesBackOnlyAfterTheProposeTime() {
+        rising(10);
+        assertTrue(m.decideProposal(false, "Olga").ok);
+        for (int k = 1; k <= 10; k++) {
+            time = time.plusMinutes(1);
+            m.updateOccupancy("SHOP", 202 + 2 * k, Source.SENSOR);
+            assertEquals(k < 10 ? 0 : 1, m.tick().contains("PROPOSED SHOP") ? 1 : 0, "after " + k + " min");
+        }
     }
 }

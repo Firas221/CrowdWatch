@@ -1,6 +1,5 @@
 package crowdwatch.core;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
@@ -80,15 +79,11 @@ public final class CrowdMonitor {
     private final Routing routing = new Routing(areas);
     // the newest MAX_ALERTS alerts, newest first
     private final AlertLog alerts = new AlertLog();
-    // registered output hooks
-    private final LinkedList<MonitorListener> listeners = new LinkedList<>();
+    // registered output hooks, each called on its own thread, outside this monitor's lock
+    private final Listeners listeners = new Listeners();
     // readers share it, writers hold it alone
     private final ReentrantReadWriteLock rw = new ReentrantReadWriteLock();
     private final Hold readHold = new Hold(rw.readLock()), writeHold = new Hold(rw.writeLock());
-    // delivers listener calls on its own thread, outside this monitor's lock
-    private final EventDispatcher events = new EventDispatcher();
-    // true while an onChange delivery is queued, so a burst of changes is delivered once
-    private boolean changePending;
     // built-in SOS category: CRITICAL, any unit may respond
     private final Category sos = new Category(SOS_CODE, "SOS - person in danger", Priority.CRITICAL, null, false);
     // automatic dispatch on crowd levels (the officer can switch it off)
@@ -108,12 +103,12 @@ public final class CrowdMonitor {
     // builds areas, links and categories from a venue profile, checking the names it uses
     private final VenueLoader loader = new VenueLoader(this, levels, linkInfo, exitFlow);
     // delivery channels for unit messages (radio gateway, console relay), and stand-by
-    private final UnitDelivery delivery = new UnitDelivery(this, events);
+    final UnitDelivery delivery = new UnitDelivery(this);
     // resolved incidents waiting to be written to the archive table by the next save, and how many were archived
     private final ArchiveQueue archive = new ArchiveQueue();
-    // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
     // read-only views: sorted lists, the summary, zones and meeting points (called under the lock)
     private final Views views = new Views(this, areas, units, incidents, archive, evacuation);
+    // the supervision alert, chasing unacknowledged tasks and archiving, run by every tick
     private final TimedChecks timedChecks = new TimedChecks(this, supervision, archive);
     // incidents from report to close: numbers, queues, units, escalation
     private final Dispatch dispatch = new Dispatch(this);
@@ -125,9 +120,19 @@ public final class CrowdMonitor {
     private final Occupancy occupancy = new Occupancy(this, levels, gates, routing);
     // the further automatic rules (sensor health, follow-ups, flow, lost persons, shifts, signs ...)
     final AutoRules rules = new AutoRules(this);
-    // when the database last saved this monitor, and the newest backup folder (set by Database)
-    private LocalDateTime lastSaved;
-    private String lastBackup;
+    // what is held about persons, and erasing it
+    final PersonalData personal = new PersonalData(this);
+    // the last save and backup, and what is wrong with them (reported by the database)
+    private final Storage storage = new Storage(this);
+    // runs the automatic checks one by one
+    final CheckRunner checks = new CheckRunner(this);
+    // what the database keeps beside areas, units and incidents
+    private final SavedState saved = new SavedState(this, supervision, evacuation, gates, alerts);
+
+    /** @return what the database keeps beside areas, units and incidents, and puts back */
+    public SavedState saved() {
+        return saved;
+    }
 
     /**
      * Creates an empty monitor. Call {@link #loadVenue} before using it.
@@ -156,6 +161,16 @@ public final class CrowdMonitor {
     public Hold read() {
         rw.readLock().lock();
         return readHold;
+    }
+
+    /** Takes the read lock if it can be had within so many milliseconds. @return null if not */
+    public Hold tryRead(long millis) {
+        try {
+            return rw.readLock().tryLock(millis, java.util.concurrent.TimeUnit.MILLISECONDS) ? readHold : null;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return null;
+        }
     }
 
     /**
@@ -261,7 +276,7 @@ public final class CrowdMonitor {
     /** Registers an output hook that is told about every alert and change. */
     public void addListener(MonitorListener l) {
         try (Hold lockHeld = write()) {
-            listeners.addLast(l);
+            listeners.add(l);
         }
     }
     /** Unregisters an output hook. */
@@ -273,52 +288,42 @@ public final class CrowdMonitor {
 
     /**
      * Tells every listener that something changed (the GUI refreshes).
-     * The call is queued for the event thread; if one is already queued, nothing more is added,
+     * The call is queued for the listener's own thread; if one is already queued, nothing more is added,
      * so a burst of sensor updates causes a single onChange.
      */
     void changed() {
-        if (listeners.isEmpty() || changePending) return;
-        changePending = true;
-        events.post(() -> {
-            MonitorListener[] ls;
-            try (Hold lockHeld = write()) {
-                changePending = false;
-                ls = listeners.toArray(new MonitorListener[0]);
-            }
-            for (MonitorListener l : ls) l.onChange();
-        });
-    }
-
-    /** Adds a loaded alert at the back of the list; new alerts are numbered after the highest loaded one. */
-    public void restoreAlert(Alert a) {
-        alerts.restore(a);
+        listeners.changed();
     }
 
     /**
      * Records a new alert at the front of the alert list and queues it for every listener.
      * Only the newest {@link #MAX_ALERTS} alerts are kept.
-     * Listeners are called on the event thread, after this method returns, never under the
+     * Listeners are called on their own threads, after this method returns, never under the
      * monitor's lock, so a slow listener cannot hold up the monitor.
      */
     void alert(AlertKind kind, String ref, String text) {
-        Alert a = alerts.add(now(), kind, ref, text);
-        if (listeners.isEmpty()) return;
-        MonitorListener[] ls = listeners.toArray(new MonitorListener[0]);
-        events.post(() -> {
-            for (MonitorListener l : ls) l.onAlert(a);
-        });
+        listeners.alert(alerts.add(now(), kind, ref, text));
     }
 
     /**
-     * Waits until every queued listener call has been delivered (used by the tests and
-     * before shutting down). Do not call it while holding the monitor's lock.
+     * Waits until every queued listener call and unit message has been delivered or has failed (used by the
+     * tests and before shutting down). Do not call it while holding the monitor's lock.
      *
      * @param timeoutMillis longest time to wait
      * @return true if everything was delivered in time
      */
     public boolean awaitListeners(long timeoutMillis) {
+        long end = System.nanoTime() + timeoutMillis * 1_000_000;
         try {
-            return events.awaitIdle(timeoutMillis);
+            // the channels first: what they could not deliver becomes an alert, which the listeners are told
+            if (!delivery.awaitIdle(timeoutMillis)) return false;
+            EventDispatcher[] queues;
+            try (Hold lockHeld = read()) {
+                queues = listeners.queues();
+            }
+            for (EventDispatcher q : queues)
+                if (!q.awaitIdle((end - System.nanoTime()) / 1_000_000)) return false;
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             return false;
@@ -351,6 +356,7 @@ public final class CrowdMonitor {
     /** Forgets the previous venue: areas, units, incidents, alerts, queues, evacuation, gate counts, automation. */
     private void reset(VenueProfile p) {
         venue = p;
+        saved.venueFiles(VenueChange.fingerprint(p));
         levels.setThresholds(p.thresholds);
         areas.clear();
         units.clear();
@@ -420,6 +426,23 @@ public final class CrowdMonitor {
             return id == null ? null : areas.search(norm(id));
         }
     }
+
+    /** @return units on duty at an area, sent there, or busy with a task there */
+    public int unitsAt(String areaId) {
+        try (Hold lockHeld = read()) {
+            Area a = findArea(areaId);
+            return a == null ? 0 : rules.staffing.unitsAt(a);
+        }
+    }
+
+    /** @return how many units an area should have now (0 below HIGH) */
+    public int unitsWanted(String areaId) {
+        try (Hold lockHeld = read()) {
+            Area a = findArea(areaId);
+            return a == null ? 0 : rules.staffing.target(a);
+        }
+    }
+
     /**
      * @param id unit ID (not case-sensitive)
      * @return the unit, or null if there is none
@@ -455,12 +478,13 @@ public final class CrowdMonitor {
      * can take is dispatched to it.
      *
      * @param skills skills and languages, e.g. "Arabic", "first-aid"
-     * @return refused if the ID or name is missing, the ID is taken, or the area is unknown
+     * @return refused if the ID or name is missing, the ID is taken or longer than 20 characters, or the area is unknown
      */
     public Result addUnit(String id, String name, String areaId, String... skills) {
         try (Hold lockHeld = write()) {
             if (id == null || id.isBlank() || name == null || name.isBlank())
                 return Result.fail("Unit ID and name are required.");
+            if (tooLong("Unit ID", id, 20) != null) return tooLong("Unit ID", id, 20);
             if (findUnit(id) != null) return Result.fail("Unit " + norm(id) + " already exists.");
             Area a = findArea(areaId);
             if (a == null) return Result.fail("Unknown area: " + areaId);
@@ -499,27 +523,53 @@ public final class CrowdMonitor {
         }
     }
 
-    /**
-     * Sets a unit AVAILABLE or OFF_DUTY.
-     * <p>
-     * A unit that is handling an incident cannot change status (it must resolve or reassign it
-     * first), and BUSY can only be set by an assignment. A unit that becomes AVAILABLE immediately
-     * takes the next waiting incident it is suitable for.
-     *
-     * @return the outcome, including any incident dispatched from a queue
-     */
     // ================================================================ records, scout phones, weather
 
-    /** Notes that urgent alerts were sent to the duty officer's phone because nobody dealt with them. */
-    public void alertNotified(int n) {
+    /**
+     * Shows the control room a visitor's report that was not made an incident by itself, because many came in at the same
+     * time. An operator reads it and decides.
+     */
+    public void visitorReport(Area a, String kind, String details, String contact) {
         try (Hold lockHeld = write()) {
+            int open = 0;
+            for (Incident i : incidents.inOrder()) if (i.area == a && i.status != IncidentStatus.RESOLVED) open++;
             alert(
-                    AlertKind.NOTIFY,
-                    "officer",
-                    n
-                            + " urgent alert(s) sent to the duty officer's phone: no officer dealt with them at a console in time");
+                    AlertKind.VISITOR,
+                    a.id,
+                    "VISITOR REPORT at " + a.id + " (" + kind + "), no unit sent because many reports are coming in; "
+                            + open + " incident(s) open there. Report it as an incident if it is another case: " + details
+                            + (contact == null || contact.isEmpty() ? "" : " - contact " + contact));
             changed();
         }
+    }
+
+    /** Tells every console about something outside the venue's own rules, such as a fault of the server. */
+    public void systemAlert(String text) {
+        try (Hold lockHeld = write()) {
+            alert(AlertKind.SYSTEM, "server", text);
+            changed();
+        }
+    }
+
+    /** Tells the duty officer's phone about urgent alerts nobody dealt with ({@link Notifier}), and what is wrong with it. */
+    final DutyPhone dutyPhone = new DutyPhone(this);
+    private final CertificateWatch certificate = new CertificateWatch(this);
+
+    /** @param end the last moment of the server's HTTPS certificate, or null without HTTPS */
+    public void certificateUntil(LocalDateTime end) {
+        try (Hold lockHeld = write()) {
+            certificate.until(end);
+        }
+    }
+
+    /** @return what is wrong with the HTTPS certificate, or null while it is valid for long enough */
+    public String certificateProblem() {
+        return certificate.problem(now());
+    }
+
+    /** @return why urgent alerts do not reach the duty officer's phone, or null while they do */
+    public String phoneProblem() {
+        return dutyPhone.problem();
     }
 
     /** Frames, messages and weather (call under the monitor's lock). */
@@ -584,28 +634,72 @@ public final class CrowdMonitor {
         }
     }
 
+    /** @return the texts held about an incident that say who it is about, to erase them (see {@link #erasePersonal}) */
+    public PersonalText personalTexts(int id) {
+        try (Hold lockHeld = read()) {
+            return personal.of(id);
+        }
+    }
+
     /**
-     * Erases the personal data of an incident held in memory (details and contact), for a
-     * request under data-protection law. The database copy is erased by the caller.
+     * Erases the personal data of an incident held in memory for a request under data-protection law: details,
+     * contact, messages, photos and notes, and every other text that repeats them (alerts, histories, the units'
+     * inboxes, public messages, handover reports). The database's archive and files are erased by the caller.
      *
      * @return true if the incident was found
      */
     public boolean erasePersonal(int id, String by) {
+        return erasePersonal(id, by, personalTexts(id));
+    }
+
+    /** {@link #erasePersonal(int, String)} with texts the caller added, for example from the archive. */
+    public boolean erasePersonal(int id, String by, PersonalText person) {
         try (Hold lockHeld = write()) {
-            Incident i = findIncident(id);
-            if (i == null) return false;
-            i.details = "(erased on request)";
-            i.contact = null;
-            i.history.addLast(new HistoryEntry(now(), "Personal data erased on request by " + by));
-            for (Records.Message x : records.messages(null, id)) {
-                x.text = "(erased on request)";
-                x.photo = null;
-            }
+            boolean found = personal.erase(id, by);
+            personal.eraseRepeated(person, id);
             changed();
-            return true;
+            return found;
         }
     }
 
+    /**
+     * Finds a text in alerts, histories, public messages and handover reports (not in incidents and messages, which can
+     * be searched on their own): {where, time, text}.
+     */
+    public LinkedList<String[]> findText(String text) {
+        try (Hold lockHeld = read()) {
+            return personal.find(text);
+        }
+    }
+
+    /** Erases a text, such as a name or a phone number, wherever the monitor holds it. @return how many texts held it */
+    public int eraseText(String text, String by) {
+        try (Hold lockHeld = write()) {
+            int n = personal.eraseText(text);
+            if (n > 0) changed();
+            return n;
+        }
+    }
+
+    /**
+     * @return a text for places nothing can be erased from later (log files, the audit log): the details and contacts
+     *         of incidents are replaced by "(see I1002)"
+     */
+    public String hidePersonal(String text) {
+        try (Hold lockHeld = read()) {
+            return personal.hide(text);
+        }
+    }
+
+    /**
+     * Sets a unit AVAILABLE or OFF_DUTY.
+     * <p>
+     * A unit that is handling an incident cannot change status (it must resolve or reassign it
+     * first), and BUSY can only be set by an assignment. A unit that becomes AVAILABLE immediately
+     * takes the next waiting incident it is suitable for.
+     *
+     * @return the outcome, including any incident dispatched from a queue
+     */
     public Result setUnitStatus(String unitId, UnitStatus status) {
         try (Hold lockHeld = write()) {
             return unitReports.status(unitId, status);
@@ -729,16 +823,6 @@ public final class CrowdMonitor {
     public long[] gateCounts() {
         try (Hold lockHeld = read()) {
             return new long[] {gates.baseline, gates.in, gates.out, gates.counting ? 1 : 0};
-        }
-    }
-
-    /** Restores the gate counts after loading from the database. */
-    public void restoreGateCounts(long baseline, long in, long out, boolean counting) {
-        try (Hold lockHeld = write()) {
-            gates.baseline = baseline;
-            gates.in = in;
-            gates.out = out;
-            gates.counting = counting;
         }
     }
 
@@ -877,19 +961,32 @@ public final class CrowdMonitor {
 
     /**
      * Sends a message to a unit: stores it in the unit's inbox (shown on its device) and queues it
-     * for every delivery channel. Channels run on the event thread, outside the lock; a failure
+     * for every delivery channel. Channels have their own threads, outside the lock; a failure
      * raises a DELIVERY alert.
      */
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text) {
+        notifyUnit(u, kind, i, text, i == null ? "" : i.toString());
+    }
+
+    /**
+     * Sends a message to a unit. {@code about} is what it concerns: if an earlier order of the same kind about the same
+     * could not be delivered yet, this one takes its place.
+     */
+    void notifyUnit(Unit u, MessageKind kind, Incident i, String text, String about) {
         UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
         u.inbox.add(msg);
-        delivery.send(u, msg);
+        delivery.send(u, msg, about);
+    }
+
+    /** @return what the unit has to do in the evacuation in progress, or null if there is none or it is off duty */
+    public String evacuationOrder(Unit u) {
+        return evacuation.zones().isEmpty() || u.status == UnitStatus.OFF_DUTY ? null : evacuation.order(u);
     }
 
     /**
      * Registers a delivery channel (radio gateway, console relay) for unit messages.
-     * Every open task that has not been acknowledged yet is sent to the new channel at once, so a
-     * task created before the channel was connected (for example at startup) still reaches the unit.
+     * Every open task that has not been acknowledged yet, and every order of an evacuation in progress, is sent to the
+     * new channel at once, so what was ordered before the channel was connected (at startup) still reaches the unit.
      */
     public void addChannel(UnitChannel c) {
         try (Hold lockHeld = write()) {
@@ -908,7 +1005,10 @@ public final class CrowdMonitor {
         delivery.standBy(why);
     }
 
-    /** Takes charge again after {@link #standBy}: every open task not yet acknowledged is sent to the channels again. */
+    /**
+     * Takes charge again after {@link #standBy}: every open task not yet acknowledged, and every order of an evacuation in
+     * progress, is sent to the channels again.
+     */
     public void takeCharge() {
         try (Hold lockHeld = write()) {
             delivery.takeCharge();
@@ -920,7 +1020,7 @@ public final class CrowdMonitor {
         return delivery.standingBy();
     }
 
-    /** Hands a public message (signs, PA) to every delivery channel, on the event thread. */
+    /** Hands a public message (signs, PA) to every delivery channel. */
     void announceToChannels(String text) {
         delivery.announce(text);
     }
@@ -1146,11 +1246,9 @@ public final class CrowdMonitor {
         }
     }
 
-    /** Sets automatic dispatch as it was saved, without raising an alert. */
-    public void restoreAutomation(boolean on) {
-        try (Hold lockHeld = write()) {
-            automation = on;
-        }
+    // puts automatic dispatch back as it was saved, without an alert
+    void setAutomationQuietly(boolean on) {
+        automation = on;
     }
 
     // automation() for the classes that work under the monitor's lock
@@ -1181,6 +1279,13 @@ public final class CrowdMonitor {
     public String officerStatus() {
         try (Hold lockHeld = read()) {
             return supervision.status(now(), supervisionMinutes());
+        }
+    }
+
+    /** @return true if no officer has checked in for the venue's supervision period */
+    public boolean officerOverdue() {
+        try (Hold lockHeld = read()) {
+            return supervision.overdue(now(), supervisionMinutes());
         }
     }
 
@@ -1271,14 +1376,24 @@ public final class CrowdMonitor {
         try (Hold lockHeld = write()) {
             if (venue == null || delivery.standingBy() != null) return "";
             LocalDateTime t = now();
-            records.sample(t);
             StringBuilder done = new StringBuilder();
+            checks.run("minute counts", () -> records.sample(t));
+            checks.run("saving", () -> storage.watch(t));
+            checks.run("delivery", delivery::watch);
+            checks.run("the certificate", () -> certificate.check(t));
             timedChecks.run(t, done);
-            done.append(checkCounts(t));
+            checks.run("gate counts", () -> done.append(checkCounts(t)));
             rules.tick(t, done);
             if (done.length() > 0) changed();
             return done.toString().trim();
+        } finally {
+            checks.done();
         }
+    }
+
+    /** @return seconds since the automatic checks last ran, or -1 if nobody runs them */
+    public long secondsSinceTick() {
+        return checks.secondsAgo();
     }
 
     /**
@@ -1333,7 +1448,8 @@ public final class CrowdMonitor {
     }
 
     /**
-     * Starts an evacuation of a zone: one area (by ID) or a whole sector (by name).
+     * Starts an evacuation of a zone: one area (by ID), a whole sector or a fire zone (by name). While an evacuation is in
+     * progress it is extended to the zone; for a zone that is being evacuated already the plan is worked out again.
      * <p>
      * The zone's areas are marked as evacuating, so public routes avoid them. An evacuation plan
      * is worked out for every public area: the nearest exit (from the venue's {@code exit:} line)
@@ -1350,10 +1466,27 @@ public final class CrowdMonitor {
         }
     }
 
-    /** Ends the evacuation: areas are open again and every unit is told. */
+    /** Ends the evacuation of every zone: areas are open again and every unit is told. */
     public Result endEvacuation(String by) {
+        return endEvacuation(by, null);
+    }
+
+    /** Ends the evacuation of one zone; the others go on, and every unit is told so. Null or blank ends all. */
+    public Result endEvacuation(String by, String zone) {
         try (Hold lockHeld = write()) {
-            return evacuation.end(by);
+            return evacuation.end(by, zone);
+        }
+    }
+
+    /** @return the zones being evacuated, in the order they were added: {zone, ordered by, since} */
+    public LinkedList<String[]> evacuationZones() {
+        try (Hold lockHeld = read()) {
+            LinkedList<String[]> out = new LinkedList<>();
+            for (Evacuation.Zone z : evacuation.zones())
+                out.addLast(new String[] {
+                    z.name(), z.by(), z.started() == null ? null : z.started().format(HistoryEntry.FORMAT)
+                });
+            return out;
         }
     }
 
@@ -1363,11 +1496,11 @@ public final class CrowdMonitor {
     public static final int SPLIT_PARTS = 4;
 
     /**
-     * The evacuation plan as rows {area, exit, path, walk minutes, "zone" or ""}: the current plan
-     * if an evacuation is in progress, otherwise a preview for {@code zone} (worked out exactly as
-     * {@link #evacuate} would, without marking anything or telling any unit).
+     * The evacuation plan as rows {area, exit, path, walk minutes, "zone" or ""}: the current plan, or a preview of the
+     * plan if {@code zone} were evacuated too (worked out exactly as {@link #evacuate} would, without marking anything or
+     * telling any unit).
      *
-     * @param zone area ID or sector name to preview; ignored while an evacuation is in progress
+     * @param zone area ID, sector or fire zone to preview; null or blank for the evacuation in progress
      * @return the rows; empty if no exits are defined or the zone is unknown
      */
     public LinkedList<String[]> evacuationRows(String zone) {
@@ -1398,36 +1531,25 @@ public final class CrowdMonitor {
         }
     }
 
-    /** @return who ordered the current evacuation, or null */
+    /** @return who ordered the current evacuation (its first zone), or null */
     public String evacuationBy() {
         try (Hold lockHeld = read()) {
-            return evacuation.by;
+            return evacuation.zones().isEmpty() ? null : evacuation.zones().getFirst().by();
         }
     }
 
     /** @return when the current evacuation started, or null */
     public LocalDateTime evacuationStarted() {
         try (Hold lockHeld = read()) {
-            return evacuation.started;
+            return evacuation.zones().isEmpty() ? null : evacuation.zones().getFirst().started();
         }
     }
 
-    /**
-     * Restores the officer check-in and an evacuation in progress after loading from the database.
-     * The evacuation flags of the areas are re-applied from the zone and the plan is worked out again.
-     */
-    public void restoreState(String officerName, LocalDateTime checkIn, String zone, String by, LocalDateTime started) {
-        try (Hold lockHeld = write()) {
-            supervision.restore(officerName, checkIn);
-            evacuation.restore(zone, by, started);
-            changed();
-        }
-    }
 
-    /** @return the zone being evacuated, or null if none */
+    /** @return the zone being evacuated ("GATE-A + Landside" if there are several), or null if none */
     public String evacuationZone() {
         try (Hold lockHeld = read()) {
-            return evacuation.zone;
+            return evacuation.zone();
         }
     }
 
@@ -1541,25 +1663,69 @@ public final class CrowdMonitor {
         return evacuation.exitList();
     }
 
-    /** Records a successful save and the newest backup folder (called by the database). */
-    public void noteSaved(LocalDateTime when, String backup) {
+    /** The monitor is saved every so many seconds from now on (0: no more); if the saves stop, the consoles are told. */
+    public void expectSaves(int seconds) {
         try (Hold lockHeld = write()) {
-            lastSaved = when;
-            if (backup != null) lastBackup = backup;
+            storage.expectSaves(seconds, now());
+        }
+    }
+
+    /** The database tells how a save went: {@code problem} is null when it worked, otherwise why it did not. */
+    public void noteSave(String problem) {
+        try (Hold lockHeld = write()) {
+            storage.saved(now(), problem);
+        }
+    }
+
+    /** The database tells that some stored texts could not be decrypted and are shown as unreadable. */
+    public void noteUnreadable(int texts) {
+        try (Hold lockHeld = write()) {
+            alert(
+                    AlertKind.SYSTEM,
+                    "storage",
+                    texts + " stored text(s) could not be read back and are shown as unreadable; everything else was loaded");
+        }
+    }
+
+    /** The database tells how the day's backup went: the folder it is in, or why there is none. */
+    public void noteBackup(String folder, String problem) {
+        try (Hold lockHeld = write()) {
+            storage.backedUp(now(), folder, problem);
+        }
+    }
+
+    /** The database tells how copying the backup to the second folder went; {@code problem} is null when it worked. */
+    public void noteBackupCopy(String problem) {
+        try (Hold lockHeld = write()) {
+            storage.copied(now(), problem);
         }
     }
 
     /** @return when the database last saved, or null if never in this run */
     public LocalDateTime lastSaved() {
         try (Hold lockHeld = read()) {
-            return lastSaved;
+            return storage.lastSaved;
+        }
+    }
+
+    /** @return since when and why changes are not being saved, or null while saving works */
+    public String saveProblem() {
+        try (Hold lockHeld = read()) {
+            return storage.saveProblem();
+        }
+    }
+
+    /** @return why there is no backup of today, or no second copy of it, or null */
+    public String backupProblem() {
+        try (Hold lockHeld = read()) {
+            return storage.backupProblem();
         }
     }
 
     /** @return the newest database backup folder, or null */
     public String lastBackup() {
         try (Hold lockHeld = read()) {
-            return lastBackup;
+            return storage.lastBackup;
         }
     }
 
@@ -1583,10 +1749,15 @@ public final class CrowdMonitor {
             return rules.alarm(areaId, what);
         }
     }
-    /** The officer starts or dismisses the proposed evacuation. */
+    /** The officer starts or dismisses the proposed evacuation; with several proposed, the zone must be named. */
     public Result decideProposal(boolean start, String by) {
+        return decideProposal(start, by, null);
+    }
+
+    /** The officer starts or dismisses the proposed evacuation of a zone. */
+    public Result decideProposal(boolean start, String by, String zone) {
         try (Hold lockHeld = write()) {
-            return rules.decideProposal(start, by);
+            return rules.decideProposal(start, by, zone);
         }
     }
     /** The officer approves or rejects a drafted public announcement. */
@@ -1601,10 +1772,16 @@ public final class CrowdMonitor {
             return rules.announce(text, by);
         }
     }
-    /** @return the evacuation proposal {zone, reason, time}, or null if none */
+    /** @return the oldest evacuation proposal {zone, reason, time}, or null if none */
     public String[] proposal() {
+        LinkedList<String[]> all = proposals();
+        return all.isEmpty() ? null : all.getFirst();
+    }
+
+    /** @return the evacuations proposed and not decided on yet, oldest first: {zone, reason, time} */
+    public LinkedList<String[]> proposals() {
         try (Hold lockHeld = read()) {
-            return rules.proposal();
+            return rules.proposals.all();
         }
     }
     /** @return drafted announcements waiting for a decision, oldest first */

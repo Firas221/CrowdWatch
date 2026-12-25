@@ -1,0 +1,184 @@
+/* What every page needs: requests that always end, and drawing anew without getting in the way of the person using it.
+   A server that hangs, or whose cable was pulled, does not refuse a request: a page without a limit waits for ever and goes on
+   showing old figures as if they were live. */
+(function () {
+  // the answer, or after so many seconds an error with "lost": nobody knows whether the request arrived
+  window.cwFetch = function (path, opt, seconds) {
+    var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, (seconds || 10) * 1000);
+    return fetch(path, Object.assign({}, opt, { signal: stop.signal })).then(function (r) {
+      // the content may stall as well, so it is read before the clock is stopped
+      return r.blob().then(function (b) { clearTimeout(timer); return new Response(b.size ? b : null, { status: r.status, headers: r.headers }); });
+    }).catch(function () {
+      clearTimeout(timer);
+      var e = new Error('The server does not answer.');
+      e.lost = true;
+      throw e;
+    });
+  };
+  // ---- pages that draw themselves anew every few seconds
+  // Never between pressing and releasing a button: it would be another button by then, and the press would do nothing. One
+  // press in fifty was lost that way, on SOS too. Nor right after somebody has marked a text, to copy it.
+  // By the clock of performance.now(), which nobody can set: one that is set back would keep old figures on the page.
+  var NOT = -1e9, pressed = NOT, marked = NOT, later = [];
+  ['pointerdown', 'keydown'].forEach(function (t) {
+    document.addEventListener(t, function (e) {
+      marked = NOT;
+      if (t === 'pointerdown' || e.key === ' ' && !e.repeat) pressed = performance.now();
+    }, true);
+  });
+  document.addEventListener('selectionchange', function () {
+    var s = document.getSelection();
+    marked = s && !s.isCollapsed ? performance.now() : NOT;
+  });
+  ['pointerup', 'pointercancel', 'keyup'].forEach(function (t) {
+    document.addEventListener(t, function () {
+      pressed = NOT;
+      setTimeout(function () {   // after the click
+        if (pressed !== NOT) return;
+        var now = later;
+        later = [];
+        now.forEach(cwDraw);
+      }, 100);
+    }, true);
+  });
+  // draws now, or when nothing is pressed any more; after 5 seconds in any case: old figures are worse than a lost press
+  window.cwDraw = function (draw) {
+    if (performance.now() - Math.max(pressed, marked) < 5000) { if (later.indexOf(draw) < 0) later.push(draw); } else draw();
+  };
+  // which control this is, to find it again among the new ones; two that do the same are the same
+  function control(x) {
+    if (!x || x === document.body) return '';
+    var about = [].filter.call(x.attributes, function (a) { return (x.id ? /^data-of$/ : /^(data-|href$)/).test(a.name) || a.name === 'value' && x.type === 'checkbox'; })
+      .map(function (a) { return '[' + a.name + '="' + CSS.escape(a.value) + '"]'; }).join('');
+    if (x.id) return '#' + CSS.escape(x.id) + about;
+    var form = x.form && x.form.getAttribute('data-form');
+    return (form ? '[data-form="' + form + '"] ' : '') + x.tagName + about;
+  }
+  window.cwControl = control;
+  // whether somebody has entered something here; a switch that shows the state of the server (data-act) is not a field
+  function entered(x) {
+    if (x.hasAttribute('data-act') || /^(range|file)$/.test(x.type)) return false;
+    return x.hasAttribute('data-keep') || (x.type === 'checkbox' ? x.checked !== x.defaultChecked : x.tagName !== 'SELECT' && x.value !== x.defaultValue);
+  }
+  // Puts everything in "now" into "old", but leaves the field somebody is writing in, and what it stands in, where they are: a
+  // field that is replaced loses the cursor, the opened list and the keyboard of a phone.
+  function around(old, now, field, to) {
+    var a = old.firstElementChild, b = now.firstElementChild;
+    while (!a.contains(field)) a = a.nextElementSibling;
+    while (!b.contains(to)) b = b.nextElementSibling;
+    while (old.firstChild !== a) old.firstChild.remove();
+    while (a.nextSibling) a.nextSibling.remove();
+    while (now.firstChild !== b) old.insertBefore(now.firstChild, a);
+    while (b.nextSibling) old.appendChild(b.nextSibling);
+    if (a !== field && b !== to) { a.className = b.className; around(a, b, field, to); }
+  }
+  // New content for a part of the page. As long as it is about the same thing ("of"), the page goes on around the person who
+  // uses it: the field they write in, what they entered, the button the keyboard is on and what was scrolled all stay. What can
+  // be clicked can also be reached with Tab.
+  window.cwPut = function (el, html, of) {
+    var same = el.cwOf === of, f = document.activeElement, rolled = [], kept = [], now = document.createElement('div');
+    if (!same || !f || f === el || !el.contains(f)) f = null;
+    var writing = f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName) && !/^(checkbox|range)$/.test(f.type), at = control(f);
+    if (same) {
+      [].forEach.call(el.querySelectorAll('[class]'), function (x) {
+        if (x.scrollTop || x.scrollLeft) rolled.push([x.className, [].indexOf.call(el.getElementsByClassName(x.className), x), x.scrollTop, x.scrollLeft]);
+      });
+      [].forEach.call(el.querySelectorAll('input,select,textarea'), function (x) {
+        if (entered(x) && !(writing && x === f)) kept.push([control(x), x.type === 'checkbox' ? x.checked : x.value]);
+      });
+    }
+    el.cwOf = of;
+    now.innerHTML = html;
+    [].forEach.call(now.querySelectorAll('[data-act]'), function (x) { if (x instanceof HTMLElement && x.tabIndex < 0) x.tabIndex = 0; });
+    var to = writing && now.querySelector(at);
+    if (to) around(el, now, f, to);
+    else {
+      el.textContent = '';
+      while (now.firstChild) el.appendChild(now.firstChild);
+    }
+    kept.forEach(function (k) {
+      var x = el.querySelector(k[0]);
+      if (!x || to && x === f) return;
+      if (x.type === 'checkbox') x.checked = k[1];
+      else if (x.tagName !== 'SELECT' || [].some.call(x.options, function (o) { return o.value === k[1]; })) x.value = k[1];
+    });
+    rolled.forEach(function (r) { var x = el.getElementsByClassName(r[0])[r[1]]; if (x) { x.scrollTop = r[2]; x.scrollLeft = r[3]; } });
+    if (f && !to) f = el.querySelector(at);
+    if (f && !to) f.focus({ preventScroll: true });
+  };
+  // The second click of a double click is the same wish as the first, not another SOS; also when the first has closed a dialog
+  // and the second meets what was behind it. Buttons that count (data-many) take each.
+  document.addEventListener('click', function (e) {
+    var x = e.detail > 1 && e.target.closest && e.target.closest('button,a,[data-act]');
+    if (x && !x.hasAttribute('data-many')) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+  // Every press on a button counts, also if the browser sends no click for it. Some phones take a finger that rests on a button
+  // for something else (a menu, marking a text), and people in trouble press long, with a finger that slips; Safari sends none
+  // if the text of the button was renewed meanwhile. Whoever slides off the button before letting go has changed their mind.
+  var press = null, released = null, made = null;
+  function pressable(e) { return button(e.target); }
+  function button(x) { return x && x.closest && x.closest('button,[data-act]'); }
+  document.addEventListener('pointerdown', function (e) { press = { on: e.button === 0 && pressable(e), touch: e.pointerType === 'touch', clicked: false }; }, true);
+  document.addEventListener('contextmenu', function (e) { if (press && press.on && press.touch) e.preventDefault(); });
+  document.addEventListener('pointerup', function (e) {
+    var it = released = press;
+    press = null;
+    if (!it || !it.on || button(document.elementFromPoint(e.clientX, e.clientY)) !== it.on) return;
+    setTimeout(function () {
+      if (it.clicked || !it.on.isConnected) return;
+      made = { on: it.on, until: performance.now() + 700 };
+      it.on.click();
+    }, 150);
+  }, true);
+  window.addEventListener('click', function (e) {
+    if (!e.isTrusted) return;
+    if (released) released.clicked = true;
+    if (made && made.on === pressable(e) && performance.now() < made.until) { e.preventDefault(); e.stopImmediatePropagation(); }   // it came after all
+  }, true);
+  // Asks in the button itself whether it is meant: true at the second press within 6 seconds. The browser's own question box can
+  // be switched off; then it says "no" by itself, and nothing happens, without a word.
+  window.cwSure = function (b, question) {
+    var sure = b.asked === question;
+    if (b.asked) b.notAsked();
+    if (sure) return true;
+    var label = b.textContent, late = setTimeout(function () { b.notAsked(); }, 6000);
+    b.notAsked = function () { clearTimeout(late); b.asked = ''; b.textContent = label; };
+    b.asked = b.textContent = question;
+    return false;
+  };
+  // So is the same change again while the first is still under way: both get the one answer.
+  var underWay = {};
+  window.cwSingle = function (change, send) {
+    if (!underWay[change]) {
+      var end = function () { delete underWay[change]; };
+      underWay[change] = send();
+      underWay[change].then(end, end);
+    }
+    return underWay[change];
+  };
+  // Enter or the space bar on something that is not a button of its own (a row of a table, a tile) works as a click
+  document.addEventListener('keydown', function (e) {
+    var x = e.target;
+    if ((e.key === 'Enter' || e.key === ' ') && x.hasAttribute && x.hasAttribute('data-act') && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(x.tagName)) { e.preventDefault(); x.click(); }
+  });
+  // Shows an answer in a box of the page. When the connection comes back, several arrive within milliseconds, a refusal among
+  // them: an answer can be read for 15 seconds, a refusal for a minute. ok: false for a refusal, null for "trying again", which
+  // goes as soon as there is an answer; about: what the answer belongs to. Without a text: only takes away what is over.
+  window.cwSay = function (box, text, ok, about) {
+    var now = performance.now(), before = box.said || [];
+    box.said = before.filter(function (s) { return now < s.until && (!text || s.ok !== null && s.text !== text); });
+    if (!text && box.said.length === before.length) return;
+    if (text) box.said = box.said.concat({ text: text, ok: ok, about: about, until: now + (ok === false ? 60000 : 15000) }).slice(-6);
+    box.textContent = '';
+    box.said.forEach(function (s) {
+      var line = box.appendChild(document.createElement('div'));
+      if (s.ok === false) line.className = 'no';
+      if (s.about) line.appendChild(document.createElement('b')).textContent = s.about + ': ';
+      line.appendChild(document.createTextNode(s.text));
+    });
+  };
+  // a number for a change, so that the server makes it once however often it is sent
+  window.cwOnce = function () {
+    return Array.from(crypto.getRandomValues(new Uint8Array(12)), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+  };
+})();

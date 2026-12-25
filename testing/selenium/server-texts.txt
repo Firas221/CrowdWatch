@@ -1,0 +1,495 @@
+# Sentences the server writes, one of each kind, recorded from the tests. test_web_console.py checks that each has an
+# Arabic form. When the program learns to say something new, add it here and to i18n-server.js.
+(this text cannot be read any more)
+1 stored text(s) could not be read back and are shown as unreadable; everything else was loaded
+1 urgent alert(s) could NOT be sent to the duty officer's phone (no connection): call the officer yourself. They are sent again until it works or an officer checks in
+1 urgent alert(s) sent to the duty officer's phone: no officer dealt with them at a console in time
+10 moved HALL -> SIDE.
+10 moved HALL -> SIDE. HALL had only 3 counted, so its count was too low: recount it.
+2 messages not delivered via Radio gateway (no complete answer within 300 ms): reach the units another way: SOS for A05; SOS_NEARBY for A03. They are tried again
+2 messages not delivered via Radio gateway (no connection): reach the units another way: SOS for A05; SOS_NEARBY for A03. They are tried again
+2 problem(s) found
+2 urgent alert(s) could not be sent to the duty officer's phone: the phone service answered 503
+3 moved in through GATE.
+4 moved out through GATE.
+A unit becomes BUSY only through an assignment.
+A01 has not acknowledged I1001
+A01 has not acknowledged I1001 at GATE-A - reminder sent
+A02 is now at GATE-C.
+A02 about I1001: the lift is stuck
+A02 about I1001: the lift is stuck [photo]
+A02 phone battery at 12%: it may stop receiving tasks - send a charger or use the radio
+A02 still has I1001: finish or hand it over first.
+A03 is on scene at I1001.
+A05 on scene
+A05 was pulled away for SOS I1009; waiting again
+Ann checked in at 16/12 10:00. Next check-in due within 15 min.
+Answered again: AVAILABLE
+Arrived at GATE-C from CHECKIN-2 for I1006
+Asked to count HALL
+Assigned I1001 Fire at ENT
+Assigned to A05
+Automatic Crowd build-up / queue control at GATE-A (rising fast, CRITICAL expected in about 1 min): I1002 assigned to A05 at GATE-A. Officer review needed.
+Automatic Crowd control at HALL (HIGH): I1001 assigned to C1 at GATE. Officer review needed.
+Automatic dispatch switched OFF
+BACKUP for I1001 Fire at ENT: G1 has not arrived. Route: you are there. Tell the control room when you are there.
+C1 moved from North to cover South (no free unit there)
+C1 sent ahead to HALL: CRITICAL expected in about 15 min
+COUNT CHECK at GATE (Gate): no sensor data for 5 min. Count the people there and send the number to the control room.
+Cafe (MID) reached HIGH - 75% via SENSOR
+Choose a crowd level.
+Choose at least one area.
+Choose the area or sector to evacuate.
+Choose where you are.
+Count check reset by Ann at 300 people on site
+Count check reset: 300 people on site is the new starting point.
+Counts agree again: 100 in the areas, gates say 100
+Counts do not add up: 300 people in the areas, but the gates say 100 are inside (200 too many: someone is counted twice, for example overlapping cameras or a counter that only adds). Recount, then reset the count check.
+Counts do not add up: 300 people in the areas, but the gates say 400 are inside (100 missing: an area is not counted or a counter is lost). Recount, then reset the count check.
+D1 on duty: shift 06:00-14:00
+D1 signed off: shift 06:00-14:00 over
+Describe the person who was found.
+Device code for A01: K7PM-22QX (the unit's earlier code no longer works)
+EVACUATE c: guide everyone from C to exit E1 via [C -> E1] (3 min). Then report at E1.
+EVACUATION EXTENDED to MID (3 more area(s)) by Ann: now WEST + MID. New orders sent to 2 unit(s).
+EVACUATION PROPOSED for HALL: CRITICAL for 2 min and still rising (93%). An officer must decide: start it or dismiss it.
+EVACUATION PROPOSED for Hall block: Fire alarm at HALL. An officer must decide: start it or dismiss it. 2 proposals await a decision.
+EVACUATION PROPOSED for SHOP: Smoke at SHOP. An officer must decide: start it or dismiss it.
+EVACUATION PROPOSED for T1 Airside: Smoke at GATE-A. You decide.
+EVACUATION of T1 Airside in progress. Public routes avoid the zone.
+EVACUATION of T1 Airside: plan worked out again by Omar, new orders sent to 3 unit(s).
+EVACUATION of c (1 area(s)) ordered by Ann. Plan sent to 3 unit(s).
+EVACUATION of c in progress: keep exits E1, E2 clear and do not enter the zone unless sent.
+Encore over: normal levels again in Arena
+Ended duty (phone)
+Erased. 2 other text(s) that held it were cleaned too. The daily backups still hold it until they are deleted, after 7 days.
+Escalated HIGH -> CRITICAL: SEC-1 reached CRITICAL
+Escalated HIGH -> CRITICAL: child or vulnerable person
+Escalated HIGH -> CRITICAL: still missing after 31 min
+Escalated LOW -> NORMAL
+Escalated NORMAL -> HIGH: waited 10 min
+Evacuation extended to MID: 3 more area(s), new orders sent to 2 unit(s).
+Evacuation of MID ended by Ann, but the evacuation of Z1 GOES ON.
+Evacuation of MID ended by Ann; the evacuation of Z1 goes on
+Evacuation of T1 Airside: plan worked out again, new orders sent to 3 unit(s).
+Evacuation of WEST ended. The evacuation of MID goes on.
+Evacuation of WEST: plan worked out again, no unit's orders changed.
+Evacuation of c ENDED by Ann. Resume normal duties.
+Evacuation of c ended by Ann
+Evacuation of c ended.
+Evacuation of c started: 1 area(s), plan sent to 3 unit(s).
+Evacuation proposal for SHOP dismissed by Olga
+Evacuation proposal for SHOP dismissed.
+Evacuation proposal for SHOP withdrawn: it is MODERATE now
+FLOW NORMAL into HALL: it is back to MODERATE. Let people through as usual.
+FOUND I1003 at C: stay with the person and bring them to C. Check who they are with the reporter, then resolve.
+FOUND at C by G2 after 30 min; bring to A
+FROM CONTROL (Olga): Gate C closed
+Flow into HALL back to normal (MODERATE)
+Flow into HALL held: M1 told to slow people coming in
+From and to are the same area.
+G1 has not acknowledged I1001 at HALL - reminder sent; call the unit by radio
+GIVEN UP after 10 min via radio (no carrier): SOS for M1. They never got it: reach them another way
+Gate one back to LOW
+HALL (HIGH) has 0 of 1 units; no other suitable unit within 10 min walk - send one from further away if needed, or call units back on duty
+HALL (HIGH) has 1 of 2 units; no more free units: call units back on duty
+HALL and FAR have no walking link: check which areas this counter is between.
+HALL back to MODERATE; officer to confirm and close
+HALL count confirmed by STAFF: 58 people
+HALL is not an exit: people can only enter or leave the venue through an exit area.
+HALL sensor count looks wrong: count jumped from 10 to 51 in 60 s. U1 asked to count.
+HALL sensor count looks wrong: count jumped from 10 to 60 in 10 s. No free unit to count it: check the cameras.
+HALL sensor count looks wrong: count jumped from 10 to 60 in 10 s. Send staff to count.
+HEAT Heat index 30 C (30 C, 40 % humidity): CAUTION - outdoor areas ENT, YARD - fatigue possible with long waits: keep water available
+HOLD FLOW into C (Cafe, 75% HIGH): slow people going from A towards C - queue them or offer another way. You will be told when it is normal again.
+Hall rising 41 people/min - CRITICAL expected in about 2 min
+Handed over (I1001)
+Handover report not written: /data/reports: Permission denied
+Heat stress easing: Heat index 14 C (15 C, 40 % humidity): NONE - outdoor areas ENT, YARD - no heat stress
+I1001 FOUND at C by G2 after 30 min; G2 brings them to A
+I1001 FOUND at D by G3: go to A to reunite the person with the reporter, then resolve.
+I1001 Spill at ENT waiting (NORMAL queue, position 1)
+I1001 closed automatically: HALL has been below HIGH for 10 min
+I1001 confirmed by Olga.
+I1001 escalated to HIGH (M1 still not on scene)
+I1001 escalated to HIGH (waited 10 min)
+I1001 found at C. Lookout stopped; G2 brings the person to A. Resolve the case when they are reunited.
+I1001 has waited 10 min and no unit at all is free: call units back on duty
+I1001 is already CRITICAL.
+I1001 is already resolved.
+I1001 is not a lost-person case.
+I1001 is on scene at GATE-A.
+I1001 missing for 31 min: consider calling the police / authorities and a public announcement
+I1001 reassigned from M1 to M2.
+I1001 recorded and assigned to A05 at GATE-A.
+I1001 recorded and assigned to G1 at ENT. LOOKOUT sent to 0 unit(s); ask the reporter to wait at FOOD.
+I1001 recorded and assigned to M1 at HALL. No open lost-person case to compare with.
+I1001 resolved after 0 min. Next from queue: I1002 -> M1.
+I1001 resolved after 23 min. Personal data erased.
+I1001 still missing after 31 min: search widened to 2 areas; ask every exit to check
+I1001 waited 10 min: G1 sent as a stand-in (no 'first-aid' unit free)
+I1001 was already acknowledged.
+I1001 was already found at B.
+I1001 was reported by a person; only automatic incidents need review.
+I1002 SOS at GATE-A: assigned to A08. 1 nearby unit(s) alerted.
+I1002 is ON_SCENE; only an ASSIGNED incident can be marked on scene.
+I1002 is already closed.
+I1002 is resolved.
+I1002 recorded and assigned to G2 at C. Compare with: I1001 (Boy, 6, red shirt, last seen A).
+I1002 was already reviewed by Olga.
+I1003 FOUND at HALL by Ann after 3 min; send a unit to HALL
+I1003 found at HALL. Lookout stopped. Resolve the case when they are reunited.
+I1003 reassigned from the queue to M1.
+I1003 recorded and assigned to S1 at GATE. LOOKOUT sent to 1 unit(s); ask the reporter to wait at HALL. Raised to CRITICAL (child or vulnerable person).
+I1005 recorded. No suitable unit is free, so it waits in the CRITICAL queue (position 1).
+I1006 closed. You are free for the next task.
+I1006 resolved after 0 min.
+I1007 escalated from LOW to NORMAL.
+I1007 escalated to NORMAL
+ISLAND cannot be reached from ENT.
+Intact: 120 linked entries checked.
+LOOKOUT I1001: Boy, 6 - last seen at A 10:00. If found, press Found on your device or call the control room; bring the person to A.
+LOOKOUT I1001: Boy, 6 - last seen at A 10:00. YOU ARE AT AN EXIT: check everyone leaving. If found, press Found on your device or call the control room; bring the person to A.
+LOOKOUT I1003: Girl with a dog - last seen at C 10:00. YOU ARE IN THE SEARCH AREA: search around C. If found, press Found on your device or call the control room; bring the person to C.
+Lookout sent to 3 unit(s); search C; reporter to wait at C
+Lost child needs a description.
+Lost person I1003 last seen at C: lookout sent to 3 unit(s), search area C, reporter to wait at C
+M1 about I1001: Layla is with me
+M1 acknowledged I1001 but is not on scene after 10 min - reminder sent
+M1 acknowledged I1001.
+M1 acknowledged the task
+M1 did not answer I1001 twice: marked UNREACHABLE, no other unit free, waiting in the CRITICAL queue
+M1 did not answer I1001 twice: marked UNREACHABLE, reassigned to M2
+M1 did not answer twice: marked UNREACHABLE, task reassigned
+M1 has no open task.
+M1 is reachable again
+M1 not on scene 10 min after acknowledging: reminder sent
+M1 still not on scene at I1001 after 20 min: escalated; G1 sent as backup
+M1 still not on scene: escalated; G1 sent as backup
+M1 still not on scene: escalated; no unit free for backup
+MOVE TO BAR for Concert at 10:30: be in position before the peak.
+MOVE TO HALL (Hall): crowd expected to reach CRITICAL in about 15 min. Be there before it does; no task yet.
+MOVE TO SIDE (Side hall): South has no free unit. Cover it until told otherwise.
+Marked UNREACHABLE: did not acknowledge I1001
+Message #1 is already REJECTED.
+Message #1 rejected.
+Message #1 sent to the public signs and PA.
+Message sent to 1 unit(s).
+Message sent to M1.
+Message sent to the control room.
+Message sent to the public signs and PA.
+Message text is required.
+Moved APRON -> SEC-1
+Moved HALL -> STORE (approved by Sam)
+NO BACKUP: backup failed: no space left on device
+NO BACKUP: backup not copied to the second folder: no connection
+NO CHANGES ARE TAKEN: changes paused: cut off from the witness and the standby
+NO CHANGES ARE TAKEN: handing over
+NOT SAVED: Not saved since 10:20: the last save failed
+NOT SAVED: no save has finished for 5 min. Everything since 10:20 is only in memory and is lost if the server stops: check the server's disk and log now
+NOT SAVED: the data key cannot be read or made: /data/data.key. Everything since 10:00 is only in memory and is lost if the server stops: check the server's disk and log now
+NOT SAVED: the disk is full. Everything since 10:00 is only in memory and is lost if the server stops: check the server's disk and log now
+NOT everything was erased, please try again: the archive (Permission denied); the database (no space left on device)
+NOWHERE is not being evacuated; WEST + MID is.
+No acknowledgement from G1 after 2 min: reminder sent
+No answer (I1001)
+No area, sector or fire zone called NOWHERE.
+No evacuation is in progress.
+No evacuation is proposed.
+No evacuation of T1 Airside is proposed (any more).
+No exits are defined: add an 'exit:' line to the venue file.
+No incident I99999.
+No incident found with those numbers.
+No public message #99999.
+No security officer has checked in. An officer must check in now.
+No security officer has checked in; 1 automatic incident(s) await review. An officer must check in now.
+No sensor data from HALL for 30 min: the count (150) may be out of date. M1 asked to count.
+No suitable unit free: queued at CRITICAL
+No unit NOPE.
+No unit could be sent: first in the CRITICAL queue
+Not on scene yet for I1001 at ENT: tell the control room where you are, or press On scene when you arrive.
+Not saved since the start (10:00): the last save failed
+Not saved: A venue needs at least one area
+Not saved: Line 8: '70000' is not a port number
+Not saved: Line 8: 'http:///no-host' is not a valid address
+Not saved: Line 8: A is not on the exit: line
+Not saved: Line 8: B and A are linked twice (first in line 4)
+Not saved: Line 8: Not a time of day: 24:00
+Not saved: Line 8: a category needs a code and a name
+Not saved: Line 8: a category's code can have at most 40 characters, not 41: MED
+Not saved: Line 8: a count cannot be negative
+Not saved: Line 8: a skill can have at most 40 characters, not 41: first-aid
+Not saved: Line 8: a unit needs an ID and a name
+Not saved: Line 8: a unit's ID can have at most 20 characters, not 21: STEWARD-NORTH-GATE-1A
+Not saved: Line 8: an area cannot be linked to itself
+Not saved: Line 8: an area needs an ID and a name
+Not saved: Line 8: an area's ID can have at most 40 characters, not 41: HALL
+Not saved: Line 8: auto level must be HIGH or CRITICAL
+Not saved: Line 8: camera needs an http:// or https:// address of the camera's web view
+Not saved: Line 8: density must rise: MODERATE < HIGH < CRITICAL
+Not saved: Line 8: density needs three numbers (people per m2)
+Not saved: Line 8: event time must be HH:MM
+Not saved: Line 8: eventoffset must be smaller than the lowest threshold (50)
+Not saved: Line 8: expected 'keyword: value'
+Not saved: Line 8: expected 'restricted' or nothing, got 'restrcted'
+Not saved: Line 8: expected a number, got 'x'
+Not saved: Line 8: expected a whole number above 0, got 'soon'
+Not saved: Line 8: expected a whole number, got 'many'
+Not saved: Line 8: expected at least 3 fields
+Not saved: Line 8: expected on or off
+Not saved: Line 8: expected the seconds from one look to the next, got 'often'
+Not saved: Line 8: expected the walking minutes (at least 1) or auto, got 'two'
+Not saved: Line 8: feed must be 'folder <path> [s]', 'poll <url> [s] [token-variable]' or 'tcp <port> [addresses]'
+Not saved: Line 8: gateway needs an http:// or https:// address
+Not saved: Line 8: no area, sector or fire zone called X
+Not saved: Line 8: notify needs the http:// or https:// address of an SMS, WhatsApp or e-mail gateway
+Not saved: Line 8: reinforce needs two numbers (units at HIGH and at CRITICAL)
+Not saved: Line 8: reinforce numbers must be 0-50, the CRITICAL one not smaller
+Not saved: Line 8: scale must be a positive number of metres per map unit
+Not saved: Line 8: shape needs an area and at least 3 points: AREA x1 y1 x2 y2 x3 y3 ...
+Not saved: Line 8: shift times must be HH:MM
+Not saved: Line 8: size must be a positive number of square metres
+Not saved: Line 8: the area ID B is used twice (first in line 3)
+Not saved: Line 8: the capacity of an area must be at least 1
+Not saved: Line 8: the category FIRE is not defined
+Not saved: Line 8: the category code MED is used twice (first in line 5)
+Not saved: Line 8: the priority must be CRITICAL, HIGH, NORMAL or LOW, not 'URGENT'
+Not saved: Line 8: the unit ID U1 is used twice (first in line 6)
+Not saved: Line 8: the venue's code can have at most 40 characters, not 41: hall
+Not saved: Line 8: thresholds must rise: MODERATE < HIGH < CRITICAL, e.g. 60 80 95
+Not saved: Line 8: thresholds need 3 numbers
+Not saved: Line 8: unknown area LOBY
+Not saved: Line 8: unknown keyword 'colour'
+Not saved: Line 8: working hours must be HH:MM-HH:MM, not 'mornings'
+Not saved: link A B auto: add a 'scale:' line (metres per map unit)
+Not saved: link A B auto: both areas need a 'pos:' line
+Not saved: link A B: unknown option 'steps' (people per minute, stairs or lift)
+Note: too long (201 characters; at most 200).
+Nothing with that text was found.
+Occupancy cannot be negative.
+Officer name is required.
+Olga checked in at 16/12 10:00. Next check-in due within 20 min. 1 automatic incident(s) await your review.
+Olga to all units: Gate C closed
+Omar decided to go on although neither the witness nor the standby can be reached. If the other server is in charge too, there are two versions of the venue: switch one of them off
+Omar, checked in 16 min ago - OVERDUE
+Omar, checked in 3 min ago
+Overdue check-ins and units that did not answer are counted from 23/12 13:22 on: older alerts are not kept
+PRIORITY RAISED to HIGH for I1001 at ENT: M1 still not on scene.
+PRIORITY RAISED to HIGH for I1001 at GATE.
+Peak expected: Encore at 11:00 in Arena. Levels there start 10 points earlier until 12:00; 0 unit(s) sent ahead
+Personal data erased from 1 incident(s); the rest of each record stays for statistics.
+Personal data erased on request by boss
+Please describe what is needed.
+Public message #1 approved by Omar and sent: Attention please. For your safety, please leave HALL calmly by the nearest exit (GATE). Follow staff directions. Do not use lifts.
+Public message by Ann: Use gate 2
+Public message drafted (#1), approve or reject: Cafe is very busy. Please wait here or follow staff directions.
+Public message not delivered via Radio gateway (gateway answered 503). It is tried again
+Public message not delivered via pa (boom). It is tried again
+Pulled away for SOS I1009 (I1001)
+REINFORCE B (Hall B, 90% CRITICAL): go there now via [A -> B] (2 min). Help keep people moving and safe; report to the unit in charge there. You will be told when to return to A.
+REMINDER - not acknowledged: TASK I1001 CRITICAL: Medical at ENT (Entrance). Route: you are there. Details: fell. Acknowledge on your device or by radio.
+Radio gateway hangs: SOS for A05 has been under way for 1 min. Reach the units another way
+Reassigned M1 -> M2: M1 needed at the gate
+Reassigned from queue -> M1: no reason given
+Recorded B occupancy 75/100 (75%). ALERT: Middle is HIGH.
+Recorded BAR event thresholds.
+Recorded BAR normal thresholds.
+Recorded C occupancy 750/1000 (75%). ALERT: Cafe is HIGH. FLOW: 2 unit(s) told to hold people back.
+Recorded FAR occupancy 95/100 (95%). ALERT: Far room is CRITICAL. AUTO: I1001 raised to CRITICAL.
+Recorded GATE-A occupancy 1270/1600 (79%). TREND: Gates A1-A8 expected CRITICAL in about 1 min. AUTO: I1002 and assigned to A05 at GATE-A.
+Recorded GATE-A occupancy 912/1600 (57%).
+Recorded HALL occupancy 51/100 (51%). TREND: Hall expected CRITICAL in about 2 min.
+Recorded HALL occupancy 75/100 (75%). ALERT: Hall is HIGH. REINFORCE: S1 sent to HALL (1 of 2).
+Recorded HALL with the changed venue file. ALERT: Hall is HIGH.
+Recorded SIDE observed HIGH. ALERT: Side room is HIGH. AUTO: I1001. No suitable unit is free, so it waits in the HIGH queue (position 1).
+Reinforcement at ? over: back to SIDE
+Reinforcement at HALL over
+Reinforcement for SEC-1 (HIGH, 88%): A01 sent - 2 of 2 units there
+Reported its position: SEC-1 -> GATE-C
+Reset code for olga: K7PM-22QX - valid 30 minutes. Give it to the user in person or by phone; they choose a new password with it on the sign-in page.
+Resolved (I1006)
+Resolved after 0 min
+Resolved after 0 min: False alarm (Officer Khalid): queue was a tour group
+Resolved after 0 min: False alarm (Olga)
+Resolved after 0 min: done
+Resolved after 0 min: found; personal data erased
+Resolved after 0 min; personal data erased
+Resolved after 13 min: Closed automatically: HALL below HIGH for 12 min
+Reviewed by Officer Khalid - false alarm: queue was a tour group
+Reviewed by Olga - dispatch confirmed
+Reviewed by Olga - dispatch confirmed: seen on camera
+Reviewed by Olga - false alarm
+S1 released from reinforcement at ?, back to SIDE
+S1 released from reinforcement at HALL
+SMOKE at SHOP (Shop)
+SOS NEARBY at FAR (Far), 5 min from you: SOS. Assist if you can and tell the control room.
+SOS NEARBY at GATE (Gate), 2 min from you: SOS: sami haddad fell. Assist if you can and tell the control room.
+SOS NEARBY at HALL (Hall), 2 min from you: SOS from unit A1. Assist if you can and tell the control room.
+SOS NEARBY at HALL (Hall), 5 min from you: SOS from unit A1: help. Assist if you can and tell the control room.
+SOS at Far: assigned to C1; 2 nearby unit(s) alerted
+SOS at Gate: assigned to A1 (taken from a lower-priority task); 2 nearby unit(s) alerted
+SOS at HALL
+SOS at Hall: NO UNIT AVAILABLE - waiting in the CRITICAL queue; 2 nearby unit(s) alerted
+SOS for A05 not delivered via Radio gateway (no complete answer within 5 s): reach the unit another way. It is tried again
+SOS for M1: delivered via radio after all, up to 0 s late
+SOS from unit A1 at Hall: assigned to B1; 0 nearby unit(s) alerted
+SOS from unit A1: help at Hall: assigned to B1; 1 nearby unit(s) alerted
+SOS: Smoke - check and report at Shop: assigned to M1; 0 nearby unit(s) alerted
+SOS: the first at Hall: assigned to M1; 0 nearby unit(s) alerted
+STAND DOWN from I1001: Handed over. Wait for your next task.
+STAND DOWN from I1001: No answer. Wait for your next task.
+STAND DOWN from I1001: Pulled away for SOS I1009. Wait for your next task.
+STAND DOWN lookout I1003: found at HALL. Thank you.
+STAND DOWN reinforcement at ?: it has been calm for 10 min. Return to your post at SIDE.
+STAND DOWN reinforcement at HALL: it has been calm for 10 min. Stay where you are.
+Saved as /data/venues/airport-20261201-0901.venue. To use it, start the server once with this file in place of the venue's name (run-server <file>, or VENUE=<file> in service.conf). Counts, units and open incidents stay as they are.
+Saving works again (it had failed for 0 min)
+Search widened to 5 min walk: A, B, C
+Sensor data from HALL is coming in again
+Sent ahead ARRIVALS-1 -> TRAIN (automatic)
+Sent as backup for I1001
+Sent as reinforcement A -> B (CRITICAL)
+Several evacuations are proposed (South, Hall block): say which zone.
+Shift 06:00-14:00 over: OFF_DUTY
+Shift 06:00-14:00 started: AVAILABLE
+Shift change 16:00: handover report ready
+Shift over: OFF_DUTY after I1001
+Signed in as olga (OPERATOR)
+Smoke again at SHOP: I1002 SOS at SHOP: NO UNIT AVAILABLE - waiting in the CRITICAL queue. 1 nearby unit(s) alerted. South is being evacuated already.
+Smoke at GATE-A (since 23/12 13:22). The system never starts an evacuation by itself.
+Smoke at SHOP: I1001 SOS at SHOP: assigned to M1. 0 nearby unit(s) alerted. Evacuation of SHOP proposed.
+Somebody at 10.0.0.9 knows the password of omar and has entered 5 wrong authenticator codes. If it was not omar, change the password now
+Spill reported at ENT (NORMAL)
+Staff room is staff-only: ask the control room to approve the move.
+Started duty (phone)
+Status OFF_DUTY
+Store Room is restricted: supervisor approval is required.
+TASK I1001 HIGH: Crowd build-up at HALL (Hall). Route: you are there. Details: Automatic: Hall at 75% (HIGH). Acknowledge on your device or by radio.
+TASK I1001 NORMAL: Noise at HALL (Hall). Route: you are there. Details: first. Acknowledge on your device or by radio.
+TASK I1003 NORMAL: Noise at FAR (Far). Route: [GATE -> FAR] (3 min). Acknowledge on your device or by radio.
+TASK I1003 NORMAL: Noise at FAR (Far). Route: you are there. Acknowledge on your device or by radio.
+TASK for M1 not delivered via radio (driver): reach the unit another way. It is tried again
+Task sent to A03's device and radio
+Task sent to A05's device
+The HTTPS certificate has EXPIRED on 2026-12-20: phones and consoles cannot connect any more. Put a new one in its place and start the server again
+The HTTPS certificate is valid only until 2027-01-07: from then on no phone and no console can connect. Put a new one in its place and start the server again
+The SOS location is required.
+The accounts file is damaged (its end is missing). Its last good copy is used: check the users and their roles
+The archive could not be read (no connection): closed incidents are missing
+The audit log can be written again, but it has a gap: 7 entries could not be kept
+The audit log cannot be written (No space left on device). What is done is kept in memory and added as soon as it works again; it is lost if the server stops before that
+The audit log is complete again: 3 entries were added late
+The automatic check of scheduled peaks FAILED (java.time.format.DateTimeParseException: Text 'not a time' could not be parsed at index 0). The others go on; look after scheduled peaks yourself until it is repaired
+The backup could not be copied to the second folder: Permission denied. It is tried again every hour
+The backup is copied to the second folder again (it had failed for 60 min)
+The changed venue file is in use now: areas added: CAFE; areas removed: SHOP; units added: S2; units removed: S1; units changed: M1; also changed: thresholds, link
+The changed venue file is in use now: areas added: ROOF; also changed: link
+The changed venue file is in use now: areas changed: GATE-A; categories added: FIRE; categories removed: INFO; categories changed: MEDICAL; also changed: thresholds
+The changed venue file is in use now: areas removed: ROOF; also changed: link
+The changed venue file is in use now: areas removed: SHOP; units changed: M1; categories removed: BIN; also changed: link
+The company directory does not answer (no connection): people who sign in with it cannot. Accounts with their own CrowdWatch password still can
+The daily backup works again (it had failed for 0 min)
+The database could not be read (no connection): the counts before 10:00 are missing
+The location is required.
+The number of people must be 1 to 10,000.
+The security officer on watch (Ann) has not checked in for 960 min. An officer must check in now.
+The sensor connection 'tcp 5020' could not be started (Address already in use): its counts do not come in. Ask the units to count, and look at the feed: line of the venue file
+The standby was not started with the same keys as this server (control key): after a takeover whoever uses them would be refused. Without users and a control key nobody could reach the standby from another computer. Start the standby again with the same keys as this server
+The standby was not started with the same keys as this server (control key, scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
+The standby was not started with the same keys as this server (scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
+The standby was started with --open and without the control key: after a takeover anybody on the network could control it. Start the standby again with the same keys as this server
+The venue file cannot be used, so the layout from before stays in use: Line 5: expected 'keyword: value'
+The venue file cannot be used, so the layout from before stays in use: hall.venue is not saved as UTF-8: save it again with that encoding
+The venue file cannot be used, so the layout from before stays in use: the file /data/hall.venue may not be read
+The venue file cannot be used, so the layout from before stays in use: there is no file /data/hall.venue
+The venue file has another code now, mal instead of mall: this is a new venue with a database of its own. If that was a slip, put the code back and start again
+The venue file is an older version, used before. The newer one stays in use; to go back to it on purpose, change anything in it, for example a note
+The venue file is not the one the other server used, whose layout is in use now. Copy the venue file from that server to this one
+The venue file was changed but cannot be used, so the layout from before stays in use: link: cannot link HALL and NOWHERE
+The venue file was changed, but the layout from before stays in use for now: I1001 is open at SHOP, which is not in the changed file. When that is over, start again
+The venue file was changed, but the layout from before stays in use for now: SHOP is being evacuated, which is not in the changed file. When that is over, start again
+This answer is NOT complete: the archive could not be searched: no connection
+This server TOOK OVER from http://10.0.0.5:8080, which did not answer any more. It has what was entered until 10:00:05. Consoles and devices use this server's address from now on
+This server TOOK OVER from http://10.0.0.5:8080, which handed over. It has what was entered until 10:00:05. Changes made shortly before that could not be taken over: check what was entered last. Consoles and devices use this server's address from now on
+Today's backup FAILED: no space left. It is tried again every hour
+U1 is at GATE.
+Unaccompanied person found at C: Small boy crying. Compare with I1001 (Boy, 6, red shirt, last seen A)
+Unaccompanied person found at D: Small boy. Compare with no open lost case
+Unaccompanied person found at GATE; open lost cases to compare: none
+Unit A02 moved from APRON to SEC-1.
+Unit A04 is now OFF_DUTY.
+Unit A08 is handling I1003; resolve or reassign it first.
+Unit G1 moved from HALL to STORE (approved by Sam).
+Unit ID and name are required.
+Unit M1 already exists.
+Unit M1 is already AVAILABLE.
+Unit M1 is already at ENT.
+Unit M1 is not available.
+Unit S1 lacks the skill 'first-aid'.
+Unit S2 added at Far.
+Unit created at CHECKIN-1
+Unknown area: NOPE
+Unknown incident category: NONSENSE
+VISITOR REPORT at GATE-A (help), no unit sent because many reports are coming in; 3 incident(s) open there. Report it as an incident if it is another case: x
+Venue loaded: V
+Waited 10 min with no unit with 'first-aid' free: G1 sent as a stand-in
+Weather out of range: temperature -40..60 C, humidity 0..100 %.
+Weather recorded. Heat index -48 C (-40 C, 0 % humidity): NONE.
+Where was the person found? Choose an area.
+Your shift (06:00-14:00) has started. You are on duty at HALL.
+Your shift (06:00-14:00) is over. Thank you - you are signed off.
+Your shift (08:00-16:00) is over: finish your current task, then you will be signed off.
+a new user needs a password
+a scout device cannot use GET /api/areas
+a text to erase everywhere needs at least 4 characters
+another server is in charge: use http://10.0.0.6:8080
+changes paused
+changes paused: the witness gives the venue to another server
+choose a period of at most a year, from before to
+enter the current code from your app to switch it off
+missing number
+missing or wrong API key
+no incident I1001 in memory (it may be archived)
+no public route, ask the control room
+no route - ask the control room
+no such user, or the user signs in with the company directory
+no user nadia
+none checked in
+not a number: 1.5
+only a personal user can change a password
+open this server as localhost, by its address or by this computer's name
+personal logins are not switched on
+please sign in
+radio hangs: SOS for M1 has been under way for 1 min and 1 more are waiting. Reach the units another way
+replay at most 24 hours at a time
+role must be OPERATOR, OFFICER or ADMIN
+search for at least 3 characters: a name, phone number or e-mail
+something went wrong in the server (fault 1, written to its log). The others are not affected; check whether your change was made before you repeat it
+start the set-up first
+stepped down
+stepped down: the witness granted the venue to another server with term 3
+the code does not match: check the phone's clock and try the newest code
+the device code of A01 was cancelled
+the last administrator cannot be switched off
+the last administrator cannot lose the ADMIN role
+this device belongs to A03 and can only act on its own tasks
+this device can only see its own unit's photos
+this server is not taking changes (changes paused: waiting for the witness)
+this server is not taking changes (stepped down: the server at http://10.0.0.6:8080 is in charge with term 3); use http://10.0.0.6:8080
+this server is taking changes already
+this user signs in with the company directory: change the password there
+this venue has no map drawing
+this was sent by a page of another website
+too many requests, slow down
+too many wrong attempts from this device: try again in 5 min
+two-step sign-in is for personal users only
+two-step sign-in is not on
+two-step sign-in is on for olga; from now on a sign-in also needs the app's code
+two-step sign-in switched off for olga
+unit A01 has no device code
+unknown unit X9
+user name must be 2 to 40 letters, digits, dots, dashes or underscores
+user olga saved as OFFICER (switched off)
+user olga saved as OPERATOR
+your role OFFICER cannot use GET /api/users (needs ADMIN)
+your role OFFICER must keep two-step sign-in; an administrator can reset it if the phone is lost

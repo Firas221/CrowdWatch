@@ -135,12 +135,65 @@ class EvacuationTest {
         assertFalse(none.evacuate("WEST", "Ann").ok);
     }
 
+    // the fire spreads: ending the first evacuation to start a bigger one told every unit to resume normal duties
     @Test
-    void onlyOneEvacuationAtATime() {
+    void aRunningEvacuationIsExtendedToAnotherZone() {
         m.evacuate("WEST", "Ann");
-        Result r = m.evacuate("MID", "Ann");
-        assertEquals("An evacuation of WEST is already in progress. End it first.", r.message);
-        assertFalse(m.findArea("C").evacuating);
+        time = time.plusMinutes(3);
+        Result r = m.evacuate("MID", "Bob");
+        assertTrue(r.ok, r.message);
+        assertTrue(r.message.startsWith("Evacuation extended to MID: 3 more area(s), new orders sent to "), r.message);
+        assertEquals("WEST + MID", m.evacuationZone());
+        assertEquals("Ann", m.evacuationBy(), "the evacuation began with Ann");
+        assertEquals("[MID, Bob]", "[" + m.evacuationZones().get(1)[0] + ", " + m.evacuationZones().get(1)[1] + "]");
+        for (String a : new String[] {"A", "B", "C"}) assertTrue(m.findArea(a).evacuating, a);
+        assertTrue(lastAlert(AlertKind.EVACUATION).text.startsWith("EVACUATION EXTENDED to MID (3 more area(s)) by Bob: now WEST + MID."));
+        assertEquals("zone", row(m.evacuationRows(null), "A")[4]);
+        assertEquals("zone", row(m.evacuationRows(null), "C")[4]);
+        for (String u : new String[] {"U1", "U2", "U3"})
+            for (int k = 0; k < m.findUnit(u).inbox.size(); k++)
+                assertFalse(m.findUnit(u).inbox.get(k).text.contains("Resume normal duties"), u);
+    }
+
+    @Test
+    void onlyUnitsWhoseOrdersChangeAreToldAgain() {
+        m.evacuate("WEST", "Ann");
+        int before = m.findUnit("U1").inbox.size();
+        Result r = m.evacuate("WEST", "Ann"); // the same zone again: the plan is worked out with the crowds of now
+        assertEquals("Evacuation of WEST: plan worked out again, no unit's orders changed.", r.message);
+        assertEquals(before, m.findUnit("U1").inbox.size());
+        assertEquals(1, m.evacuationZones().size());
+    }
+
+    @Test
+    void oneZoneCanEndWhileTheOtherGoesOn() {
+        m.evacuate("WEST", "Ann");
+        m.evacuate("MID", "Ann");
+        assertEquals("NOWHERE is not being evacuated; WEST + MID is.", m.endEvacuation("Ann", "NOWHERE").message);
+        Result r = m.endEvacuation("Bob", "west");
+        assertEquals("Evacuation of WEST ended. The evacuation of MID goes on.", r.message);
+        assertEquals("MID", m.evacuationZone());
+        assertFalse(m.findArea("A").evacuating);
+        assertTrue(m.findArea("C").evacuating);
+        UnitMessage told = m.findUnit("U1").inbox.get(m.findUnit("U1").inbox.size() - 2);
+        assertEquals("Evacuation of WEST ended by Bob, but the evacuation of MID GOES ON.", told.text);
+        assertEquals(
+                "EVACUATION of MID in progress: keep exits E1, E2 clear and do not enter the zone unless sent.",
+                lastMessage("U1").text);
+        assertEquals("Evacuation of MID ended.", m.endEvacuation("Bob", "MID").message);
+        assertNull(m.evacuationZone());
+        assertTrue(lastMessage("U1").text.endsWith("Resume normal duties."));
+    }
+
+    @Test
+    void anAreaInBothZonesStaysEvacuatedUntilTheLastOneEnds() {
+        m.evacuate("MID", "Ann");
+        assertTrue(m.evacuate("Z1", "Ann").message.startsWith("Evacuation extended to Z1"));
+        assertTrue(m.zoneAreas("MID").contains(m.findArea("D")) && m.zoneAreas("Z1").contains(m.findArea("D")));
+        m.endEvacuation("Ann", "MID");
+        assertTrue(m.findArea("D").evacuating);
+        m.endEvacuation("Ann");
+        assertFalse(m.findArea("D").evacuating);
     }
 
     @Test
@@ -279,12 +332,13 @@ class EvacuationTest {
     }
 
     @Test
-    void aPreviewDuringAnEvacuationShowsTheEvacuationAndKeepsItsPlan() {
+    void aPreviewDuringAnEvacuationShowsBothZonesAndKeepsTheLivePlan() {
         m.evacuate("WEST", "Ann");
         LinkedList<String> before = m.evacuationPlan();
         LinkedList<String[]> rows = m.evacuationRows("MID");
-        assertEquals("zone", row(rows, "A")[4], "the evacuation in progress, not the preview");
-        assertEquals("", row(rows, "C")[4]);
+        assertEquals("zone", row(rows, "A")[4]);
+        assertEquals("zone", row(rows, "C")[4], "as it would be if the zone were added");
+        assertEquals("", row(m.evacuationRows(null), "C")[4], "as it is");
         assertEquals(before.toString(), m.evacuationPlan().toString());
         assertFalse(m.findArea("C").evacuating);
     }
@@ -302,14 +356,14 @@ class EvacuationTest {
 
     @Test
     void anEvacuationLoadedFromTheDatabaseIsMarkedAndPlannedAgain() {
-        m.restoreState("Ann", time, "WEST", "Bob", time.minusMinutes(5));
+        m.saved().officer("Ann", time, "WEST", "Bob", time.minusMinutes(5));
         assertEquals("WEST", m.evacuationZone());
         assertEquals("Bob", m.evacuationBy());
         assertEquals(time.minusMinutes(5), m.evacuationStarted());
         assertTrue(m.findArea("A").evacuating);
         assertFalse(m.findArea("C").evacuating);
         assertEquals("A (zone) -> E1 via [A -> C -> E1] (5 min)", line("A"));
-        m.restoreState("Ann", time, null, null, null);
+        m.saved().officer("Ann", time, null, null, null);
         assertNull(m.evacuationZone());
         assertTrue(m.findArea("A").evacuating, "no evacuation saved: nothing is marked or cleared");
     }

@@ -1,0 +1,81 @@
+"""Faults planted in the web pages: does the browser test that was written for each of them notice?
+
+One fault at a time goes into a copy of the project, which is built and started; the test named beside it must fail. The same
+tests run first without a fault and must pass. CHROME and CHROMEDRIVER as for testing/selenium/test_web_console.py.
+   python3 testing/mutation/web_faults.py [W01 W02 ...] [-j 3]
+   python3 testing/mutation/web_faults.py --check      only looks whether every place is still there
+"""
+import os, re, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SUITE = "testing/selenium/test_web_console.py"
+SRC = "source/src/crowdwatch/net/"
+SCOUT, PAGE, NET = SRC + "web/scout.js", SRC + "ScoutPage.java", SRC + "web/net.js"
+
+FAULTS = [
+    ("W01", 32, PAGE, "#bar{position:sticky;bottom:var(--under,0px);", "#bar{", "SOS and Acknowledge scroll away"),
+    ("W02", 33, SCOUT, "  if (performance.now() - sosPressed < 3000) return;   // hammered on: it is on its way\n", "  if (!confirm('Send SOS?')) return;\n",
+     "SOS asks with a box that the browser may suppress"),
+    ("W03", 33, SCOUT, "  if (performance.now() - sosPressed < 3000) return;   // hammered on: it is on its way\n", "", "hammering on SOS sends several"),
+    ("W04", 33, SCOUT, "if (window.CloseWatcher && !closing)", "if (false)", "Back on an Android phone leaves the page"),
+    ("W05", 34, SCOUT, "  else if (fresh.length) alarm(true);\n", "", "a message or a broadcast makes no sound"),
+    ("W06", 34, SCOUT, "const mark = m => m.time + ' ' + m.kind;", "const mark = m => m.time + m.kind + m.text;", "rings again when personal data is erased"),
+    ("W07", 34, SCOUT, "(u.order ? '<div class=\"srv\" dir=\"auto\">' + esc(u.order) + '</div>' : '')", "''", "an evacuation without what the unit has to do"),
+    ("W08", 35, SCOUT, "show('sound', audio && audio.state !== 'running')", "show('sound', false)", "silent after a reload, without a word"),
+    ("W09", 36, SCOUT, "navigator.serviceWorker.register('/scout-offline.js', { scope: '/scout' })", "Promise.resolve()", "gone when it is loaded again without a connection"),
+    ("W10", 36, SCOUT, "cwDraw(draw); loadMap(); }", "cwDraw(draw); if (performance.now() < 8000) loadMap(); }", "opened without a connection: no places, no map"),
+    ("W11", 37, SRC + "web/help.js", " o.scrollIntoView({block:'nearest'});", "", "a visitor does not see the answer"),
+    ("W12", 38, SCOUT, "if (e.written !== text) e.textContent", "e.textContent", "a long press does nothing in Safari"),
+    ("W13", 38, PAGE, "#bar button,#ask button{touch-action:none}\n", "", "a finger that slips on SOS scrolls the page"),
+    ("W14", 38, NET, "button(document.elementFromPoint(e.clientX, e.clientY)) !== it.on", "pressable(e) !== it.on", "sliding off a button presses it"),
+    ("W15", 39, NET, "      if (it.clicked || !it.on.isConnected) return;\n", "      return;\n", "a press counts only if the browser sends a click"),
+    ("W16", 40, SRC + "web/classic.js", "cwSure(b,'Press again: evacuate '+v('zone'))", "confirm('Evacuate?')", "the simple console cannot start an evacuation"),
+    ("W17", 40, SRC + "web/console.js", "    S.sure = then;\n", "    if (!confirm(title)) return;\n    S.sure = then;\n", "nothing can be erased from the console"),
+    ("W18", 41, SRC + "ApiExtras.java", 'who != null && who.role == null || "unit".equals(q.search("from"))', "who != null && who.role == null",
+     "a scout's message comes back to the scout"),
+    ("W19", 41, SCOUT, "if (e.key === 'Enter' && e.target.tagName === 'INPUT') start();", "", "Go on the phone's keyboard does nothing"),
+    ("W20", 42, SCOUT, "(covered > 80 ? Math.round(covered) : 0)", "0", "an iPhone's keyboard covers SEND SOS"),
+]
+
+
+def place(fault):
+    text = open(os.path.join(ROOT, fault[2]), encoding="utf-8").read()
+    if text.count(fault[3]) != 1: sys.exit(f"{fault[0]}: found {text.count(fault[3])} times in {fault[2]}: {fault[3]}")
+    return text.replace(fault[3], fault[4])
+
+
+def run(numbers, fault=None):
+    """@return whether these tests pass, and what the first failure says"""
+    names = [re.search(rf"def (test_{n}_\w+)", open(os.path.join(ROOT, SUITE), encoding="utf-8").read()).group(1) for n in numbers]
+    with tempfile.TemporaryDirectory(prefix="cw-web-") as d:
+        for part in ("source", "program", "examples", "testing/selenium"):
+            shutil.copytree(os.path.join(ROOT, part), os.path.join(d, part), ignore=shutil.ignore_patterns("crowdwatch-data", "build", "__pycache__"))
+        shutil.copy(os.path.join(ROOT, "build.sh"), d)
+        if fault:
+            with open(os.path.join(d, fault[2]), "w", encoding="utf-8") as f: f.write(place(fault))
+        built = subprocess.run(["./build.sh", "--no-tests"], cwd=d, capture_output=True, text=True)
+        if built.returncode: sys.exit(f"{fault and fault[0]} does not build: {built.stdout[-400:]}{built.stderr[-400:]}")
+        r = subprocess.run([sys.executable, SUITE] + ["OpenConsoleTest." + n for n in names], cwd=d, capture_output=True, text=True, timeout=900)
+        said = re.findall(r"^(?:\w+\.)*\w+(?:Error|Exception): ?(.*)", r.stderr, re.M)
+        return r.returncode == 0, (said or [""])[0][:110]
+
+
+if __name__ == "__main__":
+    for x in FAULTS: place(x)
+    if "--check" in sys.argv:
+        print(f"{len(FAULTS)} faults to plant in the web pages, all places found")
+        sys.exit()
+    todo = [x for x in FAULTS if x[0] in sys.argv] or FAULTS
+    at_a_time = int(sys.argv[sys.argv.index("-j") + 1]) if "-j" in sys.argv else 2
+    tests = sorted({x[1] for x in todo})
+    with ThreadPoolExecutor(at_a_time) as pool:
+        for good, why in pool.map(run, [tests[k::at_a_time] for k in range(at_a_time) if tests[k::at_a_time]]):
+            if not good: sys.exit("BROKEN: a test fails without a fault, so the results would mean nothing: " + why)
+        print("control   OK, nothing fails without a fault", flush=True)
+        missed = 0
+        for x, (good, why) in zip(todo, pool.map(lambda x: run([x[1]], x), todo)):
+            missed += good
+            print(f"{x[0]} {'MISSED' if good else 'FOUND ':8} test_{x[1]}  {x[5]}" + (f"  ({why})" if why else ""), flush=True)
+    print(f"\n{len(todo) - missed} of {len(todo)} found")
+    sys.exit(missed)

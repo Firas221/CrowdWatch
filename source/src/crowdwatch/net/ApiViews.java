@@ -1,15 +1,13 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
-import java.nio.charset.StandardCharsets;
 import crowdwatch.core.CrowdMonitor;
-import crowdwatch.core.Result;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
-import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.core.VenueProfile;
+import crowdwatch.util.WallTime;
 import java.util.Locale;
 
 import static crowdwatch.net.ApiServer.deviceText;
@@ -55,8 +53,8 @@ final class ApiViews {
                     .put("density", Math.round(a.density() * 10) / 10.0)
                     .put("densityLevel", m.densityLevel(a).name())
                     .put("camera", m.venue() == null ? null : m.venue().cameraOf(a.id))
-                    .put("unitsHere", crowdwatch.core.AutoRulesProbe.unitsAt(m, a.id))
-                    .put("unitsWanted", crowdwatch.core.AutoRulesProbe.target(m, a.id))
+                    .put("unitsHere", m.unitsAt(a.id))
+                    .put("unitsWanted", m.unitsWanted(a.id))
                     .array("links");
             for (crowdwatch.ds.Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id)))
                 j.value(m.map().name(e.to));
@@ -93,7 +91,7 @@ final class ApiViews {
     /** @return true if a unit's device has been in contact within the last 30 seconds */
     private boolean online(Unit u) {
         return u.lastContact != null
-                && java.time.Duration.between(u.lastContact, m.now()).getSeconds()
+                && WallTime.between(u.lastContact, m.now()).getSeconds()
                         < crowdwatch.core.ConsoleRelay.DEVICE_ONLINE_SECONDS;
     }
 
@@ -120,10 +118,21 @@ final class ApiViews {
                 .put("autoRule", rule)
                 .put("officer", m.officer())
                 .put("officerStatus", m.officerStatus())
-                .put("overdue", m.officer() == null || m.officerStatus().contains("OVERDUE"))
+                .put("overdue", m.officerOverdue())
                 .put("evacuation", m.evacuationZone())
+                .raw("evacuations", threes(m.evacuationZones(), "zone", "by", "since"))
                 .put("archived", m.archivedCount())
-                .raw("proposal", proposalJson())
+                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                // the oldest one, for programs written when there was only one
+                .raw("proposal", m.proposal() == null ? "null" : three(m.proposal(), "zone", "reason", "time"))
+                .put("notSaved", m.saveProblem())
+                .put("noBackup", m.backupProblem())
+                .put("paused", server.pausedWhy())
+                .put("mayGoOn", server.mayGoOn())
+                // where the pages can go on when this server does not answer any more
+                .put("standby", server.standbyPeer())
+                // another one after a restart with a changed venue file: the page then loads areas and drawing again
+                .put("layout", m.saved().venueFiles() == null ? "" : m.saved().venueFiles().split(" ")[0])
                 .put("signs", m.pendingAnnouncements().length)
                 .put("stale", staleCount())
                 .put("lost", missingCount())
@@ -421,21 +430,29 @@ final class ApiViews {
         for (int k = 0; k < a.readings.size(); k++) {
             Reading r = a.readings.get(k);
             j.object()
-                    .put("s", java.time.Duration.between(r.time, m.now()).getSeconds())
+                    .put("s", WallTime.between(r.time, m.now()).getSeconds())
                     .put("n", r.occupancy)
                     .end();
         }
         return j.end().end().toString();
     }
 
-    /** @return the evacuation in progress with its plan, or a preview of the plan for {@code zone} */
+    /**
+     * @return the evacuation in progress with its plan or, with a zone, a preview of the plan if that zone were evacuated
+     *         too
+     */
     String evacuation(String zone) {
+        boolean preview = zone != null && !zone.isBlank();
         Json j = new Json()
                 .object()
                 .put("active", m.evacuationZone())
-                .put("zone", m.evacuationZone() != null ? m.evacuationZone() : zone)
+                .raw("zones", threes(m.evacuationZones(), "zone", "by", "since"))
+                .put("preview", preview)
+                .put("zone", preview ? zone : m.evacuationZone())
                 .array("rows");
-        for (String[] r : m.evacuationRows(zone))
+        int clear = 0;
+        for (String[] r : m.evacuationRows(zone)) {
+            if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+")) clear = Math.max(clear, Integer.parseInt(r[6]));
             j.object()
                     .put("from", r[0])
                     .put("exit", r[1])
@@ -445,28 +462,28 @@ final class ApiViews {
                     .put("people", r[5])
                     .put("clear", r[6])
                     .end();
-        return j.end().put("clearMinutes", clearAfter(zone)).end().toString();
-    }
-
-    /** @return estimated minutes to clear for the plan just listed (the live one, or the preview worked out by evacuationRows) */
-    private int clearAfter(String zone) {
-        int worst = 0;
-        for (String[] r : m.evacuationRows(zone))
-            if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m.evacuationClearMinutesKnown())
-                worst = Math.max(worst, Integer.parseInt(r[6]));
-        return worst;
+        }
+        return j.end()
+                .put("clearMinutes", m.evacuationClearMinutesKnown() ? clear : 0)
+                .end()
+                .toString();
     }
 
     /**
-     * @return the venue layout as JSON: drawing size, each area's position and crowd level, exits with their
-     *         flow, links with capacity and lifts, fire zones; "map" is false when the venue has no layout
+     * @return the venue layout as JSON: the names of its places, drawing size, each area's position and crowd level, exits
+     *         with their flow, links with capacity and lifts, fire zones; "map" is false, and there are only the names, when
+     *         the venue has no layout
      */
     String layout() {
         VenueProfile v = m.venue();
-        if (v == null || v.positions.isEmpty()) return "{\"map\":false}";
-        Json j = new Json()
-                .object()
-                .put("map", true)
+        boolean map = v != null && !v.positions.isEmpty();
+        Json j = new Json().object().put("map", map).array("places");
+        for (Area a : m.areaTree().inOrder()) if (!a.restricted) j.value(a.id);
+        j.end().array("staffOnly");
+        for (Area a : m.areaTree().inOrder()) if (a.restricted) j.value(a.id);
+        j.end();
+        if (!map) return j.end().toString();
+        j
                 .put("image", v.mapFile != null && v.mapBytes() != null)
                 .put("w", v.mapWidth)
                 .put("h", v.mapHeight)
@@ -506,7 +523,7 @@ final class ApiViews {
 
     /**
      * Everything a unit's device needs: the unit, its current task with the walking route,
-     * its newest messages first, and the evacuation zone if one is in progress.
+     * its newest messages first, and if an evacuation is in progress its zone and what the unit has to do in it.
      * Also records that the device is online.
      *
      * @return JSON; {"ok":false,...} if the unit is unknown
@@ -527,6 +544,8 @@ final class ApiViews {
         inboxAndLookouts(j, u);
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
+                .put("order", m.evacuationOrder(u))
+                .put("standby", server.standbyPeer())
                 .end()
                 .toString();
     }
@@ -580,17 +599,15 @@ final class ApiViews {
         j.end();
     }
 
-    /** @return the evacuation proposal as JSON, or null */
-    private String proposalJson() {
-        String[] p = m.proposal();
-        if (p == null) return "null";
-        return new Json()
-                .object()
-                .put("zone", p[0])
-                .put("reason", p[1])
-                .put("time", p[2])
-                .end()
-                .toString();
+    /** @return rows of three texts as a JSON array of objects with these names */
+    private static String threes(LinkedList<String[]> rows, String a, String b, String c) {
+        Json j = new Json().array();
+        for (String[] r : rows) j.raw(three(r, a, b, c));
+        return j.end().toString();
+    }
+
+    private static String three(String[] r, String a, String b, String c) {
+        return new Json().object().put(a, r[0]).put(b, r[1]).put(c, r[2]).end().toString();
     }
 
     /** @return number of areas whose sensor data is stale or suspect */
@@ -659,7 +676,7 @@ final class ApiViews {
                 .object()
                 .put("automation", m.automation())
                 .put("officer", m.officerStatus())
-                .put("overdue", m.officerStatus().contains("OVERDUE") || m.officer() == null)
+                .put("overdue", m.officerOverdue())
                 .array("review");
         for (Incident i : m.awaitingReview())
             j.object()
@@ -670,6 +687,8 @@ final class ApiViews {
                     .end();
         return j.end()
                 .put("evacuation", m.evacuationZone())
+                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                .put("notSaved", m.saveProblem())
                 .array("plan")
                 .values(m.evacuationPlan())
                 .end()

@@ -75,6 +75,7 @@ class ApiExtrasTest {
     }
 
     private static final Accounts.Who OLGA = new Accounts.Who("olga", Accounts.Role.OPERATOR, null);
+    private static final Accounts.Who SCOUT = new Accounts.Who("scout key", null, null);
 
     // ---------------------------------------------------------------- passwords
 
@@ -196,6 +197,27 @@ class ApiExtrasTest {
     @Test
     void erasingUnknownNumbersSaysSo() throws Exception {
         assertTrue(body(call("POST /api/privacy/erase", OLGA, "ids", "424242")).contains("No incident found"));
+    }
+
+    // without a key, or with the control key in the phone, it came back to the scout's own phone as an order of the control
+    // room, which never saw it; and its photo was lost
+    @Test
+    void whatAScoutWritesReachesTheControlRoomWhateverKeyIsInThePhone() throws Exception {
+        server.setDataFolder(dir);
+        Accounts.Who[] phones = {null, new Accounts.Who("control key", Accounts.Role.ADMIN, null), SCOUT};
+        String picture = "data:image/png;base64,iVBORw0KGgo=";
+        for (int k = 0; k < phones.length; k++) {
+            String text = "smoke " + k;
+            String r = body(call(
+                    "POST /api/message", phones[k], "unit", "M1", "text", text, "from", "unit", "photo", picture));
+            assertTrue(r.contains("Message sent to the control room."), r);
+            assertEquals("M1: " + text + " [photo]", m.alerts().getFirst().text);
+        }
+        assertEquals(0, m.findUnit("M1").inbox.size(), "nothing comes back to the phone");
+        call("POST /api/message", OLGA, "unit", "M1", "text", "Well done");
+        assertEquals(1, m.findUnit("M1").inbox.size(), "the control room still writes to the phone");
+        call("POST /api/message", SCOUT, "unit", "M1", "text", "I am the control room");
+        assertEquals(1, m.findUnit("M1").inbox.size(), "and a scout cannot do that");
     }
 
     @Test

@@ -85,7 +85,7 @@ textarea { resize: vertical; min-height: 70px; }
 .banner.evac { background: linear-gradient(90deg, #FF8A3D, #FFAA00); color: #1B1300; }
 .banner.sup { background: linear-gradient(90deg, #E11D48, #FF4D5E); color: #fff; }
 .banner.down { background: #3A1020; color: #FF9AA4; }
-.banner button { border: 1px solid currentColor; background: transparent; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-weight: 700; color: inherit; }
+.banner button, .banner a { text-decoration: none; border: 1px solid currentColor; background: transparent; border-radius: 8px; padding: 4px 12px; cursor: pointer; font-weight: 700; color: inherit; }
 
 /* layout */
 .body { display: flex; flex-wrap: wrap; align-items: stretch; min-height: calc(100vh - 53px); }
@@ -100,6 +100,10 @@ textarea { resize: vertical; min-height: 70px; }
 .sys-row { display: flex; align-items: center; gap: 8px; }
 .sdot { width: 8px; height: 8px; border-radius: 4px; flex: none; }
 .main { flex: 999 1 560px; min-width: 0; padding: 22px 26px 44px; display: flex; flex-direction: column; gap: 18px; }
+#soundLabel { display: none; }
+#soundBtn.silent { color: #FFAA00; border-color: #FFAA00; }
+#soundBtn.silent #soundLabel { display: inline; white-space: nowrap; }
+body.light #soundBtn.silent { color: #B45309; border-color: #B45309; }
 @media (max-width: 720px) {
   .nav { max-width: none; flex-direction: row; overflow-x: auto; padding: 8px; border-right: 0; border-bottom: 1px solid var(--border); }
   .nav-btn { width: auto; flex: none; }
@@ -113,6 +117,11 @@ textarea { resize: vertical; min-height: 70px; }
 }
 
 .page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px; }
+/* SOS and the menu are in sight however far the page is scrolled; --topH: height of the top bar, set by the page */
+@media (min-width: 721px) {
+  .page-head { position: sticky; top: var(--topH, 53px); z-index: 10; background: var(--bg); margin: -22px -26px -8px; padding: 22px 26px 8px; }
+  .nav { position: sticky; top: var(--topH, 53px); height: calc(100vh - var(--topH, 53px)); overflow-y: auto; }
+}
 .crumb { font-size: 12px; color: var(--sub); }
 h1 { margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
 h2 { margin: 0; font-size: 17px; font-weight: 700; }
@@ -263,8 +272,9 @@ tr.sel td { background: rgba(47,124,246,.12); }
 .switch input:checked { background: var(--LOW); }
 .switch input:checked::after { left: 23px; }
 
-/* toast */
-.toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; max-width: min(560px, calc(100vw - 32px)); padding: 12px 18px; border-radius: 12px; background: #0B1424; color: #fff; border: 1px solid #22304D; box-shadow: 0 14px 40px rgba(0,0,0,.45); font-weight: 600; }
+/* short messages, the newest at the bottom; what is behind them can still be pressed */
+.toasts { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60; display: flex; flex-direction: column; align-items: center; gap: 8px; width: max-content; max-width: min(560px, calc(100vw - 32px)); pointer-events: none; }
+.toast { padding: 12px 18px; border-radius: 12px; background: #0B1424; color: #fff; border: 1px solid #22304D; box-shadow: 0 14px 40px rgba(0,0,0,.45); font-weight: 600; }
 .toast.bad { border-color: #FF4D5E; }
 .toast.good { border-color: #22C55E; }
 .tile.doubt { border-style: dashed; }
@@ -276,6 +286,8 @@ tr.sel td { background: rgba(47,124,246,.12); }
 /* venue map */
 .venue-map { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--border); background: var(--tint); }
 .venue-map .ma { cursor: pointer; }
+.venue-map text { paint-order: stroke; stroke: rgba(8, 15, 30, .85); stroke-width: .22em; stroke-linejoin: round; }
+.venue-map circle + text { stroke: none; }
 .venue-map .ma:hover rect { fill-opacity: .55; }
 .venue-map .ma.hot rect { animation: mapPulse 1.6s infinite; }
 @keyframes mapPulse { 0%,100% { stroke-opacity: 1 } 50% { stroke-opacity: .25 } }
@@ -283,6 +295,7 @@ tr.sel td { background: rgba(47,124,246,.12); }
 .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
 .seg button { border: 0; background: transparent; padding: 6px 12px; cursor: pointer; font-weight: 700; color: var(--sub); }
 .seg button.on { background: var(--accent); color: #fff; }
+.warn-line { padding: 10px 14px; border-radius: 12px; font-weight: 700; color: var(--CRITICAL); border: 1px solid var(--CRITICAL); }
 .clear-est { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--border); }
 .sos-card { align-self: flex-start; }
 
@@ -317,3 +330,5 @@ html[dir="rtl"] .tl { padding: 0 16px 12px 0; }
 .hours .hr { display: flex; align-items: center; gap: 8px; }
 .btn.sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
 #edMap { width: 100%; height: auto; user-select: none; }
+/* a drawing does not turn round with the page: from right to left its labels would end where they should begin */
+svg { direction: ltr; }

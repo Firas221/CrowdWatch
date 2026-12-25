@@ -1,5 +1,7 @@
 package crowdwatch.core;
 
+import crowdwatch.util.Log;
+
 /**
  * Background timer that calls {@link CrowdMonitor#tick()} every 15 seconds, so time-based
  * rules run even when nobody is using the system: the security-officer check-in, reminders to
@@ -31,14 +33,15 @@ public final class Watchdog {
                         }
                         try {
                             monitor.tick();
-                        } catch (RuntimeException e) {
-                            System.err.println("CrowdWatch watchdog: " + e);
+                        } catch (Throwable e) { // whatever it was, the checks must go on
+                            Log.error("the automatic checks failed", e);
                         }
                     }
                 },
                 "watchdog");
         t.setDaemon(true);
         thread = t;
+        monitor.checks.watched(true);
         t.start();
     }
 
@@ -46,6 +49,7 @@ public final class Watchdog {
     public synchronized void stop() {
         Thread t = thread;
         thread = null;
+        monitor.checks.watched(false);
         if (t != null) t.interrupt();
     }
 }

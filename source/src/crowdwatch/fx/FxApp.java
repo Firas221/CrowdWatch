@@ -13,7 +13,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
-import javafx.scene.Group;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.chart.LineChart;
@@ -21,7 +20,6 @@ import javafx.scene.chart.NumberAxis;
 import javafx.scene.chart.XYChart;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
-import javafx.scene.paint.Color;
 import javafx.stage.FileChooser;
 import javafx.stage.Stage;
 import javafx.stage.Window;
@@ -32,10 +30,12 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.feed.CsvFeed;
 import crowdwatch.feed.SimulatedFeed;
 import crowdwatch.gui.App;
+import crowdwatch.gui.VenueChoice;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.util.WallTime;
 
 /**
  * The JavaFX console: the CrowdWatch desktop interface, in a Fluent-style layout
@@ -136,9 +136,8 @@ public final class FxApp extends Application {
 
     /** Stops the database engine on exit (the tests replace it: other tests in the same run still use it). */
     Runnable stopDatabases = Database::shutdown;
-    // true while a refresh is queued on the JavaFX thread
-    private final java.util.concurrent.atomic.AtomicBoolean refreshPending =
-            new java.util.concurrent.atomic.AtomicBoolean();
+    /** Refreshes the window after changes, without getting in the way of the person using it. */
+    final Redraw redraw = new Redraw(this::refresh);
 
     // layout
     private final StackPane root = new StackPane();
@@ -152,9 +151,7 @@ public final class FxApp extends Application {
     private final Label venueLabel = new Label();
     private final Label alertBadge = new Label("0");
     private final TextField officerField = new TextField();
-    private final HBox toast = new HBox();
-    private final Label toastText = new Label();
-    private final PauseTransition toastTimer = new PauseTransition(Duration.seconds(3.5));
+    private final VBox toasts = new VBox(8);
     private String view = "overview";
     private Node[] views;
     private final String[] viewIds = {
@@ -227,38 +224,48 @@ public final class FxApp extends Application {
     @Override
     public void start(Stage primary) {
         stage = primary;
-        VenueProfile p;
+        VenueChoice choice;
         try {
             Parameters ps = getParameters();
-            p = given != null
-                    ? given
+            choice = given != null
+                    ? new VenueChoice(given, null)
                     : ps == null || ps.getRaw().isEmpty()
                             ? chooseVenue()
-                            : App.pick(ps.getRaw().get(0));
+                            : VenueChoice.of(ps.getRaw().get(0));
         } catch (Exception e) {
             error("Venue not loaded", String.valueOf(e.getMessage()));
             Platform.exit();
             return;
         }
-        if (p == null) {
+        if (choice == null) {
             Platform.exit();
             return;
         }
+        VenueProfile p = choice.venue();
         m = new CrowdMonitor(Clock.SYSTEM);
         db = App.openDatabase(p.code);
         String note;
         try {
             note = App.loadOrSeed(m, db, p);
         } catch (IllegalStateException e) {
-            if (!askMemoryOnly(e.getMessage())) {
+            if (p.problem() != null) error("Venue not loaded", e.getMessage());
+            if (p.problem() != null || !askMemoryOnly(e.getMessage())) {
                 Platform.exit();
                 return;
             }
             db = null;
             note = App.loadOrSeed(m, null, p);
         }
-        openAccounts();
-        if (accounts != null && accounts.hasUsers()) {
+        if (choice.news() != null) m.systemAlert(choice.news());
+        try {
+            openAccounts();
+        } catch (java.io.IOException e) {
+            // without the accounts nobody could be asked to sign in: the console must not open for everybody then
+            error("The accounts cannot be read", String.valueOf(e.getMessage()));
+            endProcess.run();
+            return;
+        }
+        if (accounts.hasUsers()) {
             me = accountDialogs.signIn("CrowdWatch - sign in", "desktop sign-in");
             if (me == null) {
                 endProcess.run();
@@ -268,7 +275,7 @@ public final class FxApp extends Application {
             officerField.setEditable(false);
         }
         buildWindow();
-        useGateway(m.venue());
+        connect(m.venue());
         startBackgroundWork();
         venueChanged();
         stage.show();
@@ -290,6 +297,7 @@ public final class FxApp extends Application {
                         || a.kind == AlertKind.SUPERVISION
                         || a.kind == AlertKind.NO_ACK
                         || a.kind == AlertKind.DELIVERY
+                        || a.kind == AlertKind.VISITOR
                         || a.kind == AlertKind.EVACUATION)
                     Platform.runLater(() -> {
                         java.awt.Toolkit.getDefaultToolkit().beep();
@@ -300,7 +308,7 @@ public final class FxApp extends Application {
     }
 
     /** @return the chosen built-in venue or file, or null if the user cancelled */
-    private VenueProfile chooseVenue() throws Exception {
+    private VenueChoice chooseVenue() {
         ChoiceDialog<String> d =
                 new ChoiceDialog<>("Airport", "Airport", "Stadium", "Umrah (Holy Mosques)", "Open venue file...");
         d.setTitle("CrowdWatch");
@@ -309,10 +317,9 @@ public final class FxApp extends Application {
         if (c == null) return null;
         if (c.startsWith("Open")) {
             File f = files.open(null);
-            return f == null ? null : VenueProfile.fromFile(f.toPath());
+            return f == null ? null : VenueChoice.of(f.getPath());
         }
-        return VenueProfile.builtIn(
-                c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
+        return VenueChoice.of(c.startsWith("Airport") ? "airport" : c.startsWith("Stadium") ? "stadium" : "umrah");
     }
 
     /** @return true if the user chooses to continue in memory when the database cannot be used */
@@ -356,31 +363,39 @@ public final class FxApp extends Application {
         VBox top = new VBox(header(), banners);
         shell.setTop(top);
         shell.setLeft(nav());
-        VBox main = new VBox(12, pageHeader(), chips, center);
+        VBox main = new VBox(12, chips, center);
         main.getStyleClass().add("content");
         VBox.setVgrow(center, javafx.scene.layout.Priority.ALWAYS);
-        ScrollPane scroll = new ScrollPane(main);
-        scroll.setFitToWidth(true);
-        shell.setCenter(scroll);
+        page = new ScrollPane(main);
+        page.setFitToWidth(true);
+        // drawings are made for the window's width; a few pixels more or less, as from a scroll bar, change nothing
+        page.viewportBoundsProperty().addListener((o, was, is) -> {
+            if (Math.abs(is.getWidth() - drawnFor) > 24) scheduleRefresh();
+        });
+        VBox.setVgrow(page, javafx.scene.layout.Priority.ALWAYS);
+        shell.setCenter(new VBox(pageHeader(), page)); // SOS stays in sight, however far the page is scrolled
         drawer.pane.getStyleClass().add("drawer");
         drawer.pane.setPrefWidth(420);
         drawer.pane.setMaxWidth(420);
         drawer.pane.setVisible(false);
         StackPane.setAlignment(drawer.pane, Pos.CENTER_RIGHT);
         StackPane.setMargin(drawer.pane, new Insets(52, 0, 0, 0));
-        toast.getStyleClass().add("toast");
-        toast.getChildren().add(toastText);
-        toast.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
-        toast.setVisible(false);
-        StackPane.setAlignment(toast, Pos.BOTTOM_CENTER);
-        StackPane.setMargin(toast, new Insets(0, 0, 24, 0));
-        toastTimer.setOnFinished(e -> toast.setVisible(false));
-        root.getChildren().setAll(shell, drawer.pane, toast);
+        toasts.setAlignment(Pos.BOTTOM_CENTER);
+        toasts.setFillWidth(false); // each as wide as its text
+        toasts.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
+        toasts.setMouseTransparent(true); // what is behind a message can still be pressed
+        StackPane.setAlignment(toasts, Pos.BOTTOM_CENTER);
+        StackPane.setMargin(toasts, new Insets(0, 0, 24, 0));
+        root.getChildren().setAll(shell, drawer.pane, toasts);
         if (!root.getStyleClass().contains("dark"))
             root.getStyleClass().add("dark"); // the control-room look is dark by default
         Vivid.startPulse();
-        scene = new Scene(root, 1360, 860);
+        // no larger than the screen: on a small one the top bar, or the end of the page, would be out of reach
+        javafx.geometry.Rectangle2D screen = javafx.stage.Screen.getPrimary().getVisualBounds();
+        scene = new Scene(root, Math.min(1360, screen.getWidth()), Math.min(860, screen.getHeight() - TITLE_BAR));
         scene.getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
+        redraw.watch(scene);
+        DoubleClicks.leaveOut(scene);
         stage.setScene(scene);
         stage.setTitle("CrowdWatch console");
         stage.getProperties().put("crowdwatch.monitor", m); // lets automated tests reach the monitor
@@ -498,6 +513,7 @@ public final class FxApp extends Application {
         HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
         HBox h = new HBox(8, left, gap, report, evac, sos);
         h.setAlignment(Pos.BOTTOM_LEFT);
+        h.getStyleClass().add("page-head");
         return h;
     }
 
@@ -851,7 +867,8 @@ public final class FxApp extends Application {
             api.setAccounts(accounts);
             api.setDatabase(db);
             api.setDataFolder(App.data());
-            int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls() : null);
+            if (ctl.getText().isBlank() && !logins) api.openToAll(); // confirmed above
+            int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls(m) : null);
             String sc = https.isSelected() ? "https" : "http";
             serverState.setText(
                     "Server running on port " + p + ": dashboard " + sc + "://<this-computer>:" + p + "/  scouts " + sc
@@ -961,11 +978,7 @@ public final class FxApp extends Application {
 
     /** Called on the monitor's event thread after a change: queues one refresh on the JavaFX thread. */
     private void scheduleRefresh() {
-        if (refreshPending.compareAndSet(false, true))
-            Platform.runLater(() -> {
-                refreshPending.set(false);
-                refresh();
-            });
+        redraw.soon();
     }
 
     /** Reloads what depends on the venue: title, drop-downs and settings. */
@@ -1054,21 +1067,24 @@ public final class FxApp extends Application {
         }
     }
 
-    /** Evacuation and supervision banners under the top bar. */
+    /** Storage, evacuation and supervision banners under the top bar. */
     private void refreshBanners() {
         banners.getChildren().clear();
+        if (m.saveProblem() != null)
+            banners.getChildren().add(banner("NOT SAVED: " + m.saveProblem(), "banner-bad"));
+        if (m.backupProblem() != null)
+            banners.getChildren().add(banner("NO BACKUP: " + m.backupProblem(), "banner-bad"));
         if (m.evacuationZone() != null)
             banners.getChildren()
                     .add(banner(
                             "EVACUATION IN PROGRESS: " + m.evacuationZone() + "  -  see SOS and evacuation",
                             "banner-evac"));
-        if (m.proposal() != null)
+        for (String[] p : m.proposals())
             banners.getChildren()
                     .add(banner(
-                            "EVACUATION PROPOSED for " + m.proposal()[0] + ": " + m.proposal()[1]
-                                    + "  -  decide in SOS and evacuation",
+                            "EVACUATION PROPOSED for " + p[0] + ": " + p[1] + "  -  decide in SOS and evacuation",
                             "banner-bad"));
-        if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
+        if (m.officerOverdue())
             banners.getChildren()
                     .add(banner(
                             "SECURITY OFFICER CHECK-IN NEEDED (" + m.officerStatus()
@@ -1078,52 +1094,40 @@ public final class FxApp extends Application {
 
     /** Status chips: officer, automation, reviews, unacknowledged tasks, unreachable units. */
     private void refreshChips() {
-        chips.getChildren().clear();
-        chips.getChildren()
-                .add(chip(
-                        "Officer: " + m.officerStatus(),
-                        m.officer() == null || m.officerStatus().contains("OVERDUE") ? "chip-bad" : "chip-ok",
-                        null));
-        chips.getChildren()
-                .add(chip(
-                        "Automatic dispatch " + (m.automation() ? "ON" : "OFF"),
-                        m.automation() ? "chip-ok" : "chip-warn",
-                        "settings"));
+        java.util.List<Node> now = new java.util.ArrayList<>();
+        now.add(chip("Officer: " + m.officerStatus(), m.officerOverdue() ? "chip-bad" : "chip-ok", null));
+        now.add(chip(
+                "Automatic dispatch " + (m.automation() ? "ON" : "OFF"),
+                m.automation() ? "chip-ok" : "chip-warn",
+                "settings"));
         int review = m.awaitingReview().length;
-        if (review > 0)
-            chips.getChildren().add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
+        if (review > 0) now.add(chip(review + " automatic dispatch(es) awaiting review", "chip-warn", "incidents"));
         int unack = 0, unreachable = 0;
         for (Incident i : m.openIncidentsByPriority())
             if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
         for (Unit u : m.unitsSorted()) if (u.status == UnitStatus.UNREACHABLE) unreachable++;
-        if (unack > 0) chips.getChildren().add(chip(unack + " task(s) not yet acknowledged", "chip-warn", "incidents"));
-        if (unreachable > 0) chips.getChildren().add(chip(unreachable + " unit(s) UNREACHABLE", "chip-bad", "units"));
-        if (db == null) chips.getChildren().add(chip("NOT SAVED - memory only", "chip-bad", "settings"));
+        if (unack > 0) now.add(chip(unack + " task(s) not yet acknowledged", "chip-warn", "incidents"));
+        if (unreachable > 0) now.add(chip(unreachable + " unit(s) UNREACHABLE", "chip-bad", "units"));
+        if (db == null) now.add(chip("NOT SAVED - memory only", "chip-bad", "settings"));
         int missing = 0, doubtful = 0;
         for (Incident i : m.lostCases()) if (i.foundAt == null) missing++;
         for (Area a : m.areaTree().inOrder()) if (a.staleSince != null || a.suspect != null) doubtful++;
-        if (m.proposal() != null)
-            chips.getChildren().add(chip("Evacuation proposed for " + m.proposal()[0], "chip-bad", "emergency"));
-        if (missing > 0) chips.getChildren().add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
+        for (String[] p : m.proposals()) now.add(chip("Evacuation proposed for " + p[0], "chip-bad", "emergency"));
+        if (missing > 0) now.add(chip(missing + " lost person(s) missing", "chip-bad", "emergency"));
         if (m.pendingAnnouncements().length > 0)
-            chips.getChildren()
-                    .add(chip(
-                            m.pendingAnnouncements().length + " public message(s) to approve",
-                            "chip-warn",
-                            "emergency"));
-        if (doubtful > 0)
-            chips.getChildren().add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
+            now.add(chip(m.pendingAnnouncements().length + " public message(s) to approve", "chip-warn", "emergency"));
+        if (doubtful > 0) now.add(chip(doubtful + " area(s) with doubtful sensor data", "chip-neutral", "areas"));
         long[] cc = m.countCheck();
         if (cc != null
                 && m.venue().reconcilePercent > 0
                 && Math.abs(cc[2]) > Math.max(50, Math.abs(cc[0]) * m.venue().reconcilePercent / 100))
-            chips.getChildren()
-                    .add(chip(
-                            "Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates "
-                                    + String.format("%,d", cc[0]) + " - recount",
-                            "chip-bad",
-                            "reports"));
-        for (String ev : m.activeEvents()) chips.getChildren().add(chip("Scheduled peak: " + ev, "chip-neutral", null));
+            now.add(chip(
+                    "Counts do not add up: areas " + String.format("%,d", cc[1]) + ", gates "
+                            + String.format("%,d", cc[0]) + " - recount",
+                    "chip-bad",
+                    "reports"));
+        for (String ev : m.activeEvents()) now.add(chip("Scheduled peak: " + ev, "chip-neutral", null));
+        Redraw.put(chips, now.toArray(new Node[0]));
     }
 
     /**
@@ -1132,13 +1136,23 @@ public final class FxApp extends Application {
      * Called under the monitor's lock.
      *
      * @param rows  evacuation rows {area, exit, path, walk, zone, people, clear}, or null for none
-     * @param width width to show it at, in pixels
+     * @param width width to show it at, in pixels, if the window is wide enough: a wider drawing would push the page, and
+     *              with it the SOS button, past the edge of the window
+     * @param beside pixels taken by what stands beside it on the page
      * @return the map, or null if the venue has no layout
      */
-    Node venueMap(LinkedList<String[]> rows, double width) {
+    Node venueMap(LinkedList<String[]> rows, double width, int beside) {
         if (mapView == null) mapView = new VenueMap(m, this::openAreaChart);
-        return mapView.draw(rows, width);
+        drawnFor = page.getViewportBounds().getWidth();
+        return mapView.draw(rows, drawnFor < 400 ? width : Math.min(width, drawnFor - AROUND_A_DRAWING - beside));
     }
+
+    // room for the window's own title bar
+    private static final int TITLE_BAR = 40;
+    // the page with its scroll bar, the width the drawings were last made for, and the edges around a drawing in its card
+    private ScrollPane page;
+    private double drawnFor;
+    private static final int AROUND_A_DRAWING = 100;
 
     /** Opens the areas screen with the area's chart (clicking an area on the map). */
     void openAreaChart(String areaId) {
@@ -1221,12 +1235,12 @@ public final class FxApp extends Application {
             java.time.LocalDateTime now = m.now();
             long span = a.readings.size() == 0
                     ? 0
-                    : java.time.Duration.between(a.readings.get(0).time, now).getSeconds();
+                    : WallTime.between(a.readings.get(0).time, now).getSeconds();
             boolean minutes = span >= 180;
             ((NumberAxis) chart.getXAxis()).setLabel(minutes ? "minutes ago" : "seconds ago");
             for (int k = 0; k < a.readings.size(); k++) {
                 Reading r = a.readings.get(k);
-                long secs = java.time.Duration.between(r.time, now).getSeconds();
+                long secs = WallTime.between(r.time, now).getSeconds();
                 s.getData().add(new XYChart.Data<>(minutes ? -secs / 60.0 : -secs, r.occupancy));
             }
             chart.setTitle(a.id + " - " + a.name + ": " + a.occupancy + " / " + a.capacity + " (" + a.percent() + "%, "
@@ -1302,7 +1316,7 @@ public final class FxApp extends Application {
             Unit u = us[k];
             Incident t = m.activeIncident(u.id);
             boolean online = u.lastContact != null
-                    && java.time.Duration.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
+                    && WallTime.between(u.lastContact, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
             String task =
                     t == null ? "No task" : t + " " + t.category.label + " at " + t.area.id + " - " + deviceText(t);
             if (u.reinforcing != null)
@@ -1325,12 +1339,12 @@ public final class FxApp extends Application {
 
     // ================================================================ actions and helpers
 
-    /** @return the monitor of the venue on screen */
     /** @return the officer name typed in the top bar */
     String officer() {
         return officerField.getText();
     }
 
+    /** @return the monitor of the venue on screen */
     CrowdMonitor monitor() {
         return m;
     }
@@ -1346,12 +1360,9 @@ public final class FxApp extends Application {
     }
 
     /** Opens the accounts and the audit log for the current venue (again after a venue switch). */
-    private void openAccounts() {
-        try {
-            accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
-        } catch (java.io.IOException e) {
-            accounts = null;
-        }
+    private void openAccounts() throws java.io.IOException {
+        accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
+        accounts.onWarning(m::systemAlert);
         if (api != null) api.setAccounts(accounts);
     }
 
@@ -1393,16 +1404,33 @@ public final class FxApp extends Application {
                             : officerField.getText().trim();
             accounts.record(m.now(), who, me != null ? me.role.name() : "DESKTOP", "desktop", r.message, r.ok);
         }
-        say((r.ok ? "" : "Refused: ") + r.message);
+        say((r.ok ? "" : REFUSED) + r.message);
         refresh();
     }
 
-    /** Shows a short message at the bottom of the window for a few seconds. */
+    /**
+     * Shows a short message at the bottom of the window for a few seconds, a refusal for longer. Every message stays for its own
+     * time: an alert that comes right after a click must not cover "Refused: ..." before it was read.
+     */
     void say(String text) {
-        toastText.setText(text);
-        toast.setVisible(true);
-        toastTimer.playFromStart();
+        Label t = new Label(text);
+        t.getStyleClass().add("toast");
+        t.setWrapText(true);
+        t.setMaxWidth(720);
+        var shown = toasts.getChildren();
+        shown.removeIf(n -> ((Label) n).getText().equals(text));
+        if (shown.size() > 3)
+            shown.remove(shown.stream()
+                    .filter(n -> !((Label) n).getText().startsWith(REFUSED))
+                    .findFirst()
+                    .orElse(shown.get(0)));
+        shown.add(t);
+        PauseTransition end = new PauseTransition(Duration.seconds(text.startsWith(REFUSED) ? 8 : 3.5));
+        end.setOnFinished(e -> shown.remove(t));
+        end.play();
     }
+
+    private static final String REFUSED = "Refused: ";
 
     /** Fills a report under the monitor's lock. */
     private void report(String title, java.util.function.Supplier<String> body) {
@@ -1443,17 +1471,28 @@ public final class FxApp extends Application {
         }
     }
 
-    /** Connects the venue's radio gateway, replacing the previous one. */
-    private void useGateway(VenueProfile p) {
+    /** Connects the venue that is loaded: its sensors, its radio gateway and the duty officer's phone. */
+    private void connect(VenueProfile p) {
+        if (p == null) return;
+        if (p.notifyUrl != null) {
+            notifier = new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes);
+            notifier.start();
+        }
+        if (p.gateway != null) {
+            gateway = new crowdwatch.net.HttpGatewayChannel(p.gateway);
+            m.addChannel(gateway);
+        }
+        feeds = crowdwatch.feed.Feeds.start(m, p.feeds, t -> Platform.runLater(() -> say(t)));
+    }
+
+    /** Before another venue is loaded: its tasks and alerts must not go to this one's radio and phone, or the reverse. */
+    private void disconnect() {
         crowdwatch.feed.Feeds.stopAll(feeds);
+        feeds = null;
         if (notifier != null) notifier.stop();
-        notifier =
-                p != null && p.notifyUrl != null ? new crowdwatch.core.Notifier(m, p.notifyUrl, p.notifyMinutes) : null;
-        if (notifier != null) notifier.start();
-        feeds = p == null ? null : crowdwatch.feed.Feeds.start(m, p.feeds, t -> Platform.runLater(() -> say(t)));
+        notifier = null;
         if (gateway != null) m.removeChannel(gateway);
-        gateway = p != null && p.gateway != null ? new crowdwatch.net.HttpGatewayChannel(p.gateway) : null;
-        if (gateway != null) m.addChannel(gateway);
+        gateway = null;
     }
 
     private void startAutosave() {
@@ -1482,9 +1521,9 @@ public final class FxApp extends Application {
         // held around it here (that order, against a save, could deadlock)
         if (autosave != null) autosave.stop(30);
         String note;
+        disconnect();
         try (var lockHeld = m.write()) {
             db = next;
-            useGateway(p);
         }
         try {
             note = App.loadOrSeed(m, next, p);
@@ -1492,8 +1531,13 @@ public final class FxApp extends Application {
             db = null;
             note = e.getMessage() + " " + App.loadOrSeed(m, null, p);
         }
+        connect(m.venue());
         if (autosave != null) startAutosave();
-        openAccounts();
+        try {
+            openAccounts();
+        } catch (java.io.IOException e) { // the accounts opened before stay in use
+            error("The accounts cannot be read again", String.valueOf(e.getMessage()));
+        }
         venueChanged();
         say(note);
     }
@@ -1520,6 +1564,7 @@ public final class FxApp extends Application {
         sim.stop();
         if (api != null) api.stop();
         if (m != null) m.awaitListeners(1000);
+        if (accounts != null) accounts.finishAudit();
         if (db != null) stopDatabases.run();
         endProcess.run();
     }

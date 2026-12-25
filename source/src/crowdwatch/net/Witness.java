@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
+import crowdwatch.util.SafeFile;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
@@ -25,14 +26,25 @@ public final class Witness {
     /** Longest lease a server may ask for. */
     public static final long MAX_LEASE_MILLIS = 5 * 60_000L;
 
+    /**
+     * A venue's lease. How long it still runs is measured with the timer of the running program: setting the computer's
+     * clock must not end a lease the main server still counts on. The file keeps the time of day it ends.
+     */
     private static final class Lease {
         final String holder;
-        final long term, until;
+        final long term;
+        private final long granted = System.nanoTime(), millis;
+        final long until;
 
-        Lease(String holder, long term, long until) {
+        Lease(String holder, long term, long millis) {
             this.holder = holder;
             this.term = term;
-            this.until = until;
+            this.millis = millis;
+            this.until = millis <= 0 ? 0 : System.currentTimeMillis() + millis;
+        }
+
+        boolean runs() {
+            return System.nanoTime() - granted < millis * 1_000_000;
         }
     }
 
@@ -51,7 +63,11 @@ public final class Witness {
         if (Files.exists(file))
             for (String line : Files.readAllLines(file)) {
                 String[] f = line.split("\\|");
-                if (f.length == 4) leases.insert(f[0], new Lease(f[1], Long.parseLong(f[2]), Long.parseLong(f[3])));
+                if (f.length != 4) continue;
+                long left = Long.parseLong(f[3]) - System.currentTimeMillis();
+                leases.insert(
+                        f[0],
+                        new Lease(f[1], Long.parseLong(f[2]), Math.min(MAX_LEASE_MILLIS, Math.max(0, left))));
             }
     }
 
@@ -111,7 +127,6 @@ public final class Witness {
      */
     synchronized String[] decide(String venue, String holder, long term, long millis, boolean release)
             throws IOException {
-        long now = System.currentTimeMillis();
         Lease cur = leases.search(venue);
         boolean mine = cur != null && cur.holder.equals(holder) && cur.term == term;
         if (release) {
@@ -121,7 +136,7 @@ public final class Witness {
             }
             return new String[] {"200", answer(true, cur == null ? term : cur.term, "released")};
         }
-        if (cur != null && (term < cur.term || (!mine && now < cur.until)))
+        if (cur != null && (term < cur.term || (!mine && cur.runs())))
             return new String[] {
                 "409",
                 answer(
@@ -129,7 +144,7 @@ public final class Witness {
                         cur.term,
                         term < cur.term ? "a higher term was granted" : "another server holds the venue")
             };
-        leases.insert(venue, new Lease(holder, term, now + millis));
+        leases.insert(venue, new Lease(holder, term, millis));
         save();
         return new String[] {"200", answer(true, term, "granted")};
     }
@@ -158,14 +173,7 @@ public final class Witness {
                     .append(l.until)
                     .append('\n');
         }
-        Files.createDirectories(file.toAbsolutePath().getParent());
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        Files.writeString(tmp, sb);
-        Files.move(
-                tmp,
-                file,
-                java.nio.file.StandardCopyOption.REPLACE_EXISTING,
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+        SafeFile.write(file, sb.toString());
     }
 
     private static void send(HttpExchange ex, int code, String body) throws IOException {

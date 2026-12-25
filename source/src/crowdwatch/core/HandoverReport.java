@@ -4,8 +4,8 @@ import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.AlertKind;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import crowdwatch.util.SafeFile;
+import crowdwatch.util.WallTime;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 
@@ -51,10 +51,9 @@ final class HandoverReport {
     private String write(LocalDateTime t, String text) {
         if (folder == null) return null;
         try {
-            Files.createDirectories(folder);
             Path f = folder.resolve("handover-" + t.toLocalDate() + "-"
                     + String.format("%02d%02d", t.getHour(), t.getMinute()) + ".txt");
-            Files.writeString(f, text, StandardCharsets.UTF_8);
+            SafeFile.write(f, text);
             return f.getFileName().toString();
         } catch (Exception e) {
             m.alert(AlertKind.SYSTEM, "handover", "Handover report not written: " + e.getMessage());
@@ -194,10 +193,17 @@ final class HandoverReport {
         }
     }
 
-    /** Handover report section: a proposed evacuation, messages awaiting approval and scheduled peaks. */
+    /** Handover report section: evacuations in progress and proposed, messages awaiting approval, scheduled peaks. */
     private void reportAwaitingDecisions(StringBuilder sb) {
-        String[] proposal = rules.proposal();
-        if (proposal != null)
+        for (String[] z : m.evacuationZones())
+            sb.append("\nEVACUATION IN PROGRESS: ")
+                    .append(z[0])
+                    .append(", ordered by ")
+                    .append(z[1])
+                    .append(" at ")
+                    .append(z[2])
+                    .append('\n');
+        for (String[] proposal : m.proposals())
             sb.append("\nEVACUATION PROPOSED for ")
                     .append(proposal[0])
                     .append(": ")
@@ -207,7 +213,8 @@ final class HandoverReport {
         if (p.length > 0) {
             sb.append("\nPUBLIC MESSAGES AWAITING APPROVAL\n");
             for (AutoRules.Announcement a : p)
-                sb.append("  #").append(a.id).append("  ").append(a.text).append('\n');
+                // the report is kept as a file: persons are named by their incident, not described
+                sb.append("  #").append(a.id).append("  ").append(m.hidePersonal(a.text)).append('\n');
         }
         LinkedList<String> ev = rules.activeEvents();
         if (!ev.isEmpty())
@@ -219,7 +226,7 @@ final class HandoverReport {
         AVLTree<String, Integer> kinds = new AVLTree<>();
         int total = 0;
         for (Alert a : m.alerts()) {
-            if (lastHandover != null && !a.time.isAfter(lastHandover)) break;
+            if (lastHandover != null && !WallTime.after(a.time, lastHandover)) break;
             Integer n = kinds.search(a.kind.name());
             kinds.insert(a.kind.name(), n == null ? 1 : n + 1);
             total++;

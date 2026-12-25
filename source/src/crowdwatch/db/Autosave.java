@@ -3,6 +3,7 @@ package crowdwatch.db;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.MonitorListener;
 import crowdwatch.model.Alert;
+import crowdwatch.util.Timers;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -76,7 +77,8 @@ public final class Autosave {
 
     /** Starts the regular saves and the saves after changes. @return this */
     public Autosave start() {
-        saver.scheduleAtFixedRate(this::save, every, every, TimeUnit.SECONDS);
+        saver.scheduleAtFixedRate(Timers.guarded("autosave", this::save), every, every, TimeUnit.SECONDS);
+        if (db.get() != null) m.expectSaves(every);
         if (afterChange > 0) m.addListener(listener);
         return this;
     }
@@ -104,12 +106,16 @@ public final class Autosave {
             d.save(m);
         } catch (Exception e) {
             onFail.accept(Database.explain(e));
+        } catch (Error e) { // out of memory, for example: the database had no chance to report it
+            m.noteSave(e.toString());
+            throw e;
         }
     }
 
     /** Stops planning saves and waits up to {@code seconds} for a save that is running. */
     public void stop(int seconds) {
         m.removeListener(listener);
+        m.expectSaves(0);
         saver.shutdown();
         try {
             saver.awaitTermination(seconds, TimeUnit.SECONDS);
@@ -121,6 +127,7 @@ public final class Autosave {
     /** Stops at once (a save that is running finishes on its own). */
     public void stopNow() {
         m.removeListener(listener);
+        m.expectSaves(0);
         saver.shutdownNow();
     }
 }

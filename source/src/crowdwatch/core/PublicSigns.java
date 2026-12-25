@@ -2,7 +2,7 @@ package crowdwatch.core;
 
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.AlertKind;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -32,11 +32,16 @@ final class PublicSigns {
         m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message drafted (#" + a.id + "), approve or reject: " + text);
     }
 
+    /** Puts back a draft that waited for a decision when it was saved; nobody is told again. */
+    void restore(String ref, String text, LocalDateTime time) {
+        announcements.addFirst(new AutoRules.Announcement(nextAnnouncement++, time, ref, text));
+    }
+
     /** Expires drafts nobody decided on. */
     void expire(LocalDateTime t) {
         for (AutoRules.Announcement a : announcements)
             if (a.status.equals("PROPOSED")
-                    && Duration.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
+                    && WallTime.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
                 a.status = "EXPIRED";
                 a.decided = t;
             }

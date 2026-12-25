@@ -3,6 +3,8 @@ package crowdwatch.fx;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
+import java.util.ArrayList;
+import java.util.List;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.geometry.Pos;
@@ -19,8 +21,11 @@ final class EmergencyScreen {
     private final ComboBox<String> sosArea = new ComboBox<>(), zonePick = new ComboBox<>();
     private final VBox planBox = new VBox();
     private final VBox proposalBox = new VBox(8), lostBox = new VBox(10), signsBox = new VBox(8);
-    private final VBox evacMapBox = new VBox(6);
+    private final VBox evacMapBox = new VBox(6), zonesBox = new VBox(6);
     private final Label evacState = new Label();
+    private Button start;
+    // the zone whose evacuation is previewed on top of the one in progress, or null for the live plan
+    private String addedZone;
     // what the lost-person and sign lists last showed
     private String lostSig;
 
@@ -46,6 +51,9 @@ final class EmergencyScreen {
         return new VBox(14, proposalBox, new HBox(14, sosCard, evCard), new HBox(14, lostCard, signsCard));
     }
 
+    // the SOS form is at least this wide
+    private static final int SOS_WIDTH = 320;
+
     /** The SOS form: area and details. */
     private VBox sosCard() {
         TextField sosText = new TextField();
@@ -61,7 +69,7 @@ final class EmergencyScreen {
         sf.addRow(1, new Label("Details"), sosText);
         VBox sosCard = FxApp.card("SOS - person in danger", sosHelp, sf, sos);
         sosCard.setPrefWidth(380);
-        sosCard.setMinWidth(320);
+        sosCard.setMinWidth(SOS_WIDTH);
         return sosCard;
     }
 
@@ -71,9 +79,14 @@ final class EmergencyScreen {
                 "Each public area is sent to the nearest exit outside the zone, avoiding crowded areas. Units in the zone are told where to guide people; every other unit is told to keep the exits clear.");
         evHelp.setWrapText(true);
         evHelp.getStyleClass().add("sub");
-        Button start = FxApp.button("Evacuate zone", "btn-danger", e -> {
-            if (app.confirm("Evacuate " + zonePick.getValue() + "? Every unit will be told."))
-                app.act(app.asOfficer(() -> m().evacuate(zonePick.getValue(), app.officer())));
+        start = FxApp.button("Evacuate zone", "btn-danger", e -> {
+            String zone = zonePick.getValue();
+            String question = m().evacuationZone() == null
+                    ? "Evacuate " + zone + "?"
+                    : "Extend the evacuation of " + m().evacuationZone() + " to " + zone + "?";
+            if (!app.confirm(question + " Every unit will be told.")) return;
+            addedZone = null; // it is part of the live plan now
+            app.act(app.asOfficer(() -> m().evacuate(zone, app.officer())));
         });
         Button end = FxApp.button(
                 "End evacuation", "btn", e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer()))));
@@ -84,12 +97,16 @@ final class EmergencyScreen {
                 "Send to all units",
                 "btn-primary",
                 e -> app.act(app.asOfficer(() -> m().broadcast(bc.getText(), app.officer()))));
-        Button preview = FxApp.button("Preview on map", "btn", e -> app.refresh());
+        Button preview = FxApp.button("Preview on map", "btn", e -> {
+            addedZone = m().evacuationZone() == null ? null : zonePick.getValue();
+            app.refresh();
+        });
         VBox evCard = FxApp.card(
                 "Evacuation",
                 evHelp,
                 new HBox(8, new Label("Zone"), zonePick, start, end, preview),
                 evacState,
+                zonesBox,
                 evacMapBox,
                 planBox,
                 FxApp.sectionLabel("Message to all units"),
@@ -198,7 +215,7 @@ final class EmergencyScreen {
     /** The SOS and evacuation screen: evacuation state and plan, a proposal, lost persons and drafts to approve. */
     void refresh() {
         refreshEvacuation();
-        refreshProposal();
+        refreshProposals();
         // rebuild the lost-person and sign lists only when they changed, so a half-made choice is not lost
         String sig = lostAndSignsSignature();
         if (sig.equals(lostSig)) return;
@@ -211,6 +228,20 @@ final class EmergencyScreen {
     private void refreshEvacuation() {
         planBox.getChildren().clear();
         String zone = m().evacuationZone();
+        if (zone == null) addedZone = null;
+        start.setText(zone == null ? "Evacuate zone" : "Extend to this zone");
+        LinkedList<String[]> zones = m().evacuationZones();
+        List<Node> each = new ArrayList<>();
+        if (zones.size() > 1)
+            for (String[] z : zones)
+                each.add(new HBox(
+                        10,
+                        new Label(z[0] + "  -  ordered by " + z[1] + " at " + z[2]),
+                        FxApp.button(
+                                "End " + z[0] + " only",
+                                "btn",
+                                e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), z[0]))))));
+        Redraw.put(zonesBox, each.toArray(new Node[0]));
         evacState.setText(
                 zone == null
                         ? "No evacuation in progress. The plan appears here when one starts."
@@ -218,9 +249,9 @@ final class EmergencyScreen {
         evacState.setStyle(zone == null ? "" : "-fx-font-weight: bold; -fx-text-fill: #C24E00");
         for (String line : m().evacuationPlan()) planBox.getChildren().add(FxApp.wrap(line));
         // the plan on the drawing: the live one, or a preview for the chosen zone
-        String pz = zone != null ? null : zonePick.getValue();
+        String pz = zone != null ? addedZone : zonePick.getValue();
         LinkedList<String[]> rows = zone != null || pz != null ? m().evacuationRows(pz) : null;
-        Node em = rows == null || rows.isEmpty() ? null : app.venueMap(rows, 740);
+        Node em = rows == null || rows.isEmpty() ? null : app.venueMap(rows, 740, SOS_WIDTH + 14);
         evacMapBox.getChildren().clear();
         if (em != null) {
             int clear = 0;
@@ -228,20 +259,18 @@ final class EmergencyScreen {
                 if ("zone".equals(r[4]) && r[6] != null && r[6].matches("\\d+") && m().evacuationClearMinutesKnown())
                     clear = Math.max(clear, Integer.parseInt(r[6]));
             Label est = new Label(
-                    zone != null
-                            ? "Live plan" + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "")
-                            : "Preview for " + pz + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "")
-                                    + " (nothing has been started)");
+                    (pz == null ? "Live plan" : zone == null ? "Preview for " + pz : "Preview with " + pz + " added")
+                            + (clear > 0 ? ": the zone is clear in about " + clear + " min" : "")
+                            + (pz == null ? "" : zone == null ? " (nothing has been started)" : " (nothing has been sent)"));
             est.setStyle("-fx-font-weight: bold;");
             evacMapBox.getChildren().addAll(est, em);
         }
     }
 
-    /** The automation's proposal to evacuate, with the officer's two choices. */
-    private void refreshProposal() {
-        proposalBox.getChildren().clear();
-        String[] p = m().proposal();
-        if (p != null) {
+    /** The evacuations the system proposes, each with the officer's two choices. */
+    private void refreshProposals() {
+        List<Node> rows = new ArrayList<>();
+        for (String[] p : m().proposals()) {
             Label t = new Label("EVACUATION PROPOSED for " + p[0] + ": " + p[1] + " (since " + p[2]
                     + "). The system never starts an evacuation by itself.");
             t.setWrapText(true);
@@ -251,18 +280,19 @@ final class EmergencyScreen {
                     10,
                     t,
                     FxApp.button(
-                            "Start evacuation",
+                            m().evacuationZone() == null ? "Start evacuation" : "Extend the evacuation",
                             "btn-danger",
-                            e -> app.act(app.asOfficer(() -> m().decideProposal(true, app.officer())))),
+                            e -> app.act(app.asOfficer(() -> m().decideProposal(true, app.officer(), p[0])))),
                     FxApp.button(
                             "Dismiss",
                             "btn",
-                            e -> app.act(app.asOfficer(() -> m().decideProposal(false, app.officer())))));
+                            e -> app.act(app.asOfficer(() -> m().decideProposal(false, app.officer(), p[0])))));
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("card");
             row.setStyle("-fx-border-color: #FF4D5E;");
-            proposalBox.getChildren().add(row);
+            rows.add(row);
         }
+        Redraw.put(proposalBox, rows.toArray(new Node[0]));
     }
 
     /** @return what the lost-person and sign lists show, to tell when they need rebuilding */

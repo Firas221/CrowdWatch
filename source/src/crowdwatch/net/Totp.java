@@ -4,8 +4,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.Locale;
+import crowdwatch.util.WallTime;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
@@ -28,15 +28,23 @@ public final class Totp {
 
     /** @return true if the code matches the secret at this time (or one 30-second step either side) */
     public static boolean verify(String secret, String code, LocalDateTime now) {
-        if (secret == null || code == null) return false;
+        return step(secret, code, now) > 0;
+    }
+
+    /**
+     * @return the number of the 30-second step the code belongs to (this one or one either side), or 0 if it is wrong.
+     *         A caller that remembers the number can refuse the code when it is used again.
+     */
+    static long step(String secret, String code, LocalDateTime now) {
+        if (secret == null || code == null) return 0;
         String c = code.replaceAll("\\s", "");
-        if (!c.matches("\\d{6}")) return false;
-        long step = now.atZone(ZoneId.systemDefault()).toEpochSecond() / 30;
-        boolean ok = false;
+        if (!c.matches("\\d{6}")) return 0;
+        long step = WallTime.epochSecond(now) / 30, found = 0;
         for (long d = -1; d <= 1; d++)
-            ok |= java.security.MessageDigest.isEqual(
-                    code(secret, step + d).getBytes(StandardCharsets.US_ASCII), c.getBytes(StandardCharsets.US_ASCII));
-        return ok;
+            if (java.security.MessageDigest.isEqual(
+                    code(secret, step + d).getBytes(StandardCharsets.US_ASCII), c.getBytes(StandardCharsets.US_ASCII)))
+                found = step + d;
+        return found;
     }
 
     /** @return the 6-digit code of a secret for a 30-second step (used by the tests) */
@@ -55,7 +63,7 @@ public final class Totp {
 
     /** @return the code for a time (used by the tests and the set-up check) */
     public static String code(String secret, LocalDateTime t) {
-        return code(secret, t.atZone(ZoneId.systemDefault()).toEpochSecond() / 30);
+        return code(secret, WallTime.epochSecond(t) / 30);
     }
 
     static String base32(byte[] b) {

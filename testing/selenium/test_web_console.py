@@ -1,19 +1,28 @@
 """Selenium end-to-end tests for the CrowdWatch web console.
 
-Starts its own CrowdWatch server (airport venue) on a free port from a throwaway copy of program/,
-drives headless Chrome through the console like an operator would, and checks the result through
-the JSON API. Run:  python3 testing/selenium/test_web_console.py
+Starts its own CrowdWatch servers (airport venue) on free ports, each from a throwaway copy of program/, drives
+headless Chrome through the console as an operator, an officer and a visitor would, and checks the result through the
+JSON API. Build first (./build.sh --no-tests).  Run:  python3 testing/selenium/test_web_console.py
 Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the browser's major version).
+BROWSER=webkit runs them in WebKitGTK instead, the engine of Safari and of every iPhone (packages webkit2gtk-driver and
+xvfb; run under xvfb-run). It cannot be cut off from the network, so the tests that need that are left out.
 """
-import json, os, shutil, socket, subprocess, sys, tempfile, time, unittest, urllib.parse, urllib.request
-import urllib.error
+import base64, glob, hashlib, hmac, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, time, unittest
+import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
+from selenium.common.exceptions import ElementClickInterceptedException, StaleElementReferenceException, WebDriverException
 from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.actions.pointer_input import PointerInput
 from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import Select, WebDriverWait
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+WEBKIT = os.environ.get("BROWSER") == "webkit"
+only_chrome = unittest.skipIf(WEBKIT, "WebKit cannot be told to do that")
 
 
 def free_port():
@@ -21,31 +30,76 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
-class WebConsoleTest(unittest.TestCase):
+def authenticator(secret, ahead=0):
+    """The six digits an authenticator app shows for a key now, or `ahead` periods of 30 s later (RFC 6238)."""
+    key = base64.b32decode(secret.replace(" ", ""))
+    h = hmac.new(key, struct.pack(">Q", int(time.time()) // 30 + ahead), hashlib.sha1).digest()
+    o = h[19] & 15
+    return "%06d" % ((struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % 1000000)
+
+
+class Server:
+    """A CrowdWatch server from a throwaway copy of program/."""
+
+    def __init__(self, *users):
+        self.dir = tempfile.mkdtemp(prefix="cw-selenium-")
+        shutil.copytree(os.path.join(ROOT, "program"), self.dir, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("crowdwatch-data", "build"))
+        for name, role, password in users:
+            subprocess.run(["java", "-jar", "CrowdWatch.jar", "--user", name, role], cwd=self.dir, check=True,
+                           env=dict(os.environ, CROWDWATCH_PASSWORD=password), stdout=subprocess.DEVNULL)
+        port = free_port()
+        self.base = f"http://127.0.0.1:{port}"
+        self.log = open(os.path.join(self.dir, "server.log"), "w")
+        self.process = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(port)],
+                                        cwd=self.dir, stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(120):
+            try: urllib.request.urlopen(self.base + "/health", timeout=1); return
+            except urllib.error.HTTPError: return    # it answers
+            except OSError: time.sleep(0.5)
+        raise RuntimeError("the server did not start: " + open(self.log.name).read())
+
+    def stop(self):
+        self.process.terminate(); self.process.wait(30); self.log.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+class ConsoleCase(unittest.TestCase):
+    """One server and one browser for the tests of a class."""
+    USERS = ()
+
     @classmethod
     def setUpClass(cls):
-        cls.dir = tempfile.mkdtemp(prefix="cw-selenium-")
-        shutil.copytree(os.path.join(ROOT, "program"), cls.dir, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("crowdwatch-data", "build"))
-        cls.port = free_port()
-        cls.base = f"http://127.0.0.1:{cls.port}"
-        cls.log = open(os.path.join(cls.dir, "server.log"), "w")
-        cls.server = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(cls.port)],
-                                      cwd=cls.dir, stdout=cls.log, stderr=subprocess.STDOUT)
-        for _ in range(60):
-            try: urllib.request.urlopen(cls.base + "/api/overview", timeout=1); break
-            except OSError: time.sleep(0.5)
+        cls.server = Server(*cls.USERS)
+        cls.addClassCleanup(cls.server.stop)
+        cls.base = cls.server.base
+        cls.d = cls.webkit() if WEBKIT else cls.chrome()
+        cls.addClassCleanup(cls.d.quit)
+        cls.d.set_page_load_timeout(30)    # by default five minutes
+        # the pages draw themselves anew every 3 s: what was just found may be another element a moment later
+        cls.wait = WebDriverWait(cls.d, 15, ignored_exceptions=[StaleElementReferenceException])
+
+    @staticmethod
+    def webkit():
+        from selenium.webdriver.webkitgtk.options import Options
+        from selenium.webdriver.webkitgtk.service import Service as Driver
+        o = Options()
+        # not with "**": it follows links, and LLVM's folders have links back to themselves
+        o.binary_location = (glob.glob("/usr/lib/*/webkit*gtk*/MiniBrowser") + glob.glob("/usr/lib*/webkit*gtk*/MiniBrowser"))[0]
+        o.add_argument("--automation")
+        d = webdriver.WebKitGTK(options=o, service=Driver(shutil.which("WebKitWebDriver")))
+        d.set_window_size(1440, 900)
+        d.get_log = lambda kind: []    # it keeps none
+        return d
+
+    @staticmethod
+    def chrome():
         o = webdriver.ChromeOptions()
         if os.environ.get("CHROME"): o.binary_location = os.environ["CHROME"]
         for a in ("--headless=new", "--no-sandbox", "--window-size=1440,900"): o.add_argument(a)
+        o.set_capability("goog:loggingPrefs", {"browser": "ALL"})
         svc = Service(os.environ["CHROMEDRIVER"]) if os.environ.get("CHROMEDRIVER") else None
-        cls.d = webdriver.Chrome(options=o, service=svc) if svc else webdriver.Chrome(options=o)
-        cls.wait = WebDriverWait(cls.d, 15)
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.d.quit(); cls.server.terminate(); cls.server.wait(30); cls.log.close()
-        shutil.rmtree(cls.dir, ignore_errors=True)
+        return webdriver.Chrome(options=o, service=svc) if svc else webdriver.Chrome(options=o)
 
     # ---- helpers -------------------------------------------------------------------------
     def api(self, path, form=None):
@@ -56,6 +110,51 @@ class WebConsoleTest(unittest.TestCase):
         except urllib.error.HTTPError as e:   # a refused change answers 422 with the reason in JSON
             return json.loads(e.read())
 
+    def details(self, incident):
+        return self.api(f"/api/incident?id={incident}")["details"] or ""
+
+    def no_proposals(self):
+        """Dismisses the evacuations that alarms have proposed, so that one test does not see those of another."""
+        for p in self.api("/api/overview")["proposals"]:
+            answer = self.api("/api/proposal", {"decision": "dismiss", "zone": p["zone"], "officer": "Khalid"})
+            self.assertTrue(answer["ok"], answer)
+
+    def css(self, selector):
+        return self.d.find_elements(By.CSS_SELECTOR, selector)
+
+    def steadily(self, action, what):
+        """Does something on the page; again if the page, drawn anew every 3 s, was just replaced under it."""
+        def attempt(d):
+            try: action(); return True
+            except (WebDriverException, IndexError): return False
+        self.wait.until(attempt, what)
+
+    def click(self, selector):
+        def once():
+            if WEBKIT: return self.press(selector, 0.05)    # its driver clicks no rows of tables: with the mouse, as a person does
+            button = self.css(selector)[0]
+            try: button.click()
+            except ElementClickInterceptedException:        # it lies under the phone page's bar: a person scrolls
+                self.d.execute_script("arguments[0].scrollIntoView({block: 'center'})", button)
+                raise
+        self.steadily(once, "to click " + selector)
+
+    def press(self, selector, seconds, times=1):
+        """Presses with the mouse, holds, and releases: what a person does. A click by Selenium takes no time."""
+        self.steadily(lambda: self.d.execute_script("document.querySelector(arguments[0]).scrollIntoView({block: 'center'})", selector), "to find " + selector)
+        x, y = self.d.execute_script("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", selector)
+        mouse = ActionChains(self.d, duration=0)
+        pointer = mouse.w3c_actions.pointer_action
+        pointer.move_to_location(int(x), int(y))
+        for _ in range(times): pointer.pointer_down(); pointer.pause(seconds); pointer.pointer_up(); pointer.pause(0.1)
+        mouse.w3c_actions.perform()
+
+    def choose(self, box, text):
+        self.steadily(lambda: Select(self.d.find_element(By.ID, box)).select_by_visible_text(text), f"to choose {text} in {box}")
+
+    def toast(self, text):
+        self.wait.until(lambda d: text in d.find_element(By.ID, "toast").text, "a message with: " + text)
+
     def sign_in(self):
         self.d.get(self.base + "/")
         self.wait.until(EC.visibility_of_element_located((By.ID, "lgOfficer"))).send_keys("Khalid")
@@ -64,9 +163,8 @@ class WebConsoleTest(unittest.TestCase):
         self.wait.until(lambda d: len(d.find_elements(By.CSS_SELECTOR, "#nav button, #nav a")) >= 11)
 
     def open_view(self, name):
-        for b in self.d.find_elements(By.CSS_SELECTOR, "#nav button, #nav a"):
-            if b.text.split("\n")[0] == name: b.click(); return
-        self.fail("no menu entry " + name)
+        entry = lambda: [b.get_attribute("data-arg") for b in self.css("#nav button") if b.find_element(By.CSS_SELECTOR, ".l").get_attribute("textContent") == name][0]
+        self.steadily(lambda: self.click(f"#nav [data-arg='{entry()}']"), "to open " + name)
 
     def shot(self, name):
         """Saves a screenshot when SCREENSHOTS names a folder (used for the testing report)."""
@@ -79,6 +177,37 @@ class WebConsoleTest(unittest.TestCase):
         self.d.delete_all_cookies()
         self.d.get(self.base + "/")
         self.d.execute_script("localStorage.clear(); sessionStorage.clear();")
+        self.d.get_log("browser")
+
+    def tearDown(self):
+        """Keeps what a failed test saw: a picture of the page and the server's output, in testing/build/selenium."""
+        result = getattr(getattr(self, "_outcome", None), "result", None)
+        if not any(t is self for t, _ in getattr(result, "failures", []) + getattr(result, "errors", [])): return
+        kept = os.path.join(ROOT, "testing", "build", "selenium")
+        os.makedirs(kept, exist_ok=True)
+        self.d.save_screenshot(os.path.join(kept, self._testMethodName + ".png"))
+        shutil.copy(self.server.log.name, os.path.join(kept, self._testMethodName + "-server.log"))
+
+    def assertNoScriptErrors(self):
+        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
+        self.assertEqual([], errors, "no errors in the browser console")
+
+
+class OpenConsoleTest(ConsoleCase):
+    """A server on this computer without users and keys."""
+
+    def setUp(self):
+        """Every test begins with free units and without an evacuation, whatever the one before it has left."""
+        super().setUp()
+        self.no_proposals()
+        if self.api("/api/overview")["evacuation"]: self.api("/api/evacuate/end", {"officer": "Khalid"})
+        for i in self.api("/api/incidents"):
+            if i["status"] != "RESOLVED": self.assertTrue(self.api("/api/resolve", {"id": i["id"], "note": "a test has ended"})["ok"], i)
+        self.earlier = {i["id"] for i in self.api("/api/incidents")}
+
+    def calls(self):
+        """The SOS of this test."""
+        return [i for i in self.api("/api/incidents") if i["category"] == "SOS" and i["id"] not in self.earlier]
 
     # ---- tests ---------------------------------------------------------------------------
     def test_01_login_page_then_overview(self):
@@ -97,19 +226,17 @@ class WebConsoleTest(unittest.TestCase):
             with self.subTest(view=v):
                 self.open_view(v)
                 self.wait.until(lambda d: ("/ " + v) in self.body())
-        errors = [e for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
-        self.assertEqual([], errors, "no errors in the browser console")
+        self.assertNoScriptErrors()
 
     def test_03_report_incident_through_the_dialog(self):
         self.sign_in()
         before = {i["id"] for i in self.api("/api/incidents")}
-        self.d.find_element(By.CSS_SELECTOR, "[data-act=report]").click()
+        self.click("[data-act=report]")
         Select(self.wait.until(EC.visibility_of_element_located((By.ID, "rCat")))).select_by_value("MEDICAL")
         Select(self.d.find_element(By.ID, "rArea")).select_by_visible_text("GATE-C")
         self.d.find_element(By.ID, "rDetails").send_keys("Passenger fainted at C4")
         self.d.find_element(By.CSS_SELECTOR, "form[data-form=report] .btn-primary").click()
-        toast = self.wait.until(EC.visibility_of_element_located((By.ID, "toast")))
-        self.assertIn("recorded", toast.text)
+        self.toast("recorded")   # the message of the sign-in may still be there
         self.shot("03-incident-reported")
         new = [i for i in self.api("/api/incidents") if i["id"] not in before]
         self.assertEqual(1, len(new))
@@ -145,6 +272,8 @@ class WebConsoleTest(unittest.TestCase):
         self.d.find_element(By.ID, "themeBtn").click()
         cls = self.d.find_element(By.TAG_NAME, "body").get_attribute("class")
         self.assertEqual(dark, "light" in cls)
+        self.assertEqual(["#fff"], self.d.execute_script("return [...new Set([...document.querySelectorAll('.venue-map .ma rect + text')].map(t => t.getAttribute('fill')))]"),
+                         "names on the map: light on the drawing, whatever the page is")
 
     def test_08_security_headers(self):
         with urllib.request.urlopen(self.base + "/", timeout=5) as r:
@@ -163,6 +292,812 @@ class WebConsoleTest(unittest.TestCase):
         self.sign_in()
         self.d.find_element(By.ID, "logoutBtn").click()
         self.wait.until(EC.visibility_of_element_located((By.ID, "login")))
+
+    def test_11_evacuation_zone_by_zone(self):
+        """Two alarms make two proposals; one is started, another zone is added after a preview, one zone ends."""
+        self.sign_in()
+        self.api("/api/alarm", {"area": "GATE-A", "text": "Smoke"})
+        self.api("/api/alarm", {"area": "CHECKIN-1", "text": "Fire alarm"})
+        self.open_view("SOS and evacuation")
+        self.wait.until(lambda d: len([h for h in self.css("main h2") if "PROPOSED" in h.text]) == 2,
+                        "a proposal for each alarm")
+        zones = [p["zone"] for p in self.api("/api/overview")["proposals"]]
+        self.click("main [data-act=propstart]")
+        self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 1)
+        self.assertEqual([zones[1]], [p["zone"] for p in self.api("/api/overview")["proposals"]], "the other one stays")
+        self.wait.until(lambda d: "is in progress" in self.body())
+        other = "GATE-C" if "Landside" in zones[0] else "CURB-1"    # an area outside the zone that is evacuated
+        self.choose("eZone", other)
+        self.click("form[data-form=preview] [type=submit]")
+        self.wait.until(lambda d: "Nothing has been sent yet" in self.body())
+        self.assertEqual(1, len(self.api("/api/overview")["evacuations"]), "a preview starts nothing")
+        self.shot("11-extend")
+        self.click("[data-act=evacstart]")
+        self.click("[data-act=evacgo]")
+        self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 2)
+        self.wait.until(lambda d: len(self.css("[data-act=evacend][data-arg]")) == 2, "each zone can be ended alone")
+        self.click(f"[data-act=evacend][data-arg='{other}']")
+        self.wait.until(lambda d: [z["zone"] for z in self.api("/api/overview")["evacuations"]] == [zones[0]])
+        self.click(".btn-green[data-act=evacend]")
+        self.wait.until(lambda d: not self.api("/api/overview")["evacuations"])
+        self.assertNoScriptErrors()
+
+    def test_12_visitor_reports_are_all_seen(self):
+        """A visitor's phone: a double tap is one report; what is more than a phone may send is shown, not dropped."""
+        self.d.get(self.base + "/help?area=GATE-B")
+        self.d.find_element(By.CSS_SELECTOR, "[data-kind=medical]").click()
+        self.d.find_element(By.ID, "details").send_keys("my father has collapsed")
+        self.d.execute_script("const s = document.getElementById('send'); s.click(); s.click(); s.click();")
+        self.wait.until(lambda d: self.css("#out.ok"))
+        for k in range(2, 6):
+            self.wait.until(lambda d: d.find_element(By.ID, "send").is_enabled())
+            self.d.execute_script("document.getElementById('out').className = ''")
+            self.d.find_element(By.ID, "details").send_keys(f"report {k}")
+            self.d.find_element(By.ID, "send").click()
+            self.wait.until(lambda d: self.css("#out.ok"), f"report {k} is thanked for")
+        texts = [self.details(i["id"]) for i in self.api("/api/incidents")]    # the list itself names nobody
+        self.assertEqual(1, len([t for t in texts if "my father" in t]), "three taps, one incident")
+        mine = [t for t in texts if "my father" in t or "report " in t]
+        self.sign_in()
+        self.open_view("Alerts")
+        self.wait.until(lambda d: len(self.css("[data-act=visitorinc]")) == 5 - len(mine), "the others wait to be read")
+        self.click("[data-act=visitorinc]")
+        self.assertEqual("GATE-B", self.d.find_element(By.ID, "rArea").get_attribute("value"))
+        self.assertIn("report ", self.d.find_element(By.ID, "rDetails").get_attribute("value"))
+        Select(self.d.find_element(By.ID, "rCat")).select_by_value("MEDICAL")
+        self.d.find_element(By.CSS_SELECTOR, "form[data-form=report] .btn-primary").click()
+        self.toast("recorded")
+
+    def test_13_what_people_type_stays_text(self):
+        """Markup in a report, a contact, a message or a unit's note is shown as text and never runs."""
+        evil = "<img src=x onerror=window.pwned=1><script>window.pwned=1</script>"
+        r = self.api("/api/incidents", {"category": "MEDICAL", "area": "GATE-A", "details": "A " + evil, "contact": evil})
+        self.assertTrue(r["ok"], r)
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-A", "details": "B " + evil, "contact": evil})
+        self.api("/api/broadcast", {"text": "C " + evil})
+        self.api("/api/announce", {"text": "D " + evil})
+        self.api("/api/alarm", {"area": "GATE-A", "text": "E " + evil})
+        self.sign_in()
+        shown = 0
+        for b in [x.get_attribute("data-arg") for x in self.css("#nav [data-arg]")]:
+            self.click(f"#nav [data-arg='{b}']")
+            time.sleep(0.4)
+            shown += "onerror" in self.body()
+            self.assertEqual(0, len(self.css("img[src=x]")), "drawn as a picture on " + b)
+        self.assertGreaterEqual(shown, 3, "the texts were on the screens")
+        self.click("#nav [data-arg=incidents]")
+        mine = max(i["id"] for i in self.api("/api/incidents") if i["category"] == "MEDICAL")
+        self.click(f"[data-act=inc][data-arg='{mine}']")
+        self.wait.until(lambda d: "onerror" in d.find_element(By.ID, "blade").text)
+        self.assertIsNone(self.d.execute_script("return window.pwned || null"))
+
+    def in_arabic(self):
+        self.d.execute_script("cwLang.set('ar')")
+        self.addCleanup(self.d.execute_script, "cwLang.set('en')")
+
+    def test_14_everything_the_server_says_has_arabic(self):
+        """Alerts, answers, timelines and the orders on a scout's phone: one of each kind, and all of this server's."""
+        with open(os.path.join(os.path.dirname(__file__), "server-texts.txt"), encoding="utf-8") as f:
+            texts = [l.rstrip("\n") for l in f if not l.startswith("#")]
+        self.assertGreater(len(texts), 400)
+        # and the names of all kinds and states, as the console shows them (NO ACK) and as the phone page does (NO_ACK)
+        with open(os.path.join(ROOT, "source", "src", "crowdwatch", "model", "Enums.java"), encoding="utf-8") as f:
+            code = re.sub(r"/\*.*?\*/|//[^\n]*", "", f.read(), flags=re.S)
+        for kind in ("CrowdLevel", "UnitStatus", "IncidentStatus", "Priority", "AlertKind", "MessageKind"):
+            names = re.findall(r"^\s+([A-Z][A-Z_]+)\b", re.search(r"enum " + kind + r" \{(.*?)[;}]", code, re.S).group(1), re.M)
+            self.assertGreater(len(names), 3, kind)
+            texts += [n.replace("_", " ") for n in names]
+            if kind != "AlertKind": texts += names
+        texts += [a["text"] for a in self.api("/api/alerts")]
+        for i in self.api("/api/incidents"):
+            texts += [h["text"] for h in self.api(f"/api/incident?id={i['id']}")["history"]]
+        for u in self.api("/api/units"):
+            texts += [m["text"] for m in self.api(f"/api/unit?id={u['id']}")["messages"]]
+        self.sign_in()
+        self.in_arabic()
+        left = self.d.execute_script("return arguments[0].filter(t => t.trim() && cwT(t, true) === t)", texts)
+        self.assertEqual([], left, "without Arabic")
+        left = self.d.execute_script("return arguments[0].map(t => cwT(t, true)).filter(t => t.includes('erased'))", texts)
+        self.assertEqual([], left, "nor what stands where a name was erased")
+
+    def test_15_what_people_typed_stays_as_typed_in_arabic(self):
+        typed = "Boy, 6, last seen near the meeting point, no unit available there"
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": typed, "contact": "the control room"})
+        self.sign_in()
+        self.in_arabic()
+        self.click("#nav [data-arg=lost]")
+        self.wait.until(lambda d: typed in self.body())
+        self.click("#nav [data-arg=alerts]")
+        self.wait.until(lambda d: "GATE-C" in self.body() and "PLEASE" not in self.body())
+        # a scout's words, also if the server itself could have written them
+        self.api("/api/message", {"unit": "A01", "text": "GATE-C back to LOW", "from": "unit"})
+        self.wait.until(lambda d: "A01: GATE-C back to LOW" in self.body())
+
+    def test_16_names_on_the_map_stay_on_their_areas_in_arabic(self):
+        """From right to left they ended where they should begin: outside their area, and cut off at the edge."""
+        self.sign_in()
+        for language in ("en", "ar"):
+            self.d.execute_script("cwLang.set(arguments[0])", language)
+            time.sleep(0.5)
+            off = self.d.execute_script("""
+                return [...document.querySelectorAll('.venue-map .ma')].filter(g => {
+                    const area = g.querySelector('rect, polygon').getBoundingClientRect(), name = g.querySelector('text').getBoundingClientRect();
+                    return name.left < area.left - 2; }).map(g => g.textContent)""")
+            self.assertEqual([], off, "outside their areas in " + language)
+        self.assertGreater(len(self.css(".venue-map .ma")), 10)
+        self.shot("16-arabic-map")
+        self.d.execute_script("cwLang.set('en')")
+
+    def test_17_a_scout_hears_a_task_also_when_a_note_follows(self):
+        """The phone sounded only if the newest message was an order: a note right after the task silenced it."""
+        given_to = lambda number: [i["unit"] for i in self.api("/api/incidents") if i["id"] == number][0]
+        first = self.report("INFO", "GATE-C", "Where is gate C?")
+        unit = [u for u in self.api("/api/units") if u["id"] == given_to(first)][0]    # the nearest one that can do this
+        self.assertTrue(self.api("/api/resolve", {"id": first, "note": "it is here"})["ok"])
+        self.scout(unit)
+        self.d.execute_script("window.heard = 0; window.alarm = () => window.heard++")
+        self.assertEqual(unit["id"], given_to(self.report("INFO", "GATE-C", "Where are the toilets?")))
+        self.api("/api/message", {"unit": unit["id"], "text": "They are behind you"})
+        self.wait.until(lambda d: "They are behind you" in d.find_element(By.ID, "msgs").text)
+        self.assertGreater(self.d.execute_script("return window.heard"), 0)
+
+    def offline(self, on):
+        self.d.set_network_conditions(offline=on, latency=0, throughput=-1)
+
+    def phone(self, width=375, height=557):
+        """A phone's screen, what is left of it under the browser's bars, and fingers; until the test ends."""
+        if WEBKIT:    # its window has a least width, and a bar of its own
+            self.d.set_window_size(width, height + 60)
+            self.addCleanup(self.d.set_window_size, 1440, 900)
+            return
+        self.d.execute_cdp_cmd("Emulation.setDeviceMetricsOverride", {"width": width, "height": height, "deviceScaleFactor": 2, "mobile": True})
+        self.d.execute_cdp_cmd("Emulation.setTouchEmulationEnabled", {"enabled": True})
+        self.addCleanup(self.d.execute_cdp_cmd, "Emulation.setTouchEmulationEnabled", {"enabled": False})
+        self.addCleanup(self.d.execute_cdp_cmd, "Emulation.clearDeviceMetricsOverride", {})
+
+    tapped = 0
+
+    def in_sight(self, selector):
+        """Whether all of it is on the screen as it is now, and nothing lies over it."""
+        return self.d.execute_script("""const e = document.querySelector(arguments[0]), r = e.getBoundingClientRect();
+            return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight + 1 && r.left >= 0 && r.right <= innerWidth + 1
+                && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))""", selector)
+
+    def place(self, selector):
+        self.wait.until(lambda d: self.in_sight(selector), selector + " is on the screen")
+        return self.d.execute_script("const r = document.querySelector(arguments[0]).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]", selector)
+
+    def tap(self, selector=None, at=None, held=0.06, slip=None):
+        """With a finger, where the thing is on the screen now. Nobody can tap what has to be scrolled to first.
+        slip: how far the finger moves before it is lifted, in pixels to the right and down."""
+        # nobody taps two different things within half a second; for the browser, and the page, it would be one double tap
+        if selector: time.sleep(max(0, OpenConsoleTest.tapped + 0.6 - time.monotonic()))
+        OpenConsoleTest.tapped = time.monotonic()
+        x, y = at or self.place(selector)
+        way = [(int(x + slip[0] * k / 4), int(y + slip[1] * k / 4)) for k in range(1, 5)] if slip else []
+        if WEBKIT:
+            a = ActionBuilder(self.d, mouse=PointerInput("touch", "finger"), duration=50)
+            finger = a.pointer_action
+            finger.move_to_location(int(x), int(y)); finger.pointer_down(); finger.pause(held)
+            for to in way: finger.move_to_location(*to)
+            finger.pointer_up(); a.perform()
+            return
+        self.d.execute_cdp_cmd("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": x, "y": y}]})
+        time.sleep(held)
+        for to in way: self.d.execute_cdp_cmd("Input.dispatchTouchEvent", {"type": "touchMove", "touchPoints": [{"x": to[0], "y": to[1]}]})
+        self.d.execute_cdp_cmd("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+
+    def scout(self, unit):
+        self.d.get(self.base + "/scout")
+        self.d.find_element(By.ID, "uid").send_keys(unit["id"])
+        self.click("[data-act=start]")
+        self.wait.until(lambda d: unit["name"] in d.find_element(By.ID, "who").text)
+
+    @only_chrome
+    def test_18_an_sos_without_a_connection_waits_and_arrives_once(self):
+        """Nothing happened: no message, no SOS later, and the page said "retrying"."""
+        calls = lambda: [i["id"] for i in self.api("/api/incidents") if i["category"] == "SOS"]
+        before, unit = len(calls()), self.api("/api/units")[0]
+        self.scout(unit)
+        shown = lambda box: self.d.find_element(By.ID, box).text
+        self.addCleanup(self.offline, False)
+        self.offline(True)
+        self.click("#sos")
+        self.d.find_element(By.ID, "sosText").send_keys("fight at the gate")
+        self.click("#askYes")
+        self.wait.until(lambda d: "NOT SENT YET: SOS" in shown("wait") and "USE THE RADIO" in shown("wait"))
+        self.wait.until(lambda d: shown("sos") == "SOS NOT SENT YET")
+        self.wait.until(lambda d: "NO CONNECTION since" in shown("net"))
+        self.shot("18-no-connection")
+        self.assertEqual(before, len(calls()))
+        self.d.get("about:blank")   # the browser is closed; it is sent when the page is opened again
+        self.offline(False)
+        self.d.get(self.base + "/scout")
+        self.wait.until(lambda d: len(calls()) == before + 1)
+        self.wait.until(lambda d: "assigned to" in shown("out") or "NO UNIT" in shown("out"))
+        self.assertEqual("", shown("wait") + shown("net"))
+        time.sleep(4)
+        self.assertEqual(before + 1, len(calls()), "once")
+        self.assertIn("fight at the gate", self.details(max(calls())))
+        self.assertEqual("[]", self.d.execute_script("return localStorage.getItem('cwWaiting')"))
+
+        # the server is gone and the standby in charge: the phone goes on there as the same unit, with the SOS not sent yet
+        self.offline(True)
+        self.click("#sos")
+        self.click("#askYes")
+        self.wait.until(lambda d: "NOT SENT YET: SOS" in shown("wait"))
+        self.d.execute_script("lastOk = Date.now() - 30000; standby = arguments[0]; connection()",
+                              self.base.replace("127.0.0.1", "localhost"))   # another address: this browser knows nothing there
+        self.wait.until(EC.element_to_be_clickable((By.ID, "other")))
+        self.offline(False)
+        self.click("#other")
+        # no key on this server: anybody could have written such a link
+        self.wait.until(lambda d: d.current_url.startswith("http://localhost") and "Send it now? SOS" in shown("askText"))
+        self.click("#askYes")
+        self.wait.until(lambda d: d.current_url.startswith("http://localhost") and unit["name"] in d.find_element(By.ID, "who").text)
+        self.wait.until(lambda d: len(calls()) == before + 2)
+        self.assertNotIn("#", self.d.current_url)
+
+    def test_21_a_link_cannot_make_a_phone_send_what_a_scout_cannot_press(self):
+        self.api("/api/evacuate", {"zone": "GATE-A", "officer": "Khalid"})
+        self.addCleanup(self.api, "/api/evacuate/end", {"officer": "Khalid"})
+        trap = {"unit": "A03", "key": "wrong", "waiting": [
+            {"once": "0123456789", "path": "/api/evacuate/end", "data": {"officer": "nobody"}, "what": "Message", "at": 0},
+            {"once": "0123456788", "path": "/api/ack", "data": {"unit": "A03"}, "what": "<img src=x onerror=alert(1)>", "at": 0}]}
+        self.d.get(self.base + "/scout#" + urllib.parse.quote(json.dumps(trap)))
+        self.wait.until(lambda d: d.find_element(By.ID, "main").is_displayed())
+        time.sleep(4)
+        self.assertEqual("GATE-A", self.api("/api/overview")["evacuation"])
+        self.assertEqual([], self.css("#wait img"))
+
+    def open_incident(self, number):
+        self.click("#nav [data-arg=incidents]")
+        self.click("main [data-act=incf]")
+        self.click(f"main tr[data-arg='{number}']")
+        self.wait.until(lambda d: f"I{number} - " in d.find_element(By.ID, "blade").text)
+
+    def report(self, category, area, details):
+        self.assertTrue(self.api("/api/incidents", {"category": category, "area": area, "details": details})["ok"])
+        return max(i["id"] for i in self.api("/api/incidents"))
+
+    def drawn_anew(self):
+        """Waits until the console has replaced its page."""
+        self.d.execute_script("window.anew = false; const o = new MutationObserver(() => { window.anew = true; o.disconnect(); }); o.observe(document.getElementById('main'), {childList: true})")
+        self.wait.until(lambda d: d.execute_script("return window.anew"))
+
+    def test_24_a_press_counts_also_when_the_page_is_drawn_anew_meanwhile(self):
+        """One press in fifty on SOS did nothing: the button was replaced between pressing and releasing it."""
+        self.sign_in()
+        self.drawn_anew()
+        self.press("main .btn-sos", 3.5)   # the page draws itself every 3 s
+        self.wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, "form[data-form=sosd]")))
+        self.click("#modal [data-act=close]")
+        self.drawn_anew()   # and goes on doing so
+        self.press("#nav [data-arg=units]", 3.5)
+        self.wait.until(lambda d: "/ Units and scouts" in self.body())
+        # the simple console and the phone page
+        self.api("/api/alarm", {"area": "GATE-C", "text": "smoke behind the counter"})
+        self.d.get(self.base + "/classic")
+        self.d.find_element(By.ID, "officer").send_keys("Khalid")
+        self.wait.until(lambda d: self.css("#banner [data-act=propose-dismiss]"))
+        self.press("#banner [data-act=propose-dismiss]", 3.5)
+        self.wait.until(lambda d: not self.api("/api/overview")["proposals"], "the proposal is dismissed")
+        self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": "girl, 7, yellow coat", "contact": "her aunt"})
+        lost = max(i["id"] for i in self.api("/api/incidents"))
+        self.scout(self.api("/api/units")[0])
+        self.wait.until(lambda d: self.css(f"#look [data-id='{lost}']"))
+        self.press(f"#look [data-id='{lost}']", 3.5)
+        self.click("#askYes")
+        self.wait.until(lambda d: [c for c in self.api("/api/lost") if c["id"] == lost and c["foundWhere"]], "the person is found")
+
+    def test_25_the_console_can_be_used_with_the_keyboard(self):
+        """The place of the keyboard was lost every 3 s, and what somebody was reading jumped back to the top."""
+        self.sign_in()
+        on = lambda: self.d.execute_script("const f = document.activeElement; return [f.dataset.act, f.dataset.arg]")
+        self.steadily(lambda: self.d.execute_script("document.querySelector('main [data-act=report]').focus()"), "to reach a button")
+        self.drawn_anew()
+        self.assertEqual(["report", None], on())
+        self.report("MEDICAL", "GATE-B", "to be opened with the keyboard")
+        self.click("#nav [data-arg=incidents]")
+        self.wait.until(lambda d: self.css("main tr[data-act=inc]"))
+        row = self.css("main tr[data-act=inc]")[0].get_attribute("data-arg")
+        self.d.execute_script("document.querySelector(`main tr[data-arg='${arguments[0]}']`).focus()", row)
+        self.drawn_anew()
+        self.assertEqual(["inc", row], on(), "a row of the table")
+        self.d.switch_to.active_element.send_keys(Keys.ENTER)
+        self.wait.until(lambda d: on() == ["unsel", None], "the keyboard is in the opened incident")
+        self.d.set_window_size(1440, 600)
+        self.addCleanup(self.d.set_window_size, 1440, 900)
+        self.d.execute_script("document.querySelector('#blade .blade-body').scrollTop = 90")
+        self.drawn_anew()
+        self.assertEqual(90, self.d.execute_script("return document.querySelector('#blade .blade-body').scrollTop"))
+        self.d.switch_to.active_element.send_keys(Keys.ESCAPE)
+        self.wait.until(lambda d: on() == ["inc", row], "and back on its row")
+
+    # ---- the page on a scout's phone, in the hand
+
+    def test_32_sos_and_acknowledge_are_always_on_a_phones_screen(self):
+        """With a task they were below the edge of every usual phone, with lost persons two screens down."""
+        task = self.report("MEDICAL", "GATE-B", "an old man has fallen near the lift and does not answer")
+        unit = [i["unit"] for i in self.api("/api/incidents") if i["id"] == task][0]
+        for who in ("girl, 7, yellow coat", "man, 81, grey suit, walking stick"): self.report("LOST_PERSON", "GATE-C", who)
+        self.api("/api/message", {"unit": unit, "text": "Gate B is closed, use gate C"})
+        name = [u for u in self.api("/api/units") if u["id"] == unit][0]
+        for size in ((393, 742),) if WEBKIT else ((375, 557), (393, 742), (320, 480), (742, 340)):
+            self.phone(*size)
+            self.scout(name)
+            self.wait.until(lambda d: "does not answer" in d.find_element(By.ID, "task").text)
+            self.assertTrue(self.in_sight("#ack.due"), "marked: the task waits for it")
+            for far in (0, 0.3, 0.6, 1):
+                self.d.execute_script("scrollTo(0, document.body.scrollHeight * arguments[0])", far)
+                time.sleep(0.2)
+                for button in ("#sos", "#ack", "[data-act=onscene]", "[data-act=resolve]"): self.assertTrue(self.in_sight(button), f"{button} on {size}, scrolled by {far}")
+            self.tap("#unread")   # leads back to the task
+            self.wait.until(lambda d: self.d.execute_script("const r = document.getElementById('task').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2"))
+            self.d.execute_script("localStorage.clear()")
+        self.shot("32-phone")
+
+    def test_33_an_sos_is_sent_without_the_browsers_question_boxes(self):
+        """They can be switched off; then they say "no" by themselves, and an SOS was not sent, without a word."""
+        self.phone()
+        unit = [u for u in self.api("/api/units") if u["status"] == "AVAILABLE"][0]
+        self.scout(unit)
+        self.wait.until(lambda d: self.d.execute_script("return now !== null && layout !== null"))
+        self.d.execute_script("window.confirm = () => false; window.prompt = () => null")
+        there = self.place("#sos")
+        self.tap(at=there)
+        self.wait.until(lambda d: self.in_sight("#askYes"))
+        self.assertEqual(0, len(self.calls()), "one touch is not enough")
+        here = self.d.execute_script("return document.getElementById('sosArea').value")
+        self.assertTrue(self.d.execute_script("return !window.CloseWatcher || closing !== null"), "an Android phone's Back closes the question, not the page")
+        self.tap(at=there)     # a second one in the same place is
+        self.wait.until(lambda d: len(self.calls()) == 1)
+        self.wait.until(lambda d: d.find_element(By.ID, "sos").text == "SOS SENT")
+        self.assertEqual(here, self.calls()[0]["area"])
+        time.sleep(3)
+        for _ in range(9): self.tap(at=there)
+        time.sleep(1.5)
+        self.assertEqual(2, len(self.calls()), "somebody who hammers on it sends one")
+        time.sleep(2)
+        self.tap("#sos")
+        self.tap("#askNo")
+        self.tap("#sos")
+        self.d.execute_script("document.getElementById('sosArea').value = 'TRAIN'")   # the control room has an old position
+        self.tap("#askYes")
+        self.wait.until(lambda d: len(self.calls()) == 3)
+        self.assertEqual("TRAIN", max(self.calls(), key=lambda i: i["id"])["area"])
+
+    def test_34_whatever_the_control_room_sends_is_heard_and_on_the_screen(self):
+        """Nothing was on the screen without scrolling; messages and the end of an evacuation made no sound; and when a lost
+        person's case was closed, the phone rang for nothing."""
+        self.phone()
+        unit = [u for u in self.api("/api/units") if u["status"] == "AVAILABLE"][0]
+        self.scout(unit)
+        time.sleep(3.2)
+        self.d.execute_script("window.heard = []; window.alarm = news => heard.push(news ? 'news' : 'order')")
+        def sent(how, what, form, box, text):
+            before = self.d.execute_script("heard.length = 0; return now.messages.length ? mark(now.messages[0]) : ''")
+            self.assertTrue(self.api(what, form)["ok"], what)
+            box = box or ("task" if self.api("/api/unit?id=" + unit["id"])["task"] else "news")
+            self.wait.until(lambda d: d.execute_script("return now.messages.length > 0 && mark(now.messages[0]) !== arguments[0]", before)
+                                      and text in d.find_element(By.ID, box).text, text)
+            fresh, heard = self.d.execute_script("return [since(now.messages, arguments[0]).map(m => m.kind), heard]", before)
+            # an area that is full from an earlier test may have brought an order at the same moment
+            self.assertEqual("order" if {"MOVE", "HOLD", "CHECK", "BACKUP"} & set(fresh) else how, (heard or ["nothing"])[-1], text)
+            self.assertTrue(self.d.execute_script("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return r.top >= 0 && r.top + 60 < document.getElementById('bar').getBoundingClientRect().top", box), text)
+        sent("news", "/api/message", {"unit": unit["id"], "text": "call me on channel 4"}, "news", "call me on channel 4")
+        sent("news", "/api/broadcast", {"text": "Gate B is closed", "officer": "Khalid"}, "news", "Gate B is closed")
+        here = [u["area"] for u in self.api("/api/units") if u["id"] == unit["id"]][0]    # it may have been sent elsewhere meanwhile
+        sent("order", "/api/evacuate", {"zone": here, "officer": "Khalid"}, "evac", "guide everyone from " + here)
+        sent("news", "/api/evacuate/end", {"officer": "Khalid"}, "news", "Resume normal duties")
+        self.assertFalse(self.d.find_element(By.ID, "evac").is_displayed())
+        self.d.execute_script("document.querySelector('[data-act=read]').click()")
+        self.wait.until(lambda d: not d.find_element(By.ID, "news").is_displayed(), "read is read")
+        # a lookout for all units, a task for the nearest
+        sent("order", "/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": "boy, 6, red shirt", "contact": "his mother"}, None, "boy, 6, red shirt")
+        case = max(i["id"] for i in self.api("/api/incidents"))
+        self.d.execute_script("heard.length = 0")
+        self.api("/api/resolve", {"id": case, "note": "found"})
+        self.wait.until(lambda d: "erased on resolve" in d.find_element(By.ID, "msgs").text)
+        time.sleep(0.5)
+        self.assertEqual([], [h for h in self.d.execute_script("return heard") if h == "order"], "an old message whose names were erased is not a new one")
+
+    def test_35_a_page_that_was_loaded_again_says_that_it_cannot_be_heard(self):
+        """Browsers let a page sound only after a touch. The phone stayed silent, and the scout did not know."""
+        self.phone()
+        self.scout(self.api("/api/units")[0])
+        self.wait.until(lambda d: self.d.execute_script("return audio.state") == "running")
+        self.assertFalse(self.d.find_element(By.ID, "sound").is_displayed())
+        self.d.get("about:blank")
+        self.d.get(self.base + "/scout")
+        self.wait.until(lambda d: self.in_sight("#sound"))
+        self.shot("35-silent")
+        self.tap("#sound")
+        self.wait.until(lambda d: self.d.execute_script("return audio.state") == "running" and not d.find_element(By.ID, "sound").is_displayed())
+
+    @unittest.skipIf(os.name == "nt", "a program cannot be stopped for a moment there")
+    def test_36_the_phone_page_opens_while_the_server_is_gone(self):
+        """A reload left the scout with the browser's error page, and without SOS; and without the map and the places later on."""
+        self.phone()
+        self.scout(self.api("/api/units")[0])
+        self.d.execute_async_script("navigator.serviceWorker.ready.then(arguments[0])")
+        os.kill(self.server.process.pid, signal.SIGSTOP)
+        try:
+            self.d.refresh()
+            self.tap("#sos")
+            self.tap("#askYes")
+            self.wait.until(lambda d: d.find_element(By.ID, "sos").text == "SOS NOT SENT YET")
+            self.wait.until(lambda d: "NO CONNECTION since" in d.find_element(By.ID, "net").text)
+        finally:
+            os.kill(self.server.process.pid, signal.SIGCONT)
+        self.wait.until(lambda d: len(self.calls()) == 1)
+        self.wait.until(lambda d: self.css("#here option"), "the places are there as soon as there is a connection")
+        self.tap("#sos")
+        self.wait.until(lambda d: self.css("#sosArea option"))
+
+    def test_37_a_visitor_sees_the_answer(self):
+        """It stood below the edge of a phone's screen, and nobody knew whether help was coming."""
+        self.phone()
+        for language in ("en", "ar"):
+            self.d.get(self.base + "/help?area=GATE-B")
+            self.d.execute_script("cwLang.set(arguments[0])", language)
+            self.d.find_element(By.ID, "details").send_keys("I need help with " + language)
+            self.d.execute_script("const b = document.getElementById('send'); scrollBy(0, b.getBoundingClientRect().bottom - innerHeight + 4)")   # just in sight
+            self.tap("#send")
+            self.wait.until(lambda d: self.css("#out.ok"))
+            self.wait.until(lambda d: self.in_sight("#out"), "the answer in " + language)
+        self.d.execute_script("cwLang.set('en')")
+
+    def test_38_a_long_press_counts_whatever_the_browser_makes_of_it(self):
+        """People in trouble press long, and their finger slips. Safari sent no click if the text of the button was renewed
+        meanwhile, once a second; and a finger that slipped by 15 pixels scrolled the page instead."""
+        self.phone()
+        self.scout(self.api("/api/units")[0])
+        for held in (0.06, 0.7, 1.4):
+            self.tap("#sos", held=held)
+            self.wait.until(lambda d: self.in_sight("#askYes"), f"pressed for {held} s")
+            self.tap("#askNo")
+            time.sleep(0.6)
+        for slip in ((24, 2), (2, -14)):
+            self.tap("#sos", slip=slip)
+            self.wait.until(lambda d: self.in_sight("#askYes"), f"the finger slipped by {slip}")
+            self.tap("#askNo")
+            time.sleep(0.6)
+        self.tap("#sos", slip=(0, -90))
+        time.sleep(0.6)
+        self.assertFalse(self.d.find_element(By.ID, "ask").is_displayed(), "whoever slides off the button has changed their mind")
+        same = self.d.execute_async_script("const text = document.getElementById('sos').firstChild; setTimeout(() => arguments[0](document.getElementById('sos').firstChild === text), 2500)")
+        self.assertTrue(same, "the text of the button is left alone while it is the same")
+
+    @only_chrome
+    def test_39_a_press_counts_if_the_browser_sends_no_click(self):
+        script = self.d.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": """
+            let down = 0; addEventListener('pointerdown', () => down = performance.now(), true);
+            addEventListener('click', e => { if (e.isTrusted && performance.now() - down > 400) e.stopImmediatePropagation(); }, true);"""})
+        self.addCleanup(self.d.execute_cdp_cmd, "Page.removeScriptToEvaluateOnNewDocument", script)
+        self.phone()
+        self.scout(self.api("/api/units")[0])
+        self.tap("#sos", held=1.2)
+        self.wait.until(lambda d: self.in_sight("#askYes"))
+        self.tap("#askYes", held=1.2)
+        self.wait.until(lambda d: self.calls())
+        time.sleep(1.5)
+        self.assertEqual(1, len(self.calls()), "once")
+
+    def test_40_the_consoles_ask_without_the_browsers_question_boxes(self):
+        """With these boxes switched off the simple console could not start an evacuation, and did not say so."""
+        off = "window.confirm = () => false; window.prompt = () => null"
+        running = lambda: self.api("/api/overview")["evacuation"]
+        self.addCleanup(self.api, "/api/evacuate/end", {"officer": "Khalid"})
+        self.d.get(self.base + "/classic")
+        self.d.execute_script(off)
+        self.d.find_element(By.ID, "officer").send_keys("Khalid")
+        zone = self.d.execute_script("return document.getElementById('zone').value")
+        self.click("[data-act=evacuate]")
+        self.assertEqual("Press again: evacuate " + zone, self.css("[data-act=evacuate]")[0].text)
+        self.assertIsNone(running())
+        time.sleep(0.6)    # at once it would be a double click
+        self.click("[data-act=evacuate]")
+        self.wait.until(lambda d: running() == zone)
+        # the web console
+        number = self.report("INFO", "GATE-C", "Layla Haddad asks for her bag")
+        self.sign_in()
+        self.d.execute_script(off)
+        self.open_view("Venue settings")
+        self.steadily(lambda: self.d.find_element(By.ID, "pvFind").send_keys("Layla Haddad"), "to write")
+        self.click("form[data-form=privacy] button")
+        self.wait.until(lambda d: self.css("[data-act=pv-erase-text]"))
+        self.click("[data-act=pv-erase-text]")
+        self.wait.until(lambda d: "Layla Haddad" in d.find_element(By.ID, "modal").text)
+        self.assertIn("Layla Haddad", self.details(number))
+        self.click("#modal [data-act=sure]")
+        self.wait.until(lambda d: "Layla Haddad" not in self.details(number))
+
+    def test_41_what_a_scout_writes_reaches_the_control_room(self):
+        """On a server without keys it came back to the scout's own phone, as a message from the control room; the photo was lost."""
+        self.phone()
+        unit = self.api("/api/units")[0]
+        self.d.get(self.base + "/scout")
+        self.d.find_element(By.ID, "uid").send_keys(unit["id"], Keys.ENTER)    # "Go" on the phone's keyboard
+        self.wait.until(lambda d: unit["name"] in d.find_element(By.ID, "who").text)
+        self.d.find_element(By.ID, "mtext").send_keys("smoke near the lift")
+        self.d.find_element(By.ID, "mphoto").send_keys(os.path.join(ROOT, "examples", "template-map.png"))
+        self.click("[data-act=send]")
+        self.wait.until(lambda d: "Message sent to the control room." in d.find_element(By.ID, "out").text)
+        self.assertEqual([(True, True)], [(m["fromUnit"], m["photo"]) for m in self.api("/api/messages?unit=" + unit["id"]) if m["text"] == "smoke near the lift"])
+        time.sleep(3.2)
+        self.assertNotIn("smoke near the lift", self.d.find_element(By.ID, "main").text)
+
+    @only_chrome
+    def test_42_an_iphones_keyboard_does_not_cover_the_answer(self):
+        """It lies over the page, and only the size of the visible part tells it. Here the browser says so without a keyboard."""
+        script = self.d.execute_cdp_cmd("Page.addScriptToEvaluateOnNewDocument", {"source": """
+          { const part = new EventTarget(); let covered = 0;
+            const now = { width: () => innerWidth, height: () => innerHeight - covered, scale: () => 1, offsetTop: () => 0, offsetLeft: () => 0,
+                pageTop: () => scrollY, pageLeft: () => scrollX };
+            for (const name in now) Object.defineProperty(part, name, { get: now[name] });
+            Object.defineProperty(window, 'visualViewport', { value: part });
+            window.keyboard = height => { covered = height; part.dispatchEvent(new Event('resize')); }; }"""})
+        self.addCleanup(self.d.execute_cdp_cmd, "Page.removeScriptToEvaluateOnNewDocument", script)
+        self.phone(393, 659)
+        self.scout(self.api("/api/units")[0])
+        self.tap("#sos")
+        self.tap("#sosText")
+        self.d.execute_script("keyboard(336)")
+        ends = lambda what: self.d.execute_script("return document.querySelector(arguments[0]).getBoundingClientRect().bottom", what)
+        self.assertLess(ends("#sosText"), ends("#askYes"))
+        self.assertLessEqual(ends("#askYes"), 659 - 336)
+        self.d.execute_script("document.activeElement.blur(); keyboard(0)")
+        self.assertGreater(ends("#askYes"), 600)
+
+    def test_31_a_text_can_be_copied(self):
+        """The marked text was gone at the next redraw, within 3 s."""
+        self.sign_in()
+        self.drawn_anew()
+        self.d.execute_script("document.getSelection().selectAllChildren(document.querySelector('main h1'))")
+        time.sleep(3.5)
+        self.assertEqual("Overview", self.d.execute_script("return document.getSelection().toString()"))
+        self.open_view("Alerts")    # but what somebody presses comes at once
+        self.wait.until(lambda d: "/ Alerts" in self.body())
+        self.d.execute_script("document.getSelection().selectAllChildren(document.querySelector('main h1'))")
+        self.drawn_anew()           # and the figures do not stand still for long
+
+    def test_27_a_double_click_is_one_wish(self):
+        """Two SOS and two units, if the answer took a third of a second; "Escalate" went up two steps."""
+        self.sign_in()
+        self.d.execute_script("""const real = window.fetch; window.fetch = (path, o) => o && o.method === 'POST'
+                                 ? new Promise(go => setTimeout(go, 300)).then(() => real(path, o)) : real(path, o);""")
+        calls = lambda: len([i for i in self.api("/api/incidents") if i["category"] == "SOS"])
+        before = calls()
+        self.click("main .btn-sos")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "dArea")))
+        self.choose("dArea", "GATE-A")
+        self.press("#modal .btn-sos", 0.06, 2)
+        self.wait.until(lambda d: calls() > before)
+        number = self.report("INFO", "GATE-B", "where is the toilet")
+        priority = lambda: [i["priority"] for i in self.api("/api/incidents") if i["id"] == number][0]
+        self.assertEqual("LOW", priority())
+        self.open_incident(number)
+        self.press("#blade [data-act=escalate]", 0.06, 2)
+        self.wait.until(lambda d: priority() != "LOW")
+        time.sleep(1.5)
+        self.assertEqual((before + 1, "NORMAL"), (calls(), priority()))
+        self.open_view("Areas and crowd")      # but buttons that count take every click
+        self.click("main [data-act=area]")
+        count = lambda: int(self.d.find_element(By.ID, "fCount").get_attribute("value"))
+        self.wait.until(EC.visibility_of_element_located((By.ID, "fCount")))
+        was = count()
+        self.press("#modal [data-act=adj][data-arg='10']", 0.06, 2)
+        self.assertEqual(was + 20, count())
+
+    def test_28_a_dialog_opened_with_the_keyboard_has_the_keyboard(self):
+        """It stayed on the page behind, where Enter pressed the button there."""
+        self.sign_in()
+        self.steadily(lambda: self.d.execute_script("document.querySelector('main [data-act=sos]').focus()"), "to reach SOS")
+        self.d.switch_to.active_element.send_keys(Keys.ENTER)
+        self.wait.until(EC.visibility_of_element_located((By.ID, "dArea")))
+        on = lambda: self.d.execute_script("const f = document.activeElement; return f === document.body ? 'the browser' : document.getElementById('modal').contains(f) ? 'dialog' : f.outerHTML")
+        self.assertEqual("dArea", self.d.switch_to.active_element.get_attribute("id"))
+        for _ in range(9):
+            self.d.switch_to.active_element.send_keys(Keys.TAB)
+            self.assertIn(on(), ("dialog", "the browser"))
+        self.d.switch_to.active_element.send_keys(Keys.ESCAPE)
+        self.assertTrue(self.d.execute_script("return document.getElementById('modal').hidden"))
+        self.assertEqual("sos", self.d.switch_to.active_element.get_attribute("data-act"), "back where it was opened")
+
+    def test_29_the_page_goes_on_around_somebody_who_writes(self):
+        """With the cursor in a field the page stood still, for hours if need be: no new alarm, no new incident."""
+        self.sign_in()
+        self.open_view("SOS and evacuation")
+        self.steadily(lambda: self.d.find_element(By.ID, "bcText").click(), "to write")
+        field = self.d.find_element(By.ID, "bcText")
+        field.send_keys("Please go to B", *[Keys.ARROW_LEFT] * 4)
+        self.assertNotIn("PROPOSED", self.d.find_element(By.ID, "main").text)
+        self.api("/api/alarm", {"area": "GATE-C", "text": "smoke"})
+        self.wait.until(lambda d: "PROPOSED" in d.find_element(By.ID, "main").text)
+        field.send_keys("now ")    # the same field, with the cursor where it was
+        self.assertEqual("Please go now to B", field.get_attribute("value"))
+        # what is entered stays, also when the next thing pressed is a box to tick
+        self.open_view("Venue settings")
+        self.steadily(lambda: self.d.find_element(By.ID, "uPass").send_keys("Nine-blue-doors-3"), "to type a password")
+        self.click("#uActive")
+        self.drawn_anew()
+        self.assertEqual(("Nine-blue-doors-3", False), tuple(self.d.execute_script("return [document.getElementById('uPass').value, document.getElementById('uActive').checked]")))
+        # but a note on one incident is not one on the next
+        one, two = self.report("INFO", "GATE-A", "first"), self.report("INFO", "GATE-B", "second")
+        self.open_incident(one)
+        self.steadily(lambda: self.d.find_element(By.ID, "bNote").send_keys("he was thirsty"), "to write a note")
+        self.drawn_anew()
+        self.assertEqual("he was thirsty", self.d.find_element(By.ID, "bNote").get_attribute("value"))
+        self.open_incident(two)
+        self.assertEqual("", self.d.find_element(By.ID, "bNote").get_attribute("value"))
+        self.assertNoScriptErrors()
+
+    def test_30_sos_and_the_menu_stay_in_sight(self):
+        """On a page scrolled to its end neither was to be seen."""
+        self.sign_in()
+        for view in ("overview", "settings", "emergency"):
+            self.click(f"#nav [data-arg={view}]")
+            self.drawn_anew()
+            self.d.execute_script("window.scrollTo(0, document.body.scrollHeight)")
+            time.sleep(0.3)
+            seen = self.d.execute_script("""return ['main .btn-sos', '#nav [data-arg=overview]', '#nav [data-arg=settings]'].filter(s => {
+                const x = document.querySelector(s), r = x.getBoundingClientRect(); return !x.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })""")
+            self.assertEqual([], seen, "out of sight on " + view)
+        self.shot("30-scrolled")
+
+    def test_26_the_replay_follows_its_slider(self):
+        """Only the first click moved the picture: not the keyboard, and not dragging."""
+        self.sign_in()
+        self.open_view("Replay")
+        self.d.execute_script("""
+            const real = window.fetch, frames = [0, 1, 2, 3, 4].map(m => ({t: '2026-01-01T10:0' + m, areas: {'GATE-A': [100 * m, 'LOW']}}));
+            window.fetch = (path, o) => String(path).startsWith('/api/replay') ? Promise.resolve(new Response(JSON.stringify({frames, alerts: []}))) : real(path, o);""")
+        self.click("form[data-form=replay-load] .btn-primary")
+        shown = lambda minute: lambda d: f"10:0{minute}" in d.find_element(By.ID, "rpHead").text and f"{minute * 100 or 0} people" in d.find_element(By.ID, "rpHead").text
+        self.wait.until(shown(0))
+        self.d.execute_script("document.getElementById('rpSlider').focus()")
+        for key, minute in ((Keys.END, 4), (Keys.ARROW_LEFT, 3), (Keys.ARROW_LEFT, 2), (Keys.HOME, 0)):
+            self.d.switch_to.active_element.send_keys(key)
+            self.wait.until(shown(minute))
+            self.drawn_anew()    # the keyboard stays on the slider
+        x, y, w = self.d.execute_script("const r = document.getElementById('rpSlider').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width]")
+        mouse = ActionChains(self.d, duration=0)
+        mouse.w3c_actions.pointer_action.move_to_location(int(x + 6), int(y)); mouse.w3c_actions.pointer_action.pointer_down()
+        for part in (0.25, 0.5, 0.75): mouse.w3c_actions.pointer_action.move_to_location(int(x + w * part), int(y)); mouse.w3c_actions.pointer_action.pause(0.1)
+        mouse.w3c_actions.perform()
+        self.wait.until(shown(3), "while the button is held")
+        mouse = ActionChains(self.d, duration=0); mouse.w3c_actions.pointer_action.pointer_up(); mouse.w3c_actions.perform()
+        self.drawn_anew()
+        self.wait.until(shown(3))
+
+    def test_22_answers_that_come_together_can_all_be_read(self):
+        """The last one covered the others within milliseconds, a refusal too."""
+        self.sign_in()
+        self.toast("checked in")
+        self.d.execute_script("""
+            const real = window.fetch, gate = new Promise(open => window.connected = open);
+            window.fetch = (path, o) => o && o.method === 'POST' ? gate.then(() => real(path, o)) : real(path, o);
+            for (const id of [999901, 999902]) {
+                const b = document.createElement('button');
+                b.dataset.act = 'signok'; b.dataset.arg = id; document.body.append(b); b.click();
+            }
+            document.getElementById('officerBtn').click();""")
+        time.sleep(1)
+        self.d.execute_script("window.connected()")
+        shown = lambda: self.d.find_element(By.ID, "toast").text
+        self.wait.until(lambda d: all(t in shown() for t in ("#999901", "#999902", "checked in")), "all three answers at once")
+        self.shot("22-three-answers")
+        self.wait.until(lambda d: "checked in" not in shown())
+        self.assertIn("#999901", shown(), "a refusal stays longer")
+        self.wait.until(lambda d: shown() == "")
+
+    @only_chrome
+    def test_23_a_phone_shows_every_answer_when_the_connection_is_back(self):
+        unit = self.api("/api/units")[0]
+        self.scout(unit)
+        shown = lambda box: self.d.find_element(By.ID, box).text
+        self.addCleanup(self.offline, False)
+        self.offline(True)
+        self.d.execute_script("""post('/api/onscene', {id: 999903}, 'On scene'); post('/api/message', {unit, text: 'gate B is wet'}, 'Message');
+                                 post('/api/position', {unit: 'NOBODY', area: 'GATE-A'}, 'I am here');""")
+        self.wait.until(lambda d: all(t in shown("wait") for t in ("On scene ", "Message ", "I am here ")))
+        self.offline(False)
+        self.wait.until(lambda d: shown("wait") == "")
+        lines = shown("out").split("\n")
+        self.assertEqual(3, len(lines), lines)
+        for line, what in zip(lines, ("On scene", "Message", "I am here")):
+            self.assertRegex(line, "^" + what + r" \d\d:\d\d: \S", lines)
+        self.assertEqual(2, len(self.css("#out .no")), "the two refusals: " + str(lines))
+        self.shot("23-every-answer")
+
+    @unittest.skipIf(os.name == "nt", "a program cannot be stopped for a moment there")
+    def test_19_a_server_that_hangs_is_not_shown_as_live(self):
+        """It neither answered nor refused: the console showed LIVE and the old figures for as long as that lasted."""
+        self.sign_in()
+        live = lambda: self.d.find_element(By.ID, "liveText").text
+        self.wait.until(lambda d: live().startswith("LIVE"))
+        os.kill(self.server.process.pid, signal.SIGSTOP)
+        try:
+            self.wait.until(lambda d: live() == "OFFLINE" and "The figures below are from" in d.find_element(By.ID, "banners").text)
+            self.shot("19-server-hangs")
+        finally:
+            os.kill(self.server.process.pid, signal.SIGCONT)
+        self.wait.until(lambda d: live().startswith("LIVE") and "not answering" not in d.find_element(By.ID, "banners").text)
+
+    def test_20_an_sos_is_heard_in_the_control_room(self):
+        """Only the desktop console made a sound."""
+        self.sign_in()
+        label = lambda: self.d.find_element(By.ID, "soundLabel").get_attribute("textContent")   # hidden while it is on
+        self.wait.until(lambda d: label() == "Sound on")
+        self.d.execute_script("""window.rang = 0; const make = AudioContext.prototype.createOscillator;
+                                 AudioContext.prototype.createOscillator = function () { window.rang++; return make.call(this); };""")
+        self.api("/api/occupancy", {"area": "GATE-B", "count": 5})   # nothing urgent
+        time.sleep(4)
+        self.assertEqual(0, self.d.execute_script("return window.rang"))
+        self.api("/api/sos", {"area": "GATE-A", "text": "fight"})
+        self.wait.until(lambda d: d.execute_script("return window.rang") > 0)
+        self.click("#soundBtn")
+        self.assertEqual("Sound off", self.d.find_element(By.ID, "soundLabel").text)   # to be seen
+        self.d.execute_script("window.rang = 0")
+        self.api("/api/sos", {"area": "GATE-A", "text": "another"})
+        time.sleep(4)
+        self.assertEqual(0, self.d.execute_script("return window.rang"))
+
+
+
+class PersonalLoginsTest(ConsoleCase):
+    """A server with users: an officer (needs an authenticator app) and an operator."""
+    USERS = (("omar", "OFFICER", "Seven-green-lamps-9"), ("olga", "OPERATOR", "Quiet-river-stones-4"))
+    secret = None
+
+    def log_in(self, name, password):
+        self.d.get(self.base + "/")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "lgUser"))).clear()
+        self.d.find_element(By.ID, "lgUser").send_keys(name)
+        self.d.find_element(By.ID, "lgPass").clear()
+        self.d.find_element(By.ID, "lgPass").send_keys(password)
+        self.d.find_element(By.ID, "lgSubmit").click()
+
+    def test_1_an_officer_sets_up_the_authenticator_app_first(self):
+        self.log_in("omar", "Not-the-password-1")
+        self.wait.until(lambda d: d.find_element(By.ID, "lgErr").text != "")
+        self.log_in("omar", "Seven-green-lamps-9")
+        secret = self.wait.until(EC.visibility_of_element_located((By.CSS_SELECTOR, ".code-big"))).text
+        self.d.find_element(By.ID, "tsSetCode").send_keys(authenticator(secret))
+        self.click("form[data-form=tssetup] .btn-primary")
+        self.wait.until(lambda d: "omar" in d.find_element(By.ID, "officerBtn").text)
+        self.wait.until(lambda d: "People on site" in self.body())
+        type(self).secret = secret
+        self.assertNoScriptErrorsExceptRefusals()
+
+    def test_2_the_next_sign_in_asks_for_the_code_and_takes_it_once(self):
+        self.assertIsNotNone(self.secret, "set up by the test before")
+        code = authenticator(self.secret, 1)    # the code after the one used to set it up
+        for used in (False, True):
+            self.setUp()
+            self.log_in("omar", "Seven-green-lamps-9")
+            self.wait.until(EC.visibility_of_element_located((By.ID, "lgCode"))).send_keys(code)
+            self.d.find_element(By.ID, "lgSubmit").click()
+            if used:
+                self.wait.until(lambda d: "code" in d.find_element(By.ID, "lgErr").text.lower())
+                self.assertTrue(self.d.find_element(By.ID, "login").is_displayed(), "the same code again is refused")
+            else:
+                self.wait.until(lambda d: "omar" in d.find_element(By.ID, "officerBtn").text)
+
+    def test_3_an_operator_cannot_start_an_evacuation(self):
+        self.log_in("olga", "Quiet-river-stones-4")
+        self.toast("Signed in as olga (OPERATOR)")
+        self.wait.until(lambda d: len(self.css("#nav button")) >= 6)
+        r = self.d.execute_async_script(
+            "const done = arguments[0]; fetch('/api/evacuate', {method: 'POST', headers: {Authorization: 'Bearer ' + "
+            "localStorage.getItem('cw.token'), 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'zone=GATE-A'})"
+            ".then(r => done(r.status));")
+        self.assertEqual(403, r)
+
+    def assertNoScriptErrorsExceptRefusals(self):
+        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE" and "/api/login" not in e["message"]]
+        self.assertEqual([], errors)
 
 
 if __name__ == "__main__":

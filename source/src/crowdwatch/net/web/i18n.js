@@ -2,8 +2,8 @@
    The pages are written in English; in Arabic mode every text on the screen is looked up in the
    dictionary below as it appears (the pages redraw every few seconds, so new text is translated
    as it is added). Names that come from the venue file (areas, units, the venue) and identifiers
-   such as I1003 stay as they are. Sentences written by the server are translated where they
-   match a known pattern; others stay in English. Switching back to English restores the text. */
+   such as I1003 stay as they are, and so does everything people typed. The sentences the server
+   writes are in i18n-server.js. Switching back to English restores the text. */
 (function () {
   'use strict';
   // exact texts and phrases; a phrase with a space is also replaced inside a longer text
@@ -26,8 +26,8 @@
     // levels, priorities, statuses
     'LOW': 'منخفض', 'MODERATE': 'متوسط', 'HIGH': 'مرتفع', 'CRITICAL': 'حرج', 'NORMAL': 'عادي',
     'Low': 'منخفض', 'Moderate': 'متوسط', 'High': 'مرتفع', 'Critical': 'حرج', 'Normal': 'عادي',
-    'WAITING': 'بالانتظار', 'ASSIGNED': 'مُسند', 'ON_SCENE': 'في الموقع', 'RESOLVED': 'محلول',
-    'AVAILABLE': 'متاح', 'BUSY': 'مشغول', 'OFF_DUTY': 'خارج الخدمة', 'UNREACHABLE': 'لا يمكن الوصول',
+    'WAITING': 'بالانتظار', 'ASSIGNED': 'مُسند', 'ON_SCENE': 'في الموقع', 'ON SCENE': 'في الموقع', 'RESOLVED': 'محلول',
+    'AVAILABLE': 'متاح', 'BUSY': 'مشغول', 'OFF_DUTY': 'خارج الخدمة', 'OFF DUTY': 'خارج الخدمة', 'UNREACHABLE': 'لا يمكن الوصول',
     'Available': 'متاح', 'Busy': 'مشغول', 'Off duty': 'خارج الخدمة', 'Unreachable': 'لا يمكن الوصول',
     'Open': 'مفتوح', 'Resolved': 'محلول', 'On scene': 'في الموقع', 'Waiting for a unit': 'بانتظار وحدة', 'waiting for a unit': 'بانتظار وحدة',
     'IN PROGRESS': 'جارٍ', 'MISSING': 'مفقود', 'Automatic': 'تلقائي', 'AUTO - review': 'تلقائي - للمراجعة',
@@ -77,6 +77,13 @@
     'A CRITICAL incident: the nearest free units are sent at once': 'بلاغ حرج: تُرسل أقرب الوحدات المتاحة فوراً',
     'What is happening': 'ماذا يحدث', 'SOS from the control room': 'استغاثة من غرفة التحكم', 'Evacuation': 'الإخلاء', 'Evacuation plan': 'خطة الإخلاء',
     'Zone': 'النطاق', 'Choose an area or sector': 'اختر منطقة أو قطاعاً', 'Preview plan': 'معاينة الخطة', 'Start evacuation': 'بدء الإخلاء',
+    'Go on anyway': 'المتابعة رغم ذلك', 'Go on without the other server?': 'المتابعة من دون الخادم الآخر؟',
+    'This server can reach neither the witness nor the standby. It may be cut off from the network': 'لا يصل هذا الخادم إلى الشاهد ولا إلى الخادم الاحتياطي. قد يكون معزولاً عن الشبكة',
+    'Only do this if you know that the other server is not in charge, for example because it is switched off. If both take changes there are two versions of the venue. This is logged with your name.': 'لا تفعل ذلك إلا إذا كنت تعلم أن الخادم الآخر ليس مسؤولاً، مثلاً لأنه مطفأ. إن قبل الخادمان التغييرات فستكون هناك نسختان من الموقع. يُسجَّل ذلك باسمك.',
+    'This server takes changes again. Make sure that the other server is not in charge as well': 'يقبل هذا الخادم التغييرات من جديد. تأكد من أن الخادم الآخر ليس مسؤولاً أيضاً',
+    'Extend the evacuation': 'توسيع الإخلاء', 'Another zone': 'نطاق آخر', 'End this zone only': 'إنهاء هذا النطاق فقط',
+    'is in progress. Units in the zone guide people to their exit; others keep exits clear.': 'جارٍ. توجّه الوحدات داخل النطاق الناس إلى مخرجهم، وتُبقي الأخرى المخارج خالية.',
+    'Preview first: every public area is sent to its nearest exit outside the zone, by a route that avoids the zone.': 'عاين أولاً: تُوجَّه كل منطقة عامة إلى أقرب مخرج لها خارج النطاق بمسار يتجنبه.',
     'End evacuation': 'إنهاء الإخلاء', 'Open plan': 'فتح الخطة', 'Dismiss': 'تجاهل', 'From': 'من', 'Exit': 'المخرج', 'Exits': 'المخارج',
     'All out': 'خروج الجميع', 'in zone': 'داخل النطاق', 'Every unit is told at once and public routes avoid the zone': 'تُبلَّغ كل الوحدات فوراً وتتجنب المسارات العامة النطاق',
     'Estimated time until everyone in the zone is out:': 'الوقت المقدّر حتى يخرج الجميع من النطاق:', 'Broadcast to every unit': 'بث إلى كل الوحدات',
@@ -88,7 +95,9 @@
     'e.g. Gate C is closed, please use Gate B': 'مثال: البوابة C مغلقة، يرجى استخدام البوابة B', 'Recent:': 'الأخيرة:',
     'The system drafts messages (busy areas, evacuation, long-missing persons). Nothing reaches the public until an officer approves it.': 'يكتب النظام مسودات الرسائل (المناطق المزدحمة، الإخلاء، المفقودون لفترة طويلة). لا يصل شيء إلى الجمهور قبل اعتماد ضابط.',
     'EVACUATION IN PROGRESS:': 'الإخلاء جارٍ:',
-    'The server is not answering. The figures below are from the last good update.': 'الخادم لا يستجيب. الأرقام أدناه من آخر تحديث ناجح.',
+    'The server cannot be reached. Trying again...': 'تعذّر الوصول إلى الخادم. تُعاد المحاولة...', 'No answer yet: trying again...': 'لا رد بعد: تُعاد المحاولة...',
+    'NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.': 'لم يُؤكد: الخادم لا يستجيب. تحقق مما إذا تم الأمر قبل أن تكرره.', 'The server does not answer.': 'الخادم لا يستجيب.',
+    'Open the standby server': 'افتح الخادم الاحتياطي', 'Sound on': 'الصوت يعمل', 'Sound off': 'الصوت مغلق', 'Click for sound': 'انقر لتشغيل الصوت',
     // alerts
     'All': 'الكل', 'No alerts of this kind.': 'لا توجد تنبيهات من هذا النوع.', 'Newest': 'الأحدث', 'Older alerts are in the reports and the database': 'التنبيهات الأقدم في التقارير وقاعدة البيانات',
     // settings
@@ -103,6 +112,17 @@
     'none yet': 'لا شيء بعد', 'now': 'الآن', 'Start': 'ابدأ', 'Enter': 'إدخال', 'Acknowledge': 'تأكيد الاستلام', 'Messages': 'الرسائل', 'Reason': 'السبب',
     'Bring to': 'أحضره إلى', 'Mark': 'تحديد',
     // accounts and audit
+    'wrong user name or password, or the account is switched off': 'اسم المستخدم أو كلمة المرور غير صحيحة، أو الحساب موقوف',
+    'wrong code from the authenticator app': 'رمز تطبيق المصادقة غير صحيح',
+    'this code was used already: wait for the next one in your app': 'استُخدم هذا الرمز من قبل: انتظر الرمز التالي في تطبيقك',
+    'the company directory cannot be asked at the moment: try again shortly, or sign in with an account that has its own CrowdWatch password': 'لا يمكن سؤال دليل الشركة الآن: أعد المحاولة بعد قليل، أو سجّل الدخول بحساب له كلمة مرور خاصة في CrowdWatch',
+    'too many people are signing in at the moment: try again in a few seconds': 'عدد كبير يسجّل الدخول الآن: أعد المحاولة بعد ثوانٍ',
+    'password must have at least 8 characters': 'يجب أن تتكون كلمة المرور من 8 أحرف على الأقل',
+    'this password is one of the first that anyone would guess: choose another': 'هذه من أول كلمات المرور التي يخمّنها أي شخص: اختر غيرها',
+    'the current password is wrong': 'كلمة المرور الحالية غير صحيحة', 'wrong reset code': 'رمز إعادة التعيين غير صحيح',
+    'no valid reset code for this user: ask an administrator': 'لا يوجد رمز إعادة تعيين صالح لهذا المستخدم: اسأل مسؤولاً',
+    'the reset code has expired: ask an administrator for a new one': 'انتهت صلاحية رمز إعادة التعيين: اطلب رمزاً جديداً من مسؤول',
+    'Password changed.': 'تم تغيير كلمة المرور.', 'New password set: sign in with it.': 'تم تعيين كلمة مرور جديدة: سجّل الدخول بها.',
     'Users and access': 'المستخدمون والصلاحيات', 'Two-step sign-in': 'الدخول بخطوتين', 'Set up two-step sign-in': 'إعداد الدخول بخطوتين',
     'Switch on': 'تفعيل', 'Switch off': 'إيقاف', 'Current code': 'الرمز الحالي', 'Code from the app': 'الرمز من التطبيق', 'Two-step': 'خطوتان',
     'Code from your authenticator app': 'الرمز من تطبيق المصادقة', 'Open in the authenticator app': 'فتح في تطبيق المصادقة', 'no two-step': 'بلا خطوتين',
@@ -120,16 +140,26 @@
     'Unit ID, e.g. A03': 'رقم الوحدة، مثال A03', 'Device code or scout key': 'رمز الجهاز أو مفتاح الكشافة', 'Scout key': 'مفتاح الكشافة',
     'No task. Stand by.': 'لا مهمة. ابقَ على أهبة الاستعداد.', 'Person FOUND (I am with them)': 'تم العثور على الشخص (أنا معه)',
     'Found - I am with them': 'تم العثور عليه - أنا معه', 'I found someone who is lost': 'وجدت شخصاً تائهاً', 'PLEASE ACKNOWLEDGE': 'يرجى تأكيد الاستلام',
-    'No connection - retrying': 'لا يوجد اتصال - إعادة المحاولة', 'No task.': 'لا مهمة.',
+    'Do not send it': 'لا ترسله', 'Not sent yet. Send it now?': 'لم يُرسل بعد. هل ترسله الآن؟', 'Person found': 'عُثر على الشخص', 'No task.': 'لا مهمة.',
     'Key not accepted: tap Change unit and enter the scout key.': 'المفتاح غير مقبول: اضغط تغيير الوحدة وأدخل الرمز.',
     'Closing note (optional)': 'ملاحظة الإغلاق (اختياري)', 'Send SOS from your position?': 'إرسال استغاثة من موقعك؟', 'What is happening? (optional)': 'ماذا يحدث؟ (اختياري)',
     'Describe the person you found (age, clothes, language)': 'صف الشخص الذي وجدته (العمر، الملابس، اللغة)', 'Their contact or companion (optional)': 'وسيلة تواصله أو مرافقه (اختياري)',
     'Stay with the person.': 'ابقَ مع الشخص.',
+    'SOUND IS OFF: tap here to hear new orders': 'الصوت متوقف: اضغط هنا لتسمع الأوامر الجديدة', 'EVACUATION: tap to read': 'إخلاء: اضغط للقراءة', 'NEW TASK: tap to read': 'مهمة جديدة: اضغط للقراءة', 'NEW MESSAGE: tap to read': 'رسالة جديدة: اضغط للقراءة',
+    'YOU': 'أنت', 'Seen': 'قرأتها', 'Choose where you are.': 'اختر مكانك.', 'SEND SOS': 'أرسل الاستغاثة', 'SENDING SOS...': 'جارٍ إرسال الاستغاثة...', 'SOS SENT': 'أُرسلت الاستغاثة', 'SOS NOT SENT YET': 'لم تُرسل الاستغاثة بعد', 'SOS REFUSED: USE THE RADIO': 'رُفضت الاستغاثة: استخدم اللاسلكي',
+    'You are off duty and get no tasks.': 'أنت خارج الخدمة ولا تصلك مهام.', 'You did not answer, so you get no tasks.': 'لم تُجب، لذلك لا تصلك مهام.', 'I am here again': 'عدتُ، أنا هنا',
+    'Keep the screen of this phone on: asleep, it hears no orders.': 'أبقِ شاشة هذا الهاتف مضاءة: عندما ينام لا يسمع الأوامر.',
+    'This link is for another unit or key. Go on with it?': 'هذا الرابط لوحدة أخرى أو لمفتاح آخر. هل تتابع به؟', 'Photo': 'صورة',
     'Reports': 'التقارير', 'Replay': 'إعادة العرض', 'Sites': 'المواقع', 'Venue editor': 'محرر الموقع', 'Messages': 'الرسائل', 'Send': 'إرسال',
     'Download for Excel (CSV)': 'تنزيل لبرنامج Excel (CSV)', 'Print / save as PDF': 'طباعة / حفظ PDF', 'Show': 'عرض', 'Load': 'تحميل', 'Play': 'تشغيل', 'Pause': 'إيقاف مؤقت',
     'Weather and heat stress': 'الطقس والإجهاد الحراري', 'Record': 'تسجيل', 'Visitor help page': 'صفحة مساعدة الزوار', 'Print help QR codes': 'طباعة رموز QR للمساعدة',
     'Open the help page': 'فتح صفحة المساعدة', 'Your password': 'كلمة مرورك', 'Change password': 'تغيير كلمة المرور', 'Current password': 'كلمة المرور الحالية',
-    'Personal data requests': 'طلبات البيانات الشخصية', 'Export as a file': 'تصدير كملف', 'Erase the selected': 'مسح المحدد', 'Forgot password?': 'نسيت كلمة المرور؟',
+    'Personal data requests': 'طلبات البيانات الشخصية', 'Export as a file': 'تصدير كملف', 'Erase the selected': 'مسح المحدد',
+    'Erase this text everywhere': 'مسح هذا النص من كل مكان', 'Name, phone or e-mail': 'الاسم أو الهاتف أو البريد الإلكتروني', 'Text': 'النص',
+    'Nothing found in incidents.': 'لم يُعثر على شيء في البلاغات.',
+    'Erase this text everywhere it stands?': 'هل تريد مسح هذا النص من كل مكان يظهر فيه؟', 'This cannot be undone.': 'لا يمكن التراجع عن ذلك.', 'Erase': 'مسح',
+    'Under data-protection law (PDPL, GDPR) a person may ask for a copy of their data or for it to be deleted. Search by name, phone or e-mail; export what is found, or erase it - the rest of each record stays for statistics. That someone searched or erased is in the audit log, what they searched for is not.': 'بموجب قانون حماية البيانات (PDPL وGDPR) يحق للشخص طلب نسخة من بياناته أو حذفها. ابحث بالاسم أو الهاتف أو البريد الإلكتروني، ثم صدّر ما يُعثر عليه أو امسحه، ويبقى باقي كل سجل للإحصاءات. يُسجَّل في سجل التدقيق أن شخصاً بحث أو مسح، لا ما بحث عنه.',
+    'Erasing an incident also clears its messages, photos and every text that repeats it. Erasing the text itself clears it wherever it stands, also where it belongs to another incident.': 'مسح بلاغ يمسح أيضاً رسائله وصوره وكل نص يكرره. ومسح النص نفسه يزيله من كل مكان يظهر فيه، حتى لو كان يخص بلاغاً آخر.', 'Forgot password?': 'نسيت كلمة المرور؟',
     'Make a reset code': 'إنشاء رمز إعادة تعيين', 'Busiest areas': 'أكثر المناطق ازدحاماً', 'Incidents per day': 'البلاغات يومياً', 'By category': 'حسب التصنيف',
     'Response': 'الاستجابة', 'People on site by hour': 'الأشخاص في الموقع حسب الساعة', 'Alerts until then': 'التنبيهات حتى ذلك الوقت', 'Add an area': 'إضافة منطقة',
     'Download venue file': 'تنزيل ملف الموقع', 'Save on the server': 'حفظ على الخادم', 'No messages yet.': 'لا توجد رسائل بعد.', 'I am here': 'أنا هنا',
@@ -139,11 +169,62 @@
     'Where are you?': 'أين أنت؟', 'Describe it': 'صف ما حدث', 'Your phone number (so staff can call you)': 'رقم هاتفك (ليتصل بك الموظفون)', 'Send for help': 'اطلب المساعدة',
     'Who, what they wear, what happened': 'من، ماذا يرتدي، ماذا حدث',
     'Thank you. Staff have been told and are on their way. Please stay where you are.': 'شكراً. تم إبلاغ الموظفين وهم في الطريق إليك. يرجى البقاء في مكانك.',
-    'Too many reports from this phone: please ask a member of staff.': 'بلاغات كثيرة من هذا الهاتف: يرجى سؤال أحد الموظفين.',
+    'Thank you. The control room has been told. Please stay where you are.': 'شكراً. تم إبلاغ غرفة التحكم. يرجى البقاء في مكانك.',
+    'Too many reports at the moment: please ask a member of staff or call the emergency number.': 'بلاغات كثيرة في هذه اللحظة: يرجى سؤال أحد الموظفين أو الاتصال برقم الطوارئ.',
+    'Report it as an incident': 'تسجيله كبلاغ', 'VISITOR': 'زائر',
     'In an emergency call the venue\'s staff or the emergency number. Your details are only used to help you and are deleted after 30 days.': 'في حالة الطوارئ اتصل بموظفي الموقع أو برقم الطوارئ. تُستخدم بياناتك لمساعدتك فقط وتُحذف بعد 30 يوماً.',
     'Need help? / تحتاج مساعدة؟': 'تحتاج مساعدة؟', 'Phone battery': 'بطارية الهاتف', 'DRILL': 'تمرين',
  'automatic incident(s) await your review.': 'بلاغات تلقائية بانتظار مراجعتك.',
     'An officer must check in now.': 'يجب أن يؤكد ضابط حضوره الآن.', 'automatic incident(s) await review.': 'بلاغات تلقائية بانتظار المراجعة.', 'you are there': 'أنت هناك', 'ask the control room': 'اسأل غرفة التحكم', '(acknowledged)': '(تم التأكيد)',
+    // units, lost persons, emergency
+    'on their issued phone with the scout key. Tasks arrive there and on the radio gateway; a task that is not acknowledged within the set minutes is sent again and then raised as an alert.': 'على الهاتف المسلَّم لهم برمز الجهاز أو مفتاح الكشافة. تصل المهام إليه وإلى بوابة اللاسلكي؛ والمهمة التي لا تُؤكَّد خلال الدقائق المحددة تُرسل مجدداً ثم يُرفع بها تنبيه.',
+    'On the case': 'المسؤول عن الحالة', 'phone or where they wait': 'الهاتف أو مكان الانتظار', 'where reported': 'مكان البلاغ',
+    'The lookout stops for every unit and the person is brought to': 'يتوقف البحث لدى كل الوحدات ويُحضَر الشخص إلى', 'Nothing here.': 'لا شيء هنا.',
+    'No open incidents.': 'لا توجد بلاغات مفتوحة.', 'e.g. Bring the child to ARRIVALS-1': 'مثال: أحضر الطفل إلى ARRIVALS-1',
+    'e.g. person collapsed near gate A4': 'مثال: شخص انهار قرب البوابة A4', 'Evacuation of': 'إخلاء',
+    'Choose a zone and press Preview to see where everyone would be sent.': 'اختر نطاقاً واضغط معاينة لترى إلى أين يُوجَّه الجميع.',
+    'No plan: the venue has no exits defined or the zone is unknown.': 'لا خطة: لم تُحدد مخارج للموقع أو النطاق غير معروف.',
+    '- from walking times, exit flows and corridor capacities in the venue file; people present now': '- من أوقات المشي وتدفق المخارج وسعة الممرات في ملف الموقع، وعدد الموجودين الآن',
+    'Texts and photos between the unit and the control room': 'النصوص والصور بين الوحدة وغرفة التحكم', 'loading photo...': 'جارٍ تحميل الصورة...',
+    'Open the camera view': 'فتح عرض الكاميرا', 'Write here': 'اكتب هنا', 'REJECTED': 'مرفوضة', 'APPROVED': 'معتمدة',
+    // reports, replay, sites
+    'Busiest times, incidents, how quickly units acknowledged and arrived, missed check-ins': 'أكثر الأوقات ازدحاماً، والبلاغات، وسرعة تأكيد الوحدات ووصولها، وتأكيدات الحضور الفائتة',
+    'Choose the period and press Show.': 'اختر الفترة واضغط عرض.', 'Print / save as PDF': 'طباعة / حفظ PDF', 'median minutes to acknowledge': 'وسيط دقائق التأكيد',
+    '90% acknowledged within (min)': '90% أُكّدت خلال (دقيقة)', 'median minutes to on scene': 'وسيط دقائق الوصول', '90% on scene within (min)': '90% وصلت خلال (دقيقة)',
+    'check-in overdue': 'تأخر تأكيد الحضور', 'unit did not answer': 'وحدة لم تُجب', 'incidents': 'بلاغات', 'automatic': 'تلقائية', 'Peak': 'الذروة', 'When': 'متى',
+    'Busiest hour': 'أكثر ساعة ازدحاماً', 'No counts recorded in this period.': 'لا توجد أعداد مسجلة في هذه الفترة.', 'Median to on scene': 'وسيط الوصول', 'Category': 'التصنيف',
+    'To': 'إلى', 'units': 'وحدات', 'open': 'مفتوح', 'Switch light or dark theme': 'تبديل المظهر الفاتح والداكن', 'current': 'حالي', 'archived': 'مؤرشف',
+    // what an alert is about, where it is not an area, a unit or an incident
+    'weather': 'الطقس', 'officer': 'الضابط', 'rules': 'القواعد', 'all': 'الكل', 'count': 'العدّ', 'automation': 'الإرسال التلقائي', 'handover': 'التسليم',
+    'alert': 'تنبيه', 'message': 'رسالة', 'photo': 'صورة', 'venue': 'الموقع',
+    'How the crowd moved, minute by minute, with the alerts of the time - for reviews after an event (up to 24 hours at a time)': 'حركة الحشد دقيقة بدقيقة مع تنبيهات ذلك الوقت، للمراجعة بعد أي حدث (24 ساعة على الأكثر في كل مرة)',
+    'Choose a period and press Load.': 'اختر فترة واضغط تحميل.', 'No counts were recorded in this period.': 'لم تُسجَّل أعداد في هذه الفترة.', 'Minute': 'الدقيقة',
+    'Loading the sites...': 'جارٍ تحميل المواقع...', 'areas HIGH or CRITICAL': 'مناطق مرتفعة أو حرجة', 'open incidents': 'بلاغات مفتوحة', 'people': 'أشخاص',
+    'Open this site': 'فتح هذا الموقع', 'NOT ANSWERING': 'لا يستجيب', 'not answering': 'لا يستجيب',
+    // venue editor
+    'This venue has no drawing (map: line), so there is nothing to place areas on. Add a map: line to the venue file first.': 'لا يوجد مخطط لهذا الموقع (سطر map:)، فلا مكان لوضع المناطق. أضف سطر map: إلى ملف الموقع أولاً.',
+    'Drag an area to move it, drag its blue corner to resize it; click it to type exact numbers. Moved areas turn violet.': 'اسحب المنطقة لنقلها، واسحب زاويتها الزرقاء لتغيير حجمها، أو انقر عليها لكتابة الأرقام بدقة. تتحول المناطق المنقولة إلى البنفسجي.',
+    'No area selected': 'لم تُحدد منطقة', 'Click an area on the drawing.': 'انقر على منطقة في المخطط.', 'Floor area m\u00B2 (optional)': 'مساحة الأرضية م\u00B2 (اختياري)',
+    'It appears in the middle of the drawing; drag it into place. Link it to its neighbours in the venue file (link: lines).': 'تظهر في وسط المخطط، فاسحبها إلى مكانها. اربطها بجاراتها في ملف الموقع (أسطر link:).',
+    'Capacity': 'السعة', 'Name': 'الاسم', 'Type': 'النوع', 'Add': 'إضافة', 'Save': 'حفظ', 'Apply': 'تطبيق', 'width': 'العرض', 'height': 'الارتفاع',
+    // settings, users
+    'This venue has no automatic dispatch rule. Switching it is logged with your name.': 'لا توجد قاعدة إرسال تلقائي لهذا الموقع. يُسجَّل التبديل باسمك.',
+    'No reading in the last 3 hours. A weather station can send it as a count line (weather,38,40) or enter it here.': 'لا قراءة خلال آخر 3 ساعات. يمكن لمحطة طقس إرسالها كسطر عدّ (weather,38,40)، أو أدخلها هنا.',
+    'Temperature \u00B0C': 'الحرارة \u00B0م', 'Humidity %': 'الرطوبة %',
+    'Visitors scan a QR code in an area and report a lost person, someone unwell or a person they found - in English or Arabic, without an app. Print one code per area.': 'يمسح الزوار رمز QR في المنطقة ويبلغون عن شخص مفقود أو مريض أو شخص وجدوه، بالعربية أو الإنجليزية ومن دون تطبيق. اطبع رمزاً لكل منطقة.',
+    'New password (at least 8 characters)': 'كلمة المرور الجديدة (8 أحرف على الأقل)',
+    'On, and required for your role: signing in also needs the code from your authenticator app. If the phone is lost, an administrator can reset it.': 'مفعّل ومطلوب لدورك: يتطلب الدخول أيضاً رمز تطبيق المصادقة. إن فُقد الهاتف يستطيع مسؤول إعادة ضبطه.',
+    'Off. With it on, signing in needs a 6-digit code from an app on your phone as well as the password, so a stolen password is not enough. Required for officers and administrators.': 'متوقف. عند تفعيله يتطلب الدخول رمزاً من 6 أرقام من تطبيق على هاتفك إضافة إلى كلمة المرور، فلا تكفي كلمة مرور مسروقة. مطلوب للضباط والمسؤولين.',
+    'Add CrowdWatch to an authenticator app (Google Authenticator, Microsoft Authenticator, Aegis ...) with this key, or open the link on the phone, then enter the code the app shows.': 'أضف CrowdWatch إلى تطبيق مصادقة (Google Authenticator أو Microsoft Authenticator أو Aegis ...) بهذا المفتاح، أو افتح الرابط على الهاتف، ثم أدخل الرمز الذي يعرضه التطبيق.',
+    'Your role needs a code from an authenticator app as well as the password': 'يحتاج دورك إلى رمز من تطبيق مصادقة إضافة إلى كلمة المرور', 'two-step not set up': 'لم تُعدّ الخطوتان',
+    'Signs in with the company directory (LDAP / Active Directory)': 'يدخل بدليل الشركة (LDAP / Active Directory)', 'Forgot password: user name': 'نسيان كلمة المرور: اسم المستخدم',
+    'Reset code': 'رمز إعادة التعيين', 'Set the new password': 'تعيين كلمة المرور الجديدة', 'Ask an administrator for a reset code first': 'اطلب رمز إعادة تعيين من مسؤول أولاً',
+    'Reset the count check?': 'إعادة ضبط مطابقة العد؟', 'Reset': 'إعادة ضبط',
+    'Only do this after a full recount: the total now becomes the new starting point.': 'افعل ذلك فقط بعد إعادة عدّ كاملة: يصبح المجموع الحالي نقطة البداية الجديدة.',
+    'Select the incidents to erase first.': 'حدد أولاً البلاغات المطلوب مسحها.', 'The server cannot be reached.': 'لا يمكن الوصول إلى الخادم.', 'The control key is missing or wrong.': 'مفتاح التحكم ناقص أو غير صحيح.',
+    'Your session has ended (it ends after a while without activity) - please sign in again.': 'انتهت جلستك (تنتهي بعد فترة بلا نشاط) - يرجى تسجيل الدخول مجدداً.',
+    'The server says: too many requests.': 'يقول الخادم: طلبات كثيرة جداً.', 'Done.': 'تم.', 'Refused.': 'مرفوض.', 'The photo could not be read.': 'تعذّرت قراءة الصورة.',
+    'No connection: please ask a member of staff.': 'لا يوجد اتصال: يرجى سؤال أحد الموظفين.', 'control key': 'مفتاح التحكم',
     // short words and phrases inside longer lines
     'steady': 'ثابت', 'live': 'مباشر', 'Evacuate': 'إخلاء', 'EVACUATING': 'جارٍ إخلاؤها', 'checked in': 'أكّد الحضور', 'min ago': 'دقيقة مضت',
     'min, then the task is sent again': 'دقيقة، ثم تُرسل المهمة مجدداً', 'min resolved': 'دقيقة بعد الإغلاق', 'from': 'من',
@@ -154,91 +235,114 @@
     'sector cover on': 'تغطية القطاعات مفعّلة', 'at CRITICAL any distance': 'عند الحرج من أي مسافة', 'they return to their posts': 'ثم تعود إلى مواقعها',
     'after it calms': 'بعد أن تهدأ', 'widening every': 'يتسع كل', 'stale after': 'قديمة بعد', 'min without data': 'دقيقة بلا بيانات'
   };
-  // texts with numbers or names in them: [pattern, Arabic with $1, $2 ...]
+  // the page's own texts with numbers or names in them: [pattern, Arabic with $1, $2 ...]; what the server writes is in
+  // i18n-server.js
   var PATTERNS = [
+    [/^and (\d+) more under Messages$/, 'و$1 أخرى تحت الرسائل'], [/^Go on as (\S+)$/, 'تابع باسم $1'], [/^Stay as (\S+)$/, 'ابقَ باسم $1'],
+    [/^The server is not answering\. The figures below are from (\d\d:\d\d)\.$/, 'الخادم لا يستجيب. الأرقام أدناه من الساعة $1.'],
+    [/^NO CONNECTION since (\d\d:\d\d)\. New orders do not reach this phone: listen to the radio\.$/, 'لا يوجد اتصال منذ $1. لا تصل الأوامر الجديدة إلى هذا الهاتف: استمع إلى اللاسلكي.'],
+    [/^NOT SENT YET: (.*)\. It is sent as soon as there is a connection\. IF IT IS URGENT USE THE RADIO\.$/, 'لم يُرسل بعد: $1. سيُرسل فور توفر الاتصال. إن كان عاجلاً فاستخدم اللاسلكي.'],
     [/^(\d+) of (\d+) devices online$/, '$1 من $2 أجهزة متصلة'],
     [/^(\d+) critical, (\d+) waiting$/, '$1 حرجة، $2 بالانتظار'],
     [/^of (\d+) on duty$/, 'من $1 في الخدمة'],
-    [/^([\d,]+)% of ([\d,]+) capacity(.*)$/, '$1% من سعة $2$3'],
+    [/^([\d,]+)% of ([\d,]+) capacity(.*)$/, '$1% من سعة $2%3'],
     [/^LIVE (\d\d:\d\d)$/, 'مباشر $1'],
-    [/^On watch - (.*)$/, 'في المناوبة - $1'],
-    [/^On watch: (.*)$/, 'في المناوبة: $1'],
+    [/^On watch - (.*)$/, 'في المناوبة - %1'],
+    [/^On watch: (.*)$/, 'في المناوبة: %1'],
     [/^Check-in OVERDUE - click to check in$/, 'تأخر تأكيد الحضور - انقر للتأكيد'],
-    [/^checked in (\d+) min ago(.*)$/, 'أكّد الحضور قبل $1 دقيقة$2'],
+    [/^Officer check-in is OVERDUE: (.*)$/, 'تأخر تأكيد حضور الضابط: %1'],
+    [/^No security officer is on watch\.$/, 'لا يوجد ضابط أمن في المناوبة.'],
+    [/^checked in (\d+) min ago - OVERDUE$/, 'أكّد الحضور قبل $1 دقيقة - تأخر'],
+    [/^checked in (\d+) min ago$/, 'أكّد الحضور قبل $1 دقيقة'],
     [/^(\d+) min$/, '$1 دقيقة'],
     [/^(\d+) min walk$/, '$1 دقيقة مشي'],
     [/^(\d+) people$/, '$1 شخص'],
     [/^(\d+) units$/, '$1 وحدات'],
     [/^missing (\d+) min$/, 'مفقود منذ $1 دقيقة'],
+    [/^MISSING (\d+) min$/, 'مفقود منذ $1 دقيقة'],
+    [/^(\d+) public messages? to approve$/, '$1 رسائل عامة بانتظار الاعتماد'],
     [/^EVACUATION IN PROGRESS: (.*)$/, 'الإخلاء جارٍ: $1'],
-    [/^EVACUATION of (.*) in progress\. Public routes avoid the zone\.$/, 'إخلاء $1 جارٍ. المسارات العامة تتجنب النطاق.'],
-    [/^EVACUATION PROPOSED for ([^:]*): (.*)\. You decide\.$/, 'إخلاء مقترح لـ $1: $2. القرار لك.'],
-    [/^Refused: (.*)$/, 'مرفوض: $1'],
-    [/^your role (\w+) cannot use (.*) \(needs (\w+)\)$/, 'دورك $1 لا يسمح باستخدام $2 (يتطلب $3)'],
+    [/^ordered by (.+) at (.+)$/, 'بأمر من $1 في $2'],
+    [/^Preview with (.+)\. Nothing has been sent yet\.$/, 'معاينة مع $1. لم يُرسل شيء بعد.'],
+    [/^Extend the evacuation to (.+)\?$/, 'توسيع الإخلاء إلى $1؟'],
+    [/^Start evacuation of (.+)\?$/, 'بدء إخلاء $1؟'],
+    [/^Evacuation PROPOSED for (.+)$/, 'إخلاء مقترح لـ $1'],
+    [/^Evacuation proposed for (.+) - decide now$/, 'إخلاء مقترح لـ $1 - قرّر الآن'],
+    [/^(\d+) message\(s\) and (\d+) other text\(s\) found as well\.$/, 'عُثر أيضاً على $1 رسائل و$2 نصوص أخرى.'],
+    [/^Erase the personal data of (\d+) incident\(s\)\?$/, 'هل تريد مسح البيانات الشخصية من $1 بلاغات؟'],
+    [/^Refused: (.*)$/, 'مرفوض: %1'],
     [/^Checked in: (.*)$/, 'تم تأكيد الحضور: $1'],
-    // messages written by the server (alerts and results)
-    [/^(.+) \(([^)]+)\) reached (LOW|MODERATE|HIGH|CRITICAL) - (\d+)% via (\w+)$/, function (m, a, s, l, p, v) { return a + ' (' + s + ') بلغت ' + (AR[l] || l) + ' - ' + p + '% عبر ' + (AR[v] || v); }],
-    [/^(.+) back to (LOW|MODERATE|HIGH)$/, function (m, a, l) { return a + ' عادت إلى ' + AR[l]; }],
-    [/^(.+) rising (\d+) people\/min - CRITICAL expected in about (\d+) min$/, '$1 في ارتفاع $2 شخص/دقيقة - الحرج متوقع خلال نحو $3 دقيقة'],
-    [/^Reinforcement for (\S+) \((\w+), (\d+)%\): (.+) sent - (\d+) of (\d+) units there(.*)$/, function (m, a, l, p, u, n, w, r) { return 'تعزيز ' + a + ' (' + (AR[l] || l) + '، ' + p + '%): أُرسلت ' + u + ' - ' + n + ' من ' + w + ' وحدات هناك' + r; }],
-    [/^(\S+) released from reinforcement at (\S+)(?:, back to (\S+))?$/, function (m, u, a, b) { return 'أُعيدت ' + u + ' من تعزيز ' + a + (b ? '، عائدة إلى ' + b : ''); }],
-    [/^(\S+) sent ahead to (\S+): CRITICAL expected in about (\d+) min$/, 'أُرسلت $1 مسبقاً إلى $2: الحرج متوقع خلال نحو $3 دقيقة'],
-    [/^(\S+) moved from (.+) to cover (.+) \(no free unit there\)$/, 'نُقلت $1 من $2 لتغطية $3 (لا توجد وحدة متاحة هناك)'],
-    [/^Flow into (\S+) held: (.+) told to slow people coming in$/, 'إيقاف التدفق إلى $1: طُلب من $2 إبطاء الداخلين'],
-    [/^Flow into (\S+) back to normal \((\w+)\)$/, 'عاد التدفق إلى $1 طبيعياً ($2)'],
-    [/^No sensor data from (\S+) for (\d+) min: the count \((\d+)\) may be out of date\.(.*)$/, 'لا بيانات من حساس $1 منذ $2 دقيقة: قد يكون العدد ($3) قديماً.$4'],
-    [/^Sensor data from (\S+) is coming in again$/, 'عادت بيانات الحساس من $1'],
-    [/^(\S+) sensor count looks wrong: (.*)$/, 'عدد حساس $1 يبدو خاطئاً: $2'],
-    [/^Counts do not add up: (\d+) people in the areas, but the gates say (\d+) are inside(.*)$/, 'الأعداد لا تتطابق: $1 شخصاً في المناطق، لكن البوابات تقول إن $2 في الداخل$3'],
-    [/^Counts agree again: (\d+) in the areas, gates say (\d+)$/, 'تطابقت الأعداد مجدداً: $1 في المناطق، والبوابات $2'],
-    [/^Count check reset by (.+) at (\d+) people on site$/, 'أعاد $1 ضبط مطابقة العد عند $2 شخصاً في الموقع'],
-    [/^(\S+) has not acknowledged (I\d+) at (\S+) - reminder sent$/, 'لم تؤكد $1 استلام $2 في $3 - أُرسل تذكير'],
-    [/^(\S+) did not answer (I\d+) twice: marked UNREACHABLE, (.*)$/, 'لم تُجب $1 على $2 مرتين: صُنّفت لا يمكن الوصول، $3'],
-    [/^(\S+) acknowledged (I\d+) but is not on scene after (\d+) min - reminder sent$/, 'أكدت $1 استلام $2 لكنها لم تصل بعد $3 دقيقة - أُرسل تذكير'],
-    [/^(I\d+) closed automatically: (\S+) has been below HIGH for (\d+) min$/, 'أُغلق $1 تلقائياً: $2 دون المرتفع منذ $3 دقيقة'],
-    [/^(I\d+) escalated to (\w+)(.*)$/, function (m, i, p, r) { return 'رُفعت أولوية ' + i + ' إلى ' + (AR[p] || p) + r; }],
-    [/^(I\d+) (.+) at (\S+) waiting \((\w+) queue, position (\d+)\)$/, function (m, i, c, a, q, n) { return i + ' ' + c + ' في ' + a + ' بالانتظار (طابور ' + (AR[q] || q) + '، الترتيب ' + n + ')'; }],
-    [/^Lost person (I\d+) last seen at (\S+): lookout sent to (\d+) unit\(s\), search area (.*)$/, 'شخص مفقود $1 شوهد آخر مرة في $2: أُرسلت نشرة بحث إلى $3 وحدات، نطاق البحث $4'],
-    [/^(I\d+) still missing after (\d+) min: search widened to (\d+) areas(.*)$/, 'ما زال $1 مفقوداً بعد $2 دقيقة: اتسع البحث إلى $3 مناطق$4'],
-    [/^(I\d+) missing for (\d+) min: consider calling the police \/ authorities and a public announcement$/, '$1 مفقود منذ $2 دقيقة: فكّر في إبلاغ الشرطة / الجهات المختصة وإعلان عام'],
-    [/^(I\d+) FOUND at (\S+) by (.+) after (\d+) min(.*)$/, 'عُثر على $1 في $2 بواسطة $3 بعد $4 دقيقة$5'],
-    [/^Unaccompanied person found at (\S+): (.*)$/, 'عُثر على شخص بلا مرافق في $1: $2'],
-    [/^EVACUATION PROPOSED for ([^:]+): (.*)\. An officer must decide: start it or dismiss it\.$/, 'إخلاء مقترح لـ $1: $2. يجب أن يقرر ضابط: البدء أو التجاهل.'],
-    [/^Evacuation proposal for (.+) (withdrawn|dismissed by) ?(.*)$/, function (m, z, w, r) { return 'اقتراح إخلاء ' + z + (w === 'withdrawn' ? ' سُحب' : ' تجاهله') + ' ' + r; }],
-    [/^EVACUATION of (.+) \((\d+) area\(s\)\) ordered by (.+)\. Plan sent to (\d+) unit\(s\)\.$/, 'إخلاء $1 ($2 مناطق) بأمر من $3. أُرسلت الخطة إلى $4 وحدات.'],
-    [/^Evacuation of (.+) ended by (.+)$/, 'أنهى $2 إخلاء $1'],
-    [/^(.+) to all units: (.*)$/, '$1 إلى كل الوحدات: $2'],
-    [/^Public message drafted \(#(\d+)\), approve or reject: (.*)$/, 'مسودة رسالة عامة (#$1)، اعتمد أو ارفض: $2'],
-    [/^Public message #(\d+) approved by (.+) and sent: (.*)$/, 'اعتمد $2 الرسالة العامة #$1 وأُرسلت: $3'],
-    [/^Shift change (\d\d:\d\d): handover report ready(.*)$/, 'تبديل المناوبة $1: تقرير التسليم جاهز$2'],
-    [/^(\S+) signed off: shift (.+) over$/, 'انتهت مناوبة $1: $2'],
-    [/^(\S+) on duty: shift (.+)$/, '$1 في الخدمة: مناوبة $2'],
-    [/^Peak expected: (.+) at (\d\d:\d\d) in (.+?)\. (.*)$/, 'ذروة متوقعة: $1 الساعة $2 في $3. $4'],
-    [/^Automatic dispatch switched (ON|OFF)(.*)$/, function (m, o, r) { return 'الإرسال التلقائي ' + (o === 'ON' ? 'مفعّل' : 'متوقف') + r; }],
-    [/^No security officer has checked in(.*)$/, 'لم يؤكد أي ضابط أمن حضوره$1'],
-    [/^(\S+) is reachable again$/, 'يمكن الوصول إلى $1 مجدداً'],
-    [/^Venue loaded: (.*)$/, 'تم تحميل الموقع: $1'],
-    [/^(.+) checked in at (\S+ \S+)\. Next check-in due within (\d+) min\.(.*)$/, 'أكّد $1 الحضور في $2. التأكيد التالي خلال $3 دقيقة.$4'],
-    [/^(\d+) automatic incident\(s\) await your review\.$/, '$1 بلاغات تلقائية بانتظار مراجعتك.'],
-    [/^Heat index (\d+)\u00B0C - (.*)$/, function (m, i, b) { return 'مؤشر الحرارة ' + i + '\u00B0م - ' + b; }],
+    [/^~(.+) min$/, '~$1 دقيقة'],
+    [/^(-\d+) min$/, '$1 دقيقة'],
+    [/^(\d+) of (\d+)$/, '$1 من $2'],
+    [/^(\d+) areas$/, '$1 مناطق'],
+    [/^Occupancy - last (\d+) minutes?$/, 'الإشغال - آخر $1 دقيقة'],
+    [/^([\d.]+) per m\u00B2 \((.*) m\u00B2\)$/, '$1 لكل م\u00B2 ($2 م\u00B2)'],
+    [/^Newest (\d+) alerts$/, 'أحدث $1 تنبيهات'],
+    [/^(\d\d:\d\d:\d\d) - (.*)$/, '$1 - %2'],
+    [/^- search (.*)$/, '- البحث في $1'],
+    [/^(.*) - (\d+)% \((\w+)\), ([\d,]+) of ([\d,]+)$/, '$1 - $2% (%3)، $4 من $5'],
+    [/^(\d{4}-\d\d-\d\dT[\d:.]+) - (\w+)$/, '$1 - %2'],
+    [/^history of (.*)$/, 'سجل $1'],
+    [/^(\d+) incidents? waiting for a unit$/, '$1 بلاغات بانتظار وحدة'],
+    [/^LOOKOUT (I\d+)$/, 'نشرة بحث $1'],
+    [/^\(missing (\d+) min, last seen (\S+)\)$/, '(مفقود منذ $1 دقيقة، شوهد آخر مرة في $2)'],
+    [/^(\d+) lost persons? missing$/, 'مفقودون لم يُعثر عليهم: $1'],
+    [/^waiting in the (\w+) queue$/, 'بالانتظار في طابور %1'],
+    [/^The three busiest areas\. Dashed lines: HIGH (\d+)% and CRITICAL (\d+)%$/, 'أكثر ثلاث مناطق ازدحاماً. الخطوط المتقطعة: مرتفع $1% وحرج $2%'],
+    [/^Occupancy of (.*) over the last hour$/, 'إشغال $1 خلال الساعة الأخيرة'],
+    [/^Heat index (\d+)\u00B0C - (.*)$/, 'مؤشر الحرارة $1\u00B0م - %2'],
+    [/^Heat index (\d+)\u00B0C$/, 'مؤشر الحرارة $1\u00B0م'],
+    [/^(-?\d+)\u00B0C, (\d+)% humidity\. Outdoor areas: (.*)$/, '$1\u00B0م، رطوبة $2%. المناطق المكشوفة: %3'],
     [/^Phone battery (\d+)%$/, 'بطارية الهاتف $1%'],
-    [/^HEAT (.*)$/, 'حرارة: $1'],
-    [/^(\S+) phone battery at (\d+)%: (.*)$/, 'بطارية هاتف $1 عند $2%: قد يتوقف عن استلام المهام - أرسل شاحناً أو استخدم اللاسلكي'],
+    [/^Device (online|offline)(.*)$/, function (m, P) { return (m[1] === 'online' ? 'الجهاز متصل' : 'الجهاز غير متصل') + P(m[2]); }],
+    [/^- last contact (.*)$/, '- آخر اتصال $1'],
+    [/^Skills: (.*)$/, function (m, P) { return 'المهارات: ' + m[1].split(', ').map(P).join('\u060C '); }],
+    [/^REINFORCING (.*)$/, 'تعزّز $1'],
+    [/^returns to (.*)$/, 'تعود إلى $1'],
+    [/^(CROWD|TREND) at (\w+)( or TREND)?$/, function (m, P) { return P(m[1]) + ' عند ' + P(m[2]) + (m[3] ? ' أو اتجاه صاعد' : ''); }],
+    [/^Automatic dispatch (ON|OFF) - (.*)$/, function (m, P) { return (m[1] === 'ON' ? 'الإرسال التلقائي مفعّل - ' : 'الإرسال التلقائي متوقف - ') + P(m[2]); }],
+    [/^(.*?)\. Switching it is logged with your name\.$/, '%1. يُسجَّل التبديل باسمك.'],
+    [/^A lookout with the description goes to every unit at once, .* widens every (\d+) min, .*$/, 'تصل نشرة البحث بالأوصاف إلى كل الوحدات فوراً، وتتحقق الوحدات عند المخارج من المغادرين، ويتسع نطاق البحث كل $1 دقيقة، وتُرفع الحالة بعد 15 و30 دقيقة. يُعامل الأطفال ومن يحتاجون إلى رعاية بأولوية حرجة.'],
+    [/^Search area \((\d+) min walk, widens every (\d+) min\)$/, 'نطاق البحث ($1 دقيقة مشياً، يتسع كل $2 دقيقة)'],
+    [/^Found at (\S+) by (.+)$/, 'عُثر عليه في $1 بواسطة %2'],
+    [/^FOUND at (\S+)$/, 'عُثر عليه في $1'],
+    [/^by (.+)$/, 'بواسطة %1'],
+    [/^Bring to (\S+), check identity with the reporter, then resolve\.$/, 'أحضره إلى $1، وتحقق من هويته مع المُبلّغ، ثم أغلق الحالة.'],
+    [/^last seen (\S+) \((.*)\) - (.*)$/, 'شوهد آخر مرة في $1 ($2) - $3'],
+    [/^Creates a CRITICAL incident and sends the nearest free units within (\d+) minutes straight away\.$/, 'ينشئ بلاغاً حرجاً ويرسل فوراً أقرب الوحدات المتاحة ضمن $1 دقائق.'],
+    [/^#(\d+) drafted (.*) about (.*)$/, '#$1 كُتبت $2 بخصوص $3'],
+    [/^Messages? (?:with|to) (\S+)$/, 'رسائل مع $1'],
+    [/^Trend: (\w+)\. Leads to: (.*)\.$/, 'الاتجاه: %1. تؤدي إلى: $2.'],
+    [/^(.*) - scheduled peak: levels start (\d+) points earlier$/, '%1 - ذروة مجدولة: تبدأ المستويات أبكر بـ $2 نقاط'],
+    [/^(.*) - flow held by units next to it$/, '%1 - التدفق موقوف بوحدات مجاورة'],
+    [/^(.*) - sensor count doubtful: (.*)$/, '%1 - عدد الحساس مشكوك فيه: %2'],
+    [/^(.*) - no sensor data: the count may be out of date$/, '%1 - لا بيانات من الحساس: قد يكون العدد قديماً'],
+    [/^(\S+) -> (\S+): ([\d,]+) people, out in about (.*) min$/, 'من $1 إلى $2: $3 شخصاً، يخرجون خلال نحو $4 دقيقة'],
+    [/^([\d,]+) people on site - (\d+) HIGH, (\d+) CRITICAL$/, '$1 شخصاً في الموقع - $2 مرتفعة، $3 حرجة'],
+    [/^(\d+) change\(s\)\. The venue file gets new pos: lines .*$/, '$1 تغييرات. يحصل ملف الموقع على أسطر pos: جديدة (وأسطر area: للمناطق الجديدة)، ويبقى كل ما عداها كما هو.'],
+    [/^Officer: (.*?)( - check-in OVERDUE)?$/, function (m, P) { return 'الضابط: ' + P(m[1]) + (m[2] ? ' - تأخر تأكيد الحضور' : ''); }],
+    [/^No sites yet\. Add them on the server: (.*)$/, 'لا مواقع بعد. أضفها على الخادم: $1'],
+    [/^Type this code on the scout phone of (\S+)\..*$/, 'اكتب هذا الرمز على هاتف كشاف الوحدة $1. وهو يحل محل رمزها السابق.'],
+    [/^Give this code to (\S+) in person or by phone\. .* It works once, for (\d+) minutes\.$/, 'أعطِ هذا الرمز لـ $1 شخصياً أو هاتفياً. يختار في صفحة الدخول "نسيت كلمة المرور؟" ويعيّن به كلمة مرور جديدة. يعمل مرة واحدة خلال $2 دقيقة.'],
+    [/^There is already an area (\S+)\.$/, 'توجد منطقة باسم $1 بالفعل.'],
+    [/^Nothing called "(.*)"\.$/, 'لا شيء باسم "$1".'],
+    [/^Audit log changed: (.*)$/, 'تغيّر سجل التدقيق: $1'],
+    [/^(I\d+) (.+) at (\S+)$/, '$1 %2 في $3'],
     // general patterns last, so the more exact ones above win
     [/^Officer (.+)$/, 'الضابط $1'],
     [/^Unit (.+)$/, 'الوحدة $1'],
     [/^(.*) at (\d+)%$/, '$1 عند $2%'],
     [/^(\d+) automatic dispatch(?:es)? awaiting review$/, '$1 إرسال تلقائي بانتظار المراجعة'],
-    [/^CrowdWatch \/ (.*) \/ ([^/]+)$/, function (m, venue, page) { return 'CrowdWatch / ' + venue + ' / ' + (AR[page] || page); }],
-    [/^Rule: send (.*?) Switching it is logged with your name\.$/, 'القاعدة: إرسال $1. يُسجَّل التبديل باسمك.'],
-    [/^Rule: send (.*)$/, 'القاعدة: إرسال $1'],
+    [/^CrowdWatch \/ (.*) \/ ([^/]+)$/, 'CrowdWatch / $1 / %2'],
+    [/^Rule: send (.*?)\.? Switching it is logged with your name\.$/, 'القاعدة: إرسال وحدة عند %1. يُسجَّل التبديل باسمك.'],
+    [/^Rule: send (.*)$/, 'القاعدة: إرسال وحدة عند %1'],
     [/^MODERATE from (\d+)%, HIGH from (\d+)%, CRITICAL from (\d+)%$/, 'متوسط من $1%، مرتفع من $2%، حرج من $3%'],
-    [/^(\S+) has not acknowledged (I\d+)$/, 'لم تؤكد $1 استلام $2'],
-    [/^(.+), checked in (\d+) min ago(.*)$/, '$1، أكّد الحضور قبل $2 دقيقة$3'],
     [/^Switching it is logged with your name\.$/, 'يُسجَّل التبديل باسمك.'],
     [/^(\d+) people a minute$/, '$1 شخص في الدقيقة'],
     [/^([+-]\d+%?)$/, '$1']
   ];
+  var server = window.cwServer || { words: {}, sentences: [] };
   var phrases = Object.keys(AR).filter(function (k) { return k.indexOf(' ') > 0 && k.length >= 7; }).sort(function (a, b) { return b.length - a.length; });
   var SKIP = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, CODE: 1, PRE: 1 };
   var ATTRS = ['placeholder', 'title', 'aria-label'];
@@ -246,31 +350,71 @@
   var lang = 'en';
   try { lang = localStorage.getItem('cw.lang') || 'en'; } catch (e) { /* private window */ }
 
-  function translate(s) {
+  function own(o, k) { return Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null; }
+  // $1 stays as it is, %1 is looked up itself
+  function fill(list, t) {
+    for (var k = 0; k < list.length; k++) {
+      var m = list[k][0].exec(t), r = list[k][1];
+      if (m) return typeof r === 'function' ? r(m, part) : r.replace(/([$%])(\d)/g, function (x, how, n) { return how === '$' ? m[n] || '' : part(m[n]); });
+    }
+    return null;
+  }
+  // a text known as it is, or a sentence written by the server
+  function known(t) { return own(AR, t) || own(server.words, t) || fill(server.sentences, t); }
+  // a part of a sentence: a word, a reason or the sentences that follow, with the punctuation before it
+  function part(s) {
+    if (!s) return '';
+    var m = /^([\s.,;:()-]*)([\s\S]*?)(\s*)$/.exec(s), whole = s.trim();
+    var t = m[2] && (known(m[2]) || fill(PATTERNS, m[2]));
+    if (!t && whole !== m[2] && (t = known(whole) || fill(PATTERNS, whole))) return s.replace(whole, function () { return t; });
+    return m[1].replace(/;/g, '\u061B').replace(/,/g, '\u060C') + (t || m[2]) + m[3];
+  }
+  // the page draws the same texts every few seconds
+  var seen = new Map();
+  function translate(s, sentences) {
     if (s == null) return null;
+    var key = (sentences ? '1' : '0') + s;
+    if (seen.has(key)) return seen.get(key);
+    if (seen.size > 3000) seen.clear();
+    var t = lookUp(s, sentences);
+    seen.set(key, t);
+    return t;
+  }
+  // what the server has put in the place of something erased, in a sentence or alone
+  var GONE = { '[erased on resolve]': '[حُذف عند الإغلاق]', '(erased on request)': '(حُذف بناءً على طلب)', '(note erased)': '(حُذفت الملاحظة)' };
+  function gone(s) { Object.keys(GONE).forEach(function (g) { s = s.split(g).join(GONE[g]); }); return s; }
+  function lookUp(s, sentences) {
     var t = s.trim();
     if (!t) return null;
-    if (Object.prototype.hasOwnProperty.call(AR, t)) return s.replace(t, AR[t]);
-    var out = t, hit = false;
-    for (var k = 0; k < PATTERNS.length; k++) if (PATTERNS[k][0].test(t)) { out = t.replace(PATTERNS[k][0], PATTERNS[k][1]); hit = true; break; }
-    if (!/[A-Za-z]{3}/.test(out)) return hit ? s.replace(t, out) : null;
+    var out = known(t) || fill(PATTERNS, t);
+    if (out == null && gone(t) !== t) out = t;
+    if (out != null) return s.replace(t, function () { return gone(out); });
+    if (sentences || !/[A-Za-z]{3}/.test(t)) return null;
+    // the page's own lines put together from pieces: the pieces that are known
+    var hit = false;
+    out = t;
     for (var p = 0; p < phrases.length; p++) {
       if (out.indexOf(phrases[p]) >= 0) { out = out.split(phrases[p]).join(AR[phrases[p]]); hit = true; }
     }
-    return hit ? s.replace(t, out) : null;
+    return hit ? s.replace(t, function () { return out; }) : null;
   }
-  function skipped(el) {
+  // 'no-i18n': what people typed, never changed. 'srv': what the server wrote, translated as a whole sentence or not at
+  // all, because it repeats what people typed.
+  function how(el) {
     for (; el && el !== document.body; el = el.parentElement) {
-      if (SKIP[el.tagName] || (el.classList && (el.classList.contains('mono') || el.classList.contains('no-i18n')))) return true;
+      var c = el.classList;
+      if (SKIP[el.tagName] || (c && (c.contains('mono') || c.contains('no-i18n')))) return 'skip';
+      if (c && c.contains('srv')) return 'srv';
     }
-    return false;
+    return '';
   }
   function doText(n) {
-    if (skipped(n.parentElement)) return;
+    var mode = how(n.parentElement), whole = mode === 'srv';
+    if (mode === 'skip') return;
     var o = origText.has(n) ? origText.get(n) : n.nodeValue;
     if (lang !== 'ar') { if (origText.has(n) && n.nodeValue !== o) n.nodeValue = o; return; }
-    if (origText.has(n) && n.nodeValue !== translate(o)) o = n.nodeValue;   // the page changed the text since
-    var t = translate(o);
+    if (origText.has(n) && n.nodeValue !== translate(o, whole)) o = n.nodeValue;   // the page changed the text since
+    var t = translate(o, whole);
     if (t != null && t !== n.nodeValue) { origText.set(n, o); n.nodeValue = t; }
   }
   function doAttrs(el) {
@@ -317,7 +461,7 @@
     try { document.dispatchEvent(new Event('cwlang')); } catch (e) { /* very old browser */ }
   }
   /** Translates one string for scripts (prompts and confirms). */
-  window.cwT = function (s) { if (lang !== 'ar') return s; var t = translate(s); return t == null ? s : t; };
+  window.cwT = function (s, sentences) { if (lang !== 'ar') return s; var t = translate(s, sentences); return t == null ? s : t; };
   window.cwLang = { get: function () { return lang; }, set: set, toggle: function () { set(lang === 'ar' ? 'en' : 'ar'); } };
   function init() {
     observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });

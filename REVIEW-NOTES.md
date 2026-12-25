@@ -1,8 +1,74 @@
-# Review notes, round 9
+# Review notes
 
-**Who wrote this:** an independent review pass by the AI assistant that has worked on CrowdWatch. **It is
-not a human teammate's review** and does not replace one: `REVIEW-GUIDE.md` is still for the teammate. This
-pass read the code looking for faults rather than style, and every finding below was checked by running
+Two passes are described here: the strict review of round 11 first, then the one of round 9.
+
+**Who wrote this:** the AI assistant that has worked on CrowdWatch. **It is not a human teammate's review** and does not
+replace one: `REVIEW-GUIDE.md` is still for the teammate.
+
+# Round 11: attacking the running program
+
+The pass of round 9 read the code. This one ran the program and tried to break it, because reading had missed too much. The
+faults, and what the program does now, are listed in `CODE-QUALITY.md`. Here is how they were provoked, so that somebody
+else can do it again, and which test keeps each of them away.
+
+| What was done to the program | What it showed | Tests |
+|---|---|---|
+| Pulled the network cable of the main server, of the witness, and of both (Linux network namespaces, a request every 0.2 s to both servers) | two servers in charge at once; a venue stopped by its witness | `FailoverTest`, `ServerContainersTest` in `testing/integration` |
+| Set the computer's clock through both nights when the clocks change | reminders an hour late, 22 false alarms, sign-in codes refused | `ClockChangeTest`, `WallTimeTest`, `ScheduledEventsTest` |
+| A radio gateway that is down, that hangs, that stops in the middle of an answer | an SOS never sent; all orders held up; all delivery ended without a word | `DeliveryTest`, `HttpGatewayTest` |
+| Froze the server for 20 seconds, cut the phones off, pressed SOS meanwhile | a console that said LIVE over old figures; an SOS that was lost without a word | `RepeatsTest`, Selenium tests 18 to 21 |
+| Two fire alarms, a fire that spreads, a fire that goes out in one zone | a proposal lost; units told to go home during a fire | `EvacuationProposalTest`, `EvacuationTest`, `EvacuationApiTest` |
+| Typed Hindi, Chinese, emoji, `enc1:`, `<img onerror>` and 400 characters of each into every field | saves that never worked again; a server that refused to start | `StoredTextTest`, Selenium test 13 |
+| Filled the disk, made the backup folder a file, killed the server, cut an audit file in the middle of a letter | nothing saved until a restart; audit entries gone; a server that did not start | `StorageFailureTest`, `AuditTrailTest`, `SafeFileTest` |
+| Made slips of the pen in a venue file, removed it, changed its code | a server that did not start at its next restart; units and crowd alerts that were missing without a word | `VenueProfileRulesTest`, `VenueChoiceTest`, `VenueFileChangeTest`, `LauncherTest` |
+| Started servers with their port taken, a damaged database, a full disk, a folder of another user, a wrong certificate password | riddles and stack traces; a `--restore` that refused a damaged database; a certificate nobody watches | `LauncherTest`, `CertificateTest` |
+| Emptied, cut and removed the accounts file | a server open to everybody | `SignInLimitsTest` |
+| Guessed passwords from one address and from many, used a code twice, let the company directory hang | the administrator locked out; codes that work for anybody; an SOS that waited 15 s | `SignInLimitsTest`, `AccountsTest` |
+| Searched every file on the disk for passwords and names after an ordinary day, and again after "erase" | both were there | `AuditPrivacyTest`, `PersonalTextTest`, `LogFilesTest` |
+| Sent requests as a page of another website | they were carried out | `ApiFaultsTest` |
+| Reported help from ten phones on one Wi-Fi, and ten times the same collapse | visitors turned away; ten units sent | `VisitorReportsTest` |
+| Read back every change at once while six screens refreshed | the state from before the change | `ApiFaultsTest` |
+| Restarted the server and let the standby take over in the middle of everything | day shift, held flows, reinforcements and orders forgotten | `DatabaseTest`, `DeliveryTest`, `SosAndCountsTest` |
+| Opened the desktop console from the unpacked zip, on a normal and on a small screen | half of the SOS button outside the window; a top bar out of reach | `DesktopConsoleTest.theSosButtonIsInTheWindowOnEveryScreen` |
+| Pressed buttons as people do, a tenth of a second from down to up, while sensors report | in the desktop console every press on the open incident lost, in the browser one in fifty on SOS; the tests had only ever set off the button's action | `DesktopConsoleTest.aPressCountsAlsoWhenSomethingChangesBeforeTheRelease`, Selenium test 24 |
+| Used the web console with the keyboard only, and scrolled while it refreshed | the keyboard lost its place every 3 s, and stayed behind an opened dialog; an open incident jumped back to the top; the replay's slider did not move the picture; SOS scrolled out of sight | Selenium tests 25, 26, 28 and 30, `DesktopConsoleTest.anOpenIncidentStaysWhereItIsBeingRead` |
+| Clicked twice on everything, with a server that answers after a third of a second | two SOS and two units; "Escalate" went up two steps | Selenium test 27, `DesktopConsoleTest.theSecondClickOfADoubleClickIsNotAnotherWish` |
+| Put the cursor in a field and raised a fire alarm; typed a password and ticked a box; began a note and opened another incident | the page stood still; the password was gone; the note stood in the wrong form | Selenium test 29 |
+| Let several answers arrive in the same instant, as after a broken connection | only the last message could be read, a refusal before it could not; a phone named only the first of the things it had not sent | Selenium tests 22 and 23, `DesktopConsoleTest.aMessageDoesNotCoverTheOneBeforeIt` |
+| Looked at the scouts' page on the screens of nine phones, at the top, in the middle and at the end | with a task SOS and Acknowledge were below the edge; nothing the control room sent was in sight | Selenium tests 32 and 34 |
+| Used that page as somebody in trouble does: pressed long, twice, nine times, with a finger that slips or slides off, with the keyboard open, with "back" | a finger that slipped by 15 pixels did nothing; an iPhone's keyboard would cover the answer | Selenium tests 33, 38, 39 and 42 |
+| Switched off the browser's question boxes, loaded the page again, loaded it while the server was gone | no SOS, without a word; a phone that stays silent; the browser's error page | Selenium tests 33, 35, 36 and 40 |
+| Read in the control room what a scout had written, on a server without keys | nothing: it had gone back to the scout's own phone | `ApiExtrasTest`, Selenium test 41 |
+| Ran the browser tests in WebKit as well, in reverse and in random orders | a long press that WebKit does not report if the button's text is renewed meanwhile (in the new page, before it was finished); tests that leaned on each other | CI runs them in both browsers |
+| Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
+| Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
+
+## Noted, not changed
+
+| What | Why it was left |
+|---|---|
+| 700 connections that each send half a request keep out whoever connects anew, up to 6 seconds, until the server closes them; phones and consoles that are already connected go on | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
+| Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
+| The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
+| `App` and `Database` write many class names in full | A matter of style in a change that was already large. |
+
+## Decisions a person should confirm
+
+1. An order is tried again for **10 minutes**, then given up, unless a newer one takes its place. Is that right for a steward
+   who comes back into radio range after 12?
+2. If neither the witness nor the standby can be reached, the main server **stops taking changes** after 14 seconds, until an
+   officer presses "Go on anyway". Would the control room rather go on by itself, at the risk of two servers in charge?
+3. A visitor's phone may send **3** reports in 10 minutes, and after **4** of one kind from one area the others are shown to the
+   control room instead of sending units. Are these the right numbers for the venue?
+4. A changed venue file is used **at the next start**, not at once.
+5. Wrong passwords lock a name for that device for **5 minutes** after **5** tries.
+6. On a scout's phone an order plays **three** tones and a message or broadcast **one**; an SOS asks one question first, and
+   pressing twice in the same place answers it. Is that what a steward with gloves in a loud hall needs? Only trying it with
+   real phones will tell, also with an iPhone that is switched to silent.
+
+# Round 9: reading the code for faults
+
+This pass read the code looking for faults rather than style, and every finding below was checked by running
 something. Each finding says what was done about it.
 
 Where it looked: the places where faults hide and tests rarely reach. These are locks taken in two orders,

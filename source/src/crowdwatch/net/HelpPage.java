@@ -3,8 +3,8 @@ package crowdwatch.net;
 /**
  * The public help page at GET /help, opened by visitors who scan a QR code in an area (the code
  * carries the area, so they do not have to say where they are). In English and Arabic. No sign-in:
- * reports go to POST /api/public/report, which allows only a few reports per phone, and every
- * report is marked "[visitor report]" so the control room knows where it came from.
+ * reports go to POST /api/public/report ({@link VisitorReports}), and every report is marked
+ * "[visitor report]" so the control room knows where it came from.
  */
 final class HelpPage {
     private HelpPage() {}
@@ -37,7 +37,7 @@ textarea{min-height:90px}
 #out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
 .lang{background:#2C4F78;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit}
 .note{font-size:13px;color:#55657F;margin-top:12px}
-</style><script src='/i18n.js'></script></head><body>
+</style><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
 <header><b>Help - %s</b><button class='lang' data-lang-btn>العربية</button></header>
 <main>
 <p><b>What do you need?</b></p>
@@ -57,7 +57,7 @@ textarea{min-height:90px}
 <div id='out' role='status'></div>
 <p class='note'>In an emergency call the venue's staff or the emergency number. Your details are only used to help you and are deleted after 30 days.</p>
 </main>
-<script src='/help.js'></script></body></html>
+<script src='/net.js'></script><script src='/help.js'></script></body></html>
 """.formatted(ApiServer.html(venue), ApiServer.html(venue), opts);
     }
 }

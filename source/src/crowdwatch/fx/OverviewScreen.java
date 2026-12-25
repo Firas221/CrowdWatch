@@ -16,6 +16,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.util.WallTime;
 
 /**
  * The console's Overview screen: the five key numbers with their trend, the venue map, the live floor plan
@@ -84,7 +85,7 @@ final class OverviewScreen {
         String[] icons = {Vivid.I_PEOPLE, Vivid.I_AREA, Vivid.I_WARN, Vivid.I_CHECK, Vivid.I_REVIEW};
         TilePane kpis = new TilePane(14, 14);
         kpis.setPrefColumns(5);
-        kpis.setPrefTileWidth(214);
+        kpis.setPrefTileWidth(198); // all five in one row of the window as it opens
         for (int i = 0; i < 5; i++) {
             Label l = new Label(labels[i]);
             l.getStyleClass().add("sub");
@@ -108,7 +109,7 @@ final class OverviewScreen {
             card.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color(KPI_LEVEL[i]))
                     + " -cw-border -cw-border -cw-border; -fx-border-width: 3 1 1 1;");
             card.setMaxWidth(Double.MAX_VALUE);
-            body.setPrefWidth(180);
+            body.setPrefWidth(164);
             String target = targets[i];
             card.setOnAction(e -> app.show(target));
             kpis.getChildren().add(card);
@@ -167,7 +168,7 @@ final class OverviewScreen {
         refreshKpis();
         refreshFloorPlan();
         refreshTopChart();
-        Node vm = app.venueMap(m().evacuationZone() != null ? m().evacuationRows(null) : null, 1100);
+        Node vm = app.venueMap(m().evacuationZone() != null ? m().evacuationRows(null) : null, 1100, 0);
         mapCard.setVisible(vm != null);
         mapCard.setManaged(vm != null);
         if (vm != null) venueMapBox.getChildren().setAll(vm);
@@ -229,7 +230,7 @@ final class OverviewScreen {
             kpiDelta[k].setText(txt);
             kpiSpark[k]
                     .getChildren()
-                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
+                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 162, 30));
         }
     }
 
@@ -323,9 +324,9 @@ final class OverviewScreen {
                 + (rising ? "  +" + Math.round(m().ratePerMinute(a)) + "/min" : ""));
         n.setStyle("-fx-font-size: 11px; -fx-opacity: 0.85;");
         VBox box = new VBox(3, top, pct, Vivid.bar(a.percent() / 100.0, Vivid.color(a.level.name()), 116), n);
-        int wanted = crowdwatch.core.AutoRulesProbe.target(m(), a.id);
+        int wanted = m().unitsWanted(a.id);
         if (wanted > 0) {
-            int here = crowdwatch.core.AutoRulesProbe.unitsAt(m(), a.id);
+            int here = m().unitsAt(a.id);
             Label units = new Label(here + " of " + wanted + " units");
             units.setStyle(
                     "-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));
@@ -374,7 +375,7 @@ final class OverviewScreen {
             if (a != null) {
                 for (int r = 0; r < a.readings.size(); r++) {
                     Reading rd = a.readings.get(r);
-                    double min = -java.time.Duration.between(rd.time, now).getSeconds() / 60.0;
+                    double min = -WallTime.between(rd.time, now).getSeconds() / 60.0;
                     if (min < -60) continue;
                     oldest = Math.min(oldest, min);
                     s.getData().add(new XYChart.Data<>(min, a.capacity == 0 ? 0 : rd.occupancy * 100.0 / a.capacity));

@@ -76,17 +76,25 @@ public final class AuditChain {
         return hash(key, prev, e.seq, e.at, e.user, e.role, e.action, e.summary, e.ok);
     }
 
-    /** @return the entry as one line of a daily file: number, time, user, role, action, result, summary, hash (tab-separated) */
+    /** @return the seal of an entry cleaned later: a hash over its new content and its old hash */
+    static String seal(byte[] key, Accounts.Entry e) {
+        return hash(key, "cleaned " + e.hash, e);
+    }
+
+    /**
+     * @return the entry as one line of a daily file: number, time, user, role, action, result, summary, hash and, if it
+     *         was cleaned, its seal (tab-separated)
+     */
     public static String line(Accounts.Entry e) {
         return "#" + e.seq + '\t' + e.at + '\t' + e.user + '\t' + e.role + '\t' + e.action + '\t'
-                + (e.ok ? "OK" : "REFUSED") + '\t' + e.summary + '\t' + e.hash;
+                + (e.ok ? "OK" : "REFUSED") + '\t' + e.summary + '\t' + e.hash + (e.seal == null ? "" : '\t' + e.seal);
     }
 
     /** @return the entry read from a daily-file line, or null for a line written before entries were linked */
     public static Accounts.Entry parse(String line) {
         if (!line.startsWith("#")) return null;
         String[] f = line.split("\t", -1);
-        if (f.length != 8) return null;
+        if (f.length != 8 && f.length != 9) return null;
         try {
             return new Accounts.Entry(
                     Long.parseLong(f[0].substring(1)),
@@ -97,28 +105,89 @@ public final class AuditChain {
                     f[6],
                     f[5].equals("OK"),
                     null,
-                    f[7]);
+                    f[7],
+                    f.length == 9 ? f[8] : null);
         } catch (RuntimeException ex) {
             return null;
         }
     }
 
+    /** @return the newest linked entry of the daily files, or null; reads only as many files as it needs */
+    public static Accounts.Entry newest(Path folder) throws IOException {
+        Path[] all = files(folder);
+        for (int k = all.length - 1; k >= 0; k--) {
+            Accounts.Entry last = null;
+            for (String l : lines(all[k])) {
+                Accounts.Entry e = parse(l);
+                if (e != null) last = e;
+            }
+            if (last != null) return last;
+        }
+        return null;
+    }
+
+    // the daily files in a folder, oldest first
+    private static Path[] files(Path folder) throws IOException {
+        AVLTree<String, Path> files = new AVLTree<>();
+        if (folder != null && Files.isDirectory(folder))
+            try (var s = Files.list(folder)) {
+                s.filter(p -> p.getFileName().toString().matches("audit-\\d{4}-\\d{2}-\\d{2}\\.log"))
+                        .forEach(p -> files.insert(p.getFileName().toString(), p));
+            }
+        return files.inOrder().toArray(new Path[0]);
+    }
+
     /** @return the linked entries of every daily file in the folder, oldest file first */
     public static LinkedList<Accounts.Entry> readFiles(Path folder) throws IOException {
         LinkedList<Accounts.Entry> out = new LinkedList<>();
-        if (folder == null || !Files.isDirectory(folder)) return out;
-        AVLTree<String, Path> files = new AVLTree<>();
-        try (var s = Files.list(folder)) {
-            s.filter(p -> p.getFileName().toString().matches("audit-\\d{4}-\\d{2}-\\d{2}\\.log"))
-                    .forEach(p -> files.insert(p.getFileName().toString(), p));
-        }
-        for (Path p : files.inOrder()) {
-            for (String l : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+        for (Path p : files(folder)) {
+            for (String l : lines(p)) {
                 Accounts.Entry e = parse(l);
                 if (e != null) out.addLast(e);
             }
         }
         return out;
+    }
+
+    /**
+     * The entries of the daily files that follow on the database's newest one. There are some if the database could not be
+     * written when the program stopped, or was put back from a backup.
+     *
+     * @param seq  the number of the database's newest entry (-1 = none)
+     * @param hash its hash
+     * @param max  none are given if more than this are missing
+     * @return those that genuinely follow, in order: none that somebody made up, and none after a gap
+     */
+    public static LinkedList<Accounts.Entry> after(Path folder, byte[] key, long seq, String hash, int max)
+            throws IOException {
+        LinkedList<Accounts.Entry> out = new LinkedList<>();
+        Path[] all = files(folder);
+        int from = all.length;
+        long oldest = Long.MAX_VALUE;
+        while (from > 0 && oldest > seq + 1)
+            for (String l : lines(all[--from])) {
+                Accounts.Entry e = parse(l);
+                if (e == null) continue;
+                if (e.seq - seq > max) return out;
+                oldest = Math.min(oldest, e.seq);
+            }
+        String prev = seq < 0 ? START : hash;
+        for (; from < all.length; from++)
+            for (String l : lines(all[from])) {
+                Accounts.Entry e = parse(l);
+                if (e == null || e.seq != seq + 1) continue;
+                if (!(e.seal != null ? e.seal.equals(seal(key, e)) : hash(key, prev, e).equals(e.hash))) return out;
+                out.addLast(new Accounts.Entry(
+                        e.seq, e.at, e.user, e.role, e.action, e.summary, e.ok, prev, e.hash, e.seal));
+                seq = e.seq;
+                prev = e.hash;
+            }
+        return out;
+    }
+
+    // a damaged line must not keep the server from starting: the check says what is wrong with it
+    private static String[] lines(Path file) throws IOException {
+        return new String(Files.readAllBytes(file), StandardCharsets.UTF_8).split("\r?\n");
     }
 
     /** What a check found. */
@@ -205,7 +274,11 @@ public final class AuditChain {
                 if (o != null) prev = o.hash;
                 else if (e.seq == 0) prev = START;
             }
-            if (prev != null && !hash(key, prev, e).equals(e.hash))
+            // a cleaned entry has its old hash, which the next entry vouches for, and a seal for its new content
+            boolean genuine = e.seal != null
+                    ? e.seal.equals(seal(key, e))
+                    : prev == null || hash(key, prev, e).equals(e.hash);
+            if (!genuine)
                 r.problems.addLast(
                         where + ": entry " + e.seq + " (" + e.at.withNano(0) + ", " + e.user + ") was changed");
             before = e;

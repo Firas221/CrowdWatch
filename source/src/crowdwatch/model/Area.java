@@ -1,9 +1,10 @@
 package crowdwatch.model;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.Pairs;
+import crowdwatch.util.WallTime;
 
 /**
  * A place in the venue that people occupy: a gate, hall, checkpoint, stand or courtyard.
@@ -76,6 +77,30 @@ public class Area {
         this.restricted = restricted;
     }
 
+    /** @return what the rules must still know about this area after a restart, in one text, or null if nothing */
+    public String rules() {
+        return new Pairs()
+                .put("flowHeld", flowHeld)
+                .put("belowHigh", belowHighSince)
+                .put("critical", criticalSince)
+                .put("sensor", lastSensor)
+                .put("stale", staleSince)
+                .put("suspect", suspect)
+                .put("trend", lastTrendAlert)
+                .text();
+    }
+
+    /** Puts back what {@link #rules} gave. */
+    public void rules(String saved) {
+        flowHeld = Pairs.is(saved, "flowHeld");
+        belowHighSince = Pairs.time(saved, "belowHigh");
+        criticalSince = Pairs.time(saved, "critical");
+        lastSensor = Pairs.time(saved, "sensor");
+        staleSince = Pairs.time(saved, "stale");
+        suspect = Pairs.get(saved, "suspect");
+        lastTrendAlert = Pairs.time(saved, "trend");
+    }
+
     /**
      * Stores a new count in the readings buffer, at most one reading per {@link #SAMPLE_SECONDS}.
      * <p>
@@ -91,7 +116,7 @@ public class Area {
     public void record(LocalDateTime now, int count) {
         Reading r = new Reading(now, count);
         int n = readings.size();
-        if (n >= 2 && Duration.between(readings.get(n - 2).time, now).getSeconds() < SAMPLE_SECONDS)
+        if (n >= 2 && WallTime.between(readings.get(n - 2).time, now).getSeconds() < SAMPLE_SECONDS)
             readings.replaceLast(r);
         else readings.add(r);
     }
@@ -122,8 +147,8 @@ public class Area {
         if (last == null) return 0;
         for (int i = 0; i < readings.size(); i++) {
             Reading r = readings.get(i);
-            if (Duration.between(r.time, now).toMinutes() > windowMinutes) continue;
-            long sec = Duration.between(r.time, last.time).getSeconds();
+            if (WallTime.between(r.time, now).toMinutes() > windowMinutes) continue;
+            long sec = WallTime.between(r.time, last.time).getSeconds();
             return sec < 30 ? 0 : (last.occupancy - r.occupancy) * 60.0 / sec;
         }
         return 0;

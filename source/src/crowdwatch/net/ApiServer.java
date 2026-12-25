@@ -17,7 +17,7 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.IncidentStatus;
-import crowdwatch.core.VenueProfile;
+import crowdwatch.util.Log;
 
 /**
  * Built-in HTTP server that lets other terminals use the same monitor: a live web dashboard
@@ -39,8 +39,8 @@ import crowdwatch.core.VenueProfile;
  * only what a scout device needs (GET /api/unit and POST /api/ack, /api/onscene, /api/resolve,
  * /api/sos). Missing or wrong key: 401; scout key on a control function: 403. The pages / and
  * /scout are open (they hold no data; their scripts send the key). Requests without the control
- * key are limited per address ({@link RateLimiter}); too many get 429. Without any key the server
- * is open to everyone on the network, which is only acceptable for a demonstration.
+ * key are limited per address ({@link RateLimiter}); too many get 429. A server with neither users nor a
+ * control key listens to its own computer only, unless it was opened on purpose ({@link #openToAll}).
  */
 public final class ApiServer {
     private final CrowdMonitor m;
@@ -65,8 +65,10 @@ public final class ApiServer {
     // true when this server runs a drill (training, nothing saved)
     private volatile boolean drill;
     private final ApiExtras extras;
+    private final VisitorReports visitors;
     private final ApiViews views;
     private final AccountsApi accountsApi;
+    final Health health;
     // requests that reached the monitor take turns in arrival order (fair), so none waits far longer than the rest
     private final java.util.concurrent.Semaphore turns = new java.util.concurrent.Semaphore(WORKING, true);
     /** Requests allowed to work on the monitor at the same time; the others queue fairly. */
@@ -89,6 +91,7 @@ public final class ApiServer {
                     + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     /** Header the consoles send with "1" on their own background refresh, which does not keep a session open. */
     public static final String BACKGROUND = "X-Background";
+    private static final int WRONG_KEY_COST = 10;
     // pages that hold no data and may be loaded without a key
     private static final String[] PUBLIC = {
         "GET /",
@@ -98,8 +101,11 @@ public final class ApiServer {
         "GET /console.css",
         "GET /console.js",
         "GET /i18n.js",
+        "GET /i18n-server.js",
+        "GET /net.js",
         "GET /classic.js",
         "GET /scout.js",
+        "GET /scout-offline.js",
         "GET /help.js",
         "GET /classic",
         "GET /scout",
@@ -114,9 +120,11 @@ public final class ApiServer {
         "POST /api/password/reset",
         "GET /metrics"
     };
+    // an officer decides that this server takes changes although it can reach neither the witness nor the standby
+    private static final String GO_ON = "POST /api/goon";
     // changes still allowed while this server is paused or stepped down
     private static final String[] WHILE_PAUSED = {
-        "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout"
+        "POST /api/login", "POST /api/logout", "POST /classic/login", "POST /classic/logout", GO_ON
     };
     // replies built under the shared read lock: they read the monitor and change nothing in it
     private static final String[] READS = {
@@ -134,8 +142,7 @@ public final class ApiServer {
         "GET /api/incident",
         "GET /api/readings",
         "GET /api/route",
-        "GET /api/unit",
-        "GET /health"
+        "GET /api/unit"
     };
     // read-only replies that may be cached for half a second
     private static final String[] CACHED = {
@@ -165,6 +172,8 @@ public final class ApiServer {
     static final int MAX_BODY = 64 * 1024;
     // null while stopped; volatile because running() reads it without the lock start() and stop() hold
     private volatile HttpServer server;
+    // the threads that answer its requests
+    private java.util.concurrent.ExecutorService workers;
     // true while serving HTTPS
     private volatile boolean secure;
 
@@ -195,8 +204,10 @@ public final class ApiServer {
         this.link = new StandbyLink(monitor, this);
         this.signIn = new SignIn(monitor, this, this.apiKey, this.scoutKey);
         this.extras = new ApiExtras(monitor, this);
+        this.visitors = new VisitorReports(monitor);
         this.views = new ApiViews(monitor, this);
         this.accountsApi = new AccountsApi(monitor, this);
+        this.health = new Health(monitor, this, link);
     }
 
     /** Gives the server the venue's database, for reports, replay and data-protection requests. */
@@ -216,6 +227,13 @@ public final class ApiServer {
 
     java.nio.file.Path dataFolder() {
         return dataFolder;
+    }
+
+    /** @return where the photos sent from this venue's phones are kept, or null without a data folder */
+    java.nio.file.Path photoFolder() {
+        java.nio.file.Path base = dataFolder;
+        String code = m.venue() == null ? "venue" : crowdwatch.db.Database.safeName(m.venue().code);
+        return base == null ? null : base.resolve("photos").resolve(code);
     }
 
     /**
@@ -245,6 +263,10 @@ public final class ApiServer {
         if (link.on()) link.changed();
     }
 
+    StandbyLink link() {
+        return link;
+    }
+
     /** @return the term this server is in charge with */
     public long term() {
         return link.term();
@@ -263,6 +285,16 @@ public final class ApiServer {
     /** @return true after this server stepped down */
     public boolean steppedDown() {
         return link.steppedDown();
+    }
+
+    /** @return which keys this server was started with ({@link Standby#keysMark}) */
+    String keysMark(String standbyKey) {
+        return Standby.keysMark(standbyKey, apiKey, scoutKey, openToAll);
+    }
+
+    boolean hasUsers() {
+        Accounts a = accounts;
+        return a != null && a.hasUsers();
     }
 
     /** @return the address of the standby or of the server this one stepped down to, or null */
@@ -295,6 +327,16 @@ public final class ApiServer {
         return server == null ? 0 : server.getAddress().getPort();
     }
 
+    /** @return why this server takes no changes, for the consoles, or null while it does */
+    String pausedWhy() {
+        return link.paused() ? link.why() + (link.peer() != null && link.steppedDown() ? "; use " + link.peer() : "") : null;
+    }
+
+    /** @return true if an officer may decide to go on */
+    boolean mayGoOn() {
+        return link.paused() && !link.steppedDown() && !link.handingOver();
+    }
+
     /** @return true when this server runs a drill */
     boolean drill() {
         return drill;
@@ -314,6 +356,29 @@ public final class ApiServer {
                         .replace(">", "&gt;")
                         .replace("'", "&#39;")
                         .replace("\"", "&quot;");
+    }
+
+    // true if the server may be open to the whole network without any users or key
+    private volatile boolean openToAll;
+
+    /**
+     * Lets anybody on the network use a server that has neither users nor a control key. Without this such a server
+     * listens to its own computer only. For a demonstration, never for a real venue.
+     */
+    public void openToAll() {
+        openToAll = true;
+    }
+
+    /** @return true if nobody has to sign in or give a key, so the server listens to its own computer only */
+    public boolean onlyThisComputer() {
+        Accounts a = accounts;
+        return apiKey == null && !openToAll && (a == null || !a.hasUsers());
+    }
+
+    private InetSocketAddress where(int port) {
+        return onlyThisComputer()
+                ? new InetSocketAddress(java.net.InetAddress.getLoopbackAddress(), port)
+                : new InetSocketAddress(port);
     }
 
     /**
@@ -340,7 +405,7 @@ public final class ApiServer {
         if (server != null) return server.getAddress().getPort();
         if (tls != null) {
             com.sun.net.httpserver.HttpsServer https =
-                    com.sun.net.httpserver.HttpsServer.create(new InetSocketAddress(port), BACKLOG);
+                    com.sun.net.httpserver.HttpsServer.create(where(port), BACKLOG);
             https.setHttpsConfigurator(new com.sun.net.httpserver.HttpsConfigurator(tls) {
                 @Override
                 public void configure(com.sun.net.httpserver.HttpsParameters p) {
@@ -351,14 +416,15 @@ public final class ApiServer {
             });
             server = https;
         } else {
-            server = HttpServer.create(new InetSocketAddress(port), BACKLOG);
+            server = HttpServer.create(where(port), BACKLOG);
         }
         secure = tls != null;
-        server.setExecutor(Executors.newFixedThreadPool(THREADS, r -> {
+        workers = Executors.newFixedThreadPool(THREADS, r -> {
             Thread t = new Thread(r, "api");
             t.setDaemon(true);
             return t;
-        }));
+        });
+        server.setExecutor(workers);
         server.createContext("/", this::handle);
         server.start();
         follow();
@@ -369,6 +435,8 @@ public final class ApiServer {
     public synchronized void stop() {
         if (server != null) server.stop(0);
         server = null;
+        if (workers != null) workers.shutdown(); // the JDK's server does not end threads it was given
+        workers = null;
         link.stopSaving();
     }
 
@@ -390,7 +458,9 @@ public final class ApiServer {
         String given; // the key the caller sent, in the header or the form body
         Accounts acc;
         boolean control; // the caller holds the control key, or the server is open
+        boolean open; // there are neither users nor a control key
         Accounts.Who who;
+        String once; // the change this one makes, if it may be sent again (Repeats); null when it is answered
 
         Call(HttpExchange ex, AVLTree<String, String> q) {
             this.ex = ex;
@@ -404,9 +474,35 @@ public final class ApiServer {
             return method.equals("POST");
         }
 
+        /** @return the caller's address: the limits on guessing and flooding count for it */
         String address() {
-            return ex.getRemoteAddress().getAddress().getHostAddress();
+            String direct = ex.getRemoteAddress().getAddress().getHostAddress();
+            return behindProxy(direct, ex.getRequestHeaders().get("X-Forwarded-For"));
         }
+    }
+
+    /** The addresses of the venue's own reverse proxies (property crowdwatch.proxy or CROWDWATCH_PROXY, with commas). */
+    private static final String PROXIES =
+            "," + setting("crowdwatch.proxy", "CROWDWATCH_PROXY").replaceAll("\\s", "") + ",";
+
+    private static String setting(String property, String variable) {
+        String v = System.getProperty(property, System.getenv(variable));
+        return v == null ? "" : v;
+    }
+
+    /**
+     * Behind a reverse proxy every request comes from the proxy's address. Only if that address was named in the
+     * settings is the address it reports believed (the last one, which the proxy added itself): anybody can send the
+     * header.
+     */
+    static String behindProxy(String direct, java.util.List<String> forwarded) {
+        return behindProxy(direct, forwarded, PROXIES);
+    }
+
+    static String behindProxy(String direct, java.util.List<String> forwarded, String proxies) {
+        if (forwarded == null || forwarded.isEmpty() || !proxies.contains("," + direct + ",")) return direct;
+        String all = forwarded.get(forwarded.size() - 1), last = all.substring(all.lastIndexOf(',') + 1).trim();
+        return last.matches("[0-9a-fA-F.:]{3,45}") ? last : direct;
     }
 
     /** The answer of the monitor to a call: a status, a type and a body, or the result of a change. */
@@ -432,18 +528,79 @@ public final class ApiServer {
      * Each step either answers the request itself (and returns true) or passes it on to the next.
      */
     private void handle(HttpExchange ex) throws IOException {
+        Call c = null;
         try {
             ex.getResponseHeaders().set("X-Frame-Options", "DENY");
             ex.getResponseHeaders().set("Content-Security-Policy", CSP);
-            Call c = readRequest(ex);
+            c = readRequest(ex);
             if (c == null || refusedBeforeSignIn(c)) return;
             c.who = c.control ? SignIn.SYSTEM : signIn.identify(c.acc, ex, c.given);
+            // a wrong key counts like ten requests, so nobody can try many
+            if (c.who == null && c.given != null && !c.given.isBlank()) limiter.charge(c.address(), WRONG_KEY_COST);
             extras.requests.incrementAndGet();
-            if (refusedAccess(c) || servedOutsideMonitor(c)) return;
+            if (refusedAccess(c) || sentBefore(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
-        } catch (RuntimeException e) {
+        } catch (IllegalArgumentException | java.time.DateTimeException e) { // a mistake in the request
             send(ex, 400, JSON, err(String.valueOf(e.getMessage())));
+        } catch (RuntimeException | Error e) { // a mistake in the program
+            long n;
+            synchronized (faultTimes) {
+                n = ++faults;
+                faultTimes.add(System.nanoTime());
+            }
+            Log.error("request " + ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " failed (fault " + n + ")", e);
+            send(
+                    ex,
+                    500,
+                    JSON,
+                    err("something went wrong in the server (fault " + n + ", written to its log). The others are not "
+                            + "affected; check whether your change was made before you repeat it"));
+        } finally {
+            if (ex.getRequestMethod().equals("POST")) cache.clear(); // also after a fault: part of it may be done
+            if (c != null && c.once != null) repeats.end(c.once, null); // not answered: the next one tries again
         }
+    }
+
+    private final Repeats repeats = new Repeats();
+
+    /** A change that was made before and only its answer was lost: the same answer again. */
+    private boolean sentBefore(Call c) throws IOException {
+        String once = c.q.search("once");
+        c.q.delete("once");
+        if (!c.post() || once == null || !once.matches("[0-9A-Za-z-]{8,64}")) return false;
+        String id = (c.who == null ? c.address() : c.who.name) + " " + c.endpoint + " " + once;
+        Repeats.Reply before = repeats.begin(id);
+        if (before == null) {
+            c.once = id;
+            return false;
+        }
+        sendBytes(c.ex, before.code(), before.type(), before.body());
+        return true;
+    }
+
+    // notes the answer to a change before it is sent: it may get lost on the way
+    private void answered(Call c, int code, String type, byte[] body) {
+        if (c.once != null) repeats.end(c.once, new Repeats.Reply(code, type, body));
+        c.once = null;
+    }
+
+    // faults of the program while answering requests, and when the last hundred were (for the health check)
+    private long faults;
+    private final crowdwatch.ds.CircularBuffer<Long> faultTimes = new crowdwatch.ds.CircularBuffer<>(100);
+
+    /** @return faults in the last hour (at most 100) */
+    int recentFaults() {
+        int n = 0;
+        synchronized (faultTimes) {
+            for (int k = 0; k < faultTimes.size(); k++)
+                if (System.nanoTime() - faultTimes.get(k) < 3_600_000_000_000L) n++;
+        }
+        return n;
+    }
+
+    /** @return areas with stale or suspect sensor data (called under the monitor's lock) */
+    int staleCount() {
+        return views.staleCount();
     }
 
     /** Reads the parameters and the form body; answers 400 or 413 itself and returns null. */
@@ -479,8 +636,8 @@ public final class ApiServer {
         }
         c.given = header(ex, "X-Api-Key") != null ? header(ex, "X-Api-Key") : formKey;
         c.acc = accounts;
-        boolean open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
-        c.control = open || (apiKey != null && sameKey(apiKey, c.given));
+        c.open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
+        c.control = c.open || (apiKey != null && sameKey(apiKey, c.given));
         return c;
     }
 
@@ -490,36 +647,75 @@ public final class ApiServer {
             send(c.ex, 429, JSON, err("too many requests, slow down"));
             return true;
         }
+        // the browser says so when a page of another website sends a form here, with whatever rights this browser has
+        String from = header(c.ex, "Sec-Fetch-Site");
+        if (c.post() && from != null && !from.equals("same-origin") && !from.equals("none")) {
+            send(c.ex, 403, JSON, err("this was sent by a page of another website"));
+            return true;
+        }
+        // a website can give its own name the address of this computer; a server that asks nobody to sign in would then
+        // answer it
+        if (c.open && !ownName(header(c.ex, "Host"))) {
+            send(c.ex, 403, JSON, err("open this server as localhost, by its address or by this computer's name"));
+            return true;
+        }
         if (c.path.startsWith("/api/standby/")) {
             link.endpoint(c.ex, c.endpoint, c.q);
             return true;
         }
-        if (c.post() && paused() && !in(c.endpoint, WHILE_PAUSED)) {
-            String to = link.peer();
-            String why = link.why();
-            send(
-                    c.ex,
-                    503,
-                    JSON,
-                    err("this server is not taking changes (" + why + ")"
-                            + (link.steppedDown() && to != null ? "; use " + to : "")));
+        if (c.post() && refusedWhilePaused(c)) {
+            answerPaused(c);
             return true;
         }
         return false;
     }
 
+    private boolean refusedWhilePaused(Call c) {
+        return paused() && !in(c.endpoint, WHILE_PAUSED);
+    }
+
+    private void answerPaused(Call c) throws IOException {
+        String to = link.peer();
+        send(
+                c.ex,
+                503,
+                JSON,
+                err("this server is not taking changes (" + link.why() + ")"
+                        + (link.steppedDown() && to != null ? "; use " + to : "")));
+    }
+
+    // null (no browser), an address, localhost, or the name of this computer
+    static boolean ownName(String host) {
+        if (host == null || host.isBlank()) return true;
+        String h = host.trim().toLowerCase(java.util.Locale.ROOT).replaceFirst(":\\d+$", "");
+        if (h.equals("localhost") || h.matches("[0-9.]+") || h.matches("\\[[0-9a-f:.%a-z]+]")) return true;
+        String own = THIS_COMPUTER;
+        return own != null && (h.equals(own) || h.startsWith(own + ".") || own.startsWith(h + "."));
+    }
+
+    private static final String THIS_COMPUTER = computerName();
+
+    private static String computerName() {
+        try {
+            return java.net.InetAddress.getLocalHost().getHostName().toLowerCase(java.util.Locale.ROOT);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
     /** The metrics key, signing in, and whether this person may call this endpoint at all. */
     private boolean refusedAccess(Call c) throws IOException {
-        if (c.endpoint.equals("GET /metrics")) {
-            String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
-            boolean ok = c.control || (mk != null && !mk.isBlank() && sameKey(mk, SignIn.bearer(c.ex)));
-            if (!ok) {
-                send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
-                return true;
-            }
+        if (c.endpoint.equals("GET /metrics") && !mayMonitor(c)) {
+            send(c.ex, 401, JSON, err("metrics need the control key or the metrics key (bearer)"));
+            return true;
+        }
+        if (c.endpoint.equals("GET /health")) {
+            Health.Report r = health.check(mayMonitor(c) || (c.who != null && c.who.role != null));
+            send(c.ex, r.fail() ? 503 : 200, JSON, r.json());
+            return true;
         }
         if (c.endpoint.equals("POST /api/login")) {
-            signIn.login(c.ex, c.acc, c.q);
+            signIn.login(c.ex, c.acc, c.q, c.address());
             return true;
         }
         if (c.endpoint.equals("GET /api/me")) {
@@ -542,6 +738,12 @@ public final class ApiServer {
         return true;
     }
 
+    // the control key, or the key for monitoring tools
+    private static boolean mayMonitor(Call c) {
+        String mk = System.getProperty("crowdwatch.metricsKey", System.getenv("CROWDWATCH_METRICS_KEY"));
+        return c.control || (mk != null && !mk.isBlank() && sameKey(mk, SignIn.bearer(c.ex)));
+    }
+
     /** Everything answered without the monitor's lock: sign-out, the extras, accounts, the map, pages, the cache. */
     private boolean servedOutsideMonitor(Call c) throws IOException {
         HttpExchange ex = c.ex;
@@ -552,7 +754,7 @@ public final class ApiServer {
             return true;
         }
         if (endpoint.equals("POST /classic/login") || endpoint.equals("POST /classic/logout")) {
-            signIn.classicSign(ex, c.acc, endpoint, c.q);
+            signIn.classicSign(ex, c.acc, endpoint, c.q, c.address());
             return true;
         }
         if (endpoint.equals("GET /classic")
@@ -567,6 +769,23 @@ public final class ApiServer {
                             c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)"));
             return true;
         }
+        if (endpoint.equals(GO_ON)) {
+            goOn(c);
+            return true;
+        }
+        if (endpoint.equals("POST /api/public/report")) {
+            ApiExtras.Reply rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
+            cache.clear();
+            audit(
+                    new Accounts.Who("visitor " + c.address(), null, null),
+                    endpoint,
+                    c.q,
+                    rp.code < 300,
+                    "visitor report");
+            answered(c, rp.code, rp.type, rp.body);
+            sendBytes(ex, rp.code, rp.type, rp.body);
+            return true;
+        }
         if (ApiExtras.handles(endpoint)) {
             serveExtra(c);
             return true;
@@ -579,7 +798,7 @@ public final class ApiServer {
                 send(ex, 404, JSON, err("personal logins are not switched on for this server"));
                 return true;
             }
-            String[] reply = accountsApi.handle(c.acc, c.who, endpoint, c.q);
+            String[] reply = accountsApi.handle(c.acc, c.who, endpoint, c.q, c.address());
             send(ex, Integer.parseInt(reply[0]), JSON, reply[1]);
             return true;
         }
@@ -594,12 +813,22 @@ public final class ApiServer {
                 return true;
             }
         }
-        if (c.post()) cache.clear();
         return servedPage(c);
     }
 
     private static String cacheKey(Call c) {
         return c.endpoint + "?" + c.ex.getRequestURI().getRawQuery();
+    }
+
+    /** An officer decides to go on without the witness and the standby ({@link StandbyLink#goOnAnyway}). */
+    private void goOn(Call c) throws IOException {
+        String by = c.q.search("officer") == null ? c.who.name : c.q.search("officer"), no = link.goOnAnyway();
+        String done = "This server takes changes again. Make sure that the other server is not in charge as well";
+        if (no == null)
+            m.systemAlert(by + " decided to go on although neither the witness nor the standby can be reached. If the other "
+                    + "server is in charge too, there are two versions of the venue: switch one of them off");
+        audit(c.who, c.endpoint, c.q, no == null, no == null ? done : no);
+        send(c.ex, no == null ? 200 : 422, JSON, answer(no == null, no == null ? done : no));
     }
 
     /** Endpoints of {@link ApiExtras}, with their audit entries and download headers. */
@@ -613,22 +842,21 @@ public final class ApiServer {
                 header(ex, "Host"),
                 ex instanceof com.sun.net.httpserver.HttpsExchange,
                 c.address());
-        boolean visitor = endpoint.equals("POST /api/public/report");
-        if (c.post() && !visitor && !endpoint.equals("POST /api/password/reset")) {
-            String message =
-                    new String(rp.body, StandardCharsets.UTF_8).replaceAll(".*\"message\":\"([^\"]*)\".*", "$1");
-            audit(c.who, endpoint, c.q, rp.code < 300, message);
-        }
-        if (visitor)
-            audit(
-                    new Accounts.Who("visitor " + c.address(), null, null),
-                    endpoint,
-                    c.q,
-                    rp.code < 300,
-                    "visitor report");
+        if (c.post()) cache.clear();
+        // a search for personal data is on record as well as a change
+        if ((c.post() && !endpoint.equals("POST /api/password/reset")) || endpoint.startsWith("GET /api/privacy"))
+            audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
+        if (endpoint.equals("GET /help") && SignIn.cookie(ex, VisitorReports.COOKIE) == null)
+            ex.getResponseHeaders()
+                    .add(
+                            "Set-Cookie",
+                            VisitorReports.COOKIE + "=" + visitors.newPhone()
+                                    + "; Path=/; Max-Age=86400; HttpOnly; SameSite=Strict"
+                                    + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : ""));
         if (rp.file != null)
             ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
         if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
+        answered(c, rp.code, rp.type, rp.body);
         sendBytes(ex, rp.code, rp.type, rp.body);
     }
 
@@ -660,7 +888,7 @@ public final class ApiServer {
             case "GET /favicon.ico", "GET /favicon.svg" -> send(c.ex, 200, "image/svg+xml", resource("favicon.svg"));
             case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
-            case "GET /i18n.js", "GET /classic.js", "GET /scout.js", "GET /help.js" ->
+            case "GET /i18n.js", "GET /i18n-server.js", "GET /net.js", "GET /classic.js", "GET /scout.js", "GET /scout-offline.js", "GET /help.js" ->
                 send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
             case "GET /scout" ->
                 send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
@@ -679,12 +907,19 @@ public final class ApiServer {
         boolean reading =
                 in(c.endpoint, READS) && !(c.endpoint.equals("GET /api/unit") && c.q.search("battery") != null);
         Answer a;
+        long begun = cache.generation();
         turns.acquireUninterruptibly();
         try (var lockHeld = reading ? m.read() : m.write()) {
-            a = callMonitor(c);
+            // asked again now that it is this change's turn: it may have waited while the time ran out
+            a = c.post() && refusedWhilePaused(c) ? null : callMonitor(c);
         } finally {
             turns.release();
         }
+        if (a == null) {
+            answerPaused(c);
+            return;
+        }
+        if (c.post()) cache.clear(); // after the change and before its answer
         int code = a.code;
         String type = a.type, body = a.body;
         Result r = a.result;
@@ -699,8 +934,9 @@ public final class ApiServer {
             code = r.ok ? 200 : 422;
             body = answer(r.ok, r.message);
         }
-        if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body);
+        if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body, begun);
         if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
+        if (r != null && code != 303) answered(c, code, type, body.getBytes(StandardCharsets.UTF_8));
         send(c.ex, code, type, body);
     }
 
@@ -725,10 +961,6 @@ public final class ApiServer {
             case "GET /api/venue" -> Answer.of(views.venue());
             case "GET /api/readings" -> Answer.of(views.readings(q.search("area")));
             case "GET /api/evacuation" -> Answer.of(views.evacuation(q.search("zone")));
-            case "GET /health" -> {
-                String body = health();
-                yield new Answer(body.contains("\"status\":\"fail\"") ? 503 : 200, JSON, body, null);
-            }
             case "GET /api/lost" -> Answer.of(views.lost());
             case "GET /api/layout" -> Answer.of(views.layout());
             case "GET /api/announcements" -> Answer.of(views.announcements());
@@ -761,7 +993,8 @@ public final class ApiServer {
             case "POST /api/move" -> m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q));
             case "POST /api/countcheck/reset" -> m.resetCountCheck(q.search("officer"));
             case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
-            case "POST /api/proposal" -> m.decideProposal("start".equals(q.search("decision")), q.search("officer"));
+            case "POST /api/proposal" -> m.decideProposal(
+                    "start".equals(q.search("decision")), q.search("officer"), q.search("zone"));
             case "POST /api/announcement" ->
                 m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer"));
             case "POST /api/announce" -> m.announce(q.search("text"), q.search("officer"));
@@ -788,7 +1021,7 @@ public final class ApiServer {
                         !"false".equals(q.search("decision")),
                         q.search("note"));
             case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"));
-            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"));
+            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"), q.search("zone"));
             case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
             case "POST /api/automation" -> automation(q);
             default -> null;
@@ -961,7 +1194,6 @@ public final class ApiServer {
             ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
         ex.getResponseHeaders().set("Content-Type", type);
-        ex.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
         ex.sendResponseHeaders(code, code == 303 ? -1 : b.length);
         if (code != 303)
             try (OutputStream o = ex.getResponseBody()) {
@@ -970,53 +1202,4 @@ public final class ApiServer {
         ex.close();
     }
 
-    /**
-     * Health check for monitoring tools (no key needed, no venue data): "ok", "degraded" with the
-     * reasons, or "fail" (HTTP 503) when no venue is loaded or saving has stopped for 5 minutes.
-     */
-    private String health() {
-        crowdwatch.ds.LinkedList<String> problems = new crowdwatch.ds.LinkedList<>();
-        boolean fail = m.venue() == null;
-        if (fail) problems.addLast("no venue loaded");
-        else {
-            if (m.officer() == null || m.officerStatus().contains("OVERDUE"))
-                problems.addLast("officer check-in overdue");
-            int stale = views.staleCount();
-            if (stale > 0) problems.addLast(stale + " area(s) with stale or suspect sensor data");
-            int unreachable = 0;
-            for (Unit u : m.unitTree().inOrder())
-                if (u.status == crowdwatch.model.Enums.UnitStatus.UNREACHABLE) unreachable++;
-            if (unreachable > 0) problems.addLast(unreachable + " unit(s) unreachable");
-            if (m.evacuationZone() != null) problems.addLast("evacuation in progress");
-            java.time.LocalDateTime saved = m.lastSaved();
-            if (saved != null && java.time.Duration.between(saved, m.now()).toMinutes() >= 5) {
-                fail = true;
-                problems.addLast("not saved for "
-                        + java.time.Duration.between(saved, m.now()).toMinutes() + " min");
-            }
-            java.time.LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
-            if (link.on() && java.time.Duration.between(copied, m.now()).getSeconds() > 3L * Standby.COPY_SECONDS)
-                problems.addLast("standby has no recent copy");
-            if (paused()) problems.addLast(link.why());
-        }
-        Json out = new Json()
-                .object()
-                .put("status", fail ? "fail" : problems.isEmpty() ? "ok" : "degraded")
-                .array("problems")
-                .values(problems)
-                .end()
-                .put("time", m.now().withNano(0).toString())
-                .put(
-                        "lastSaved",
-                        m.lastSaved() == null ? null : m.lastSaved().withNano(0).toString());
-        if (link.on())
-            out.put(
-                            "standbyCopied",
-                            link.copied() == null
-                                    ? null
-                                    : link.copied().withNano(0).toString())
-                    .put("role", role())
-                    .put("term", link.term());
-        return out.end().toString();
-    }
 }

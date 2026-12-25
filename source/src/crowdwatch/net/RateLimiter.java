@@ -28,6 +28,19 @@ final class RateLimiter {
      */
     synchronized boolean tooMany(String address) {
         if (perSecond <= 0) return false;
+        double[] b = bucket(address);
+        if (b[0] < 1) return true;
+        b[0] -= 1;
+        return false;
+    }
+
+    /** Takes more tokens for something that must not be done often; the next requests wait for them to come back. */
+    synchronized void charge(String address, int tokens) {
+        if (perSecond > 0) bucket(address)[0] -= tokens;
+    }
+
+    // the address's tokens, filled up to now
+    private double[] bucket(String address) {
         if (buckets.size() > 10_000) buckets.clear();
         long now = System.nanoTime();
         double[] b = buckets.search(address);
@@ -37,8 +50,6 @@ final class RateLimiter {
         }
         b[0] = Math.min(burst, b[0] + (now - b[1]) / 1e9 * perSecond);
         b[1] = now;
-        if (b[0] < 1) return true;
-        b[0] -= 1;
-        return false;
+        return b;
     }
 }

@@ -4,7 +4,7 @@ import crowdwatch.ds.AVLTree;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Unit;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 
@@ -85,7 +85,7 @@ final class Shifts {
             LocalDateTime at = LocalDateTime.of(t.toLocalDate(), LocalTime.parse(s));
             String key = t.toLocalDate() + " " + s;
             // handle a change once, within 30 minutes after its time (not again after a restart later in the day)
-            if (t.isBefore(at) || Duration.between(at, t).toMinutes() > 30 || shiftsDone.search(key) != null) continue;
+            if (t.isBefore(at) || WallTime.between(at, t).toMinutes() > 30 || shiftsDone.search(key) != null) continue;
             shiftsDone.insert(key, "done");
             String file = report.atShiftChange(t);
             m.alert(

@@ -14,7 +14,8 @@ public class UnitMessage {
     // incident the message is about, or 0
     public final int incidentId;
     // text to show on the device or read out on the radio
-    public final String text;
+    // changed only when a person's data is erased from it
+    public String text;
 
     /** Creates a message. */
     public UnitMessage(LocalDateTime time, MessageKind kind, int incidentId, String text) {

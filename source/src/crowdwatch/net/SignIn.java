@@ -90,8 +90,17 @@ final class SignIn {
         "POST /api/duty"
     };
 
-    // parameters that are never written to the audit log
-    private static final String[] SECRET = {"password", "key", "token", "back"};
+    // parameters the audit log keeps as they are: numbers, choices, and names of places, units and accounts. Of any
+    // other only the length is written, so what people type (names, phone numbers, passwords) is never in the log
+    private static final String[] AUDITED = {
+        "id", "ids", "unit", "area", "from", "to", "count", "delta", "source", "category", "language", "incident", "temp",
+        "humidity", "battery", "on", "decision", "zone", "name", "role", "active", "twostep", "directory", "kind", "user",
+        "officer", "format"
+    };
+    // parameters it does not even mention
+    private static final String[] SECRET = {"password", "current", "code", "key", "token", "back"};
+    // parameters with text about a person; the answer to such a request may repeat it
+    private static final String[] PERSONAL = {"details", "contact", "text"};
 
     // name of the session cookie of the plain dashboard
     static final String COOKIE = "cw_session";
@@ -110,7 +119,7 @@ final class SignIn {
     }
 
     /** @return the value of a cookie, or null */
-    private static String cookie(HttpExchange ex, String name) {
+    static String cookie(HttpExchange ex, String name) {
         for (String h : ex.getRequestHeaders().getOrDefault("Cookie", java.util.List.of()))
             for (String part : h.split(";")) {
                 String t = part.trim();
@@ -123,7 +132,8 @@ final class SignIn {
      * Sign-in and sign-out of the plain dashboard (no JavaScript needed): a form post that sets or
      * clears an HttpOnly, SameSite=Strict session cookie (Secure with HTTPS) and goes back to /classic.
      */
-    void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q) throws IOException {
+    void classicSign(HttpExchange ex, Accounts acc, String endpoint, AVLTree<String, String> q, String device)
+            throws IOException {
         String flags = "; Path=/; HttpOnly; SameSite=Strict"
                 + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : "");
         String back = "/classic";
@@ -131,7 +141,7 @@ final class SignIn {
             if (acc != null) acc.logout(cookie(ex, COOKIE));
             ex.getResponseHeaders().add("Set-Cookie", COOKIE + "=; Max-Age=0" + flags);
         } else if (acc != null) {
-            Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
+            Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now(), device);
             if (in.setUpOnly) {
                 acc.logout(in.token);
                 back = "/classic?msg="
@@ -146,9 +156,7 @@ final class SignIn {
             else
                 back = "/classic?msg="
                         + java.net.URLEncoder.encode(
-                                in.needCode
-                                        ? "Enter the code from your authenticator app"
-                                        : "Wrong user name or password, or the account is locked",
+                                Character.toUpperCase(in.refused.charAt(0)) + in.refused.substring(1),
                                 StandardCharsets.UTF_8);
         }
         ex.getResponseHeaders().add("Location", back);
@@ -224,9 +232,15 @@ final class SignIn {
         if (ok) server.changedIfFollowed();
         if (acc == null) return;
         StringBuilder sb = new StringBuilder();
-        for (String k : q.keysInOrder())
-            if (!ApiServer.in(k, SECRET))
-                sb.append(k).append('=').append(q.search(k)).append(' ');
+        for (String k : q.keysInOrder()) {
+            if (ApiServer.in(k, SECRET)) continue;
+            String v = q.search(k);
+            if (ApiServer.in(k, PERSONAL)) result = m.hidePersonal(result);
+            sb.append(clip(k, 20)).append('=');
+            if (ApiServer.in(k, AUDITED)) sb.append(clip(v, 60));
+            else sb.append('(').append(v.length()).append(" characters)");
+            sb.append(' ');
+        }
         String role = who == null ? "-" : who.role != null ? who.role.name() : who.unit != null ? "DEVICE" : "SCOUT";
         acc.record(
                 m.now(),
@@ -237,42 +251,34 @@ final class SignIn {
                 ok);
     }
 
+    private static String clip(String s, int max) {
+        return s.length() > max ? s.substring(0, max) + "..." : s;
+    }
+
     /** POST /api/login: user and password; replies with a session token, or 401. */
-    void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q) throws IOException {
+    void login(HttpExchange ex, Accounts acc, AVLTree<String, String> q, String device) throws IOException {
         String type = "application/json";
         if (acc == null || !acc.hasUsers()) {
             ApiServer.send(ex, 404, type, ApiServer.err("personal logins are not switched on for this server"));
             return;
         }
-        Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now());
-        if (in.needCode) {
+        Accounts.Login in = acc.login(q.search("user"), q.search("password"), q.search("code"), m.now(), device);
+        String token = in.token;
+        Accounts.Who w = token == null ? null : acc.session(token, m.now());
+        if (w == null) {
             ApiServer.send(
                     ex,
-                    401,
+                    token == null ? in.status : 401,
                     type,
                     new Json()
                             .object()
                             .put("ok", false)
-                            .put("needCode", true)
-                            .put(
-                                    "message",
-                                    q.search("code") == null
-                                            ? "enter the 6-digit code from your authenticator app"
-                                            : "wrong code from the authenticator app")
+                            .put("needCode", in.needCode)
+                            .put("message", token == null ? in.refused : "please sign in again")
                             .end()
                             .toString());
             return;
         }
-        String token = in.token;
-        if (token == null) {
-            ApiServer.send(
-                    ex,
-                    401,
-                    type,
-                    ApiServer.err("wrong user name or password, or the account is locked or switched off"));
-            return;
-        }
-        Accounts.Who w = acc.session(token, m.now());
         ApiServer.send(
                 ex,
                 200,

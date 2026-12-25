@@ -252,6 +252,9 @@ class ReportsTest {
     @Test
     void overdueCheckInsUnansweredTasksAndSosCallsInThePeriodAreCounted() {
         long n = 1;
+        // SOS calls are counted as incidents: they are kept for good, the alerts about them are not
+        incident(1, "SOS", at(9, 0), null, null, false);
+        incident(2, "SOS", DAY.minusDays(1).atTime(23, 59), null, null, false);
         for (AlertKind k : new AlertKind[] {AlertKind.SUPERVISION, AlertKind.SUPERVISION, AlertKind.NO_ACK, AlertKind.SOS, AlertKind.CROWD})
             alerts.addLast(new Alert(n++, at(9, 0), k, "x", "t"));
         alerts.addLast(new Alert(n++, DAY.minusDays(1).atTime(23, 59), AlertKind.SOS, "x", "t"));
@@ -261,6 +264,19 @@ class ReportsTest {
         assertEquals(2, r.overdue);
         assertEquals(2, r.noAnswer);
         assertEquals(1, r.sos);
+        assertTrue(r.notes.isEmpty());
+    }
+
+    // a report of a month said "0 units did not answer" because only the last 1000 alerts are kept
+    @Test
+    void aReportOfALongPeriodSaysFromWhenOnAlertsAreCounted() {
+        for (int k = 0; k < CrowdMonitor.MAX_ALERTS; k++) alerts.addLast(new Alert(k + 1, at(14, 0), AlertKind.CROWD, "x", "t"));
+        Reports.Report r = build();
+        assertEquals(
+                "[Overdue check-ins and units that did not answer are counted from 2026-12-16 14:00 on: older alerts are not kept]",
+                r.notes.toString());
+        assertTrue(Reports.csv(r).endsWith("\nNote," + r.notes.getFirst() + "\n"));
+        assertTrue(Reports.html(r).contains("<p><b>Note:</b> Overdue check-ins"));
     }
 
     @Test
@@ -282,8 +298,9 @@ class ReportsTest {
         frame(at(9, 0), 90, 20);
         incident(1, "MED", at(9, 0), 2, 4, true);
         incident(2, "=SUM(A1)", at(9, 5), null, null, false);
-        alerts.addLast(new Alert(1, at(9, 0), AlertKind.SOS, "x", "t"));
-        return build();
+        Reports.Report r = build();
+        r.sos = 1;
+        return r;
     }
 
     @Test

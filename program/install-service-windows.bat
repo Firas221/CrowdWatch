@@ -23,7 +23,7 @@ rem a server or standby saves and stops first (ending the task alone would stop 
 set ROLE=server
 set VENUE=airport
 if exist service.conf for /f "usebackq eol=# tokens=1,* delims==" %%a in ("service.conf") do if /i "%%a"=="ROLE" (set "ROLE=%%b") else if /i "%%a"=="VENUE" set "VENUE=%%b"
-if /i not "%ROLE%"=="witness" call "%~dp0stop-server.bat" %VENUE%
+if /i not "%ROLE%"=="witness" call "%~dp0stop-server.bat" "%VENUE:"=%"
 schtasks /end /tn CrowdWatch >nul 2>&1
 schtasks /delete /tn CrowdWatch /f
 exit /b 0

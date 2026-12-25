@@ -1,18 +1,13 @@
 package crowdwatch.core;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import java.util.Locale;
+import crowdwatch.util.WallTime;
 
 /**
  * The further automatic rules of {@link CrowdMonitor}, kept in their own class so each rule is
@@ -39,10 +34,11 @@ import java.util.Locale;
  * <li><b>Public signs</b>: messages for screens and the PA are drafted and sent only after an officer approves.</li>
  * </ol>
  * Rules that send or move units only act while automatic dispatch is ON; sensor health, shifts and
- * handover reports always run. Sensor health, follow-through, holding the flow, scheduled events and the
- * evacuation proposal are here; reinforcement, sending ahead and sector cover are in {@link Staffing}, lost persons
- * in {@link LostPersons}, shifts in {@link Shifts}, the handover report in {@link HandoverReport} and public signs
- * in {@link PublicSigns}, and this class passes the monitor's calls on to them.
+ * handover reports always run. Sensor health, follow-through and holding the flow are here; reinforcement, sending
+ * ahead and sector cover are in {@link Staffing}, scheduled events in {@link ScheduledEvents}, evacuation proposals
+ * and alarms in {@link Proposals}, lost persons in {@link LostPersons}, shifts in {@link Shifts}, the handover report
+ * in {@link HandoverReport} and public signs in {@link PublicSigns}, and this class passes the monitor's calls on to
+ * them.
  */
 public final class AutoRules {
     /** A message for public screens or the PA, drafted by the system or written by an officer. */
@@ -51,7 +47,8 @@ public final class AutoRules {
         public final LocalDateTime time;
         // what it is about: an area, a zone or an incident
         public final String ref;
-        public final String text;
+        // changed only when a person's data is erased from it
+        public String text;
         // PROPOSED, SENT, REJECTED or EXPIRED
         public String status = "PROPOSED";
         public String decidedBy;
@@ -84,10 +81,8 @@ public final class AutoRules {
     final LostPersons lost;
     final HandoverReport handover;
     private final Shifts shifts;
-    private String proposedZone, proposalReason;
-    private LocalDateTime proposedAt;
-    // "event index|date|phase" -> done, so each event phase acts once a day
-    private final AVLTree<String, String> eventsDone = new AVLTree<>();
+    final Proposals proposals;
+    final ScheduledEvents events;
 
     AutoRules(CrowdMonitor m) {
         this.m = m;
@@ -96,16 +91,16 @@ public final class AutoRules {
         lost = new LostPersons(m, signs);
         handover = new HandoverReport(m, this);
         shifts = new Shifts(m, handover);
+        proposals = new Proposals(m);
+        events = new ScheduledEvents(m, staffing);
     }
 
     /** Forgets everything (a new venue was loaded). */
     void reset() {
         signs.reset();
-        proposedZone = null;
-        proposalReason = null;
-        proposedAt = null;
+        proposals.reset();
         staffing.reset();
-        eventsDone.clear();
+        events.reset();
         shifts.reset();
         handover.reset();
     }
@@ -141,7 +136,7 @@ public final class AutoRules {
             m.alert(AlertKind.SENSOR, a.id, "Sensor data from " + a.id + " is coming in again");
         }
         if (previous == null || a.capacity <= 0) return;
-        long secs = Duration.between(previous, now()).getSeconds();
+        long secs = WallTime.between(previous, now()).getSeconds();
         int change = Math.abs(count - before);
         if (secs <= JUMP_SECONDS && change * 100 > v().jumpPercent * a.capacity && a.suspect == null) {
             a.suspect = "count jumped from " + before + " to " + count + " in " + secs + " s";
@@ -170,7 +165,7 @@ public final class AutoRules {
     private void checkSensors(LocalDateTime t, StringBuilder done) {
         for (Area a : m.areaTree().inOrder()) {
             if (a.lastSensor == null || a.staleSince != null) continue;
-            long min = Duration.between(a.lastSensor, t).toMinutes();
+            long min = WallTime.between(a.lastSensor, t).toMinutes();
             if (min < v().staleMinutes) continue;
             a.staleSince = t;
             String asked = askToCount(a, "no sensor data for " + min + " min");
@@ -197,7 +192,7 @@ public final class AutoRules {
         long arrive = v().onSceneMinutes * 60L;
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged == null || i.followUps >= 2) continue;
-            if (Duration.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
+            if (WallTime.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
             if (i.followUps == 0) remindNotArrived(i, u, t, done);
@@ -261,7 +256,7 @@ public final class AutoRules {
             if (a.autoIncident == 0 || a.belowHighSince == null) continue;
             Incident i = m.findIncident(a.autoIncident);
             if (i == null || !i.open() || !i.automatic) continue;
-            long min = Duration.between(a.belowHighSince, t).toMinutes();
+            long min = WallTime.between(a.belowHighSince, t).toMinutes();
             if (min < v().autoCloseMinutes) continue;
             m.resolve(
                     i.id,
@@ -280,7 +275,7 @@ public final class AutoRules {
     private void handleLongWaits(LocalDateTime t, StringBuilder done) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.WAITING || i.waitHandled) continue;
-            if (Duration.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
+            if (WallTime.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
             i.waitHandled = true;
             Unit u = m.bestUnit(i.area, null, i.language, null);
             if (u != null && i.category.skill != null && !i.category.skill.isBlank()) {
@@ -331,7 +326,8 @@ public final class AutoRules {
                         null,
                         "HOLD FLOW into " + a.id + " (" + a.name + ", " + a.percent() + "% " + level
                                 + "): slow people going from " + u.area.id + " towards " + a.id
-                                + " - queue them or offer another way. You will be told when it is normal again.");
+                                + " - queue them or offer another way. You will be told when it is normal again.",
+                        a.id);
                 told.addLast(u.id);
             }
             a.flowHeld = true;
@@ -353,7 +349,8 @@ public final class AutoRules {
                         u,
                         MessageKind.HOLD,
                         null,
-                        "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.");
+                        "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.",
+                        a.id);
             m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " back to normal (" + level + ")");
             signs.expireAbout(a.id);
         }
@@ -391,172 +388,26 @@ public final class AutoRules {
         return out;
     }
 
-    // ================================================================ 4. scheduled events
+    // ================================================================ 4 and 5. scheduled events, evacuation proposals
 
-    /** Prepares for scheduled peaks and ends them. */
-    private void events(LocalDateTime t, StringBuilder done) {
-        int k = 0;
-        for (String[] ev : v().events) {
-            int idx = k++;
-            LocalDateTime start = LocalDateTime.of(t.toLocalDate(), LocalTime.parse(ev[0]));
-            LocalDateTime prep = start.minusMinutes(v().eventLead), end = start.plusMinutes(Integer.parseInt(ev[1]));
-            String day = t.toLocalDate().toString();
-            LinkedList<Area> zone = m.zoneAreas(ev[2]);
-            if (!t.isBefore(prep) && t.isBefore(end) && eventsDone.search(idx + "|" + day + "|start") == null) {
-                eventsDone.insert(idx + "|" + day + "|start", "done");
-                int placed = 0;
-                for (Area a : zone) {
-                    a.thresholdOffset = v().eventOffset;
-                    m.applyLevel(
-                            a, levelNow(a), a.source == null ? Source.OFFICIAL : a.source, a.id + " event thresholds");
-                }
-                // (only reached with automation on: see tick)
-                for (Area a : zone) {
-                    if (a.restricted || staffing.hasUnit(a)) continue;
-                    // a unit already standing in the zone covers its own area: it is not moved
-                    Unit u = staffing.freeUnitFor(a, zone);
-                    if (u == null) break;
-                    staffing.stage(
-                            u,
-                            a,
-                            "MOVE TO " + a.id + " for " + ev[3] + " at " + ev[0] + ": be in position before the peak.");
-                    placed++;
-                }
-                m.alert(
-                        AlertKind.EVENT,
-                        ev[2],
-                        "Peak expected: " + ev[3] + " at " + ev[0] + " in " + ev[2] + ". Levels there start "
-                                + v().eventOffset + " points earlier until " + end.toLocalTime()
-                                + "; " + placed + " unit(s) sent ahead");
-                done.append("EVENT ").append(ev[3]).append(' ');
-            }
-            if (!t.isBefore(end)
-                    && eventsDone.search(idx + "|" + day + "|start") != null
-                    && eventsDone.search(idx + "|" + day + "|end") == null) {
-                eventsDone.insert(idx + "|" + day + "|end", "done");
-                for (Area a : zone) {
-                    a.thresholdOffset = 0;
-                    m.applyLevel(
-                            a, levelNow(a), a.source == null ? Source.OFFICIAL : a.source, a.id + " normal thresholds");
-                }
-                m.alert(AlertKind.EVENT, ev[2], ev[3] + " over: normal levels again in " + ev[2]);
-                done.append("EVENT_END ").append(ev[3]).append(' ');
-            }
-        }
-    }
-
-    /** @return the level the area should have now (thresholds and event offset applied, no hysteresis) */
-    private CrowdLevel levelNow(Area a) {
-        CrowdLevel byPercent = m.levelFor(a.percent() + a.thresholdOffset), byDensity = m.densityLevel(a);
-        return byDensity.compareTo(byPercent) > 0 ? byDensity : byPercent;
-    }
-
-    /** @return names of events whose preparation or peak is running */
+    /** See {@link ScheduledEvents#active}. */
     LinkedList<String> activeEvents() {
-        LinkedList<String> out = new LinkedList<>();
-        if (v() == null) return out;
-        LocalDateTime t = now();
-        for (String[] ev : v().events) {
-            LocalDateTime start = LocalDateTime.of(t.toLocalDate(), LocalTime.parse(ev[0]));
-            if (!t.isBefore(start.minusMinutes(v().eventLead))
-                    && t.isBefore(start.plusMinutes(Integer.parseInt(ev[1]))))
-                out.addLast(ev[3] + " at " + ev[0] + " (" + ev[2] + ")");
-        }
-        return out;
+        return events.active();
     }
 
-    // ================================================================ 5. evacuation proposal and alarms
-
-    /** Proposes an evacuation for an area that stays CRITICAL and keeps rising. */
-    private void propose(LocalDateTime t, StringBuilder done) {
-        if (proposedZone != null) {
-            // withdraw a crowd-based proposal once the area is no longer CRITICAL
-            Area a = m.findArea(proposedZone);
-            if (a != null && a.level != CrowdLevel.CRITICAL && proposalReason.startsWith("CRITICAL")) {
-                m.alert(
-                        AlertKind.PROPOSAL,
-                        proposedZone,
-                        "Evacuation proposal for " + proposedZone + " withdrawn: it is " + a.level + " now");
-                proposedZone = null;
-                proposalReason = null;
-                proposedAt = null;
-            }
-            return;
-        }
-        if (m.evacuationZone() != null || v().exits.isEmpty()) return;
-        for (Area a : m.areaTree().inOrder()) {
-            if (a.criticalSince == null || a.restricted) continue;
-            long min = Duration.between(a.criticalSince, t).toMinutes();
-            if (min < v().proposeMinutes || m.ratePerMinute(a) <= 0) continue;
-            setProposal(a.id, "CRITICAL for " + min + " min and still rising (" + a.percent() + "%)");
-            done.append("PROPOSED ").append(a.id).append(' ');
-            return;
-        }
-    }
-
-    /** Records an evacuation proposal for a zone and tells the control room. */
-    private void setProposal(String zone, String reason) {
-        proposedZone = zone;
-        proposalReason = reason;
-        proposedAt = now();
-        m.alert(
-                AlertKind.PROPOSAL,
-                zone,
-                "EVACUATION PROPOSED for " + zone + ": " + reason
-                        + ". An officer must decide: start it or dismiss it.");
-        m.changed();
-    }
-
-    /** A fire or other alarm: an SOS-level check is sent at once and an evacuation of the area's sector is proposed. */
+    /** See {@link Proposals#alarm}. */
     Result alarm(String areaId, String what) {
-        Area a = m.findArea(areaId);
-        if (a == null) return Result.fail("Unknown area: " + areaId);
-        if (CrowdMonitor.tooLong("Alarm text", what, 120) != null) return CrowdMonitor.tooLong("Alarm text", what, 120);
-        String kind = what == null || what.isBlank() ? "Fire alarm" : what.trim();
-        m.alert(AlertKind.ALARM, a.id, kind.toUpperCase(Locale.ROOT) + " at " + a.id + " (" + a.name + ")");
-        Result r = m.sos(a.id, null, kind + " - check and report");
-        // the fire zone (compartment) the alarm is in, if the layout defines one; otherwise the whole sector
-        String zone = m.fireZoneOf(a.id) != null ? m.fireZoneOf(a.id) : a.sector;
-        if (m.evacuationZone() == null && !v().exits.isEmpty()) setProposal(zone, kind + " at " + a.id);
-        return Result.ok(kind + " at " + a.id + ": " + r.message
-                + (proposedZone != null ? " Evacuation of " + proposedZone + " proposed." : ""));
+        return proposals.alarm(areaId, what);
     }
 
-    /** The officer starts or dismisses the proposed evacuation. */
-    Result decideProposal(boolean start, String by) {
-        if (proposedZone == null) return Result.fail("No evacuation is proposed.");
-        String zone = proposedZone;
-        if (start) {
-            Result r = m.evacuate(zone, by);
-            if (r.ok) {
-                proposedZone = null;
-                proposalReason = null;
-                proposedAt = null;
-            }
-            return r;
-        }
-        Result in = m.officerCheckIn(by);
-        if (!in.ok) return in;
-        proposedZone = null;
-        proposalReason = null;
-        proposedAt = null;
-        m.alert(AlertKind.PROPOSAL, zone, "Evacuation proposal for " + zone + " dismissed by " + m.officer());
-        m.changed();
-        return Result.ok("Evacuation proposal for " + zone + " dismissed.");
+    /** See {@link Proposals#decide}. */
+    Result decideProposal(boolean start, String by, String zone) {
+        return proposals.decide(start, by, zone);
     }
 
-    /** @return {zone, reason, time} of the current proposal, or null */
-    String[] proposal() {
-        return proposedZone == null
-                ? null
-                : new String[] {proposedZone, proposalReason, proposedAt.format(HistoryEntry.FORMAT)};
-    }
-
-    /** An evacuation started: the proposal is settled and a public message is drafted. */
+    /** An evacuation started or grew: its proposal is settled and a public message is drafted. */
     void onEvacuation(String zone) {
-        proposedZone = null;
-        proposalReason = null;
-        proposedAt = null;
+        proposals.settle();
         if (v().signs)
             signs.draft(
                     zone,
@@ -639,15 +490,19 @@ public final class AutoRules {
     /** Runs every rule that depends on time. Called by {@link CrowdMonitor#tick}. */
     void tick(LocalDateTime t, StringBuilder done) {
         if (v() == null) return;
-        checkSensors(t, done);
-        shifts.tick(t, done);
-        signs.expire(t);
-        if (!auto()) return;
-        followThrough(t, done);
-        lost.tick(t, done);
-        events(t, done);
-        staffing.tick(t, done);
-        propose(t, done);
+        m.checks.run("sensors", () -> checkSensors(t, done));
+        m.checks.run("working hours", () -> shifts.tick(t, done));
+        m.checks.run("public messages", () -> signs.expire(t));
+        if (auto()) {
+            m.checks.run("tasks under way", () -> followThrough(t, done));
+            m.checks.run("lost persons", () -> lost.tick(t, done));
+        }
+        // a peak that is over ends in any case, but none starts while automatic dispatch is off
+        m.checks.run("scheduled peaks", () -> events.tick(t, auto(), done));
+        if (auto()) {
+            m.checks.run("reinforcement and cover", () -> staffing.tick(t, done));
+            m.checks.run("evacuation proposals", () -> proposals.tick(t, done));
+        }
     }
 
     /** @return the items separated by commas, or "none" for an empty list */

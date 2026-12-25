@@ -4,6 +4,7 @@ import crowdwatch.util.Json;
 import static crowdwatch.net.ApiServer.err;
 
 import crowdwatch.core.CrowdMonitor;
+import crowdwatch.core.Result;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.model.Unit;
 import java.util.Locale;
@@ -12,8 +13,8 @@ import java.util.Locale;
  * The endpoints for personal logins: users, device codes, two-step sign-in, password reset codes
  * and the audit log. Each answer is a status code and a JSON body.
  * <p>
- * Changes answer {@code {"ok":..., "message":...}}: 200 when the message starts with "OK: ",
- * 422 with the reason otherwise, and every change is written to the audit log.
+ * Changes answer {@code {"ok":..., "message":...}}: 200 when done, 422 with the reason otherwise, and
+ * every change is written to the audit log.
  */
 final class AccountsApi {
     private final CrowdMonitor m;
@@ -28,7 +29,7 @@ final class AccountsApi {
     private record Call(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q) {}
 
     /** @return {status, JSON body} for an accounts endpoint */
-    String[] handle(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q) {
+    String[] handle(Accounts acc, Accounts.Who who, String endpoint, AVLTree<String, String> q, String device) {
         Call c = new Call(acc, who, endpoint, q);
         return switch (endpoint) {
             case "GET /api/users" -> ok(users(acc));
@@ -37,7 +38,7 @@ final class AccountsApi {
             case "POST /api/devices/revoke" -> change(c, revokeDevice(acc, q.search("unit")));
             case "POST /api/twostep/start" -> startTwoStep(acc, who);
             case "POST /api/twostep/confirm" -> change(c, confirmTwoStep(acc, who, q.search("code")));
-            case "POST /api/twostep/off" -> change(c, stopTwoStep(acc, who, q.search("code")));
+            case "POST /api/twostep/off" -> change(c, stopTwoStep(acc, who, q.search("code"), device));
             case "POST /api/users/reset" -> resetCode(c);
             case "GET /api/audit/check" -> ok(auditCheck(acc));
             case "GET /api/audit" -> ok(audit(acc));
@@ -49,11 +50,15 @@ final class AccountsApi {
         return new String[] {"200", json};
     }
 
-    /** The answer to a change: "OK: ..." is 200, anything else is the reason it was refused (422). */
-    private String[] change(Call c, String done) {
-        boolean ok = done.startsWith("OK");
-        server.audit(c.who, c.endpoint, c.q, ok, done);
-        return new String[] {ok ? "200" : "422", ApiServer.answer(ok, ok ? done.substring(4) : done)};
+    /** The answer to a change: 200, or 422 with the reason it was refused. */
+    private String[] change(Call c, Result done) {
+        server.audit(c.who, c.endpoint, c.q, done.ok, done.toString());
+        return new String[] {done.ok ? "200" : "422", ApiServer.answer(done.ok, done.message)};
+    }
+
+    /** @param refused why something was refused, or null if it was done */
+    private static Result result(String refused, String done) {
+        return refused == null ? Result.ok(done) : Result.fail(refused);
     }
 
     private static String users(Accounts acc) {
@@ -70,7 +75,7 @@ final class AccountsApi {
     }
 
     /** Adds or changes a user: role, password or directory sign-in, two-step off, switched on or off. */
-    private static String saveUser(Accounts acc, AVLTree<String, String> q) {
+    private static Result saveUser(Accounts acc, AVLTree<String, String> q) {
         String name = q.search("name");
         String pw = q.search("password");
         if (pw != null && pw.isEmpty()) pw = null;
@@ -80,15 +85,13 @@ final class AccountsApi {
         } catch (IllegalArgumentException e) {
             role = acc.user(name) == null ? null : acc.user(name).role;
         }
-        String done =
-                "1".equals(q.search("directory")) ? acc.setDirectoryUser(name, role) : acc.setUser(name, role, pw);
-        if (done == null && "off".equals(q.search("twostep"))) done = acc.stopTwoStep(name);
-        if (done == null && q.search("active") != null)
-            done = acc.setActive(name, !"0".equals(q.search("active")) && !"false".equals(q.search("active")));
-        if (done == null)
-            done = "OK: user " + name + " saved as " + acc.user(name).role
-                    + (acc.user(name).active ? "" : " (switched off)");
-        return done;
+        String no = "1".equals(q.search("directory")) ? acc.setDirectoryUser(name, role) : acc.setUser(name, role, pw);
+        if (no == null && "off".equals(q.search("twostep"))) no = acc.stopTwoStep(name);
+        if (no == null && q.search("active") != null)
+            no = acc.setActive(name, !"0".equals(q.search("active")) && !"false".equals(q.search("active")));
+        if (no != null) return Result.fail(no);
+        Accounts.User u = acc.user(name);
+        return Result.ok("user " + name + " saved as " + u.role + (u.active ? "" : " (switched off)"));
     }
 
     /** A new device code for a unit's phone; the unit's earlier code stops working. */
@@ -98,7 +101,7 @@ final class AccountsApi {
             Unit u = m.findUnit(c.q.search("unit"));
             unit = u == null ? null : u.id;
         }
-        if (unit == null) return change(c, "unknown unit " + c.q.search("unit"));
+        if (unit == null) return change(c, Result.fail("unknown unit " + c.q.search("unit")));
         String code = c.acc.issueDevice(unit);
         server.audit(c.who, c.endpoint, c.q, true, "new device code issued for " + unit);
         return ok(new Json()
@@ -111,10 +114,10 @@ final class AccountsApi {
                 .toString());
     }
 
-    private static String revokeDevice(Accounts acc, String unit) {
+    private static Result revokeDevice(Accounts acc, String unit) {
         return acc.revokeDevice(String.valueOf(unit))
-                ? "OK: the device code of " + unit + " was cancelled"
-                : "unit " + unit + " has no device code";
+                ? Result.ok("the device code of " + unit + " was cancelled")
+                : Result.fail("unit " + unit + " has no device code");
     }
 
     /** The secret for the user's authenticator app; two-step sign-in is on once a code is confirmed. */
@@ -131,30 +134,29 @@ final class AccountsApi {
                 .toString());
     }
 
-    private String confirmTwoStep(Accounts acc, Accounts.Who who, String code) {
-        String r = acc.confirmTwoStep(who.name, code, m.now());
-        return r == null
-                ? "OK: two-step sign-in is on for " + who.name + "; from now on a sign-in also needs the app's code"
-                : r;
+    private Result confirmTwoStep(Accounts acc, Accounts.Who who, String code) {
+        return result(
+                acc.confirmTwoStep(who.name, code, m.now()),
+                "two-step sign-in is on for " + who.name + "; from now on a sign-in also needs the app's code");
     }
 
     /** Switches two-step sign-in off with a current code, unless the user's role must keep it. */
-    private String stopTwoStep(Accounts acc, Accounts.Who who, String code) {
+    private Result stopTwoStep(Accounts acc, Accounts.Who who, String code, String device) {
         Accounts.User u = acc.user(who.name);
-        if (u == null || !u.twoStep()) return "two-step sign-in is not on";
+        if (u == null || !u.twoStep()) return Result.fail("two-step sign-in is not on");
         if (acc.twoStepRequired(who.name))
-            return "your role " + u.role
-                    + " must keep two-step sign-in; an administrator can reset it if the phone is lost";
-        if (!Totp.verify(u.totp, code, m.now())) return "enter the current code from your app to switch it off";
-        String r = acc.stopTwoStep(who.name);
-        return r == null ? "OK: two-step sign-in switched off for " + who.name : r;
+            return Result.fail("your role " + u.role
+                    + " must keep two-step sign-in; an administrator can reset it if the phone is lost");
+        return result(
+                acc.stopTwoStep(who.name, code, m.now(), device), "two-step sign-in switched off for " + who.name);
     }
 
     /** A password reset code, which the administrator gives to the user in person or by phone. */
     private String[] resetCode(Call c) {
         String name = c.q.search("name");
         String code = c.acc.issueReset(name, m.now());
-        if (code == null) return change(c, "no such user, or the user signs in with the company directory");
+        if (code == null)
+            return change(c, Result.fail("no such user, or the user signs in with the company directory"));
         server.audit(c.who, c.endpoint, c.q, true, "reset code issued for " + name);
         return ok(new Json()
                 .object()

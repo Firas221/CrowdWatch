@@ -15,6 +15,11 @@ final class AlertLog {
         return alerts;
     }
 
+    /** @return the number of the newest alert so far */
+    long newest() {
+        return number;
+    }
+
     void clear() {
         alerts.clear();
     }

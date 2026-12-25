@@ -8,6 +8,7 @@
 # category:   CODE | label | CRITICAL / HIGH / NORMAL / LOW | required skill (blank = any unit) | personal (optional: erase details on resolve)
 # unit:       ID | name | starting area | skills and languages, comma separated
 # occupancy:  AREA count   (optional starting counts)
+# An ID, code or skill has at most 40 characters, a unit's ID at most 20.
 #
 # Automation and emergency plan (all optional):
 # auto:        CATEGORY HIGH|CRITICAL [trend]   report this category automatically when an area reaches the level

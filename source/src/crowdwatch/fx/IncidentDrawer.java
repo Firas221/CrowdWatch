@@ -16,8 +16,9 @@ final class IncidentDrawer {
     private final FxApp app;
     /** The panel itself, shown over the right edge of the window. */
     final VBox pane = new VBox();
-    // the incident shown, or null
-    private Integer selected;
+    // the incident to show, or null; the one that is drawn, and the part of it that scrolls
+    private Integer selected, drawn;
+    private ScrollPane body;
 
     IncidentDrawer(FxApp app) {
         this.app = app;
@@ -30,14 +31,17 @@ final class IncidentDrawer {
     /** Opens the panel for an incident. */
     void open(int num) {
         selected = num;
+        drawn = null; // read from the top
         pane.setVisible(true);
         refresh();
     }
 
-    /** Fills the details panel from the selected incident (under the monitor's lock). */
+    /**
+     * Fills the details panel from the selected incident (under the monitor's lock). While it is the same incident, somebody
+     * who reads its history or works with the keyboard stays where they are.
+     */
     void refresh() {
         if (selected == null || !pane.isVisible()) return;
-        pane.getChildren().clear();
         try (var lockHeld = m().write()) {
             Incident i = m().findIncident(selected);
             Button close = FxApp.button("Close", "btn", e -> {
@@ -46,7 +50,7 @@ final class IncidentDrawer {
             });
             close.setMinWidth(Region.USE_PREF_SIZE);
             if (i == null) {
-                pane.getChildren().addAll(new Label("I" + selected + " is no longer in memory (archived)."), close);
+                Redraw.put(pane, new Label("I" + selected + " is no longer in memory (archived)."), close);
                 return;
             }
             VBox headBox = head(i, close);
@@ -59,7 +63,19 @@ final class IncidentDrawer {
             ScrollPane sp = new ScrollPane(inner);
             sp.setFitToWidth(true);
             VBox.setVgrow(sp, javafx.scene.layout.Priority.ALWAYS);
-            pane.getChildren().addAll(headBox, sp);
+            boolean same = selected.equals(drawn);
+            double read = same ? body.getVvalue() : 0;
+            String button = same ? Redraw.focused(pane) : null;
+            drawn = selected;
+            if (!Redraw.put(pane, headBox, sp)) {
+                body.setVvalue(read);
+                return;
+            }
+            body = sp;
+            pane.applyCss();
+            pane.layout(); // before that it cannot scroll, and its buttons cannot be found
+            sp.setVvalue(read);
+            Redraw.focus(pane, button);
         }
     }
 

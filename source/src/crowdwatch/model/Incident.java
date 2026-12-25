@@ -1,9 +1,9 @@
 package crowdwatch.model;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 
 /**
  * A request for help: a lost person, a medical case, a security concern, a wheelchair request, and so on.
@@ -95,7 +95,7 @@ public class Incident {
      * @return minutes from report to resolve, or to now if still open
      */
     public long minutesOpen(LocalDateTime now) {
-        return Duration.between(reported, resolved != null ? resolved : now).toMinutes();
+        return WallTime.between(reported, resolved != null ? resolved : now).toMinutes();
     }
 
     /** @return the incident number, e.g. I1001 */

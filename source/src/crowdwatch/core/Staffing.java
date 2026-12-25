@@ -5,7 +5,7 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -179,7 +179,7 @@ final class Staffing {
             boolean calm = a == null
                     || a.level.compareTo(CrowdMonitor.ALERT_LEVEL) < 0
                             && a.belowHighSince != null
-                            && Duration.between(a.belowHighSince, t).toMinutes() >= m.venue().reinforceHold;
+                            && WallTime.between(a.belowHighSince, t).toMinutes() >= m.venue().reinforceHold;
             if (!calm || u.status == UnitStatus.BUSY) continue; // a unit busy with a task is released when it is free
             String home = u.home;
             u.reinforcing = null;
@@ -216,7 +216,7 @@ final class Staffing {
         for (Unit u : m.unitTree().inOrder())
             if (u.stagedFor != null
                     && u.stagedAt != null
-                    && Duration.between(u.stagedAt, t).toMinutes() >= AutoRules.STAGE_MINUTES) u.stagedFor = null;
+                    && WallTime.between(u.stagedAt, t).toMinutes() >= AutoRules.STAGE_MINUTES) u.stagedFor = null;
         for (Area a : m.areaTree().inOrder()) {
             if (a.restricted || a.level == CrowdLevel.CRITICAL || a.evacuating) continue;
             int eta = m.minutesToCritical(a);
@@ -296,7 +296,7 @@ final class Staffing {
         for (String s : sectors) {
             if (freeIn(s) > 0) continue;
             LocalDateTime last = covered.search(s);
-            if (last != null && Duration.between(last, t).toMinutes() < AutoRules.COVER_COOLDOWN_MINUTES) continue;
+            if (last != null && WallTime.between(last, t).toMinutes() < AutoRules.COVER_COOLDOWN_MINUTES) continue;
             // the sector's busiest public area is where a covering unit is most useful
             Area target = null;
             for (Area a : m.areaTree().inOrder())

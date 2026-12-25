@@ -1,6 +1,7 @@
 package crowdwatch.net;
 
 import crowdwatch.util.Json;
+import crowdwatch.util.SafeFile;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -21,6 +22,11 @@ import crowdwatch.db.Database;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
+import crowdwatch.util.Http;
+import crowdwatch.util.Log;
+import crowdwatch.util.TextFile;
+import crowdwatch.util.WallTime;
+import java.util.concurrent.CompletableFuture;
 import static crowdwatch.net.ApiServer.err;
 
 /**
@@ -40,8 +46,6 @@ final class ApiExtras {
     static final int MAX_PHOTO = 2 * 1024 * 1024;
     /** Body limit for a message with a photo. */
     static final int MAX_MESSAGE_BODY = 3 * 1024 * 1024;
-    /** Reports a visitor's address may send in {@link #PUBLIC_WINDOW_MINUTES} minutes. */
-    static final int PUBLIC_REPORTS = 3, PUBLIC_WINDOW_MINUTES = 10;
 
     /** A reply: status, content type, body. */
     static final class Reply {
@@ -49,12 +53,24 @@ final class ApiExtras {
         final String type;
         final byte[] body;
         final String file;
+        // what happened, in words, for the audit log
+        final String message;
 
         Reply(int code, String type, byte[] body, String file) {
+            this(code, type, body, file, "HTTP " + code);
+        }
+
+        private Reply(int code, String type, byte[] body, String file, String message) {
             this.code = code;
             this.type = type;
             this.body = body;
             this.file = file;
+            this.message = message;
+        }
+
+        /** @return the same reply with words for the audit log */
+        Reply saying(String message) {
+            return new Reply(code, type, body, file, message);
         }
 
         static Reply json(int code, String json) {
@@ -62,7 +78,11 @@ final class ApiExtras {
         }
 
         static Reply ok(Result r) {
-            return json(r.ok ? 200 : 422, ApiServer.answer(r.ok, r.message));
+            return json(r.ok ? 200 : 422, ApiServer.answer(r.ok, r.message)).saying(r.message);
+        }
+
+        static Reply refuse(int code, String why) {
+            return json(code, err(why)).saying(why);
         }
 
         static Reply text(String type, String body, String file) {
@@ -72,10 +92,8 @@ final class ApiExtras {
 
     private final CrowdMonitor m;
     private final ApiServer server;
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
-    private final java.util.concurrent.ConcurrentHashMap<String, long[]> visitors =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private final PrivacyApi privacy;
+    private final HttpClient http = Http.client(Duration.ofSeconds(SITE_LIMIT_SECONDS));
     private volatile String sitesCache;
     private volatile long sitesAt;
     final java.util.concurrent.atomic.AtomicLong requests = new java.util.concurrent.atomic.AtomicLong();
@@ -83,6 +101,7 @@ final class ApiExtras {
     ApiExtras(CrowdMonitor m, ApiServer server) {
         this.m = m;
         this.server = server;
+        this.privacy = new PrivacyApi(m, server);
     }
 
     static boolean handles(String endpoint) {
@@ -104,7 +123,6 @@ final class ApiExtras {
                     "GET /api/venuefile",
                     "POST /api/venuefile",
                     "GET /help",
-                    "POST /api/public/report",
                     "GET /api/qr",
                     "GET /metrics":
                 return true;
@@ -136,23 +154,22 @@ final class ApiExtras {
                     return Reply.ok(m.duty(q.search("unit"), !"0".equals(q.search("on"))));
                 }
             case "POST /api/weather": {
-                double t = Double.parseDouble(q.search("temp")), h = Double.parseDouble(q.search("humidity"));
-                return Reply.ok(m.weather(t, h));
+                return Reply.ok(m.weather(decimal(q, "temp"), decimal(q, "humidity")));
             }
             case "GET /api/sites":
                 return Reply.json(200, sites());
             case "GET /api/privacy":
-                return privacy(q, false);
+                return privacy.find(q, false);
             case "GET /api/privacy/export":
-                return privacy(q, true);
+                return privacy.find(q, true);
             case "POST /api/privacy/erase":
-                return erase(q, who);
+                return privacy.erase(q, who);
             case "POST /api/password":
-                return changePassword(q, who);
+                return changePassword(q, who, address);
             case "POST /api/password/reset":
-                return resetPassword(q);
+                return resetPassword(q, address);
             case "GET /api/venuefile":
-                try (var lockHeld = m.write()) {
+                try (var lockHeld = m.read()) {
                     return Reply.text("text/plain; charset=utf-8", m.venue() == null ? "" : m.venue().text, null);
                 }
             case "POST /api/venuefile":
@@ -162,8 +179,6 @@ final class ApiExtras {
                         "text/html; charset=utf-8",
                         HelpPage.page(publicAreas(), q.search("area"), m.venueName()),
                         null);
-            case "POST /api/public/report":
-                return publicReport(q, address);
             case "GET /api/qr":
                 return qrPage(host, https);
             case "GET /metrics":
@@ -173,20 +188,32 @@ final class ApiExtras {
         }
     }
 
+    private static double decimal(AVLTree<String, String> q, String name) {
+        String v = q.search(name);
+        if (v == null || v.isBlank()) throw new IllegalArgumentException("missing number: " + name);
+        try {
+            double d = Double.parseDouble(v.trim());
+            if (!Double.isNaN(d) && !Double.isInfinite(d)) return d;
+        } catch (NumberFormatException e) {
+            // said below
+        }
+        throw new IllegalArgumentException(name + " is not a number: " + v.trim());
+    }
+
     // a signed-in personal user changes their own password
-    private Reply changePassword(AVLTree<String, String> q, Accounts.Who who) {
+    private Reply changePassword(AVLTree<String, String> q, Accounts.Who who, String device) {
         Accounts acc = server.accounts();
         if (acc == null || who.role == null || acc.user(who.name) == null)
-            return Reply.json(422, err("only a personal user can change a password"));
-        String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now());
+            return Reply.refuse(422, "only a personal user can change a password");
+        String r = acc.changePassword(who.name, q.search("current"), q.search("password"), m.now(), device);
         return Reply.ok(r == null ? Result.ok("Password changed.") : Result.fail(r));
     }
 
     // a new password with the one-time code an ADMIN gave
-    private Reply resetPassword(AVLTree<String, String> q) {
+    private Reply resetPassword(AVLTree<String, String> q, String device) {
         Accounts acc = server.accounts();
-        if (acc == null) return Reply.json(404, err("personal logins are not switched on"));
-        String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now());
+        if (acc == null) return Reply.refuse(404, "personal logins are not switched on");
+        String r = acc.resetPassword(q.search("user"), q.search("code"), q.search("password"), m.now(), device);
         return Reply.ok(r == null ? Result.ok("New password set: sign in with it.") : Result.fail(r));
     }
 
@@ -196,25 +223,27 @@ final class ApiExtras {
         LocalDate to = q.search("to") == null ? m.now().toLocalDate() : LocalDate.parse(q.search("to"));
         LocalDate from = q.search("from") == null ? to.minusDays(6) : LocalDate.parse(q.search("from"));
         if (from.isAfter(to) || from.isBefore(to.minusDays(366)))
-            return Reply.json(400, err("choose a period of at most a year, from before to"));
+            return Reply.refuse(400, "choose a period of at most a year, from before to");
         LocalDateTime start = from.atStartOfDay(),
                 end = to.plusDays(1).atStartOfDay().minusSeconds(1);
-        LinkedList<Records.Frame> frames = frames(start, end);
+        LinkedList<String> missing = new LinkedList<>();
+        LinkedList<Records.Frame> frames = frames(start, end, missing);
         LinkedList<Object[]> incidents = new LinkedList<>();
         Database db = server.database();
         if (db != null)
             try {
                 for (Object[] r : db.incidentTimes(start, end)) incidents.addLast(r);
             } catch (java.sql.SQLException e) {
-                /* memory only */
+                Log.error("a report could not read the archive", e);
+                missing.addLast("The archive could not be read (" + Database.explain(e) + "): closed incidents are missing");
             }
         LinkedList<Alert> alerts = new LinkedList<>();
-        Reports.Report r;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Incident i : m.incidentTree().inOrder()) incidents.addLast(Reports.times(i));
             for (Alert a : m.alerts()) alerts.addLast(a);
-            r = Reports.build(m, from, to, frames, incidents, alerts);
         }
+        Reports.Report r = Reports.build(m, from, to, frames, incidents, alerts);
+        for (String s : missing) r.notes.addLast(s);
         String format = q.search("format") == null ? "json" : q.search("format");
         String name = "crowdwatch-report-" + from + "-to-" + to;
         switch (format) {
@@ -227,11 +256,11 @@ final class ApiExtras {
         }
     }
 
-    // the frames of a period: from memory where it has them, else from the database
-    private LinkedList<Records.Frame> frames(LocalDateTime from, LocalDateTime to) {
+    // the frames of a period: from memory where it has them, else from the database; says what is missing
+    private LinkedList<Records.Frame> frames(LocalDateTime from, LocalDateTime to, LinkedList<String> missing) {
         LinkedList<Records.Frame> out = new LinkedList<>();
         LocalDateTime firstInMemory;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             firstInMemory = m.records.firstFrame();
         }
         Database db = server.database();
@@ -241,10 +270,13 @@ final class ApiExtras {
                         firstInMemory == null ? to : (firstInMemory.isBefore(to) ? firstInMemory.minusSeconds(1) : to);
                 for (Records.Frame f : db.frames(from, dbTo)) out.addLast(f);
             } catch (java.sql.SQLException e) {
-                /* only what is in memory */
+                Log.error("the counts of earlier minutes could not be read", e);
+                missing.addLast("The database could not be read (" + Database.explain(e) + "): the counts before "
+                        + (firstInMemory == null ? "now" : firstInMemory.withNano(0).toString().replace('T', ' '))
+                        + " are missing");
             }
         }
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Records.Frame f : m.records.frames(from, to)) out.addLast(f);
         }
         return out;
@@ -253,22 +285,23 @@ final class ApiExtras {
     private Reply replay(AVLTree<String, String> q) {
         LocalDateTime to = q.search("to") == null ? m.now() : LocalDateTime.parse(q.search("to"));
         LocalDateTime from = q.search("from") == null ? to.minusHours(1) : LocalDateTime.parse(q.search("from"));
-        if (from.isAfter(to) || Duration.between(from, to).toHours() > 24)
-            return Reply.json(400, err("replay at most 24 hours at a time"));
-        LinkedList<Records.Frame> frames = frames(from, to);
+        if (from.isAfter(to) || WallTime.between(from, to).toHours() > 24)
+            return Reply.refuse(400, "replay at most 24 hours at a time");
+        LinkedList<String> missing = new LinkedList<>();
+        LinkedList<Records.Frame> frames = frames(from, to, missing);
         Json j = new Json()
                 .object()
                 .put("from", from.withNano(0).toString())
                 .put("to", to.withNano(0).toString())
                 .array("frames");
         for (Records.Frame f : frames) {
-            j.object().put("t", f.minute.toString()).object("areas");
+            j.object().put("t", f.minute.withNano(0).toString()).object("areas");
             for (int i = 0; i < f.ids.length; i++)
                 j.array(f.ids[i]).value(f.occupancy[i]).value(f.level[i]).end();
             j.end().end();
         }
-        j.end().array("alerts");
-        try (var lockHeld = m.write()) {
+        j.end().array("missing").values(missing).end().array("alerts");
+        try (var lockHeld = m.read()) {
             for (Alert a : m.alerts()) {
                 if (a.time.isBefore(from) || a.time.isAfter(to)) continue;
                 j.object()
@@ -283,15 +316,6 @@ final class ApiExtras {
 
     // ------------------------------------------------------------------ messages and photos
 
-    private Path photoFolder() {
-        Path base = server.dataFolder();
-        String code;
-        try (var lockHeld = m.write()) {
-            code = m.venue() == null ? "venue" : Database.safeName(m.venue().code);
-        }
-        return base == null ? null : base.resolve("photos").resolve(code);
-    }
-
     private Reply message(AVLTree<String, String> q, Accounts.Who who) throws IOException {
         String photoName = null;
         String data = q.search("photo");
@@ -299,11 +323,11 @@ final class ApiExtras {
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile(
                             "^data:image/(jpeg|png|webp);base64,(.+)$", java.util.regex.Pattern.DOTALL)
                     .matcher(data);
-            if (!mt.find()) return Reply.json(400, err("the photo must be a JPEG, PNG or WebP image"));
+            if (!mt.find()) return Reply.refuse(400, "the photo must be a JPEG, PNG or WebP image");
             byte[] img = java.util.Base64.getMimeDecoder().decode(mt.group(2));
-            if (img.length > MAX_PHOTO) return Reply.json(413, err("photo larger than 2 MB"));
-            Path folder = photoFolder();
-            if (folder == null) return Reply.json(422, err("photos are not stored on this server"));
+            if (img.length > MAX_PHOTO) return Reply.refuse(413, "photo larger than 2 MB");
+            Path folder = server.photoFolder();
+            if (folder == null) return Reply.refuse(422, "photos are not stored on this server");
             Files.createDirectories(folder);
             cleanPhotos(folder);
             byte[] rnd = new byte[9];
@@ -311,15 +335,16 @@ final class ApiExtras {
             photoName =
                     "photo-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(rnd) + "."
                             + (mt.group(1).equals("jpeg") ? "jpg" : mt.group(1));
-            Files.write(folder.resolve(photoName), img);
-            Accounts.ownerOnlyFile(folder.resolve(photoName));
+            SafeFile.write(folder.resolve(photoName), img);
         }
         int incident = q.search("incident") == null || q.search("incident").isBlank()
                 ? 0
                 : ApiServer.num(q.search("incident"));
+        // a scout cannot write as the control room; and a phone says that it is one, or without its own key it would write to itself
+        boolean fromUnit = who != null && who.role == null || "unit".equals(q.search("from"));
         Result r;
         try (var lockHeld = m.write()) {
-            r = who != null && who.role == null
+            r = fromUnit
                     ? m.messageFromUnit(q.search("unit"), q.search("text"), incident, photoName)
                     : m.messageUnit(q.search("unit"), q.search("text"), who == null ? "control" : who.name, incident);
         }
@@ -329,7 +354,7 @@ final class ApiExtras {
     // photos are personal data: they are deleted after the venue's retention period
     private void cleanPhotos(Path folder) {
         int days;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             days = m.venue() == null ? 30 : m.venue().retentionDays;
         }
         if (days <= 0) return;
@@ -344,7 +369,7 @@ final class ApiExtras {
         String unit = who != null && who.unit != null ? who.unit : q.search("unit");
         int incident = q.search("incident") == null ? 0 : ApiServer.num(q.search("incident"));
         Json j = new Json().array();
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Records.Message x : m.records.messages(unit == null || unit.isBlank() ? null : unit, incident))
                 j.object()
                         .put("id", x.id)
@@ -362,16 +387,16 @@ final class ApiExtras {
 
     private Reply photo(AVLTree<String, String> q, Accounts.Who who) throws IOException {
         Records.Message x;
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             x = m.records.message(ApiServer.num(q.search("id")));
         }
-        if (x == null || x.photo == null) return Reply.json(404, err("no photo"));
+        if (x == null || x.photo == null) return Reply.refuse(404, "no photo");
         if (who != null && who.unit != null && !who.unit.equalsIgnoreCase(x.unit))
-            return Reply.json(403, err("this device can only see its own unit's photos"));
-        Path folder = photoFolder();
+            return Reply.refuse(403, "this device can only see its own unit's photos");
+        Path folder = server.photoFolder();
         Path f = folder == null ? null : folder.resolve(x.photo).normalize();
         if (f == null || !f.startsWith(folder) || !Files.exists(f))
-            return Reply.json(404, err("the photo was deleted (retention period)"));
+            return Reply.refuse(404, "the photo was deleted (retention period)");
         String type = x.photo.endsWith(".png") ? "image/png" : x.photo.endsWith(".webp") ? "image/webp" : "image/jpeg";
         return new Reply(200, type, Files.readAllBytes(f), null);
     }
@@ -384,234 +409,113 @@ final class ApiExtras {
      * at most every 5 seconds.
      */
     private String sites() {
-        long now = System.currentTimeMillis();
         String cached = sitesCache;
-        if (cached != null && now - sitesAt < 5000) return cached;
+        if (cached != null && System.nanoTime() - sitesAt < SITES_SECONDS * 1_000_000_000L) return cached;
+        if (!fetchingSites.tryLock()) {
+            if (cached != null) return cached; // another console is asking them at this moment
+            fetchingSites.lock();
+        }
+        try {
+            if (sitesCache == null || System.nanoTime() - sitesAt >= SITES_SECONDS * 1_000_000_000L) {
+                sitesCache = askSites();
+                sitesAt = System.nanoTime(); // from the answers on, not from the questions
+            }
+            return sitesCache;
+        } finally {
+            fetchingSites.unlock();
+        }
+    }
+
+    // seconds the answers of the sites are used again, and seconds a site has to answer
+    private static final int SITES_SECONDS = 5, SITE_LIMIT_SECONDS = 4;
+    private final java.util.concurrent.locks.ReentrantLock fetchingSites = new java.util.concurrent.locks.ReentrantLock();
+
+    /** One line of sites.txt, and the question under way. */
+    private record Site(String name, String url, CompletableFuture<HttpResponse<String>> asked, String wrong) {}
+
+    /** Asks all sites at the same time, so one that does not answer costs its time limit once, not once for each. */
+    private String askSites() {
+        LinkedList<Site> sites = new LinkedList<>();
         Path file = server.dataFolder() == null ? null : server.dataFolder().resolve("sites.txt");
+        try {
+            if (file != null && Files.exists(file))
+                for (String line : TextFile.read(file).split("\\r?\\n")) {
+                    String[] f = line.trim().split("\\s*\\|\\s*");
+                    if (f.length >= 2 && !f[0].startsWith("#")) sites.addLast(ask(f));
+                }
+        } catch (IOException e) {
+            Log.error("sites.txt could not be read", e);
+        }
+        long end = System.nanoTime() + Duration.ofSeconds(SITE_LIMIT_SECONDS).toNanos();
         Json j = new Json().array();
-        if (file != null && Files.exists(file)) {
-            try {
-                for (String line : Files.readAllLines(file, StandardCharsets.UTF_8)) {
-                    String t = line.trim();
-                    if (t.isEmpty() || t.startsWith("#")) continue;
-                    String[] f = t.split("\\s*\\|\\s*");
-                    if (f.length < 2) continue;
-                    String overview = null, problem = null;
-                    try {
-                        HttpRequest.Builder b = HttpRequest.newBuilder(
-                                        URI.create(f[1].replaceAll("/+$", "") + "/api/overview"))
-                                .timeout(Duration.ofSeconds(4));
-                        if (f.length > 2 && !f[2].isEmpty()) b.header("X-Api-Key", f[2]);
-                        HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
-                        if (r.statusCode() == 200 && r.body().startsWith("{")) overview = r.body();
-                        else problem = "HTTP " + r.statusCode();
-                    } catch (IOException | IllegalArgumentException e) {
-                        problem = "not answering";
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        problem = "interrupted";
-                    }
-                    j.object()
-                            .put("name", f[0])
-                            .put("url", f[1])
-                            .put("ok", overview != null)
-                            .put("problem", problem)
-                            .raw("overview", overview == null ? "null" : overview)
-                            .end();
-                }
-            } catch (IOException e) {
-                /* no sites */
-            }
-        }
-        String json = j.end().toString();
-        sitesCache = json;
-        sitesAt = now;
-        return json;
-    }
-
-    // ------------------------------------------------------------------ data-protection requests
-
-    private Reply privacy(AVLTree<String, String> q, boolean export) {
-        String find = q.search("find") == null ? "" : q.search("find").trim();
-        if (find.length() < 3)
-            return Reply.json(400, err("search for at least 3 characters: a name, phone number or e-mail"));
-        String needle = find.toLowerCase(java.util.Locale.ROOT);
-        Json j = new Json().object().put("find", find).array("incidents");
-        try (var lockHeld = m.write()) {
-            for (Incident i : m.incidentTree().inOrder()) {
-                if (!contains(i.details, needle) && !contains(i.contact, needle)) continue;
-                hit(j, i.id, i.category.code, i.area.id, i.reported, i.details, i.contact, "current");
-            }
-        }
-        Database db = server.database();
-        if (db != null) {
-            try {
-                for (Object[] r : db.searchArchive(find))
-                    hit(
-                            j,
-                            (Integer) r[0],
-                            (String) r[1],
-                            (String) r[2],
-                            (LocalDateTime) r[3],
-                            (String) r[4],
-                            (String) r[5],
-                            "archive");
-            } catch (java.sql.SQLException e) {
-                /* current data only */
-            }
-        }
-        j.end().array("messages");
-        try (var lockHeld = m.write()) {
-            for (Records.Message x : m.records.allMessages()) {
-                if (!contains(x.text, needle)) continue;
-                j.object()
-                        .put("id", x.id)
-                        .put("time", x.time.withNano(0).toString())
-                        .put("unit", x.unit)
-                        .put("incident", x.incident)
-                        .put("text", x.text)
-                        .put("photo", x.photo != null)
-                        .end();
-            }
-        }
-        String json = j.end().end().toString();
-        return export
-                ? Reply.text("application/json; charset=utf-8", json, "crowdwatch-personal-data.json")
-                : Reply.json(200, json);
-    }
-
-    private static boolean contains(String s, String needle) {
-        return s != null && s.toLowerCase(java.util.Locale.ROOT).contains(needle);
-    }
-
-    /** One incident found by a data-protection search, current or archived. */
-    private static void hit(
-            Json j,
-            int id,
-            String category,
-            String area,
-            LocalDateTime reported,
-            String details,
-            String contact,
-            String where) {
-        j.object()
-                .put("id", id)
-                .put("category", category)
-                .put("area", area)
-                .put("reported", reported == null ? null : reported.withNano(0).toString())
-                .put("details", details)
-                .put("contact", contact)
-                .put("where", where)
-                .end();
-    }
-
-    private Reply erase(AVLTree<String, String> q, Accounts.Who who) throws IOException {
-        String ids = q.search("ids") == null ? "" : q.search("ids");
-        int done = 0;
-        Database db = server.database();
-        Path folder = photoFolder();
-        for (String part : ids.split("[,\\s]+")) {
-            if (part.isBlank()) continue;
-            int id = ApiServer.num(part);
-            boolean any;
-            LinkedList<String> photos = new LinkedList<>();
-            try (var lockHeld = m.write()) {
-                for (Records.Message x : m.records.messages(null, id)) if (x.photo != null) photos.addLast(x.photo);
-                any = m.erasePersonal(id, who == null ? "admin" : who.name);
-            }
-            if (db != null)
+        for (Site s : sites) {
+            String overview = null, problem = s.wrong;
+            if (s.asked != null)
                 try {
-                    any |= db.eraseArchived(id);
-                } catch (java.sql.SQLException e) {
-                    /* memory erased; archive at the next try */
+                    HttpResponse<String> r = Http.finish(s.asked, Duration.ofNanos(Math.max(0, end - System.nanoTime())));
+                    if (r.statusCode() == 200 && r.body().startsWith("{")) overview = r.body();
+                    else problem = "HTTP " + r.statusCode();
+                } catch (IOException e) {
+                    problem = "not answering";
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    problem = "interrupted";
                 }
-            if (folder != null) for (String p : photos) Files.deleteIfExists(folder.resolve(p));
-            if (any) done++;
+            j.object()
+                    .put("name", s.name)
+                    .put("url", s.url)
+                    .put("ok", overview != null)
+                    .put("problem", problem)
+                    .raw("overview", overview == null ? "null" : overview)
+                    .end();
         }
-        return Reply.ok(
-                done > 0
-                        ? Result.ok("Personal data erased from " + done
-                                + " incident(s); the rest of each record stays for statistics.")
-                        : Result.fail("No incident found with those numbers."));
+        return j.end().toString();
+    }
+
+    private Site ask(String[] f) {
+        try {
+            HttpRequest.Builder b = HttpRequest.newBuilder(URI.create(f[1].replaceAll("/+$", "") + "/api/overview"))
+                    .timeout(Duration.ofSeconds(SITE_LIMIT_SECONDS));
+            if (f.length > 2 && !f[2].isEmpty()) b.header("X-Api-Key", f[2]);
+            return new Site(f[0], f[1], http.sendAsync(b.build(), HttpResponse.BodyHandlers.ofString()), null);
+        } catch (IllegalArgumentException e) {
+            return new Site(f[0], f[1], null, "the address in sites.txt is not valid");
+        }
     }
 
     // ------------------------------------------------------------------ venue editor
 
     private Reply saveVenue(AVLTree<String, String> q) throws IOException {
         String text = q.search("text");
-        if (text == null || text.isBlank()) return Reply.json(400, err("no venue text"));
+        if (text == null || text.isBlank()) return Reply.refuse(400, "no venue text");
         VenueProfile p;
         try {
-            p = VenueProfile.parse(text);
+            p = VenueProfile.parse(text).checked();
             new CrowdMonitor(() -> m.now()).loadVenue(p, true);
         } catch (RuntimeException e) {
-            return Reply.json(422, err("Not saved: " + e.getMessage()));
+            return Reply.refuse(422, "Not saved: " + e.getMessage());
         }
         Path base = server.dataFolder();
-        if (base == null) return Reply.json(422, err("no data folder"));
+        if (base == null) return Reply.refuse(422, "no data folder");
         Path folder = base.resolve("venues");
         Files.createDirectories(folder);
         String stamp =
                 m.now().withNano(0).toString().replace(":", "").replace("-", "").replace("T", "-");
         Path f = folder.resolve(Database.safeName(p.code) + "-" + stamp + ".venue");
         Files.writeString(f, text, StandardCharsets.UTF_8);
-        return Reply.ok(Result.ok("Saved as " + f.toAbsolutePath()
-                + ". Check it, then start the server with this file (run-server " + f.getFileName() + ") to use it."));
+        return Reply.ok(Result.ok("Saved as " + f.toAbsolutePath() + ". To use it, start the server once with this file in "
+                + "place of the venue's name (run-server <file>, or VENUE=<file> in service.conf). Counts, units and open "
+                + "incidents stay as they are."));
     }
 
     // ------------------------------------------------------------------ the public help page
 
     private String[][] publicAreas() {
         LinkedList<String[]> out = new LinkedList<>();
-        try (var lockHeld = m.write()) {
+        try (var lockHeld = m.read()) {
             for (Area a : m.areaTree().inOrder()) if (!a.restricted) out.addLast(new String[] {a.id, a.name});
         }
         return out.toArray(new String[0][]);
-    }
-
-    private Reply publicReport(AVLTree<String, String> q, String address) {
-        long now = System.currentTimeMillis();
-        long[] slot = visitors.compute(address, (k, v) -> {
-            if (v == null || now - v[0] > PUBLIC_WINDOW_MINUTES * 60_000L) return new long[] {now, 1};
-            v[1]++;
-            return v;
-        });
-        if (visitors.size() > 10_000) visitors.clear();
-        if (slot[1] > PUBLIC_REPORTS)
-            return Reply.json(429, err("Too many reports from this phone: please ask a member of staff."));
-        String kind = q.search("kind") == null ? "help" : q.search("kind");
-        String area = q.search("area"),
-                details = q.search("details"),
-                contact = q.search("contact"),
-                language = q.search("language");
-        if (details == null || details.isBlank()) return Reply.json(400, err("Please describe what is needed."));
-        String text = "[visitor report] " + details.trim();
-        Result r;
-        try (var lockHeld = m.write()) {
-            Area a = m.findArea(area);
-            if (a == null || a.restricted) return Reply.json(400, err("Choose where you are."));
-            if (kind.equals("found")) r = m.foundPerson(a.id, text, contact, "visitor");
-            else {
-                String skill = kind.equals("lost") ? "lost-person" : kind.equals("medical") ? "first-aid" : null;
-                Category chosen = null, fallback = null;
-                for (Category c : m.categoryTree().inOrder()) {
-                    if (skill != null && skill.equalsIgnoreCase(c.skill)) {
-                        chosen = c;
-                        break;
-                    }
-                    if (fallback == null || c.priority.compareTo(fallback.priority) > 0) fallback = c;
-                }
-                if (chosen == null) chosen = fallback;
-                r = m.reportIncident(chosen.code, a.id, text, contact, language);
-            }
-        }
-        return Reply.json(
-                r.ok ? 200 : 422,
-                ApiServer.answer(
-                        r.ok,
-                        r.ok
-                                ? "Thank you. Staff have been told and are on their way. Please stay where you are."
-                                : r.message));
     }
 
     private Reply qrPage(String host, boolean https) {
@@ -665,13 +569,13 @@ final class ApiExtras {
             sample(
                     sb,
                     "crowdwatch_officer_overdue",
-                    m.officer() == null || m.officerStatus().contains("OVERDUE") ? 1 : 0);
+                    m.officerOverdue() ? 1 : 0);
             LocalDateTime saved = m.lastSaved();
             help(sb, "crowdwatch_seconds_since_save", "Seconds since the last save (-1 never)", "gauge");
             sample(
                     sb,
                     "crowdwatch_seconds_since_save",
-                    saved == null ? -1 : Duration.between(saved, m.now()).getSeconds());
+                    saved == null ? -1 : WallTime.between(saved, m.now()).getSeconds());
         }
         help(sb, "crowdwatch_requests_total", "Requests answered by the server", "counter");
         sample(sb, "crowdwatch_requests_total", requests.get());

@@ -1,20 +1,195 @@
 # CrowdWatch code quality
 
+## Rating: 8 out of 10
+
+The version before this one was rated **9.7** here. That was wrong. Those rounds measured what tools can measure (coverage,
+warnings, method lengths) and compared each version with the one before it, so a fault that had always been there never
+showed. On 23 December 2026 the owner asked for a strict review. It *attacked* the running program instead: cables pulled,
+disks filled, gateways and directories that hang, clocks that change, texts in other scripts, phones without a connection,
+strangers at the sign-in. The honest rating for that version was **5.5**. Round 11 fixed everything the review found, and
+everything found on the way.
+
+One of the worst faults was missed by the review as well: **buttons that did nothing when a sensor reported while they were being
+pressed**, in the desktop console nearly always. A browser test that failed by chance led to it, and then to a second look at both
+consoles in the hands of a person (below). Then the same happened again: the rating already stood at 8 when the owner asked what was
+still wrong, and a look at the scouts' page *on the screen of a phone*, not only at what it does, found **SOS below the edge of the
+screen whenever the scout had a task**. That made it 7.5, and the page was built anew. All of this is fixed and measured, but it shows
+that a review by a program's own author, even a strict one, does not find everything.
+
+| | Before | Now | What keeps it from more |
+|---|---|---|---|
+| Emergency rules and orders | 5 | **8.5** | never used by a real control room; the wording and the limits need its judgement |
+| Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
+| Security and privacy | 4 | **8** | nobody from outside has tested it |
+| The consoles and the scouts' phones in somebody's hands | 3 | **8** | pressed, scrolled and read by robots so far, not by people, and never on a real phone |
+| Tests | 7 | **8.5** | the desktop console is the least tested part (72% of its branches) |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,757, `Accounts` 1,276 |
+
+The whole is **8**: the known faults are gone, but the same assistant wrote the fixes, the tests and this rating, and no person
+has reviewed the code yet. See "What still keeps it from 10" below.
+
+**When you update:** a database that this version has opened cannot be opened by an older one. Update a main server and its
+standby together, and keep last night's backup.
+
+## Round 11: what the attacks found, and what was done
+
+Nearly every fault was first shown on the running program, not only read in the code. The faults of the program have
+tests now, and 48 of them were planted again afterwards, to see that the tests notice.
+
+### Measured before and after
+
+| What was tried | Before | Now |
+|---|---|---|
+| Buttons of the open incident in the desktop console ("On scene", "Resolve..."), pressed as people do, for 0.12 s, while sensors report 10 times a second | **60 of 60 presses did nothing**; with 2 reports a second 41 of 60 | 0 of 60 |
+| "Start evacuation" on a proposal, in the same way | **30 of 30 presses did nothing** | it starts at the first |
+| SOS in the web console, pressed the same way | 5 of 250 presses did nothing | 0 of 250 |
+| Network cable of the main server pulled | it took changes for 20 to 24 s, once also after the standby had been given the venue | it stops after 14 s; the standby starts after 21 to 22 s |
+| Witness switched off, everything else fine | the venue stopped | nothing happens: 0 of 107 changes refused |
+| Radio gateway down when somebody calls SOS | the call was never sent | the control room hears at once; the call goes out within 5 s of the gateway's return |
+| Radio gateway hangs during an evacuation | the orders on the working radio came 45 s late | at once |
+| SOS on the screen of a phone while the scout has a task (iPhone SE, iPhone 15, Galaxy S23) | **below the edge**: it ended at 850 of 557, 867 of 742 and 836 of 670 pixels | always in sight, and so are Acknowledge, On scene and Resolved: on nine screens from 320 x 480 to a tablet, upright and on the side, also with large text |
+| SOS in a browser whose question boxes are switched off | nothing was sent, and nothing was said | sent; two presses in the same place are enough, nine send one |
+| A finger that slips by 15 or 20 pixels while it is on SOS | 0 of 10 presses counted: the browser took them for scrolling | 10 of 10 |
+| What the control room sends to a phone (message, broadcast, order, lookout, end of an evacuation) | nothing of it on the screen without scrolling, and only orders made a sound | all of it at the top until "Seen" is pressed, and all of it is heard |
+| A scout's phone after its page was loaded again | silent for every new task, and nobody knew | the page says "SOUND IS OFF" until it is touched |
+| The same without a connection | the browser's error page | the page opens with SOS on it (over HTTPS), and what is pressed is sent later |
+| SOS pressed on a phone without a connection | nothing happened, and the page said "retrying" | it waits, the phone says "NOT SENT YET", and it arrives once |
+| Server hangs, or its cable is pulled | the web console went on showing LIVE with old figures | OFFLINE within 12 s, with the time the figures are from |
+| Company directory hangs while somebody signs in | an SOS took 14.8 s | at once |
+| 400 characters of Hindi in one report | no save worked any more, until the server stopped and lost the rest | saved |
+| Disk full for a minute | nothing was saved until the program was started again | saving goes on by itself after 2 to 11 s, with every incident and every audit entry |
+| The night the clocks go back | a reminder after 62 minutes | after 2 |
+| The night the clocks go forward | 22 false alarms in one minute | none |
+| Own change read back while six screens refresh | 35 of 4,132 answers out of date | 0 of 3,692 |
+| Looking up an area | 195 ns, 572 bytes of garbage | 64 ns, none |
+| 90-day report | everybody waited 1.5 s | nobody waits |
+| Arabic console | 231 of 368 kinds of alert in English | none |
+
+### Emergency rules and orders
+
+| Fault | Now |
+|---|---|
+| A second fire alarm replaced the first proposal; an alarm during an evacuation proposed nothing | every zone has its own proposal |
+| A running evacuation could not grow: it had to be ended first, which told every unit "resume normal duties" | zones can be added and ended one by one; only units whose orders changed are told |
+| The consoles replaced their buttons while somebody was pressing them (after every change on the desktop, every 3 s in the browser, on the phone page too), so the press did nothing | nothing is drawn anew between pressing and releasing; after 5 s in any case |
+| With the cursor in a field, the page of the web console stood still for as long as it stayed there: 38 s after a fire alarm the proposed evacuation was not on the page | it goes on around the field somebody writes in |
+| A double click on "Send SOS" sent two units if the answer took 0.3 s; one on "Escalate" went up two steps, on the desktop too | the second click is not another wish |
+| After every redraw the keyboard was nowhere, an open incident jumped back to the top while somebody was reading it, and a marked text was gone before it could be copied; a dialog opened with the keyboard left it on the page behind, where Enter pressed SOS again | all stay where they are; the web console can be used without a mouse, rows of tables too |
+| A new user's password, and the ticks on personal data to erase, were gone at the next redraw; a closing note begun for one incident stood in the form of the next | what is entered stays, and only where it was entered |
+| On a page scrolled down neither SOS nor the menu was to be seen | both are always in sight |
+| In light colours the names and percentages on the web console's map were dark on dark; in Arabic four kinds of alert, "on scene" and "off duty" stayed English | readable on any drawing; a test goes through every name there is |
+| The replay's slider moved the picture only at the first click, not with the keys and not when dragged | the picture follows |
+| A message covered the one before it at once: of several answers after a broken connection only the last could be read, and in the desktop console an alert covered a refusal | every message stays for its own time, a refusal for longer; a phone says which answer belongs to what |
+| With several things waiting on a phone, "NOT SENT YET" named only the first | it names all of them |
+| What a unit has to do in an evacuation stood among old messages at the end of the phone's page | at the top for as long as the evacuation lasts |
+| When a lost person's case was closed, every phone rang for an old message, because its text had changed | a message is known by its time |
+| On a server without keys, or with the control key in the phone, what a scout wrote came back to the same phone as a message from the control room, which never saw it; the photo was lost | it reaches the control room whatever key is in the phone |
+| In a venue without a drawing a scout could not say where they are | every place is offered; SOS asks for it too, in case the control room has an old one |
+| The simple console asked before an evacuation with the browser's own box. Where such boxes are switched off, none could be started from it, without a word | it asks in the button itself; the web console asks with its own dialogs |
+| A visitor's answer ("Staff have been told") stood below the edge of the phone's screen | the page scrolls to it |
+| An order, or an urgent alert to the officer's phone, was sent once; if that failed nobody was told | tried again until it is delivered or out of date, and the control room is told both times |
+| All messages waited for the slowest one | SOS first, each unit and each channel on its own |
+| Timers used the difference of two local times | they count the time that really passed (`WallTime`) |
+| A scheduled peak past midnight never ended; one just after midnight never started | both work |
+| After a restart or takeover nobody of the day shift was on duty, and units holding a flow were never released | what the rules need is saved (`SavedState`) |
+| A mistake in one automatic check stopped all the checks after it | the others run, and the control room is told (`CheckRunner`) |
+| On the venue's Wi-Fi the fourth visitor asking for help was turned away; ten witnesses sent ten units | counted per phone; what is over the limit is shown to the control room |
+| After a takeover people had to know the standby's address and type it | the console and the phones offer it; a phone goes on there as the same unit |
+| The web console never made a sound; only the desktop did | it rings for urgent alerts, also behind another window |
+| In the desktop console the SOS button was half outside the window as it opens, and on a small screen the top bar was out of reach | the whole button on every screen; the window is never larger than the screen |
+| Somebody "unwell" got the least urgent category in venues without first aid | the most urgent one |
+
+### Security and privacy
+
+| Fault | Now |
+|---|---|
+| The audit log held passwords and descriptions of missing persons, readable by every officer | it says who did what, never what was typed; old entries are cleaned once |
+| An empty or damaged accounts file opened the server to everybody | a checksum and a last good copy; without either the program does not start |
+| Five wrong passwords from anywhere locked the administrator out | counted per name and device |
+| A code from the authenticator app worked for 90 seconds, for anybody | once |
+| Without users and keys the server was open to the network | it listens to its own computer only, unless started with `--open` |
+| A page of another website could send changes | refused |
+| Alerts, histories and messages repeated personal details in plain text; erasing did not reach them | encrypted, and erasing reaches all of them |
+| A contact given as "the control room" took these words out of every other order when the case was closed | words that name nobody stay |
+| Keys were visible on the command line | they can be given in the environment, and the service scripts do that |
+
+### Data safety and failover
+
+| Fault | Now |
+|---|---|
+| Failed saves and backups were only written to a log | an alert on every console at once, a banner while it lasts, `/health` |
+| After a full disk the database stayed read-only | it is opened again |
+| Audit entries were lost while the disk was full, and looked for ever as if somebody had removed them | they wait and are added in order; at the next start the database is completed from the daily files |
+| One damaged byte in an audit file, as after a power cut, kept the server from starting | the check names it |
+| `--restore` refused a damaged database, the one thing it is for | it refuses only while a server has it open, and a server that cannot open its database names the newest backup |
+| The HTTPS certificate ran out without a warning: every phone and console is refused on that day | an alert every day from 14 days before |
+| Changes to a venue file were ignored without a word | used at the next start, with all counts and incidents |
+| After a slip of the pen in the venue file, or without it, the server did not start any more, nor did a standby that had to take over | it starts with the layout from before, and the control room is told what is wrong with the file |
+| From a folder with a space in its path, such as `C:/Users/First Last`, no venue file with a drawing could be opened, on any system; and the Windows scripts cut the path short, so neither the service nor `run-server` started with such a file | every folder will do, `Program Files (x86)` too; `stop-server` takes the file as well |
+| A unit in a misspelled area, a capacity of 0, an ID used twice: the venue ran without that unit or that alert, and nobody knew. Two IDs that differ after 20 characters stopped every save | such a file is refused with its line number (`VenueCheck`) |
+| The main server's lease counted from the answer, by a clock that can be set | from the request, by one that cannot; every change is checked against it |
+| A standby started without the main server's keys turned sensors and phones away after a takeover (with `--open` it let everybody in), and only then would anybody notice | the control room of the main server is told as soon as such a standby connects |
+| A standby waited 30 s after a failed first copy, and brought back users deleted since | it tries again within seconds; the old users stay away |
+
+### The code and its tests
+
+| Fault | Now |
+|---|---|
+| 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
+| The web pages were never tested by CI | 45 tests in Chrome on every push, 41 of them also in WebKit, the engine of every browser on an iPhone |
+| The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
+| CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
+| **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
+| TC-180 failed now and then on Ubuntu | Java's HTTP client drops about one request in 2 million; the test no longer counts that against the server |
+| Some browser tests lived on what the others had left behind, and failed now and then | each begins with a tidy venue; they pass in reverse and in random orders too |
+| Some tests judged how busy the computer was, and failed now and then | their limits sit just below what the fault itself would take |
+| `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
+| Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
+
+### How it was checked
+
+| Check | Result |
+|---|---|
+| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 24 of 24 safe; the 25th, a flood of half-sent requests, is a known limit (below) |
+| Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
+| JUnit, the 190-case suite included | **1,070 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
+| Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
+| 52 faults planted in the program on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
+| 20 faults planted in the web pages (`web_faults.py`) | all 20 noticed; one only after this check had shown that its test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 45 of 45 |
+| The same in WebKit | 41 of 41; the other 4 need what only Chrome can be told to do, such as losing the network |
+| The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
+| Compiler warnings (`-Xlint:all`), tests included | none |
+
+## What still keeps it from 10
+
+1. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one.
+2. **No real control room has used it, and no real phone.** The owner tested the version before this one on Windows. This one has
+   changed a lot, so it needs that test again, and then an exercise with real staff, before any real venue depends on it. The scouts'
+   page was tried with the screens and the touch of phones, in Chrome and in WebKit, not on a phone: above all, whether an iPhone
+   that is switched to silent rings is not known. Firefox was not tried.
+3. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
+4. **Four classes are long.** Each has one job, and most of `CrowdMonitor` is one-line entry points that take its lock, but a new
+   reader needs time for them. `App` and `Database` also write many class names in full where an import would do.
+5. **The desktop console is the least tested part**, at 72% of its branches.
+6. **Known limits:** without a standby a killed server loses up to 2 seconds. While somebody floods the server with 700
+   half-sent requests, whoever connects anew is cut off for up to 6 seconds and has to try again, which the pages do by
+   themselves; an SOS from a phone that was already connected arrived at once (6 of 6). Daily backups keep erased personal data
+   for up to 7 days.
+
+# Earlier rounds
+
+Their ratings were too high, for the reason given at the top. What they describe was done. Results of `line_mutants.py` and
+`seeded_faults.py` from after 16 December mean nothing; PIT's do, because it checks first that the tests pass.
+
 First rated on 15 December 2026 on `main` after PR #17 (6.5 out of 10), then cleaned up on the branch
 `claude/ecstatic-planck-6r4y3j` in nine rounds (7.5, 8, 8.5, 9, 9.5, 9.5, 9.5, 9.5, then 9.7). Round 7 measured it with the usual
 quality tools against set targets; round 8 fixed the slow requests it found and tested the rarer paths; round 9 worked through
-the list of what kept it from 10. Round 10 (still 9.7) is the Windows work, tested by the owner on a real Windows PC, and the
-faults found while bringing it to `main` in PR #19. The figures come from the code itself
-(about 28,000 lines of Java in `source/src`, 22,100 of them outside the test suite), not from impressions.
-Method lengths are measured from the compiled line tables, on versions formatted the same way, so they
-compare fairly.
+the list of what kept it from 10. Round 10 is the Windows work, tested by the owner on a real Windows PC, and the
+faults found while bringing it to `main` in PR #19. Method lengths are measured from the compiled line tables, on versions
+formatted the same way, so they compare fairly.
 
-## Rating: 9.7 out of 10 (was 6.5, then 7.5, 8, 8.5, 9 and 9.5)
-
-### Round 10: Windows, and what bringing it to `main` found
-
-The rating stays at **9.7**. Eight real faults in the program were fixed, but none of the four items under "What still keeps it from 10"
-changed, and this round adds a fifth (below).
+## Round 10: Windows, and what bringing it to `main` found
 
 **Faults in the program, found on Windows.** The owner ran it on a real Windows PC; CI now runs the JUnit tests there too
 (`testing/run-junit.bat`, headless on `windows-latest`).
@@ -46,7 +221,7 @@ and stopping the network server.
 **Checked.** 190/190, JUnit **994/994** on Linux (was 988), lint clean, and CI on Ubuntu and Windows on PR #19's last
 commit. Coverage was not measured again this round, so the round 9 figures stand.
 
-### Round 9: the list of what kept it from 10
+## Round 9: the list of what kept it from 10
 
 | Item | Before | After | How it was checked |
 |---|---|---|---|
@@ -68,7 +243,7 @@ Details, and what was noted but left alone with the reasons, are in `REVIEW-NOTE
 
 **Checked.** Against the round 8 jar: MonitorCheck 0 differences (150,900 answers per seed, 2 seeds), the API checker 0 of 3,034, accounts 0 of 28. Those checkers have no scheduled events, so fault 3 is covered by `ScheduledEventsTest` instead. 190/190, JUnit 988/988, lint clean, and CI on Ubuntu and Windows.
 
-### Round 8: slow requests, the desktop console and the rare error paths
+## Round 8: slow requests, the desktop console and the rare error paths
 
 | Item | Before | After | How it was checked |
 |---|---|---|---|
@@ -106,7 +281,7 @@ enum. Both are still HTTP 400.
 `not a number` message above (same status, same headers). 190/190, JUnit 892/892, lint clean, and CI
 on Ubuntu and Windows.
 
-### Round 7: measured against targets
+## Round 7: measured against targets
 
 | Check | Tool | Target | Result | Met |
 |---|---|---|---|---|
@@ -138,7 +313,7 @@ so it is the protection against this.
 **For the reviewer:** `REVIEW-GUIDE.md` gives a reading order and the five parts hardest to explain.
 
 
-### Round 6
+## Round 6
 
 | Area | Round 5 | Now | What changed |
 |---|---|---|---|
@@ -161,7 +336,7 @@ against the jar from before it, **0 differences** (MonitorCheck 150,900 answers 
 when a person is found) was caught by MonitorCheck, the suite and JUnit. CI passes on Ubuntu and Windows.
 
 
-### Round 5
+## Round 5
 
 | Area | Round 4 | Now | What changed |
 |---|---|---|---|
@@ -194,7 +369,7 @@ gave MonitorCheck 110 differences. A planted fault in the battery warning (15% m
 neither checker, so `UnitReportsTest` pins those rules at their edges, and it finds it.
 
 
-### Round 4
+## Round 4
 
 | Area | Round 3 | Round 4 | What changed |
 |---|---|---|---|
@@ -212,7 +387,7 @@ accounts checkers, start-up, FxSmoke): **0 differences**. A planted fault in `Di
 stays busy) gave MonitorCheck 2,596 differences. Another one (the language penalty 5 → 15) was **not**
 found by MonitorCheck, so `DispatchTest` was written, and it finds it.
 
-### Round 3
+## Round 3
 
 | Area | On main | Round 1 | Round 2 | Now | What changed in round 3 |
 |---|---|---|---|---|---|
@@ -277,22 +452,3 @@ MonitorCheck 559 for one changed comparison in the follow-up rules.
 `.git-blame-ignore-revs` lists the formatting commit. Run
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` and `git blame` shows who really wrote each
 line.
-
-## What still keeps it from 10
-
-Honestly, after round 10 it is still **9.7**. Every item on the round 8 list was worked on in round 9, and round 10
-fixed eight more real faults, but did not change any of the items below. What is left:
-
-1. **No person has reviewed the code yet.** `REVIEW-NOTES.md` is an independent pass, not a teammate's review.
-   `REVIEW-GUIDE.md` is ready for one, and the notes end with three questions only a person can answer.
-2. **The desktop console is still the least tested part, at 66% of branches.** The flows that needed a person
-   are now tested through small hooks. Most of what is left is rare dialog wording and error branches.
-3. **`CrowdMonitor` is 1,670 lines.** What remains is mostly the one-line entry points that take the lock.
-   That is the design, not leftover logic.
-4. **The limits were set from one 4-CPU machine.** They leave a wide margin (about 6 times on capacity), but the
-   venues it will really run at may need their own.
-5. **Some tests depend on timing.** Round 10 fixed three that read too early or waited too little, and each failed
-   only sometimes, on one system. Others may still. Windows CI on every push is what finds them.
-
-None of these is a known bug. The checkers in `testing/refactor`, the per-part proof in `SuiteTest` and the
-focused tests are what make further work on them safe.

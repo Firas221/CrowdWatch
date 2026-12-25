@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.Http;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,6 +20,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.db.Database;
+import crowdwatch.util.SafeFile;
 
 /**
  * A standby server: a second computer that keeps a recent copy of the venue and takes over when
@@ -119,9 +121,7 @@ public final class Standby {
     }
 
     static void saveTerm(Path dataFolder, String code, long term) throws IOException {
-        Path f = stateFile(dataFolder, code, ".term");
-        Files.createDirectories(f.getParent());
-        Files.writeString(f, term + "\n");
+        SafeFile.write(stateFile(dataFolder, code, ".term"), term + "\n");
     }
 
     /** @return this computer's name as a lease holder at the witness, made once and kept */
@@ -129,9 +129,8 @@ public final class Standby {
         Path f = stateFile(dataFolder, code, ".id");
         try {
             if (Files.exists(f)) return Files.readString(f).trim();
-            Files.createDirectories(f.getParent());
             String id = java.util.UUID.randomUUID().toString();
-            Files.writeString(f, id + "\n");
+            SafeFile.write(f, id + "\n");
             return id;
         } catch (IOException e) {
             return "server-" + ProcessHandle.current().pid();
@@ -177,7 +176,8 @@ public final class Standby {
             else
                 b.header("Content-Type", "application/x-www-form-urlencoded")
                         .POST(HttpRequest.BodyPublishers.ofString(form));
-            HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> r =
+                    Http.send(http, b.build(), HttpResponse.BodyHandlers.ofString(), Duration.ofMillis(timeoutMillis));
             return new Answer(r.statusCode(), r.body());
         } catch (IOException | IllegalArgumentException e) {
             return new Answer(-1, "");
@@ -199,6 +199,7 @@ public final class Standby {
 
     static HttpClient client(long connectMillis) {
         return HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .proxy(HttpClient.Builder.NO_PROXY)
                 .connectTimeout(Duration.ofMillis(Math.max(1000, connectMillis)))
                 .build();
@@ -216,7 +217,8 @@ public final class Standby {
             String holder,
             long term,
             long millis,
-            boolean release) {
+            boolean release,
+            long timeoutMillis) {
         return send(
                 http,
                 witness + "/witness/lease",
@@ -232,7 +234,7 @@ public final class Standby {
                         Long.toString(millis),
                         "release",
                         release ? "1" : "0"),
-                Math.max(1000, millis));
+                timeoutMillis);
     }
 
     /**
@@ -308,7 +310,8 @@ public final class Standby {
     private final Consumer<String> log;
     private final HttpClient http;
     private String witness, holder;
-    private long gapMillis = GAP_SECONDS * 1000L, nextCopy, lastFetch, latest = -1, mainTerm = 1, newTerm;
+    private long gapMillis = GAP_SECONDS * 1000L, nextCopy = millis(), lastFetch = millis() - 3_600_000, latest = -1,
+            mainTerm = 1, newTerm;
     // the journal followed: its epoch (null: not following, a copy is due) and the next entry wanted
     private String epoch;
     private long next;
@@ -316,6 +319,11 @@ public final class Standby {
     private boolean https, needCopy, handingOver, longPolled, warnedNoCopy, warnedWitness;
     private volatile boolean stopped;
     private volatile LocalDateTime lastCopy;
+    // the number of the main server's last answer, and until when we promised not to take over (System.nanoTime)
+    private long answer = -1, promisedUntil;
+    // what the server that takes over tells the control room, and when the main server last answered
+    private String note;
+    private LocalDateTime heard;
 
     /**
      * @param primaryUrl  the main server's address, e.g. http://10.0.0.5:8080
@@ -352,6 +360,8 @@ public final class Standby {
     public Standby witness(String url) {
         witness = url == null ? null : trimSlash(url);
         holder = holder(data, code);
+        // this program may have been started again just after it made a promise it knows nothing of
+        promisedUntil = System.nanoTime() + checkMillis * misses * 1_000_000;
         return this;
     }
 
@@ -366,6 +376,36 @@ public final class Standby {
         this.port = port;
         this.https = https;
         return this;
+    }
+
+    /** Tells the main server which keys this computer will serve with after a takeover ({@link #keysMark}). */
+    public Standby keys(String control, String scout, boolean open) {
+        keys = keysMark(key, control, scout, open);
+        return this;
+    }
+
+    // which keys this computer serves with, as the main server compares it; null if it was not told
+    private String keys;
+
+    /**
+     * Which keys a server was started with, without giving them away: "control.scout.open", each key as a mark that only a
+     * server with the same standby key can compare. A standby without the main server's keys would turn sensors and phones
+     * away when it is needed most.
+     */
+    static String keysMark(String standbyKey, String control, String scout, boolean open) {
+        return mark(standbyKey, "control", control) + "." + mark(standbyKey, "scout", scout) + "." + (open ? "open" : "closed");
+    }
+
+    private static String mark(String standbyKey, String name, String k) {
+        if (k == null || k.isBlank()) return "none";
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(standbyKey.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            byte[] h = mac.doFinal((name + " key " + k).getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(h, 0, 8);
+        } catch (java.security.GeneralSecurityException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** @return the term this standby took over with, or 0 before a takeover */
@@ -388,6 +428,16 @@ public final class Standby {
         return lastCopy;
     }
 
+    /** @return what the control room must know after the takeover */
+    public String note() {
+        return note;
+    }
+
+    // the timer of the running program: setting the computer's clock changes nothing here
+    private static long millis() {
+        return System.nanoTime() / 1_000_000;
+    }
+
     /** Stops {@link #watch} after its current step. */
     public void stop() {
         stopped = true;
@@ -405,11 +455,13 @@ public final class Standby {
             Files.createDirectories(tmp.getParent());
             HttpRequest rq = HttpRequest.newBuilder(URI.create(primary + "/api/standby/copy"))
                     .header(HEADER, key)
-                    .timeout(Duration.ofMinutes(2))
                     .GET()
                     .build();
-            lastFetch = System.currentTimeMillis();
-            HttpResponse<Path> r = http.send(rq, HttpResponse.BodyHandlers.ofFile(tmp));
+            lastFetch = millis();
+            int[] silent = {0};
+            // a large copy may take minutes; a main server that dies meanwhile is noticed as fast as otherwise
+            HttpResponse<Path> r = Http.download(
+                    http, rq, tmp, Duration.ofMinutes(2), () -> (silent[0] = primaryAnswers() ? 0 : silent[0] + 1) >= misses);
             if (r.statusCode() != 200)
                 return "the main server answered " + r.statusCode()
                         + (r.statusCode() == 401 ? " (the standby keys differ)" : "");
@@ -545,7 +597,7 @@ public final class Standby {
                     .timeout(Duration.ofMillis(Math.max(1000, checkMillis)))
                     .GET()
                     .build();
-            http.send(rq, HttpResponse.BodyHandlers.discarding());
+            Http.send(http, rq, HttpResponse.BodyHandlers.discarding(), Duration.ofMillis(Math.max(1000, checkMillis)));
             return true;
         } catch (IOException e) {
             return false;
@@ -558,13 +610,14 @@ public final class Standby {
     // the long poll: true if the main server answered at all; keeps the journal entries it sends and notes a handover
     // request
     private boolean poll(long waitMillis) throws IOException {
-        String q = "?since=" + latest + "&wait=" + waitMillis
+        String q = "?since=" + latest + "&wait=" + waitMillis + "&answer=" + answer + "&promise=" + checkMillis * misses
                 + (port > 0 ? "&port=" + port + "&https=" + (https ? 1 : 0) : "")
+                + (keys == null ? "" : "&keys=" + keys)
                 + (epoch != null
                         ? "&epoch=" + java.net.URLEncoder.encode(epoch, StandardCharsets.UTF_8) + "&from=" + next
                         : "");
         Answer a =
-                send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis));
+                send(http, primary + "/api/standby/changes" + q, key, null, waitMillis + Math.max(1000, checkMillis / 2));
         longPolled = a.code == 200;
         streamed = 0;
         if (!a.answered()) return false;
@@ -572,6 +625,9 @@ public final class Standby {
             latest = Math.max(latest, a.number("changes"));
             mainTerm = Math.max(mainTerm, a.number("term"));
             handingOver = a.body.contains("\"handover\":true");
+            answer = a.number("answer");
+            promisedUntil = System.nanoTime() + checkMillis * misses * 1_000_000;
+            heard = LocalDateTime.now().withNano(0);
             if (epoch != null && a.body.contains("\"gone\":true")) {
                 epoch = null;
                 needCopy = true;
@@ -593,8 +649,11 @@ public final class Standby {
     // asks the witness for the next term; null if granted (or no witness), otherwise why not
     private String claim(boolean handover) throws IOException {
         long term = mainTerm + 1;
+        if (!handover && witness != null && System.nanoTime() - promisedUntil < 0)
+            return "the main server may still count on this computer, not taking over";
         if (witness != null) {
-            Answer a = lease(http, witness, key, code, holder, term, checkMillis * misses, false);
+            Answer a = lease(
+                    http, witness, key, code, holder, term, checkMillis * misses, false, Math.max(1000, checkMillis));
             if (!a.answered()) return "the witness does not answer either, not taking over";
             if (a.code != 200)
                 return handover
@@ -620,7 +679,7 @@ public final class Standby {
      * @return "copied", "watching", "missed N of M", "no copy, not taking over", a witness refusal or "took over"
      */
     public String step() throws IOException {
-        long now = System.currentTimeMillis();
+        long now = millis();
         String status = "watching";
         if (handingOver) {
             String why = fetchCopy();
@@ -634,11 +693,15 @@ public final class Standby {
         }
         if (now >= nextCopy || (needCopy && now >= lastFetch + gapMillis)) {
             String why = fetchCopy();
-            if (now >= nextCopy) nextCopy = now + copyMillis;
+            // without a good copy this computer cannot take over: after a failure it tries again soon, not at the next
+            // regular time
+            if (why != null) nextCopy = millis() + Math.min(copyMillis, Math.max(gapMillis, checkMillis));
+            else if (now >= nextCopy) nextCopy = now + copyMillis;
             if (why == null) status = "copied";
             else log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: copy not kept - " + why);
         }
-        long wait = needCopy ? Math.max(0, lastFetch + gapMillis - System.currentTimeMillis()) : checkMillis;
+        // once it did not answer, only whether it is there matters: it is asked for an answer at once
+        long wait = missed > 0 ? 0 : needCopy ? Math.max(0, lastFetch + gapMillis - millis()) : checkMillis;
         if (poll(wait)) {
             if (missed > 0) log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: the main server answers again");
             missed = 0;
@@ -678,10 +741,12 @@ public final class Standby {
      */
     public boolean watch() throws IOException, InterruptedException {
         while (!stopped) {
-            long began = System.currentTimeMillis();
+            long began = millis();
             if (step().equals("took over")) return true;
-            long rest = checkMillis - (System.currentTimeMillis() - began);
-            if (rest > 0 && !longPolled) Thread.sleep(rest);
+            // sooner after a miss, and soonest while only the witness's word is missing
+            long pace = missed == 0 ? checkMillis : missed < misses ? checkMillis / 2 : Math.min(1000, checkMillis);
+            long rest = pace - (millis() - began);
+            if (rest > 0 && (!longPolled || missed > 0)) Thread.sleep(rest);
         }
         return false;
     }
@@ -699,10 +764,12 @@ public final class Standby {
             Files.createDirectories(aside);
             Files.move(db, aside.resolve(code));
         }
-        if (Files.exists(acc)) {
-            Files.createDirectories(aside);
-            Files.move(acc, aside.resolve("accounts.txt"));
-        }
+        // the copy of the accounts file goes too: it must not bring this computer's old users back
+        for (String users : new String[] {"accounts.txt", "accounts.txt.copy"})
+            if (Files.exists(data.resolve(users))) {
+                Files.createDirectories(aside);
+                Files.move(data.resolve(users), aside.resolve(users));
+            }
         try (InputStream raw = Files.newInputStream(copyFile());
                 ZipInputStream in = new ZipInputStream(raw)) {
             for (ZipEntry e = in.getNextEntry(); e != null; e = in.getNextEntry()) {
@@ -713,6 +780,7 @@ public final class Standby {
             }
         }
         int applied = 0;
+        String lost = "";
         Database restored = new Database(db.toString());
         for (String[] e : after(mark(copyFile()))) {
             String text = new String(java.util.Base64.getDecoder().decode(e[1]), StandardCharsets.UTF_8);
@@ -724,14 +792,19 @@ public final class Standby {
                 log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: change " + e[0]
                         + " after the copy could not be applied (" + Database.explain(ex)
                         + "); later changes are left out");
+                lost = ". Changes made shortly before that could not be taken over: check what was entered last";
                 break;
             }
             applied++;
         }
-        if (Files.exists(acc)) Accounts.ownerOnlyFile(acc);
+        if (Files.exists(acc)) SafeFile.ownerOnly(acc);
         LocalDateTime taken = LocalDateTime.ofInstant(
                         Files.getLastModifiedTime(copyFile()).toInstant(), java.time.ZoneId.systemDefault())
                 .withNano(0);
+        note = "This server TOOK OVER from " + primary
+                + (handingOver ? ", which handed over" : ", which did not answer any more")
+                + ". It has what was entered until " + (heard == null ? taken : heard).toLocalTime() + lost
+                + ". Consoles and devices use this server's address from now on";
         log.accept(LocalDateTime.now().withNano(0) + "  STANDBY: TAKING OVER " + code + " with the copy of " + taken
                 + " and the " + applied + " changes sent after it"
                 + (Files.exists(aside) ? "; this computer's old data is in " + aside : ""));

@@ -30,7 +30,8 @@ class VenueFileTest {
     void aVenueFileThatIsNotTextIsRefused() throws Exception {
         Path bin = dir.resolve("photo.venue");
         Files.write(bin, new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xC3});
-        assertThrows(java.nio.charset.CharacterCodingException.class, () -> VenueProfile.fromFile(bin));
+        java.io.IOException e = assertThrows(java.io.IOException.class, () -> VenueProfile.fromFile(bin));
+        assertTrue(e.getMessage().contains("photo.venue is not saved as UTF-8"), e.getMessage());
     }
 
     @Test
@@ -39,7 +40,7 @@ class VenueFileTest {
         Files.writeString(f, BASE + "stale: soon\n");
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> VenueProfile.fromFile(f));
         assertTrue(e.getMessage().contains("5"), e.getMessage());
-        assertTrue(e.getMessage().contains("expected a positive number of minutes"), e.getMessage());
+        assertTrue(e.getMessage().contains("expected a whole number above 0, got"), e.getMessage());
     }
 
     @Test
@@ -54,6 +55,23 @@ class VenueFileTest {
         assertEquals("image/png", p.mapType());
         Files.delete(img);
         assertNull(p.mapBytes(), "a deleted drawing is no drawing, not an error");
+    }
+
+    // the full path was written into the line, which was then split at its spaces: whoever kept CrowdWatch in a folder such as
+    // C:/Users/First Last could open no venue file with a drawing ("expected a whole number above 0, got 'Last/plan.png'")
+    @Test
+    void aMapDrawingIsFoundAlsoIfItsNameOrItsFolderHasSpaces() throws Exception {
+        Path folder = Files.createDirectories(dir.resolve("my venues 2026 12"));
+        Files.write(folder.resolve("ground floor 2.png"), new byte[] {4, 5});
+        Path f = folder.resolve("hall.venue");
+        Files.writeString(f, BASE + "map: ground floor 2.png 800 600\n");
+        VenueProfile p = VenueProfile.fromFile(f);
+        assertEquals(folder.resolve("ground floor 2.png").toAbsolutePath().toString(), p.mapFile);
+        assertEquals("800 x 600", p.mapWidth + " x " + p.mapHeight);
+        assertArrayEquals(new byte[] {4, 5}, VenueProfile.parse(p.text).mapBytes(), "also as it is kept in the database");
+        Files.writeString(f, BASE + "map: ground floor.png wide 600\n");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> VenueProfile.fromFile(f));
+        assertTrue(e.getMessage().contains("Line 5"), e.getMessage());
     }
 
     @Test
