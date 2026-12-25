@@ -62,6 +62,46 @@ class EvacuationApiTest {
         assertTrue(m.proposals().isEmpty());
     }
 
+    // the order stood among old messages at the end of the page on the unit's phone
+    @Test
+    void aPhoneKeepsShowingWhatItsUnitHasToDoInTheEvacuation() throws Exception {
+        m.findUnit("A03").area = m.findArea("GATE-A");
+        m.setUnitStatus("A05", crowdwatch.model.Enums.UnitStatus.OFF_DUTY);
+        assertTrue(call("GET", "/api/unit?id=A03").contains("\"order\":null"));
+        call("POST", "/api/evacuate?zone=GATE-A&officer=Omar");
+        String inside = call("GET", "/api/unit?id=A03"), outside = call("GET", "/api/unit?id=A06");
+        assertTrue(inside.contains("\"order\":\"EVACUATE GATE-A: guide everyone from GATE-A to exit "), inside);
+        assertTrue(outside.contains("\"order\":\"EVACUATION of GATE-A in progress: keep exits "), outside);
+        assertTrue(call("GET", "/api/unit?id=A05").contains("\"order\":null"), "off duty");
+        call("POST", "/api/evacuate/end?officer=Omar");
+        assertTrue(call("GET", "/api/unit?id=A03").contains("\"order\":null"));
+    }
+
+    // a phone keeps the page, to open it without a connection: every file it wants must be there, without a key
+    @Test
+    void theFilesOfThePhonePageCanBeKeptOnThePhone() throws Exception {
+        String worker = open("/scout-offline.js");
+        java.util.regex.Matcher files = java.util.regex.Pattern.compile("'(/[^']*)'")
+                .matcher(worker.substring(worker.indexOf("FILES = ["), worker.indexOf("];")));
+        int n = 0;
+        while (files.find()) {
+            n++;
+            assertFalse(open(files.group(1)).isBlank(), files.group(1));
+        }
+        java.util.regex.Matcher used = java.util.regex.Pattern.compile("src='(/[^']*)'").matcher(open("/scout"));
+        while (used.find()) assertTrue(worker.contains("'" + used.group(1) + "'"), used.group(1) + " is not kept");
+        assertEquals(5, n);
+    }
+
+    private String open(String path) throws Exception {
+        HttpResponse<String> r = HttpClient.newHttpClient()
+                .send(
+                        HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).build(),
+                        HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, r.statusCode(), path);
+        return r.body();
+    }
+
     @Test
     void anEvacuationIsPreviewedExtendedAndEndedZoneByZone() throws Exception {
         call("POST", "/api/evacuate?zone=GATE-A&officer=Omar");

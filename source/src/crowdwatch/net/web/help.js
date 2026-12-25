@@ -13,5 +13,6 @@ send.onclick=async()=>{
  try{const r=await cwFetch('/api/public/report',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body},15);
   const j=await r.json();last='';o.className=j.ok?'ok':'bad';o.textContent=window.cwT?cwT(j.message,true):j.message;if(j.ok)document.getElementById('details').value='';}
  catch(e){o.className='bad';o.textContent=T('No connection: please ask a member of staff.');}
+ o.scrollIntoView({block:'nearest'}); // or it stands below the edge of a phone's screen, and nobody knows whether help is coming
  send.disabled=false;
 };

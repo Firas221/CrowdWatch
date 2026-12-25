@@ -24,7 +24,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'checkin':ctl('/api/checkin',{});break;
   case 'automation':ctl('/api/automation',{on:autoOn?0:1});break;
   case 'sos':ctl('/api/sos',{area:v('sosArea'),text:v('sosText')});break;
-  case 'evacuate':if(confirm('Evacuate '+v('zone')+'?'))ctl('/api/evacuate',{zone:v('zone')});break;
+  case 'evacuate':if(cwSure(b,'Press again: evacuate '+v('zone')))ctl('/api/evacuate',{zone:v('zone')});break;
   case 'evacuate-end':ctl('/api/evacuate/end',{});break;
   case 'propose-start':ctl('/api/proposal',{decision:'start',zone:b.dataset.zone});break;
   case 'propose-dismiss':ctl('/api/proposal',{decision:'dismiss',zone:b.dataset.zone});break;
@@ -43,7 +43,7 @@ function lost(){document.getElementById('banner').innerHTML=`<div class='b-evac'
 function draw(){const {summary,a,i,s,l}=got;
 document.getElementById('summary').textContent=summary;
 document.getElementById('areas').innerHTML=a.map(x=>`<tr class='${e(x.level)}'><td>${e(x.id)}</td><td>${e(x.name)}</td><td>${x.occupancy}/${x.capacity}</td><td>${x.percent}</td><td>${e(x.level)}</td><td>${x.ratePerMinute>0?'+':''}${x.ratePerMinute}</td><td>${x.minutesToCritical>0?x.minutesToCritical+' min':(x.minutesToCritical==0?'now':'-')}</td></tr>`).join('');
-document.getElementById('incidents').innerHTML=i.map(x=>`<tr><td>I${x.id}</td><td>${e(x.priority)}</td><td>${e(x.category)}</td><td>${e(x.area)}</td><td>${e(x.status)}</td><td>${e(x.unit??'-')}</td><td>${x.minutesOpen}</td></tr>`).join('');
+document.getElementById('incidents').innerHTML=i.map(x=>`<tr><td>I${x.id}</td><td>${e(x.priority)}</td><td>${e(x.category)}</td><td>${e(x.area)}</td><td>${e(x.status)}</td><td>${e(x.unit||'-')}</td><td>${x.minutesOpen}</td></tr>`).join('');
 autoOn=s.automation;
 document.getElementById('auto').textContent='Automation: '+(s.automation?'ON (switch off)':'OFF (switch on)');
 let b='';if(s.notSaved)b+=`<div class='b-sup'>NOT SAVED: ${e(s.notSaved)}</div>`;
@@ -52,7 +52,7 @@ if(s.evacuation)b+=`<div class='b-evac'>EVACUATION IN PROGRESS: ${e(s.evacuation
 if(s.overdue)b+=`<div class='b-sup'>SECURITY OFFICER CHECK-IN NEEDED (${e(s.officer)})</div>`;
 if(s.review.length)b+=`<div class='b-rev'>${s.review.length} automatic dispatch(es) waiting for officer review</div>`;
 cwPut(document.getElementById('banner'),b);
-cwPut(document.getElementById('review'),s.review.map(x=>`<div>I${x.id} at ${e(x.area)} -> ${e(x.unit??'queued')}<br><small>${e(x.details)}</small><div class='row'><button data-act='confirm' data-id='${x.id}'>Confirm</button><button data-act='false' data-id='${x.id}'>False alarm</button></div></div>`).join(''));
+cwPut(document.getElementById('review'),s.review.map(x=>`<div>I${x.id} at ${e(x.area)} -> ${e(x.unit||'queued')}<br><small>${e(x.details)}</small><div class='row'><button data-act='confirm' data-id='${x.id}'>Confirm</button><button data-act='false' data-id='${x.id}'>False alarm</button></div></div>`).join(''));
 document.getElementById('plan').textContent=s.plan.length?'Evacuation plan:\n'+s.plan.join('\n'):'';
 document.getElementById('alerts').textContent=l.map(x=>x.time.substring(11,16)+'  '+x.kind+'  '+x.text).join('\n');
 }

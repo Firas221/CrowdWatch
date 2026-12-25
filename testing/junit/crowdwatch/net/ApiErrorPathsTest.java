@@ -150,10 +150,14 @@ class ApiErrorPathsTest {
                 venue: Plain
                 code: plain
                 area: HALL | Hall | Ground | HALL | 200
+                area: SAFE | Cash office | Ground | HALL | 5 | restricted
                 category: MED | Medical | CRITICAL | first-aid
                 """), false);
         refused(404, "this venue has no map drawing", call("GET", "/api/map"));
-        assertEquals("{\"map\":false}", call("GET", "/api/layout").body().replace(" ", ""));
+        assertEquals(
+                "{\"map\":false,\"places\":[\"HALL\"],\"staffOnly\":[\"SAFE\"]}",
+                call("GET", "/api/layout").body(),
+                "a phone asks where its scout is, also without a drawing");
     }
 
     // ---------------------------------------------------------------- the classic page and the health check

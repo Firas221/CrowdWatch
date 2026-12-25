@@ -340,9 +340,11 @@ final class ApiExtras {
         int incident = q.search("incident") == null || q.search("incident").isBlank()
                 ? 0
                 : ApiServer.num(q.search("incident"));
+        // a scout cannot write as the control room; and a phone says that it is one, or without its own key it would write to itself
+        boolean fromUnit = who != null && who.role == null || "unit".equals(q.search("from"));
         Result r;
         try (var lockHeld = m.write()) {
-            r = who != null && who.role == null
+            r = fromUnit
                     ? m.messageFromUnit(q.search("unit"), q.search("text"), incident, photoName)
                     : m.messageUnit(q.search("unit"), q.search("text"), who == null ? "control" : who.name, incident);
         }

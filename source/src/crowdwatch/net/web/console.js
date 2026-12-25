@@ -399,10 +399,15 @@
       + '<span class="tile-n">' + fmt(a.occupancy) + ' / ' + fmt(a.capacity) + (a.flowHeld ? ' - HOLD' : '') + '</span>'
       + (a.unitsWanted ? '<span class="tile-units' + (a.unitsHere < a.unitsWanted ? ' short' : '') + '">' + a.unitsHere + ' of ' + a.unitsWanted + ' units</span>' : '') + '</button>';
   }
+  // a unit's message: only who it is from, and about what, is the server's; the rest is what somebody typed
+  function fromUnit(text) {
+    var m = /^(\S+(?: about I\d+)?:) ([\s\S]*?)( \[photo\])?$/.exec(text);
+    return m ? '<span class="srv">' + esc(m[1]) + '</span> ' + said(m[2]) + (m[3] ? ' <span class="srv">[photo]</span>' : '') : esc(text);
+  }
   function alertRow(a) {
     var k = AKIND[a.kind] || ['GRAY', I.alerts];
     return '<div class="al"><span class="al-icon k-' + k[0] + '">' + icon(k[1], 14, 2.4) + '</span><div class="al-body"><span class="al-meta">' + pill(k[0], a.kind.replace('_', ' ')) + '<span class="sub">' + alertTime(a) + (a.ref ? ' - ' + esc(a.ref) : '') + '</span></span>'
-      + '<span class="al-text srv" dir="auto">' + esc(a.text) + '</span>'
+      + (a.kind === 'MESSAGE' ? '<span class="al-text" dir="auto">' + fromUnit(a.text) : '<span class="al-text srv" dir="auto">' + esc(a.text)) + '</span>'
       + (a.kind === 'VISITOR' ? '<div class="actions"><button class="btn sm" data-act="visitorinc" data-arg="' + esc(JSON.stringify([a.ref, a.text])) + '">Report it as an incident</button></div>' : '') + '</div></div>';
   }
   function chart() {
@@ -1047,6 +1052,12 @@
     back = back && document.querySelector(back);
     if (back) back.focus({ preventScroll: true });
   }
+  // asked by the page itself: the browser's own box can be switched off, and then says "no" without a word
+  function sure(title, text, about, yes, then) {
+    S.sure = then;
+    modal('red', title, text, '<div class="form">' + (about ? '<div class="no-i18n" dir="auto">' + esc(about) + '</div>' : '')
+      + '<div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="sure">' + yes + '</button></div></div>');
+  }
   // a visitor's report that no unit was sent for: the form with what the visitor wrote
   function visitorIncident(area, text) {
     var m = /another case: ([\s\S]*?)(?: - contact (.*))?$/.exec(text);
@@ -1129,7 +1140,8 @@
       case 'signno': act('/api/announcement', { id: arg, decision: 'reject' }); break;
       case 'foundopen': foundDialog(parseInt(arg, 10)); break;
       case 'handover': handoverDialog(); break;
-      case 'countreset': if (confirm(T('Reset the count check? Only do this after a full recount: the total now becomes the new starting point.'))) act('/api/countcheck/reset', {}); break;
+      case 'countreset': sure('Reset the count check?', 'Only do this after a full recount: the total now becomes the new starting point.', '', 'Reset', function () { act('/api/countcheck/reset', {}); }); break;
+      case 'sure': var then = S.sure; closeModal(); then(); break;
       case 'plan': S.planMode = arg; store.set('planMode', arg); render(); break;
       case 'umsg': unitMessages(arg); break;
       case 'report-csv': download(reportUrl('csv'), 'crowdwatch-report.csv'); break;
@@ -1143,10 +1155,11 @@
       case 'pv-erase':
         var ids = Array.prototype.map.call(document.querySelectorAll('.pv-id:checked'), function (c) { return c.value; });
         if (!ids.length) { toast('Select the incidents to erase first.', 'bad'); break; }
-        if (confirm(T('Erase the personal data of ' + ids.length + ' incident(s)? This cannot be undone.'))) act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; });
+        sure('Erase the personal data of ' + ids.length + ' incident(s)?', 'This cannot be undone.', '', 'Erase', function () { act('/api/privacy/erase', { ids: ids.join(',') }, function () { S.privacy = null; }); });
         break;
       case 'pv-erase-text':
-        if (confirm(T('Erase this text everywhere it stands? This cannot be undone.') + '\n\n' + S.privacy.find)) act('/api/privacy/erase', { text: S.privacy.find }, function () { S.privacy = null; });
+        var text = S.privacy.find;
+        sure('Erase this text everywhere it stands?', 'This cannot be undone.', text, 'Erase', function () { act('/api/privacy/erase', { text: text }, function () { S.privacy = null; }); });
         break;
       case 'ed-download':
         var blob = new Blob([editedVenueText()], { type: 'text/plain' }), a2 = document.createElement('a');

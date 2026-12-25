@@ -112,6 +112,40 @@
     var x = e.detail > 1 && e.target.closest && e.target.closest('button,a,[data-act]');
     if (x && !x.hasAttribute('data-many')) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  // Every press on a button counts, also if the browser sends no click for it. Some phones take a finger that rests on a button
+  // for something else (a menu, marking a text), and people in trouble press long, with a finger that slips; Safari sends none
+  // if the text of the button was renewed meanwhile. Whoever slides off the button before letting go has changed their mind.
+  var press = null, released = null, made = null;
+  function pressable(e) { return button(e.target); }
+  function button(x) { return x && x.closest && x.closest('button,[data-act]'); }
+  document.addEventListener('pointerdown', function (e) { press = { on: e.button === 0 && pressable(e), touch: e.pointerType === 'touch', clicked: false }; }, true);
+  document.addEventListener('contextmenu', function (e) { if (press && press.on && press.touch) e.preventDefault(); });
+  document.addEventListener('pointerup', function (e) {
+    var it = released = press;
+    press = null;
+    if (!it || !it.on || button(document.elementFromPoint(e.clientX, e.clientY)) !== it.on) return;
+    setTimeout(function () {
+      if (it.clicked || !it.on.isConnected) return;
+      made = { on: it.on, until: performance.now() + 700 };
+      it.on.click();
+    }, 150);
+  }, true);
+  window.addEventListener('click', function (e) {
+    if (!e.isTrusted) return;
+    if (released) released.clicked = true;
+    if (made && made.on === pressable(e) && performance.now() < made.until) { e.preventDefault(); e.stopImmediatePropagation(); }   // it came after all
+  }, true);
+  // Asks in the button itself whether it is meant: true at the second press within 6 seconds. The browser's own question box can
+  // be switched off; then it says "no" by itself, and nothing happens, without a word.
+  window.cwSure = function (b, question) {
+    var sure = b.asked === question;
+    if (b.asked) b.notAsked();
+    if (sure) return true;
+    var label = b.textContent, late = setTimeout(function () { b.notAsked(); }, 6000);
+    b.notAsked = function () { clearTimeout(late); b.asked = ''; b.textContent = label; };
+    b.asked = b.textContent = question;
+    return false;
+  };
   // So is the same change again while the first is still under way: both get the one answer.
   var underWay = {};
   window.cwSingle = function (change, send) {
@@ -128,12 +162,13 @@
     if ((e.key === 'Enter' || e.key === ' ') && x.hasAttribute && x.hasAttribute('data-act') && !/^(BUTTON|A|INPUT|SELECT|TEXTAREA)$/.test(x.tagName)) { e.preventDefault(); x.click(); }
   });
   // Shows an answer in a box of the page. When the connection comes back, several arrive within milliseconds, a refusal among
-  // them: what was said in the last 15 seconds stays to be read. ok: false for a refusal, null for "trying again", which goes
-  // as soon as there is an answer; about: what the answer belongs to.
+  // them: an answer can be read for 15 seconds, a refusal for a minute. ok: false for a refusal, null for "trying again", which
+  // goes as soon as there is an answer; about: what the answer belongs to. Without a text: only takes away what is over.
   window.cwSay = function (box, text, ok, about) {
-    var now = Date.now();
-    box.said = (box.said || []).filter(function (s) { return now - s.at < 15000 && s.ok !== null && s.text !== text; })
-      .concat({ text: text, ok: ok, about: about, at: now }).slice(-6);
+    var now = performance.now(), before = box.said || [];
+    box.said = before.filter(function (s) { return now < s.until && (!text || s.ok !== null && s.text !== text); });
+    if (!text && box.said.length === before.length) return;
+    if (text) box.said = box.said.concat({ text: text, ok: ok, about: about, until: now + (ok === false ? 60000 : 15000) }).slice(-6);
     box.textContent = '';
     box.said.forEach(function (s) {
       var line = box.appendChild(document.createElement('div'));

@@ -979,7 +979,7 @@ public final class CrowdMonitor {
     }
 
     /** @return what the unit has to do in the evacuation in progress, or null if there is none or it is off duty */
-    String evacuationOrder(Unit u) {
+    public String evacuationOrder(Unit u) {
         return evacuation.zones().isEmpty() || u.status == UnitStatus.OFF_DUTY ? null : evacuation.order(u);
     }
 

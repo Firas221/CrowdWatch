@@ -470,15 +470,20 @@ final class ApiViews {
     }
 
     /**
-     * @return the venue layout as JSON: drawing size, each area's position and crowd level, exits with their
-     *         flow, links with capacity and lifts, fire zones; "map" is false when the venue has no layout
+     * @return the venue layout as JSON: the names of its places, drawing size, each area's position and crowd level, exits
+     *         with their flow, links with capacity and lifts, fire zones; "map" is false, and there are only the names, when
+     *         the venue has no layout
      */
     String layout() {
         VenueProfile v = m.venue();
-        if (v == null || v.positions.isEmpty()) return "{\"map\":false}";
-        Json j = new Json()
-                .object()
-                .put("map", true)
+        boolean map = v != null && !v.positions.isEmpty();
+        Json j = new Json().object().put("map", map).array("places");
+        for (Area a : m.areaTree().inOrder()) if (!a.restricted) j.value(a.id);
+        j.end().array("staffOnly");
+        for (Area a : m.areaTree().inOrder()) if (a.restricted) j.value(a.id);
+        j.end();
+        if (!map) return j.end().toString();
+        j
                 .put("image", v.mapFile != null && v.mapBytes() != null)
                 .put("w", v.mapWidth)
                 .put("h", v.mapHeight)
@@ -518,7 +523,7 @@ final class ApiViews {
 
     /**
      * Everything a unit's device needs: the unit, its current task with the walking route,
-     * its newest messages first, and the evacuation zone if one is in progress.
+     * its newest messages first, and if an evacuation is in progress its zone and what the unit has to do in it.
      * Also records that the device is online.
      *
      * @return JSON; {"ok":false,...} if the unit is unknown
@@ -539,6 +544,7 @@ final class ApiViews {
         inboxAndLookouts(j, u);
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
+                .put("order", m.evacuationOrder(u))
                 .put("standby", server.standbyPeer())
                 .end()
                 .toString();

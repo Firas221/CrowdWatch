@@ -19,7 +19,7 @@ window.cwServer = {
     'Fire alarm': 'إنذار حريق', 'FIRE ALARM': 'إنذار حريق', 'Smoke': 'دخان', 'SMOKE': 'دخان', 'smoke': 'دخان',
     'Alarm text': 'نص الإنذار', 'SOS text': 'نص الاستغاثة', 'Found by': 'عُثر عليه بواسطة', 'Note': 'الملاحظة',
     'Radio gateway': 'بوابة اللاسلكي', 'Console radio relay': 'لاسلكي غرفة التحكم',
-    'Public message': 'رسالة عامة', 'public message': 'رسالة عامة',
+    'Public message': 'رسالة عامة', 'public message': 'رسالة عامة', '[photo]': '[صورة]',
     // incident types, skills and languages of the supplied venues; a venue file may name its own in Arabic
     'SOS - person in danger': 'استغاثة - شخص في خطر', 'Accessibility help': 'مساعدة ذوي الإعاقة', 'Crowd build-up': 'ازدحام', 'Crowd build-up / queue control': 'ازدحام / تنظيم الطوابير',
     'Crowd pressure / flow control': 'ضغط حشود / تنظيم التدفق', 'Crowd pressure at barrier': 'ضغط حشود عند الحاجز', 'Directions': 'إرشادات', 'Directions / information': 'إرشادات / معلومات',
@@ -556,6 +556,10 @@ window.cwServer = {
     [/^Your shift \((\S+)\) has started\. You are on duty at (\S+?)\.$/, 'بدأت مناوبتك ($1). أنت في الخدمة في $2.'],
     [/^Your shift \((\S+)\) is over\. Thank you - you are signed off\.$/, 'انتهت مناوبتك ($1). شكراً، سُجّل خروجك من الخدمة.'],
     [/^Your shift \((\S+)\) is over: finish your current task, then you will be signed off\.$/, 'انتهت مناوبتك ($1): أنهِ مهمتك الحالية ثم يُسجَّل خروجك من الخدمة.'],
+    [/^(\S+) about (I\d+):$/, '$1 بشأن $2:'],
+    [/^(\S+) about (I\d+): ([\s\S]*) \[photo\]$/, '$1 بشأن $2: $3 [صورة]'],
+    [/^(\S+) about (I\d+): ([\s\S]*)$/, '$1 بشأن $2: $3'],
+    [/^(\S+): ([\s\S]*) \[photo\]$/, '$1: $2 [صورة]'],
     [/^FROM CONTROL \((.+?)\): ([\s\S]*)$/, 'من غرفة التحكم ($1): $2'],
 
     // a reason such as "Smoke at SHOP; Sprinkler at SHOP", after everything more exact

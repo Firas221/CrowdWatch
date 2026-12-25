@@ -16,6 +16,8 @@ A unit becomes BUSY only through an assignment.
 A01 has not acknowledged I1001
 A01 has not acknowledged I1001 at GATE-A - reminder sent
 A02 is now at GATE-C.
+A02 about I1001: the lift is stuck
+A02 about I1001: the lift is stuck [photo]
 A02 phone battery at 12%: it may stop receiving tasks - send a charger or use the radio
 A02 still has I1001: finish or hand it over first.
 A03 is on scene at I1001.
