@@ -13,7 +13,7 @@ Twice this page said more than was true, and it is only fair to say so first.
   tell somebody where to buy water, an SOS went to a phone that was asleep, and a console that nobody had touched for half an hour
   neither showed nor sounded an SOS. The honest rating was **6**. Round 12 fixes these faults, and the ones that turned up while
   the repair itself was read in the same way: its first version told a scout to STOP at the bottom of the phone's page and went on
-  showing the way into the fire above it.
+  showing the way into the fire above it, and sent nobody to an injured person in the fire without telling anybody so.
 
 So there have been three closer looks, and each found faults that could cost lives in a program that had been called finished, with all
 of its tests passing. **Expect a fourth to find something too.** That is why the rating is below 8 although every known fault is fixed.
@@ -25,7 +25,7 @@ of its tests passing. **Expect a fourth to find something too.** That is why the
 | Security and privacy | 7.5 | **8** | nobody from outside has tested it |
 | The consoles and the scouts' phones in somebody's hands | 6 | **7.5** | used by robots so far, not by people, and never on a real phone |
 | Tests | 7.5 | **8** | they prove what somebody has thought of; the worst faults were found by reading, not by tests |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,073 lines, `Database` 1,840, `FxApp` 1,824, `Accounts` 1,296 |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,084 lines, `Database` 1,840, `FxApp` 1,826, `Accounts` 1,296 |
 
 **Not ready for a real venue yet.** It is ready for a drill: with the venue's own staff, real phones and a safety officer who reads what
 the program tells people in a fire. See "What still keeps it from 10" below.
@@ -52,6 +52,7 @@ version, then in the repaired one, until nothing in it was wrong, late or contra
 | A reinforcement whose way leads through a place that burns half a minute later | walked through it | told to stop at once |
 | A lost child, reported while the meeting point burns | "bring the child to ARRIVALS-1", which was burning | the meeting point is never in the zone or a danger; everybody hears of the new one |
 | A visitor in an evacuated area who asks for help | "Please stay where you are" | "please leave it now towards Terminal 1 Kerbside" |
+| Somebody with a broken leg waits because no unit is free, and then a fire breaks out there | a unit went into the fire as soon as one was free; in the first version of the repair nobody went, *and nobody was told* | "NOBODY IS SENT ... TELL THE EMERGENCY SERVICES: this person may not get out alone", with a sound, and at the top of both consoles until somebody has decided |
 | An SOS that goes to a unit whose phone fell asleep 10 minutes ago | the control room hears of it after 2 minutes, the next unit after 4 | both in the same second |
 | The same after a restart of the server, if no phone comes back | nobody hears of it | after a minute every such unit counts as silent |
 | A critical task next to a place where a unit was sent a moment ago, from 18 minutes away | given to that unit, "3 min" | to whoever is nearest now; the same for an SOS |
@@ -67,6 +68,7 @@ version, then in the repaired one, until nothing in it was wrong, late or contra
 | A fire alarm changed no route; the danger was only a line in the list of alerts | the place of an alarm is dangerous until an officer dismisses it or ends the evacuation (`Dangers`) |
 | Units were sent into an evacuated zone for anything, and whoever could not get out alone (a wheelchair, a lost child) waited in the NORMAL queue | the other way round (`Dispatch.heldBack`, `cannotLeaveAlone`) |
 | The second try went wrong as well: a rule "only CRITICAL is sent into the zone" would have left everybody in a wheelchair without help, because venue files give them NORMAL | they become CRITICAL there |
+| The rule "nobody is sent into a fire" had a hole that was found on the last day: whoever had been waiting there already was dropped without a word, and the list went on saying "waiting in the queue" | told once, and shown as "nobody is sent - decide" (`Dispatch.tellNobodySent`) |
 | After the end of an evacuation a unit that had been told to stop would have waited for ever; its reminders repeated the way in; after 10 minutes the program urged it to "press On scene when you arrive" | told to go on; reminded of the STOP; the control room is asked, not the unit |
 | "Resume normal duties" went to everybody while another area was still full of smoke | "... Keep everyone away from SEC-1 (Smoke)" |
 | After a fire alarm the desktop console named the old meeting point for a lost child for up to a minute, although it was in the fire | the new one within a second |
@@ -182,7 +184,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 55 tests in Chrome on every push, 51 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 56 tests in Chrome on every push, 52 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -198,13 +200,13 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,197 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| JUnit, the 190-case suite included | **1,199 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **94.8% of lines, 85.4% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 72 faults planted in the program on purpose, 48 of them faults of rounds 11 and 12 | all 72 noticed; three of them only after this check had shown that a test was too weak |
-| 32 faults planted in the web pages (`web_faults.py`) | all 32 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 55 of 55 |
-| The same in WebKit | 51 of 51; the other 4 need what only Chrome can be told to do, such as losing the network |
+| 74 faults planted in the program on purpose, 50 of them faults of rounds 11 and 12 | all 74 noticed; three of them only after this check had shown that a test was too weak |
+| 33 faults planted in the web pages (`web_faults.py`) | all 33 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 56 of 56 |
+| The same in WebKit | 52 of 52; the other 4 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
