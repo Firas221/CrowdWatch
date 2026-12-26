@@ -1,11 +1,11 @@
 # Review notes
 
-Two passes are described here: the strict review of round 11 first, then the one of round 9.
+Two passes are described here: the strict review of rounds 11 and 12 first, then the one of round 9.
 
 **Who wrote this:** the AI assistant that has worked on CrowdWatch. **It is not a human teammate's review** and does not
 replace one: `REVIEW-GUIDE.md` is still for the teammate.
 
-# Round 11: attacking the running program
+# Rounds 11 and 12: attacking the running program, and following a fire through it
 
 The pass of round 9 read the code. This one ran the program and tried to break it, because reading had missed too much. The
 faults, and what the program does now, are listed in `CODE-QUALITY.md`. Here is how they were provoked, so that somebody
@@ -40,6 +40,13 @@ else can do it again, and which test keeps each of them away.
 | Switched off the browser's question boxes, loaded the page again, loaded it while the server was gone | no SOS, without a word; a phone that stays silent; the browser's error page | Selenium tests 33, 35, 36 and 40 |
 | Read in the control room what a scout had written, on a server without keys | nothing: it had gone back to the scout's own phone | `ApiExtrasTest`, Selenium test 41 |
 | Ran the browser tests in WebKit as well, in reverse and in random orders | a long press that WebKit does not report if the button's text is renewed meanwhile (in the new page, before it was finished); tests that leaned on each other | CI runs them in both browsers |
+| Set fire to every area of the three sample venues, one after the other, and read every route of the plan | in the airport 900 people led through the burning area although there was another way; no way to say that a door is blocked | `DangersTest`, `EvacuationTest`, Selenium tests 43 and 44 |
+| Asked for water in the burning area, reported a child lost there, sent an SOS from it | a scout sent into the fire; the child to be brought to a meeting point in it; visitors asked to stay where they were | `NobodyIntoDangerTest`, `VisitorReportsTest`, Selenium tests 45 and 47 |
+| Read everything that every unit and the control room are told in one fire, from the alarm to the all-clear, line by line (twice, before and after the repair) | in the repaired program: STOP at the bottom of the scout's page and the way in above it; a reminder that repeated the way in; a unit sent through the fire that nobody stopped; one moved into the zone "for cover"; a critical task given to a unit 18 minutes away that counted as being there | `StopBeforeTheFireTest`, Selenium tests 50 and 51 |
+| Let one phone fall asleep, or restarted the server and none came back, and sent an SOS | an SOS to a phone that nobody heard, noticed after 2 minutes; after a restart not at all | `PhonesTest`, `DatabaseTest`, Selenium test 49 |
+| Pressed only "Send SOS", on every page that has the button | help sent to the first area of the list | `DesktopConsoleTest`, Selenium test 46 |
+| Left the web console alone for 31 minutes, then sent an SOS | the sign-in page, and silence | `WatchTest`, personal logins test 4 |
+| Printed the QR codes on the server's own computer; opened the desktop console at 1366 x 768 and 150 %; read the guide as somebody who sets up the server on a laptop | codes for `localhost`; a red button that said "..."; not a word about sleep or the Windows firewall | `ApiExtrasTest`, `OwnAddressTest`, `DesktopConsoleTest`, `KeepAwakeTest`, `WatchdogTest`, `ScriptsTest` |
 | Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
 | Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
 
@@ -65,6 +72,14 @@ else can do it again, and which test keeps each of them away.
 6. On a scout's phone an order plays **three** tones and a message or broadcast **one**; an SOS asks one question first, and
    pressing twice in the same place answers it. Is that what a steward with gloves in a loud hall needs? Only trying it with
    real phones will tell, also with an iPhone that is switched to silent.
+7. **Who goes into a fire.** Into an area that is evacuated because of a danger the program sends nobody, not even for an SOS: a
+   person has to choose. In the rest of the zone it sends units to whoever is in danger there (medical, wheelchair, lost
+   persons, SOS). A unit that is on its way stops before the area until somebody decides. Is that what your fire brigade and
+   your safety officer want? An **operator** may decide it; should that be an officer?
+8. A place stays dangerous until an officer dismisses the alarm or ends the evacuation. A false alarm that nobody dismisses
+   therefore keeps routes away from it.
+9. A phone counts as silent after **30 seconds**, and a unit that has not begun a NORMAL or LOW task is taken away for an SOS if
+   it can be there **5 minutes** sooner than a free one.
 
 # Round 9: reading the code for faults
 

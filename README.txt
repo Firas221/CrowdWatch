@@ -10,10 +10,11 @@ Users:     program/add-user.bat <name> <OPERATOR|OFFICER|ADMIN> (or ./add-user.s
            Five wrong passwords lock the name for 5 minutes, only for the device they came from.
            Every change is written to the audit log (database table AUDIT and crowdwatch-data/audit/<venue>/).
            A sign-in ends after 30 minutes without activity (-Dcrowdwatch.sessionIdleMinutes=N, 0 = never); the consoles'
-           own refresh does not count, so raise it for a wall display that nobody touches.
+           own refresh does not count. The locked web console still shows and sounds an SOS, and nothing else; raise the
+           minutes for a wall display that nobody touches.
 Server:    program/run-server.bat        -> control room browsers open http://<this-pc>:8080/ (web console: sign in with
            your user name and password, or with an officer name and the control key)
-           The plain dashboard (no JavaScript) is at http://<this-pc>:8080/classic
+           The plain dashboard (one simple page) is at http://<this-pc>:8080/classic
            java -jar CrowdWatch.jar --server <airport|stadium|umrah|file.venue> [port] [control-key] [scout-key]
            java -jar CrowdWatch.jar --server <venue> [port] --open   opens a server without users and keys to the network, for a
            demonstration only; otherwise it answers only to its own computer. Give keys in CROWDWATCH_CONTROL_KEY and
@@ -22,7 +23,14 @@ Server:    program/run-server.bat        -> control room browsers open http://<t
            uses its own device code (issued by an officer, works for its unit only) or the shared scout key.
            Requests without the control key: 50/s per address (-Dcrowdwatch.rateLimit=N). Behind a reverse proxy set
            CROWDWATCH_PROXY to its address, so that each caller counts and not the proxy.
-HTTPS:     add --https (or set CROWDWATCH_HTTPS=1 for run-server): uses crowdwatch-data/tls/server.p12 (-Dcrowdwatch.keystore=...,
+This PC:   phones cannot open the page? The start prints the addresses they can use (localhost means "this device" on every
+           phone). On Windows run program/allow-phones.bat as administrator: it lets them through the firewall, and removes
+           a rule that blocks Java, if there is one (it says so). Set CROWDWATCH_PUBLIC_URL if the server is reached under
+           another address (a name, a reverse proxy).
+           The server must not fall asleep: CrowdWatch keeps the computer awake while it runs (-Dcrowdwatch.keepAwake=false:
+           not), but set Sleep to Never and leave a laptop's lid open. If it slept, the control room is told when it wakes up.
+HTTPS:     without it everybody in the same network can read passwords on their way; the start and the sign-in page say so.
+           Add --https (or set CROWDWATCH_HTTPS=1 for run-server): uses crowdwatch-data/tls/server.p12 (-Dcrowdwatch.keystore=...,
            password in CROWDWATCH_KEYSTORE_PASSWORD) or makes a self-signed certificate (browsers warn once until trusted);
            the control room is warned from 14 days before the certificate runs out
 Standby:   a second computer that takes over when the main server stops answering. Start the witness on a third computer
@@ -47,7 +55,14 @@ Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route an
            the screen; what the control room sends is heard, and stands at the top until "Seen" is pressed. After Start, or if the
            page says SOUND IS OFF, one touch lets it sound. Without a connection the phone says so, keeps what is pressed and
            sends it as soon as there is one, an SOS first. Keep the page open and the screen on: over HTTPS, with a certificate the
-           phones trust, it keeps the screen on by itself, and it also opens without a connection
+           phones trust, it keeps the screen on by itself, and it also opens without a connection. A phone that has not asked for
+           30 seconds counts as silent: whoever sends its unit is told at once to call by radio, and for somebody in danger
+           another unit that hears its phone goes as backup
+Fire:      no evacuation plan, public route or way for a unit leads through the place of an alarm, or through an area, door or
+           corridor that a person marked as blocked or dangerous (SOS and evacuation > Blocked and dangerous places); a running
+           evacuation is planned again at once. The program sends nobody into a danger by itself: what waits says NOBODY IS SENT,
+           and a person can choose a unit. A unit that is on its way there is told to STOP before the area, and the consoles ask
+           whether it goes in. NO WAY OUT and NO UNIT IN (people, and none of your units with them) are alerts.
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
            if the server stops answering
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.
@@ -99,7 +114,8 @@ Service:   fill in program/service.conf (ROLE=server, standby or witness); insta
 Deploying: the step-by-step checklist is section 16 of docs/CrowdWatch_Design-and-Integration-Guide.pdf
 Sites:     java -jar CrowdWatch.jar --site add NAME http://address:8080 CONTROL-KEY -> Sites view of a head office
 Directory: java -jar CrowdWatch.jar --user NAME ROLE directory, with CROWDWATCH_LDAP_URL and CROWDWATCH_LDAP_USER set; to take roles from directory groups, also set CROWDWATCH_LDAP_ADMIN_GROUP, CROWDWATCH_LDAP_OFFICER_GROUP and CROWDWATCH_LDAP_OPERATOR_GROUP
-Help page: http://<server>:8080/help for visitors (English/Arabic); Venue settings > Print help QR codes.
+Help page: http://<server>:8080/help for visitors (English/Arabic); Venue settings > Print help QR codes (with an address that
+           phones can reach). Nothing is filled in by itself; in an evacuated area it tells people to leave and where to.
            Three reports from a phone in 10 minutes become incidents; more are shown to the control room as VISITOR alerts
 Phones:    notify: URL in the venue file sends urgent alerts nobody dealt with to an SMS/WhatsApp/e-mail gateway, again until it works
 Venue:     size: (m2, for density), camera:, outdoor:, density:, notify: lines - see examples/template.venue

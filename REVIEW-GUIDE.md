@@ -28,6 +28,7 @@ lost. Everything specific to a venue (areas, links, exits, categories, units, ru
 | 8 | `db/Database` class comment, `db/Journal` | Saving, and what the standby follows. |
 | 9 | `net/Standby`, `net/Failover`, `net/Witness` class comments | Taking over safely. |
 | 10 | `core/Outbox`, `core/Evacuation`, `core/Proposals`, `util/WallTime` class comments | Orders that must arrive, evacuations that grow, and time when the clocks change. |
+| 11 | `core/Dangers`, `core/OnTheWay`, `core/Phones` class comments, `core/Dispatch.heldBack` and `lookAgain` | Fire and blocked doors, units that are stopped, and phones that do not hear. **Look at these first if you have only an hour:** they decide who is sent into a danger, and no person has checked them yet. |
 
 Skip `source/tests` (`TestRunner`, about 5,000 lines, the original 190-case suite kept as a regression check, in a jar of its own) and `fx/`
 (screens) unless you are reviewing the UI.
@@ -101,7 +102,8 @@ parts of the 190-case suite.
 "capacity-aware" mode, crowds split into up to four groups, and queueing times.
 
 **Why it is so:** the rules are safety rules. People are never routed *into* the zone from outside it,
-never through restricted areas, never by lift, and crowded areas count as slower. When the venue gives
+never through restricted areas, never by lift, never through the place of an alarm or one that a person marked as blocked or
+dangerous (`Dangers`; if only such a way is left, the row says NO WAY OUT), and crowded areas count as slower. When the venue gives
 exit flows or link capacities, the nearest exit is not always the best: 8,000 people at a 100-a-minute
 exit take 80 minutes, so the planner sends each group to the exit where it gets out soonest given who is
 already going there. Areas are planned biggest crowd first.
@@ -113,7 +115,9 @@ reached), and that the clear time counts only the zone, not the whole venue.
 `linkInfo` is not empty then, so clear times are shown, all from walking time alone. This is harmless and
 left as it is; `EvacuationTest.aLiftIsNeverUsed` uses it.
 
-**Tests:** `EvacuationTest` (one rule each, also adding and ending zones), `EvacuationProposalTest`, `EvacuationApiTest`.
+**Tests:** `EvacuationTest` (one rule each, also adding and ending zones), `EvacuationProposalTest`, `EvacuationApiTest`,
+`DangersTest` (a fire in every public area of the three sample venues: nobody is led through it, and everybody who has another
+way gets one).
 
 ### 4. Saving only what changed (`db/Database`, `db/Journal`)
 

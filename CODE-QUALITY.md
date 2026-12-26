@@ -1,35 +1,81 @@
 # CrowdWatch code quality
 
-## Rating: 8 out of 10
+## Rating: 7.5 out of 10
 
-The version before this one was rated **9.7** here. That was wrong. Those rounds measured what tools can measure (coverage,
-warnings, method lengths) and compared each version with the one before it, so a fault that had always been there never
-showed. On 23 December 2026 the owner asked for a strict review. It *attacked* the running program instead: cables pulled,
-disks filled, gateways and directories that hang, clocks that change, texts in other scripts, phones without a connection,
-strangers at the sign-in. The honest rating for that version was **5.5**. Round 11 fixed everything the review found, and
-everything found on the way.
+Twice this page said more than was true, and it is only fair to say so first.
 
-One of the worst faults was missed by the review as well: **buttons that did nothing when a sensor reported while they were being
-pressed**, in the desktop console nearly always. A browser test that failed by chance led to it, and then to a second look at both
-consoles in the hands of a person (below). Then the same happened again: the rating already stood at 8 when the owner asked what was
-still wrong, and a look at the scouts' page *on the screen of a phone*, not only at what it does, found **SOS below the edge of the
-screen whenever the scout had a task**. That made it 7.5, and the page was built anew. All of this is fixed and measured, but it shows
-that a review by a program's own author, even a strict one, does not find everything.
+* The version before round 11 was rated **9.7** here. Those rounds measured what tools can measure (coverage, warnings, method
+  lengths) and compared each version with the one before it, so a fault that had always been there never showed. On 23 December the
+  owner asked for a strict review. It *attacked* the running program: cables pulled, disks filled, gateways and directories that hang,
+  clocks that change, phones without a connection, strangers at the sign-in. The honest rating was **5.5**. Round 11 fixed what it found.
+* After that it said **8**. Then the owner asked what else was wrong, and the answer was found by following *one fire through the
+  program as the people in it would live it*: the evacuation plan led 900 people through the burning area, a scout was sent into it to
+  tell somebody where to buy water, an SOS went to a phone that was asleep, and a console that nobody had touched for half an hour
+  neither showed nor sounded an SOS. The honest rating was **6**. Round 12 fixes these faults, and the ones that turned up while
+  the repair itself was read in the same way: its first version told a scout to STOP at the bottom of the phone's page and went on
+  showing the way into the fire above it.
 
-| | Before | Now | What keeps it from more |
+So there have been three closer looks, and each found faults that could cost lives in a program that had been called finished, with all
+of its tests passing. **Expect a fourth to find something too.** That is why the rating is below 8 although every known fault is fixed.
+
+| | Before round 12 | Now | What keeps it from more |
 |---|---|---|---|
-| Emergency rules and orders | 5 | **8.5** | never used by a real control room; the wording and the limits need its judgement |
-| Data safety | 3 | **8.5** | a killed server without a standby still loses up to 2 s |
-| Security and privacy | 4 | **8** | nobody from outside has tested it |
-| The consoles and the scouts' phones in somebody's hands | 3 | **8** | pressed, scrolled and read by robots so far, not by people, and never on a real phone |
-| Tests | 7 | **8.5** | the desktop console is the least tested part (72% of its branches) |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 1,852 lines, `Database` 1,832, `FxApp` 1,757, `Accounts` 1,276 |
+| Emergency rules and orders | 5 | **7.5** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them |
+| Data safety | 8.5 | **8.5** | a killed server without a standby still loses up to 2 s |
+| Security and privacy | 7.5 | **8** | nobody from outside has tested it |
+| The consoles and the scouts' phones in somebody's hands | 6 | **7.5** | used by robots so far, not by people, and never on a real phone |
+| Tests | 7.5 | **8** | they prove what somebody has thought of; the worst faults were found by reading, not by tests |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,073 lines, `Database` 1,840, `FxApp` 1,824, `Accounts` 1,296 |
 
-The whole is **8**: the known faults are gone, but the same assistant wrote the fixes, the tests and this rating, and no person
-has reviewed the code yet. See "What still keeps it from 10" below.
+**Not ready for a real venue yet.** It is ready for a drill: with the venue's own staff, real phones and a safety officer who reads what
+the program tells people in a fire. See "What still keeps it from 10" below.
 
 **When you update:** a database that this version has opened cannot be opened by an older one. Update a main server and its
-standby together, and keep last night's backup.
+standby together, and keep last night's backup. Do not update while an evacuation is in progress: older versions did not save
+where the alarm was, so the new one leads people around that place only after somebody has marked it.
+
+## Round 12: one fire, followed by the people in it
+
+Until then every rule had been tested on its own. This time a whole fire at the sample airport was played through, from the alarm to the
+all-clear, and *everything that each of the eight units, the control room and a visitor were told* was read line by line, first in the old
+version, then in the repaired one, until nothing in it was wrong, late or contradictory.
+
+### Measured before and after
+
+| What was tried | Before | Now |
+|---|---|---|
+| A fire in each of 40 public areas of the three sample venues, one after the other: does the plan lead anybody through it? | **in 22 of 40**: 32 ways out led through the fire, and for 26 of them there was another | in no case |
+| People led through the fire when DUTYFREE-1 burns | 900 (GATE-A) | 0: by CURB-2, around it |
+| "This door is jammed", "this corridor is full of smoke" | could not be said | every plan, route and order leads around it within a second; no way left is an alert |
+| "Where can I buy water?", asked in the burning area | a scout was sent into the fire | NOBODY IS SENT; a person can still choose somebody |
+| A scout who is on the way when a fire breaks out there | walked in; in the first version of the repair too | STOP above everything on the phone, no way in, heard again every 10 s until it is acknowledged; the control room decides |
+| A reinforcement whose way leads through a place that burns half a minute later | walked through it | told to stop at once |
+| A lost child, reported while the meeting point burns | "bring the child to ARRIVALS-1", which was burning | the meeting point is never in the zone or a danger; everybody hears of the new one |
+| A visitor in an evacuated area who asks for help | "Please stay where you are" | "please leave it now towards Terminal 1 Kerbside" |
+| An SOS that goes to a unit whose phone fell asleep 10 minutes ago | the control room hears of it after 2 minutes, the next unit after 4 | both in the same second |
+| The same after a restart of the server, if no phone comes back | nobody hears of it | after a minute every such unit counts as silent |
+| A critical task next to a place where a unit was sent a moment ago, from 18 minutes away | given to that unit, "3 min" | to whoever is nearest now; the same for an SOS |
+| "Send SOS" pressed with nothing chosen | an SOS for the first area of the list | nothing is sent before a place is chosen |
+| The web console 31 minutes after the last touch, when an SOS comes in | the sign-in page: nothing to see, nothing to hear | the place in large letters, and a sound every 15 s until somebody comes |
+| QR codes for visitors, printed on the server's own computer | they led to `localhost`, on every phone the phone itself | to the address phones can reach |
+| The desktop console's SOS button on a laptop at 1366 x 768 with letters at 150 % | "..." | SOS |
+
+### Faults and what the program does now
+
+| Fault | Now |
+|---|---|
+| A fire alarm changed no route; the danger was only a line in the list of alerts | the place of an alarm is dangerous until an officer dismisses it or ends the evacuation (`Dangers`) |
+| Units were sent into an evacuated zone for anything, and whoever could not get out alone (a wheelchair, a lost child) waited in the NORMAL queue | the other way round (`Dispatch.heldBack`, `cannotLeaveAlone`) |
+| The second try went wrong as well: a rule "only CRITICAL is sent into the zone" would have left everybody in a wheelchair without help, because venue files give them NORMAL | they become CRITICAL there |
+| After the end of an evacuation a unit that had been told to stop would have waited for ever; its reminders repeated the way in; after 10 minutes the program urged it to "press On scene when you arrive" | told to go on; reminded of the STOP; the control room is asked, not the unit |
+| "Resume normal duties" went to everybody while another area was still full of smoke | "... Keep everyone away from SEC-1 (Smoke)" |
+| After a fire alarm the desktop console named the old meeting point for a lost child for up to a minute, although it was in the fire | the new one within a second |
+| The control room did not learn that a unit could not get to somebody any more, or that 210 people had to leave an area without any of its units | two new alerts |
+| Units were moved into a zone "to cover the sector" while the officer was deciding about the fire there; crowds that were leaving were held back, and signs asked them to wait | not in a zone with an alarm |
+| An SOS went to a free unit 25 minutes away while a nearer one was on its way to a question about a toilet | a task that can wait waits |
+| Passwords went over the network unencrypted, and nobody said so | the start, the sign-in page and the administrator's console do |
+| The guide did not mention that a PC falls asleep, that Windows' firewall keeps phones out, or that an address can change | it does; the program keeps the computer awake, says so if it slept, and `allow-phones.bat` opens the firewall |
+| In the Arabic console "no way out" would have read "no danger", because the heat index uses the same English word | found before it was built; words that mean two things are different words now |
 
 ## Round 11: what the attacks found, and what was done
 
@@ -136,7 +182,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 45 tests in Chrome on every push, 41 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 55 tests in Chrome on every push, 51 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -146,33 +192,40 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
 
-### How it was checked
+### How it was checked (rounds 11 and 12, on the finished program)
 
 | Check | Result |
 |---|---|
-| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 24 of 24 safe; the 25th, a flood of half-sent requests, is a known limit (below) |
-| Failover with real network cards taken away (Linux network namespaces) | 3 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,070 tests, 0 failed** (one is skipped for an administrator, who can write everything; CI runs it) |
-| Coverage | **94.5% of lines, 84.6% of branches** (round 9: 92.3 and 81.1) |
-| 52 faults planted in the program on purpose, 28 of them faults of this round | all 52 noticed; three of them only after this check had shown that a test was too weak |
-| 20 faults planted in the web pages (`web_faults.py`) | all 20 noticed; one only after this check had shown that its test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 45 of 45 |
-| The same in WebKit | 41 of 41; the other 4 need what only Chrome can be told to do, such as losing the network |
+| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
+| Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
+| JUnit, the 190-case suite included | **1,197 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| Coverage | **94.8% of lines, 85.4% of branches** (round 9: 92.3 and 81.1) |
+| A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
+| 72 faults planted in the program on purpose, 48 of them faults of rounds 11 and 12 | all 72 noticed; three of them only after this check had shown that a test was too weak |
+| 32 faults planted in the web pages (`web_faults.py`) | all 32 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 55 of 55 |
+| The same in WebKit | 51 of 51; the other 4 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
+| On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
 ## What still keeps it from 10
 
-1. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one.
-2. **No real control room has used it, and no real phone.** The owner tested the version before this one on Windows. This one has
+1. **No person who knows about fires has read what the program tells people in one.** The rules of round 12 (who is sent in, who
+   stops, what a visitor is told) are common sense put into code by an assistant. A safety officer has to read them;
+   `REVIEW-NOTES.md` lists the decisions to confirm.
+2. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one, and says where to begin.
+3. **No real control room has used it, and no real phone.** The owner tested the version before round 11 on Windows. This one has
    changed a lot, so it needs that test again, and then an exercise with real staff, before any real venue depends on it. The scouts'
    page was tried with the screens and the touch of phones, in Chrome and in WebKit, not on a phone: above all, whether an iPhone
    that is switched to silent rings is not known. Firefox was not tried.
-3. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
-4. **Four classes are long.** Each has one job, and most of `CrowdMonitor` is one-line entry points that take its lock, but a new
+4. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
+5. **Four classes are long.** Each has one job, and most of `CrowdMonitor` is one-line entry points that take its lock, but a new
    reader needs time for them. `App` and `Database` also write many class names in full where an import would do.
-5. **The desktop console is the least tested part**, at 72% of its branches.
-6. **Known limits:** without a standby a killed server loses up to 2 seconds. While somebody floods the server with 700
+6. **The desktop console is the least tested part**, at 73% of its branches.
+7. **Known limits:** the program does not see smoke, a locked door or a blocked exit by itself; somebody has to raise the alarm or
+   mark the place. Where a unit is between two places is an estimate from the walking times. A laptop whose lid is closed sleeps,
+   whatever the program asks for. Without a standby a killed server loses up to 2 seconds. While somebody floods the server with 700
    half-sent requests, whoever connects anew is cut off for up to 6 seconds and has to try again, which the pages do by
    themselves; an SOS from a phone that was already connected arrived at once (6 of 6). Daily backups keep erased personal data
    for up to 7 days.

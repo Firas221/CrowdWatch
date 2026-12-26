@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 1023 ms, longest sensor wait during the save 22 ms
+    alerts kept 1000, save took 1080 ms, longest sensor wait during the save 27 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, a sensor waits for a small part of the save at most
   Actual:   alerts kept 1000, a sensor waits for a small part of the save at most
@@ -394,7 +394,7 @@ TC-57  SOS when every unit is busy: the nearest unit doing a LOW task is pulled 
     GATE-A (zone) -> CURB-1 via [GATE-A -> DUTYFREE-1 -> PASS-1 -> BAGGAGE-1 -> ARRIVALS-1 -> CURB-1] (14 min, 900 people out in about 20 min)
     GATE-B (zone) -> CURB-2 via [GATE-B -> GATE-C -> SEC-2 -> CHECKIN-2 -> CURB-2] (17 min, 0 people out in about 18 min)
     GATE-C -> CURB-2 via [GATE-C -> SEC-2 -> CHECKIN-2 -> CURB-2] (9 min, 0 people out in about 10 min)
-    PASS-1 (zone) -> CURB-1 via [PASS-1 -> BAGGAGE-1 -> ARRIVALS-1 -> CURB-1] (8 min, 210 people out in about 14 min)
+    PASS-1 (zone) -> CURB-1 via [PASS-1 -> BAGGAGE-1 -> ARRIVALS-1 -> CURB-1] (8 min, 210 people out in about 14 min) - NO UNIT THERE
     SEC-1 -> CURB-1 via [SEC-1 -> CHECKIN-1 -> CURB-1] (5 min, 395 people out in about 9 min)
     SEC-2 -> CURB-2 via [SEC-2 -> CHECKIN-2 -> CURB-2] (5 min, 0 people out in about 6 min)
     TRAIN is an exit: keep it clear
@@ -404,7 +404,7 @@ TC-58  Evacuation of a sector: plan to the nearest exit outside the zone, avoidi
   Result:   PASS
 
   Trace - result:
-    Evacuation of Airside T1 started: 4 area(s), plan sent to 8 unit(s).
+    Evacuation of Airside T1 started: 4 area(s), plan sent to 8 unit(s). NO UNIT in 1 area(s) to guide people out: see the plan.
 TC-59  Ending the evacuation reopens the zone and tells every unit
   Expected: no zone, route via PASS-1, 8 units told
   Actual:   no zone, route via PASS-1, 8 units told
@@ -498,7 +498,7 @@ TC-75  The web console page and its files are served without a key; the old dash
   Result:   PASS
 
   Trace - GET /api/overview:
-    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"evacuations":[],"archived":0,"proposals":[],"proposal":null,"notSaved":null,"noBackup":null,"paused":null,"mayGoOn":false,"standby":null,"layout":"3d56ccb18c77ccad","signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
+    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0,"silent":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"evacuations":[],"dangers":[],"archived":0,"proposals":[],"proposal":null,"notSaved":null,"noBackup":null,"paused":null,"mayGoOn":false,"standby":null,"layout":"3d56ccb18c77ccad","signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
 TC-76  GET /api/overview, /api/units and /api/venue give the console everything in three replies; the data still needs the key
   Expected: no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
   Actual:   no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
@@ -661,11 +661,11 @@ TC-103  Umrah layout: walking times come from the drawing (1 unit = 1 m, 60 m a 
   Result:   PASS
 
   Trace - hall plan:
-    FAR | FAR | [FAR] | 0 |  | 0 | 2
-    HALL | NEAR | [HALL -> NEAR] | 1 | zone | 3000 | 5
-    HALL | FAR | [HALL -> FAR] | 4 | zone | 3000 | 6
-    NEAR | NEAR | [NEAR] | 0 |  | 0 | 4
-    UPPER | NEAR | [UPPER -> HALL -> NEAR] | 4 | zone | 200 | 8
+    FAR | FAR | [FAR] | 0 |  | 0 | 2 | 
+    HALL | NEAR | [HALL -> NEAR] | 1 | zone | 3000 | 5 | alone
+    HALL | FAR | [HALL -> FAR] | 4 | zone | 3000 | 6 | alone
+    NEAR | NEAR | [NEAR] | 0 |  | 0 | 4 | 
+    UPPER | NEAR | [UPPER -> HALL -> NEAR] | 4 | zone | 200 | 8 | alone
 TC-104  Evacuation with exit flows: 6,000 people split over both exits (all through the near door would take 7 min); the lift is never used (the upper floor walks 4 min down the stairs and queues behind 3,000 at the near door: clear in 8 min); fire zone by name
   Expected: 3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
   Actual:   3000 to NEAR, 3000 to FAR, zone clear in 8 min, upper floor via [UPPER -> HALL -> NEAR]
@@ -897,13 +897,13 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
 PART Q - BACKUP AND RESTORE
 
 TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
-  Expected: users and key check in the backup, listed 2026-12-25, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
-  Actual:   users and key check in the backup, listed 2026-12-25, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Expected: users and key check in the backup, listed 2026-12-26, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-26, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
   Result:   PASS
 
 TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
-  Expected: other data key refused, unknown date refused, lists 2026-12-25, nothing moved
-  Actual:   other data key refused, unknown date refused, lists 2026-12-25, nothing moved
+  Expected: other data key refused, unknown date refused, lists 2026-12-26, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-26, nothing moved
   Result:   PASS
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
@@ -1081,7 +1081,7 @@ TC-177  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    135949
+    208427
 TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1093,7 +1093,7 @@ TC-179  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    36567
+    40646
 TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count
