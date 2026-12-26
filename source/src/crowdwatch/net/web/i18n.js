@@ -55,6 +55,8 @@
     'All open': 'كل المفتوحة', 'Review': 'مراجعة', 'Most urgent first. Click one for details, route and actions.': 'الأكثر إلحاحاً أولاً. انقر على بلاغ للتفاصيل والمسار والإجراءات.',
     'It is sent to the nearest free unit with the right skills': 'يُرسل إلى أقرب وحدة متاحة بالمهارات المناسبة',
     'What you see, who is involved': 'ما تراه ومن المعنيون', 'Approve dispatch': 'اعتماد الإرسال', 'Change unit': 'تغيير الوحدة',
+    'Where is the danger?': 'أين الخطر؟', 'not known yet: the ways out may lead through it': 'غير معروف بعد: قد تمر طرق الخروج عبره', 'NOT KNOWN': 'غير معروف',
+    'Nobody has said where the danger is: the ways out may lead through it.': 'لم يذكر أحد مكان الخطر: قد تمر طرق الخروج عبره.',
     'Confirm on scene': 'تأكيد الوصول', 'Escalate': 'تصعيد', 'Reassign': 'إعادة إسناد', 'Send another unit': 'إرسال وحدة أخرى',
     'Resolve incident': 'إغلاق البلاغ', 'Resolve with a note': 'إغلاق مع ملاحظة', 'What was done': 'ما الذي تم', 'Timeline': 'التسلسل الزمني',
     'Route': 'المسار', 'Route:': 'المسار:', 'Walk': 'المشي', 'min walk': 'دقيقة مشي', 'no unit available': 'لا توجد وحدة متاحة',

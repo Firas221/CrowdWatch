@@ -83,6 +83,7 @@ final class Dashboard {
                 ctlKey,
                 place,
                 "<option value=''>Choose the area or sector</option>" + zones + areas,
+                "<option value=''>not known yet</option>" + areas,
                 place,
                 "<option value=''>the whole place</option>" + areas);
     }
@@ -133,7 +134,7 @@ input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#ff
 <div id='review'></div>
 <h2>SOS</h2><label>Area<select id='sosArea'>%s</select></label><label>What is happening<input id='sosText'></label>
 <button class='sos' data-act='sos'>SEND SOS</button>
-<h2>Evacuation</h2><label>Zone<select id='zone'>%s</select></label>
+<h2>Evacuation</h2><label>Zone<select id='zone'>%s</select></label><label>Where is the danger?<select id='evDanger'>%s</select></label>
 <div class='row'><button class='sos' data-act='evacuate'>Evacuate</button><button data-act='evacuate-end'>End evacuation</button></div>
 <pre id='plan'></pre>
 <h2>Blocked places</h2><label>Place<select id='blArea'>%s</select></label><label>Only the passage to<select id='blTo'>%s</select></label>

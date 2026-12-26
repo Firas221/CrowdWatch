@@ -1051,7 +1051,7 @@ public final class ApiServer {
                         q.search("officer"),
                         !"false".equals(q.search("decision")),
                         q.search("note"));
-            case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"));
+            case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"), q.search("danger"));
             case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"), q.search("zone"));
             case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
             case "POST /api/automation" -> automation(q);

@@ -198,6 +198,37 @@ class DangersTest {
                 last("U3"));
     }
 
+    // An officer heard of the fire by radio and started the evacuation at once: nobody had told the program where it burns, the
+    // plan led through it, and nothing said so.
+    @Test
+    void whoeverStartsAnEvacuationIsAskedWhereTheDangerIs() {
+        Result r = m.evacuate("In", "Ann");
+        assertTrue(r.message.contains(" unit(s). NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it."), r.message);
+        assertFalse(m.knowsDanger());
+        assertTrue(line("HALL").contains("BAR"), line("HALL"));
+        m.endEvacuation("Ann");
+
+        m.block("BAR", "EAST", "door jammed", false, "Bob");
+        assertTrue(m.evacuate("In", "Ann").message.contains(Evacuation.WHERE), "a jammed door is not the danger");
+        m.endEvacuation("Ann");
+        m.unblock("BAR", "EAST", "Bob");
+
+        r = m.evacuate("In", "Ann", " bar ");
+        assertFalse(r.message.contains("NOBODY HAS SAID"), r.message);
+        assertTrue(m.knowsDanger());
+        assertFalse(line("HALL").contains("BAR"), line("HALL"));
+        assertTrue(m.findArea("BAR").keepOut);
+        m.endEvacuation("Ann");
+        assertTrue(m.findArea("BAR").keepOut, "what a person has marked stays until a person opens it");
+        m.unblock("BAR", null, "Ann");
+
+        assertFalse(m.evacuate("In", "Ann", "NOWHERE").ok);
+        assertNull(m.evacuationZone(), "a slip of the pen starts nothing");
+        m.alarm("BAR", "Fire");
+        assertFalse(m.evacuate("In", "Ann", "BAR").message.contains("NOBODY HAS SAID"));
+        assertEquals("Fire", m.findArea("BAR").danger, "the alarm has said it, and what it is");
+    }
+
     @Test
     void whoeverStandsInABurningExitIsLedToAnotherOne() {
         m.alarm("EAST", "Fire");
@@ -273,6 +304,20 @@ class DangersTest {
         assertEquals("Fire", m.findArea("BAR").danger);
         assertTrue(m.decideProposal(false, "Ann", "In").ok);
         assertNull(m.findArea("BAR").danger);
+    }
+
+    @Test
+    void whereTheCrowdItselfIsTheDangerNobodyIsAskedForAnother() {
+        m = load(VenueProfile.parse(VENUE + "\npropose: 1\n"));
+        for (int k = 0; k < 5; k++) {
+            time = time.plusMinutes(1);
+            m.updateOccupancy("BAR", 900 + 15 * k, Source.STAFF);
+            m.tick();
+        }
+        assertNotNull(m.proposal());
+        Result r = m.decideProposal(true, "Ann", null);
+        assertTrue(r.ok);
+        assertFalse(r.message.contains("NOBODY HAS SAID"), r.message);
     }
 
     @Test

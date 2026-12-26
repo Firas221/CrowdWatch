@@ -1028,6 +1028,13 @@ public final class CrowdMonitor {
         }
     }
 
+    /** @return true if the program knows of a dangerous place, not only of a blocked one */
+    public boolean knowsDanger() {
+        try (Hold lockHeld = read()) {
+            return dangers.anywhere();
+        }
+    }
+
     /**
      * @return the places nobody is led through, oldest first: {area, other area or "", why, "danger" or "blocked", who marked
      *     it or "" for an alarm, since}
@@ -1703,8 +1710,18 @@ public final class CrowdMonitor {
      * @param orderedBy officer's name (counts as a check-in)
      */
     public Result evacuate(String zone, String orderedBy) {
+        return evacuate(zone, orderedBy, null);
+    }
+
+    /**
+     * Like {@link #evacuate(String, String)}, and says where the danger is.
+     *
+     * @param dangerAt the area nobody is led through, as after {@link #block}; or null or blank if that is not known, then the
+     *                 officer is told that the ways out may lead through it
+     */
+    public Result evacuate(String zone, String orderedBy, String dangerAt) {
         try (Hold lockHeld = write()) {
-            return evacuation.start(zone, orderedBy);
+            return evacuation.start(zone, orderedBy, dangerAt);
         }
     }
 

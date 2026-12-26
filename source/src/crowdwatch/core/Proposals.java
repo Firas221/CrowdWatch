@@ -102,6 +102,12 @@ final class Proposals {
         return false;
     }
 
+    /** @return true if the evacuation of this zone is proposed because it is too full: there the danger is the crowd itself */
+    boolean becauseOfCrowd(String zone) {
+        Proposal p = find(zone);
+        return p != null && p.crowd;
+    }
+
     private static final String CHECK = " - check and report";
 
     /** @return true if nobody has asked for help there, but a unit was sent to look because of an alarm ({@link #alarm}) */

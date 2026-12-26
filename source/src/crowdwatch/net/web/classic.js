@@ -37,7 +37,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'checkin':ctl('/api/checkin',{});break;
   case 'automation':ctl('/api/automation',{on:autoOn?0:1});break;
   case 'sos':if(chosen('sosArea','Choose where help is needed.'))ctl('/api/sos',{area:v('sosArea'),text:v('sosText')},()=>empty('sosArea','sosText'));break;
-  case 'evacuate':if(chosen('zone','Choose what is to be evacuated.')&&cwSure(b,'Press again: evacuate '+v('zone')))ctl('/api/evacuate',{zone:v('zone')});break;
+  case 'evacuate':if(chosen('zone','Choose what is to be evacuated.')&&cwSure(b,'Press again: evacuate '+v('zone')))ctl('/api/evacuate',{zone:v('zone'),danger:v('evDanger')},()=>empty('evDanger'));break;
   case 'block':if(chosen('blArea','Choose the place that is blocked.'))ctl('/api/blocked',{area:v('blArea'),to:v('blTo'),why:v('blWhy'),danger:document.getElementById('blDanger').checked?1:0},()=>empty('blArea','blTo','blWhy','blDanger'));break;
   case 'unblock':if(chosen('blArea','Choose the place to open again.')&&cwSure(b,'Press again: lead people through '+v('blArea')+(v('blTo')?' - '+v('blTo'):'')))ctl('/api/blocked/end',{area:v('blArea'),to:v('blTo')},()=>empty('blArea','blTo'));break;
   case 'evacuate-end':ctl('/api/evacuate/end',{});break;

@@ -244,7 +244,8 @@ class PhonesTest {
         onlyAwake("C");
         Result r = m.evacuate("P1", "Olga");
         assertEquals(
-                "Evacuation of P1 started: 1 area(s), plan sent to 3 unit(s). CALL BY RADIO, their phones are silent: A, B.",
+                "Evacuation of P1 started: 1 area(s), plan sent to 3 unit(s). " + Evacuation.WHERE
+                        + " CALL BY RADIO, their phones are silent: A, B.",
                 r.message);
         assertNotNull(alert(AlertKind.DELIVERY, "EVACUATION of P1, orders not heard. CALL BY RADIO, their phones are silent: A, B"));
         seconds(60);

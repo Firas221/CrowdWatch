@@ -86,6 +86,7 @@ EVACUATE Terminal 2: guide everyone from CHECKIN-2 to exit CURB-1 via [CHECKIN-2
 EVACUATE c: guide everyone from C to exit E1 via [C -> E1] (3 min). Then report at E1.
 EVACUATION EXTENDED to In (4 more area(s)) by Ann: now Mid + In. New orders sent to 2 unit(s). Every way out leads around BAR (Fire).
 EVACUATION EXTENDED to MID (3 more area(s)) by Ann: now WEST + MID. New orders sent to 2 unit(s).
+EVACUATION EXTENDED to MID (3 more area(s)) by Ann: now WEST + MID. New orders sent to 2 unit(s). NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it. Raise the alarm there, or mark the place.
 EVACUATION PROPOSED for HALL: CRITICAL for 2 min and still rising (93%). An officer must decide: start it or dismiss it.
 EVACUATION PROPOSED for Hall block: Fire alarm at HALL. An officer must decide: start it or dismiss it. 2 proposals await a decision.
 EVACUATION PROPOSED for SHOP: Smoke at SHOP. An officer must decide: start it or dismiss it.
@@ -98,6 +99,8 @@ EVACUATION of T1 Airside in progress. Public routes avoid the zone.
 EVACUATION of T1 Airside: plan worked out again by Omar, new orders sent to 3 unit(s).
 EVACUATION of Terminal 2 in progress: keep exits CURB-1, CURB-2, TRAIN clear and do not enter the zone unless sent. Keep everyone away from CHECKIN-2 (Fire).
 EVACUATION of c (1 area(s)) ordered by Ann. Plan sent to 3 unit(s).
+EVACUATION of c (1 area(s)) ordered by Ann. Plan sent to 3 unit(s). NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it. Raise the alarm there, or mark the place.
+EVACUATION of c (1 area(s)) ordered by Ann. Plan sent to 3 unit(s). Every way out leads around BAR - EAST (door jammed). NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it. Raise the alarm there, or mark the place.
 EVACUATION of c in progress: keep exits E1, E2 clear and do not enter the zone unless sent.
 Encore over: normal levels again in Arena
 Ended duty (phone)
@@ -124,6 +127,7 @@ Evacuation of c ENDED by Ann. Resume normal duties.
 Evacuation of c ended by Ann
 Evacuation of c ended.
 Evacuation of c started: 1 area(s), plan sent to 3 unit(s).
+Evacuation of c started: 1 area(s), plan sent to 3 unit(s). NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it. Raise the alarm there, or mark the place. NO UNIT in 1 area(s) to guide people out: see the plan.
 Evacuation proposal for In dismissed by Olga. Routes lead through BAR again: mark it as dangerous if it is not safe
 Evacuation proposal for In dismissed. Routes lead through BAR again: mark it as dangerous if it is not safe.
 Evacuation proposal for SHOP dismissed by Olga

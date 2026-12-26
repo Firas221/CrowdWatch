@@ -61,8 +61,11 @@ final class Evacuation {
         return zones;
     }
 
-    /** @see CrowdMonitor#evacuate */
-    Result start(String zoneName, String orderedBy) {
+    static final String WHERE = "NOBODY HAS SAID WHERE THE DANGER IS: the ways out may lead through it. Raise the alarm there, or mark "
+            + "the place.";
+
+    /** @see CrowdMonitor#evacuate(String, String, String) */
+    Result start(String zoneName, String orderedBy, String dangerAt) {
         VenueProfile venue = m.venue();
         if (venue == null || venue.exits.isEmpty())
             return Result.fail("No exits are defined: add an 'exit:' line to the venue file.");
@@ -71,6 +74,11 @@ final class Evacuation {
         if (inZone.isEmpty()) return Result.fail("No area, sector or fire zone called " + zoneName + ".");
         Result in = m.officerCheckIn(orderedBy);
         if (!in.ok) return in;
+        if (dangerAt != null && !dangerAt.isBlank()) { // first, so that the plan leads around it
+            Area a = m.findArea(dangerAt);
+            Result marked = a != null && a.keepOut ? in : m.dangers.mark(dangerAt, null, null, true, m.officer());
+            if (!marked.ok) return marked;
+        }
         int added = 0;
         for (Area a : inZone) {
             if (!a.evacuating) added++;
@@ -85,6 +93,8 @@ final class Evacuation {
         m.incidentsAgain();
         int told = tellUnits();
         String around = m.dangers.none() ? "" : " Every way out leads around " + m.dangers.list() + ".";
+        // whoever hears of a fire by radio and starts the evacuation at once has not told the program where it burns
+        String where = m.dangers.anywhere() || m.rules.proposals.becauseOfCrowd(name) ? "" : " " + WHERE;
         m.alert(
                 AlertKind.EVACUATION,
                 name,
@@ -93,7 +103,8 @@ final class Evacuation {
                                         + told + " unit(s)."
                                 : "EVACUATION EXTENDED to " + name + " (" + added + " more area(s)) by " + by + ": now "
                                         + zone() + ". New orders sent to " + told + " unit(s).")
-                        + around);
+                        + around
+                        + where);
         String stuck = tellNoWayOut() + tellNobodyGuides() + tellSilent();
         m.rules.onEvacuation(name);
         m.changed();
@@ -103,6 +114,7 @@ final class Evacuation {
                                         + " unit(s)."
                                 : "Evacuation extended to " + name + ": " + added + " more area(s), new orders sent to "
                                         + told + " unit(s).")
+                        + where
                         + stuck);
     }
 

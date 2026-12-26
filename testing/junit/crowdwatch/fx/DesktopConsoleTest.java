@@ -818,8 +818,20 @@ class DesktopConsoleTest {
         assertTrue(fx(() -> findButton(root(), "Evacuate zone").isDisabled()));
         String zone = "GATE-A";
         chooseZone(zone);
-        pressAndAnswer("Evacuate zone", dialog -> {});
+        String unknown = "NOT KNOWN:  nobody has said where the danger is. The ways out may lead through it.";
+        pressAndAnswer("Evacuate zone", dialog -> assertTrue(labels(dialog).contains("Where is the danger?"), labels(dialog)));
         waitFor(() -> zone.equals(m().evacuationZone()), "the evacuation starts");
+        waitFor(() -> labelTexts().contains(unknown), "that nobody has said it");
+        press("End evacuation");
+        waitFor(() -> !labelTexts().contains(unknown), "nothing to say");
+        chooseZone(zone);
+        pressAndAnswer("Evacuate zone", dialog -> {
+            ComboBox<String> where = cast(dialog.lookup(".combo-box"));
+            where.setValue("DUTYFREE-1");
+        });
+        waitFor(() -> m().findArea("DUTYFREE-1").keepOut, "the place is avoided");
+        fx(() -> m().unblock("DUTYFREE-1", null, "Test Officer"));
+        waitFor(() -> labelTexts().contains(unknown), "not known any more");
         assertTrue(texts().contains("EVACUATION of " + zone + " in progress. Plan sent to every unit:"));
         assertFalse(m().evacuationPlan().isEmpty());
         press("End evacuation");
@@ -1330,6 +1342,12 @@ class DesktopConsoleTest {
         List<String> t = new ArrayList<>();
         for (Node n : root().lookupAll(".label")) if (n instanceof Labeled l && l.getText() != null) t.add(l.getText());
         return t;
+    }
+
+    private static String labels(DialogPane d) {
+        StringBuilder sb = new StringBuilder();
+        for (Node n : d.lookupAll(".label")) if (n instanceof Labeled l) sb.append(l.getText()).append('\n');
+        return sb.toString();
     }
 
     /** Reports an incident that gets a unit. */

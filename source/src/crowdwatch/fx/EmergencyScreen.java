@@ -92,9 +92,10 @@ final class EmergencyScreen {
             String question = m().evacuationZone() == null
                     ? "Evacuate " + zone + "?"
                     : "Extend the evacuation of " + m().evacuationZone() + " to " + zone + "?";
-            if (!app.confirm(question + " Every unit will be told.")) return;
+            ComboBox<String> danger = askEvacuation(question + " Every unit will be told.");
+            if (danger == null) return;
             addedZone = null; // it is part of the live plan now
-            Result r = app.asOfficer(() -> m().evacuate(zone, app.officer()));
+            Result r = app.asOfficer(() -> m().evacuate(zone, app.officer(), danger.getValue()));
             app.act(r);
             if (r.ok) zonePick.setValue(null);
         });
@@ -206,6 +207,22 @@ final class EmergencyScreen {
         return signsCard;
     }
 
+    /**
+     * Asks before an evacuation, and where the danger is if nobody has said so.
+     *
+     * @return the choice of the place, which may be empty; or null if the officer does not want to evacuate
+     */
+    private ComboBox<String> askEvacuation(String question) {
+        ComboBox<String> where = app.areaChooser("not known yet: the ways out may lead through it");
+        Dialog<ButtonType> d = new Dialog<>();
+        d.setTitle("Evacuation");
+        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        VBox box = new VBox(10, FxApp.wrap(question));
+        if (!m().knowsDanger()) box.getChildren().addAll(new Label("Where is the danger?"), where);
+        d.getDialogPane().setContent(box);
+        return d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK ? where : null;
+    }
+
     /** Places nobody is led through: the list, and marking one or opening it again. */
     private VBox blockedCard() {
         ComboBox<String> where = app.areaChooser("Which place?"), passage = FxApp.chooser(WHOLE);
@@ -250,6 +267,11 @@ final class EmergencyScreen {
 
     private void refreshBlocked() {
         List<Node> rows = new ArrayList<>();
+        if (m().evacuationZone() != null && !m().knowsDanger()) {
+            Label t = FxApp.wrap("NOT KNOWN:  nobody has said where the danger is. The ways out may lead through it.");
+            t.setStyle("-fx-font-weight: bold; -fx-text-fill: #C24E00;");
+            rows.add(t);
+        }
         for (String[] d : m().dangers()) {
             Label t = new Label((d[3].equals("danger") ? "NOT SAFE:  " : "BLOCKED:  ") + dangerName(d) + "  -  "
                     + (d[4].isEmpty() ? "alarm" : "marked by " + d[4]) + " at " + d[5]);

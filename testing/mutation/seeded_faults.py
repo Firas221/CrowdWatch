@@ -136,6 +136,8 @@ SEEDS = [
      "whoever was waiting for a unit when the fire broke out is forgotten"),
     ("S62", "crowdwatch/core/Views.java", "            return m.nobodySent(i) != null\n", "            return false\n",
      "the list says that somebody waits for a unit although none will be sent"),
+    ("S63", "crowdwatch/core/Evacuation.java", '        String where = m.dangers.anywhere() || m.rules.proposals.becauseOfCrowd(name) ? "" : " " + WHERE;\n',
+     '        String where = "";\n', "nobody hears that the plan may lead through a fire nobody has named"),
 ]
 
 def places():

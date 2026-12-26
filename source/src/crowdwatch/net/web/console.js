@@ -661,10 +661,11 @@
     var at = $('kArea') ? $('kArea').value : '', near = [];
     ((S.layout && S.layout.links) || []).forEach(function (l) { if (l.a === at) near.push(l.b); else if (l.b === at) near.push(l.a); });
     return '<div class="card-head"><div><h2>' + icon(I.review, 18) + ' Blocked and dangerous places</h2><span class="sub">Evacuation plans, public routes and the ways of your units lead around these places. The place of an alarm is one of them at once, until an officer dismisses the alarm or ends the evacuation.</span></div></div>'
+      + (S.ov.evacuation && !dangers().some(function (d) { return d.danger; }) ? '<div class="task"><div>' + pill('CRITICAL', 'NOT KNOWN') + ' <b>Nobody has said where the danger is: the ways out may lead through it.</b></div></div>' : '')
       + (dangers().length ? dangers().map(function (d) {
         return '<div class="task"><div>' + pill(d.danger ? 'CRITICAL' : 'MODERATE', d.danger ? 'NOT SAFE' : 'BLOCKED') + ' <b class="no-i18n">' + esc(dangerName(d)) + '</b></div><span class="sub">' + (d.by ? 'marked by ' + esc(d.by) : 'alarm') + ' at ' + esc(d.since) + '</span>'
           + (can('OFFICER') ? '<div class="actions"><button class="btn sm" data-act="unblock" data-arg="' + esc(d.area + '|' + d.to) + '">Open it again</button></div>' : '') + '</div>';
-      }).join('') : '<div class="empty">None.</div>')
+      }).join('') : S.ov.evacuation ? '' : '<div class="empty">None.</div>')
       + '<form class="form" data-form="block"><div class="inline"><label>Where<select id="kArea" data-keep required>' + areaOptions('') + '</select></label><label>Only the passage to<select id="kTo" data-keep><option value="">the whole place</option>' + near.sort().map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>'
       + '<label>What is wrong<input id="kWhy" data-keep maxlength="120" placeholder="e.g. door jammed, lift broken"></label></div>'
       + '<label class="check"><input type="checkbox" id="kDanger" data-keep><span>It is dangerous there (smoke, collapse): nobody is sent there unless a person decides it</span></label>'
@@ -1173,10 +1174,12 @@
       case 'escalate': act('/api/escalate', { id: S.sel }); break;
       case 'evacstart':
         modal('red', (S.ov.evacuation ? 'Extend the evacuation to ' : 'Start evacuation of ') + S.zone + '?', 'Every unit is told at once and public routes avoid the zone',
-          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></div>');
+          '<div class="form"><div>Units inside the zone will guide people to their exit; every other unit keeps the exits clear. This is logged with your name.</div>'
+          + (dangers().some(function (d) { return d.danger; }) ? '' : '<label>Where is the danger?<select id="evDanger"><option value="">not known yet: the ways out may lead through it</option>' + S.venue.areas.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>')
+          + '<div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="evacgo">' + (S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></div>');
         break;
       // the preview's zone is part of the evacuation now, so the live plan is shown again
-      case 'evacgo': closeModal(); act('/api/evacuate', { zone: S.zone }, showLivePlan); break;
+      case 'evacgo': var burns = $('evDanger') ? $('evDanger').value : ''; closeModal(); act('/api/evacuate', { zone: S.zone, danger: burns }, showLivePlan); break;
       case 'evacend': act('/api/evacuate/end', { zone: arg }, showLivePlan); break;
       case 'theme': theme(); break;
       case 'logout': logout(); break;

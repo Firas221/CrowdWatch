@@ -88,7 +88,7 @@ class EvacuationTest {
     void anEvacuationStartsMarksTheZoneAndTellsTheUnitsOnDuty() {
         m.duty("U3", false);
         Result r = m.evacuate(" west ", "Ann");
-        assertEquals("Evacuation of west started: 2 area(s), plan sent to 2 unit(s).", r.message);
+        assertEquals("Evacuation of west started: 2 area(s), plan sent to 2 unit(s). " + Evacuation.WHERE, r.message);
         assertTrue(r.ok);
         assertEquals("west", m.evacuationZone());
         assertEquals("Ann", m.evacuationBy());
@@ -98,7 +98,7 @@ class EvacuationTest {
         assertTrue(m.findArea("B").evacuating);
         assertFalse(m.findArea("C").evacuating);
         assertEquals(
-                "EVACUATION of west (2 area(s)) ordered by Ann. Plan sent to 2 unit(s).",
+                "EVACUATION of west (2 area(s)) ordered by Ann. Plan sent to 2 unit(s). " + Evacuation.WHERE,
                 lastAlert(AlertKind.EVACUATION).text);
         assertEquals("west", lastAlert(AlertKind.EVACUATION).ref);
     }
@@ -198,7 +198,8 @@ class EvacuationTest {
 
     @Test
     void aSingleAreaOrAFireZoneCanBeEvacuated() {
-        assertEquals("Evacuation of c started: 1 area(s), plan sent to 3 unit(s).", m.evacuate("c", "Ann").message);
+        assertEquals(
+                "Evacuation of c started: 1 area(s), plan sent to 3 unit(s). " + Evacuation.WHERE, m.evacuate("c", "Ann").message);
         m.endEvacuation("Ann");
         assertTrue(m.evacuate("z1", "Ann").message.contains(": 4 area(s)"));
         assertTrue(m.findArea("E2").evacuating);

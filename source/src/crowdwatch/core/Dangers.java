@@ -78,6 +78,12 @@ final class Dangers {
         return all.isEmpty();
     }
 
+    /** @return true if there is a dangerous place, not only a blocked one */
+    boolean anywhere() {
+        for (Danger d : all) if (d.dangerous()) return true;
+        return false;
+    }
+
     /** @return true if the passage between two nodes of the map is blocked */
     boolean closed(Graph map, int u, int v) {
         return passages && at(CrowdMonitor.linkKey(map.name(u), map.name(v))) != null;

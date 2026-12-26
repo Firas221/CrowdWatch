@@ -317,6 +317,7 @@ class OpenConsoleTest(ConsoleCase):
         self.assertEqual(1, len(self.api("/api/overview")["evacuations"]), "a preview starts nothing")
         self.shot("11-extend")
         self.click("[data-act=evacstart]")
+        self.assertEqual([], self.css("#evDanger"), "the alarm has said where the danger is")
         self.click("[data-act=evacgo]")
         self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 2)
         self.wait.until(lambda d: len(self.css("[data-act=evacend][data-arg]")) == 2, "each zone can be ended alone")
@@ -1308,6 +1309,38 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/evacuate/end", {"officer": "Khalid"})
         self.assertEqual("waiting in the CRITICAL queue", self.api(f"/api/incident?id={number}")["device"])
         self.wait.until(lambda d: not self.css(".decide") and "nobody is sent - decide" not in self.body(), "nothing to decide any more")
+
+    def test_53_an_evacuation_asks_where_the_danger_is(self):
+        """An officer heard of a fire by radio and started at once: the plan led through it, and nothing said so."""
+        self.sign_in()
+        self.open_view("SOS and evacuation")
+        unknown = "Nobody has said where the danger is: the ways out may lead through it."
+        way = lambda: [w for w in self.d.execute_script("return [...document.querySelectorAll('main .tbl-wrap tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+                       if w.startswith("GATE-A")]
+        def start(place):
+            self.choose("eZone", "T1 Airside")
+            self.click("form[data-form=preview] [type=submit]")
+            self.wait.until(lambda d: self.css("[data-act=evacstart]"))
+            self.click("[data-act=evacstart]")
+            ask = Select(self.wait.until(lambda d: self.css("#evDanger"))[0])
+            self.assertEqual("not known yet: the ways out may lead through it", ask.first_selected_option.text)
+            if place: ask.select_by_visible_text(place)
+            time.sleep(0.6)
+            self.click("[data-act=evacgo]")
+            self.wait.until(lambda d: "is in progress" in self.body() and way())
+        start(None)
+        self.wait.until(lambda d: unknown in self.body())
+        self.assertIn("DUTYFREE-1", way()[0])
+        self.in_arabic()
+        self.wait.until(lambda d: "لم يذكر أحد مكان الخطر: قد تمر طرق الخروج عبره." in self.body())
+        self.d.execute_script("cwLang.set('en')")
+        self.click(".btn-green[data-act=evacend]")
+        self.wait.until(lambda d: not self.api("/api/overview")["evacuations"])
+        start("DUTYFREE-1")
+        self.wait.until(lambda d: way() and "DUTYFREE-1" not in way()[0])
+        self.assertNotIn(unknown, self.body())
+        self.assertIn("NOT SAFE DUTYFREE-1 (danger)", self.body())
+        self.assertNoScriptErrors()
 
     def test_49_the_control_room_sees_that_a_phone_is_silent(self):
         """It learned after two minutes that an SOS had gone to a phone that was asleep."""

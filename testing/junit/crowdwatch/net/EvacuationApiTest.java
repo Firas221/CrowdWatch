@@ -62,6 +62,15 @@ class EvacuationApiTest {
         assertTrue(m.proposals().isEmpty());
     }
 
+    @Test
+    void whoeverStartsItCanSayWhereTheDangerIs() throws Exception {
+        assertTrue(call("POST", "/api/evacuate?zone=GATE-A&officer=Omar").contains("NOBODY HAS SAID WHERE THE DANGER IS"));
+        call("POST", "/api/evacuate/end?officer=Omar");
+        String said = call("POST", "/api/evacuate?zone=GATE-A&danger=DUTYFREE-1&officer=Omar");
+        assertTrue(said.contains("Evacuation of GATE-A started") && !said.contains("NOBODY HAS SAID"), said);
+        assertTrue(call("GET", "/api/overview").contains("\"dangers\":[{\"area\":\"DUTYFREE-1\""));
+    }
+
     // the order stood among old messages at the end of the page on the unit's phone
     @Test
     void aPhoneKeepsShowingWhatItsUnitHasToDoInTheEvacuation() throws Exception {
