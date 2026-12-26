@@ -1117,6 +1117,16 @@ public final class CrowdMonitor {
         }
     }
 
+    /**
+     * @return why the program sends nobody to somebody in danger who waits for help, and what the control room has to do; or
+     *     null if a unit is on its way or will be sent as soon as one is free
+     */
+    public String nobodySent(Incident i) {
+        try (Hold lockHeld = read()) {
+            return dispatch.nobodySent(i);
+        }
+    }
+
     /** @return what somebody who goes to an area has to know: that it is not safe or blocked; or "" */
     public String warning(Area a) {
         try (Hold lockHeld = read()) {
@@ -1593,6 +1603,7 @@ public final class CrowdMonitor {
             checks.run("saving", () -> storage.watch(t));
             checks.run("delivery", delivery::watch);
             checks.run("phones", () -> phones.watch(t));
+            checks.run("people nobody is sent to", dispatch::tellNobodySent);
             checks.run("the certificate", () -> certificate.check(t));
             timedChecks.run(t, done);
             checks.run("gate counts", () -> done.append(checkCounts(t)));

@@ -283,8 +283,12 @@ window.cwServer = {
 
     // ---------------------------------------------------------------- where nobody is sent
     [/^Nobody is sent: (.+)$/, 'لا يُرسل أحد: %1'],
-    [/^NOBODY IS SENT: (.+?)\. It waits; if somebody must go, choose the unit yourself\.(.*)$/, 'لا يُرسل أحد: %1. البلاغ ينتظر؛ إن لزم أن يذهب أحد فاختر الوحدة بنفسك.%2'],
-    [/^(I\d+) (.+) at (\S+) waits: (.+)\. The program sends nobody in; if somebody must go, choose the unit yourself$/, '$1 %2 في $3 ينتظر: %4. لا يرسل النظام أحداً إلى هناك؛ إن لزم أن يذهب أحد فاختر الوحدة بنفسك'],
+    [/^It waits; if somebody must go, choose the unit yourself$/, 'البلاغ ينتظر؛ إن لزم أن يذهب أحد فاختر الوحدة بنفسك'],
+    [/^TELL THE EMERGENCY SERVICES(: this person may not get out alone)?\. If one of your units must go, choose it yourself$/, function (m) { return 'أبلغ خدمات الطوارئ' + (m[1] ? ': قد لا يستطيع هذا الشخص الخروج وحده' : '') + '. إن لزم أن تذهب إحدى وحداتك فاخترها بنفسك'; }],
+    [/^NOBODY IS SENT: (.+?)\. ((?:It waits|TELL THE EMERGENCY SERVICES).*? yourself)\.(.*)$/, 'لا يُرسل أحد: %1. %2.%3'],
+    [/^(\S+ is (?:being evacuated|not safe)(?: \(.+\))?)\. (TELL THE EMERGENCY SERVICES.*? yourself)$/, '%1. %2'],
+    [/^nobody is sent - decide$/, 'لا يُرسل أحد - قرّر'], [/^waits: nobody is sent there$/, 'ينتظر: لا يُرسل أحد إلى هناك'],
+    [/^(I\d+) (.+) at (\S+): NOBODY IS SENT, (.+?)\. ((?:It waits|TELL THE EMERGENCY SERVICES).*)$/, '$1 %2 في $3: لا يُرسل أحد، %4. %5'],
     [/^Sent by the control room although (.+)$/, 'أرسلتها غرفة التحكم رغم ذلك: %1'],
     [/^CRITICAL: (.+ and this person may not get out alone)$/, 'حرج: %1'],
     [/^(.+) and this person may not get out alone$/, '%1، وقد لا يستطيع هذا الشخص الخروج وحده'],
@@ -566,7 +570,7 @@ window.cwServer = {
     [/^No acknowledgement from (\S+) after (\d+) min: reminder sent$/, 'لا تأكيد من $1 بعد $2 دقيقة: أُرسل تذكير'],
     [/^(\S+) did not answer twice: marked UNREACHABLE, task reassigned$/, 'لم تُجب $1 مرتين: صُنّفت لا يمكن الوصول وأُعيد إسناد المهمة'],
     [/^(\S+) did not answer (twice|and its phone is silent): marked UNREACHABLE, the task waits again$/, function (m) { return 'لم تُجب ' + m[1] + (m[2] === 'twice' ? ' مرتين' : ' وهاتفها صامت') + ': صُنّفت لا يمكن الوصول، والمهمة تنتظر من جديد'; }],
-    [/^nobody else is sent: (.+?)\. It waits; if somebody must go, choose the unit yourself(\. .*)?$/, 'لا يُرسل أحد غيرها: %1. البلاغ ينتظر؛ إن لزم أن يذهب أحد فاختر الوحدة بنفسك%2'],
+    [/^nobody else is sent: (.+?)\. ((?:It waits|TELL THE EMERGENCY SERVICES).*? yourself)(\. .*)?$/, 'لا يُرسل أحد غيرها: %1. %2%3'],
     [/^\. (\S+) MAY BE IN (\S+): call it by radio, and tell the emergency services if it does not answer$/, '. قد تكون $1 داخل $2: اتصل بها باللاسلكي، وأبلغ خدمات الطوارئ إن لم تُجب'],
     [/^(\S+) told to go on$/, 'طُلب من $1 المتابعة'],
     [/^Called back by the control room$/, 'استدعتها غرفة التحكم للعودة'],

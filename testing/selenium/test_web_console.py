@@ -1283,6 +1283,32 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: self.api(f"/api/incident?id={number}")["unit"] is None)
         self.wait.until(lambda d: unit + " waits before DUTYFREE-1" not in d.find_element(By.ID, "review").text)
 
+    def test_52_somebody_to_whom_nobody_is_sent_is_not_forgotten(self):
+        """He waited for a free unit when the fire broke out. Nobody was sent any more, and the list said "waiting in the queue"."""
+        while "No suitable unit" not in self.api("/api/incidents", {"category": "MEDICAL", "area": "CURB-1", "details": "elsewhere"})["message"]: pass
+        number = self.report("MEDICAL", "GATE-B", "A man has fallen")
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.assertIn(("EVACUATION", f"I{number} Medical emergency at GATE-B: NOBODY IS SENT, GATE-B is being evacuated (Fire). TELL THE EMERGENCY"
+                       " SERVICES: this person may not get out alone. If one of your units must go, choose it yourself"),
+                      [(a["kind"], a["text"]) for a in self.api("/api/alerts")])
+        self.simple_console()
+        self.wait.until(lambda d: f"I{number} Medical emergency at GATE-B: NOBODY IS SENT" in d.find_element(By.ID, "review").text)
+        self.sign_in()
+        chip = f"[data-act=go][data-arg='incident:{number}']"
+        self.wait.until(lambda d: self.css(chip) and self.css(chip)[0].text == f"I{number} at GATE-B: nobody is sent - decide")
+        self.click(chip)
+        self.wait.until(lambda d: self.css(".decide") and "NOBODY IS SENT to GATE-B" in self.css(".decide")[0].text)
+        self.assertIn("TELL THE EMERGENCY SERVICES: this person may not get out alone.", self.css(".decide")[0].text)
+        self.in_arabic()
+        self.wait.until(lambda d: "أبلغ خدمات الطوارئ: قد لا يستطيع هذا الشخص الخروج وحده" in self.css(".decide")[0].text)
+        self.assertEqual(f"I{number} في GATE-B: لا يُرسل أحد - قرّر", self.css(chip)[0].text)
+        self.d.execute_script("cwLang.set('en')")
+        self.assertNoScriptErrors()
+        self.api("/api/evacuate/end", {"officer": "Khalid"})
+        self.assertEqual("waiting in the CRITICAL queue", self.api(f"/api/incident?id={number}")["device"])
+        self.wait.until(lambda d: not self.css(".decide") and "nobody is sent - decide" not in self.body(), "nothing to decide any more")
+
     def test_49_the_control_room_sees_that_a_phone_is_silent(self):
         """It learned after two minutes that an SOS had gone to a phone that was asleep."""
         self.api("/api/unit?id=A03")    # the phone of A03 asks once, and falls asleep

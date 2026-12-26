@@ -117,9 +117,9 @@ class StopBeforeTheFireTest {
         assertNotNull(
                 alert(
                         AlertKind.EVACUATION,
-                        "M1 did not answer I1001 twice: marked UNREACHABLE, nobody else is sent: BAR is being evacuated (Fire). It"
-                                + " waits; if somebody must go, choose the unit yourself. M1 MAY BE IN BAR: call it by radio, and"
-                                + " tell the emergency services if it does not answer"),
+                        "M1 did not answer I1001 twice: marked UNREACHABLE, nobody else is sent: BAR is being evacuated (Fire). TELL"
+                                + " THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it"
+                                + " yourself. M1 MAY BE IN BAR: call it by radio, and tell the emergency services if it does not answer"),
                 "of a kind that sounds at the consoles");
         assertTrue(history("M1 did not answer twice: marked UNREACHABLE, the task waits again"));
     }
@@ -185,9 +185,10 @@ class StopBeforeTheFireTest {
         fireWhileM1IsOnTheWay();
         Result r = m.decideStopped(1001, false);
         assertEquals(
-                "M1 called back. NOBODY IS SENT: BAR is being evacuated (Fire). It waits; if somebody must go, choose the unit"
-                        + " yourself.",
+                "M1 called back. NOBODY IS SENT: BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not"
+                        + " get out alone. If one of your units must go, choose it yourself.",
                 r.message);
+        for (Alert a : m.alerts()) assertFalse(a.text.contains("NOBODY IS SENT, "), "who decided it is not told: " + a.text);
         assertEquals(UnitStatus.AVAILABLE, m.findUnit("M1").status);
         assertEquals(IncidentStatus.WAITING, i.status);
         assertTrue(told("M1").contains("STAND DOWN from I1001: Called back by the control room. Wait for your next task."));

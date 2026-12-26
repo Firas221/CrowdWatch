@@ -4,6 +4,7 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.model.*;
 import javafx.geometry.Insets;
+import javafx.scene.Node;
 import javafx.scene.control.*;
 import javafx.scene.layout.*;
 import javafx.scene.paint.Color;
@@ -60,6 +61,8 @@ final class IncidentDrawer {
             FlowPane actions = actions(i);
             VBox inner = new VBox(12, tags, facts, actions, FxApp.sectionLabel("Timeline"), hist);
             if (m().stopped(i) != null) inner.getChildren().add(0, decision(i));
+            if (m().nobodySent(i) != null)
+                inner.getChildren().add(0, toDecide("NOBODY IS SENT to " + i.area.id, FxApp.wrap(m().nobodySent(i) + ".")));
             inner.setPadding(new Insets(16, 18, 18, 18));
             ScrollPane sp = new ScrollPane(inner);
             sp.setFitToWidth(true);
@@ -144,20 +147,25 @@ final class IncidentDrawer {
     private VBox decision(Incident i) {
         int id = i.id;
         String unit = i.unitId, area = i.area.id, why = m().stopped(i);
-        Label head = new Label(unit + " waits before " + area);
-        head.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
         Button in = FxApp.button("Send " + unit + " in", "btn-danger", e -> {
             if (app.confirm("Send " + unit + " into " + area + "?\n" + why
                     + ". It goes in as soon as it reads this, although nobody is sent there otherwise."))
                 app.act(m().decideStopped(id, true));
         });
         Button back = FxApp.button("Call " + unit + " back", "btn", e -> app.act(m().decideStopped(id, false)));
-        VBox box = new VBox(
-                8,
-                head,
+        return toDecide(
+                unit + " waits before " + area,
                 FxApp.wrap(why + "."),
                 FxApp.wrap("Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide."),
                 FxApp.flow(in, back));
+    }
+
+    private static VBox toDecide(String title, Node... rest) {
+        Label head = new Label(title);
+        head.setStyle("-fx-font-size: 16px; -fx-font-weight: bold;");
+        head.setWrapText(true);
+        VBox box = new VBox(8, head);
+        box.getChildren().addAll(rest);
         box.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color("CRITICAL")) + "; -fx-border-width: 2; -fx-border-radius: 10; "
                 + "-fx-padding: 12;");
         return box;

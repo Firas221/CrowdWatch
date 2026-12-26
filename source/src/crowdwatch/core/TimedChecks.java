@@ -102,7 +102,8 @@ final class TimedChecks {
             m.queue(i.priority).enqueue(i);
             where = held == null
                     ? "no other unit free, waiting in the " + i.priority + " queue"
-                    : "nobody else is sent: " + held + ". It waits; if somebody must go, choose the unit yourself";
+                    : "nobody else is sent: " + held + ". " + Dispatch.instead(i);
+            i.toldNobody = held != null;
         }
         // nobody knows whether it has read that it is to stop
         if (stopped)

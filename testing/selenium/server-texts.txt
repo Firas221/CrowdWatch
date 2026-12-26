@@ -188,13 +188,19 @@ I1001 waited 10 min: G1 sent as a stand-in (no 'first-aid' unit free)
 I1001 was already acknowledged.
 I1001 was already found at B.
 I1001 was reported by a person; only automatic incidents need review.
-I1002 Directions / information at DUTYFREE-1 waits: DUTYFREE-1 is being evacuated (Fire). The program sends nobody in; if somebody must go, choose the unit yourself
+I1002 Directions / information at DUTYFREE-1: NOBODY IS SENT, DUTYFREE-1 is being evacuated (Fire). It waits; if somebody must go, choose the unit yourself
+I1007 Medical emergency at DUTYFREE-1: NOBODY IS SENT, DUTYFREE-1 is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself
+I1008 Security concern / unattended bag at BAR: NOBODY IS SENT, BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES. If one of your units must go, choose it yourself
+DUTYFREE-1 is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself
+nobody is sent - decide
+waits: nobody is sent there
 I1002 SOS at GATE-A: assigned to A08. 1 nearby unit(s) alerted.
 I1002 is ON_SCENE; only an ASSIGNED incident can be marked on scene.
 I1002 is already closed.
 I1002 is resolved.
 I1002 recorded and assigned to G2 at C. Compare with: I1001 (Boy, 6, red shirt, last seen A).
 I1002 recorded. NOBODY IS SENT: GATE-B is being evacuated (Fire). It waits; if somebody must go, choose the unit yourself.
+I1003 recorded. NOBODY IS SENT: GATE-B is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself.
 I1002 was already reviewed by Olga.
 I1003 FOUND at HALL by Ann after 3 min; send a unit to HALL
 I1003 Question at P2: CALL B BY RADIO NOW: it has no phone connected
@@ -221,10 +227,11 @@ M1 acknowledged I1001 but is not on scene after 10 min - reminder sent
 M1 acknowledged I1001.
 M1 acknowledged the task
 M1 called back by the control room
-M1 called back. NOBODY IS SENT: BAR is being evacuated (Fire). It waits; if somebody must go, choose the unit yourself.
+M1 called back. NOBODY IS SENT: BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself.
+M1 called back. NOBODY IS SENT: BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES. If one of your units must go, choose it yourself. Next from queue: I1002 -> M1.
 M1 cannot get to I1001 (Medical) at STAGE any more: NO WAY that avoids BAR (smoke). Send somebody from another side, or tell the emergency services
 M1 did not answer I1001 twice: marked UNREACHABLE, no other unit free, waiting in the CRITICAL queue
-M1 did not answer I1001 twice: marked UNREACHABLE, nobody else is sent: BAR is being evacuated (Fire). It waits; if somebody must go, choose the unit yourself. M1 MAY BE IN BAR: call it by radio, and tell the emergency services if it does not answer
+M1 did not answer I1001 twice: marked UNREACHABLE, nobody else is sent: BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself. M1 MAY BE IN BAR: call it by radio, and tell the emergency services if it does not answer
 M1 did not answer I1001 twice: marked UNREACHABLE, nobody else is sent: BAR is being evacuated. It waits; if somebody must go, choose the unit yourself
 M1 did not answer I1001 twice: marked UNREACHABLE, reassigned to M2
 M1 did not answer and its phone is silent: marked UNREACHABLE, the task waits again

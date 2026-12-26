@@ -323,6 +323,7 @@
     c.push(o.automation ? ['LOW', 'Automatic dispatch ON' + (o.autoRule ? ' - ' + o.autoRule : ''), 'settings', false] : ['GRAY', 'Automatic dispatch OFF', 'settings', false]);
     proposals().forEach(function (p) { c.push(['CRITICAL', 'Evacuation proposed for ' + p.zone + ' - decide now', 'emergency', true]); });
     S.incidents.forEach(function (i) { if (i.undecided) c.unshift(['CRITICAL', i.unit + ' waits before ' + i.area + ' - decide', 'incident:' + i.id, true]); });
+    S.incidents.forEach(function (i) { if (i.nobody) c.unshift(['CRITICAL', 'I' + i.id + ' at ' + i.area + ': nobody is sent - decide', 'incident:' + i.id, true]); });
     if (o.heat && o.heat.band !== 'NONE') c.push([o.heat.band.indexOf('DANGER') >= 0 ? 'CRITICAL' : 'MODERATE', 'Heat index ' + o.heat.index + '\u00B0C - ' + o.heat.band, 'settings', o.heat.band.indexOf('DANGER') >= 0]);
     if (window.cwPlain && can('ADMIN') && !o.drill) c.push(['MODERATE', 'Not encrypted: use HTTPS', 'settings', false]);
     if (o.units.silent) c.push(['CRITICAL', o.units.silent + ' phone' + (o.units.silent > 1 ? 's' : '') + ' silent - call by radio', 'units', false]);
@@ -494,7 +495,7 @@
     var rows = list.map(function (i) {
       return '<tr class="click' + (S.sel === i.id ? ' sel' : '') + '" data-act="inc" data-arg="' + i.id + '"><td><b>I' + i.id + '</b></td><td>' + esc(i.label) + (i.automatic ? ' ' + pill('VIOLET', i.review ? 'AUTO - review' : 'AUTO') : '') + '</td>'
         + '<td>' + pill(PRI[i.priority], i.priority) + '</td><td>' + esc(i.area) + '</td><td>' + pill(STATUS[i.status] || 'GRAY', i.status.replace('_', ' ')) + '</td>'
-        + '<td>' + (i.unit ? esc(i.unit) : '<span class="sub">-</span>') + '<div class="sub" style="color:' + ((i.reminders || /silent/.test(i.device)) && !i.acknowledged ? cssVar('CRITICAL-t') : '') + '">' + esc(i.device) + '</div></td>'
+        + '<td>' + (i.unit ? esc(i.unit) : '<span class="sub">-</span>') + '<div class="sub" style="color:' + ((i.reminders || /silent|nobody/.test(i.device)) && !i.acknowledged ? cssVar('CRITICAL-t') : '') + '">' + esc(i.device) + '</div></td>'
         + '<td>' + i.minutesOpen + ' min<div class="sub">' + esc(i.reported) + '</div></td></tr>';
     }).join('');
     return '<div class="chips">' + chips.map(function (c) { return '<button class="chip k-' + c[2] + (f === c[0] ? ' sel' : '') + '" data-act="incf" data-arg="' + c[0] + '">' + c[1] + ' <b>' + count(c[0]) + '</b></button>'; }).join('') + '</div>'
@@ -531,6 +532,7 @@
       + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
       + (d.stopped ? '<div class="decide"><b>' + esc(d.unit) + ' waits before ' + esc(d.area) + '</b><span class="srv">' + esc(d.stopped) + '</span><span>Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide.</span>'
         + '<div class="blade-actions"><button class="btn-sos" data-act="goin" data-arg="' + d.id + '">Send ' + esc(d.unit) + ' in</button><button class="btn" data-act="callback" data-arg="' + d.id + '">Call ' + esc(d.unit) + ' back</button></div></div>' : '')
+      + (d.nobody ? '<div class="decide"><b>NOBODY IS SENT to ' + esc(d.area) + '</b><span class="srv">' + esc(d.nobody) + '</span></div>' : '')
       + (acts ? '<div class="blade-actions">' + acts + '</div>' : '')
       + (d.open ? '<form class="form" data-form="reassign"><div class="inline"><label>Send another unit<select id="bUnit" data-keep required>' + (units.length ? '<option value="">Choose a unit</option>' + units.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.id + ' - ' + u.name + ' (' + u.area + ', ' + (u.min < 0 ? 'no way there' : u.min + ' min') + ')') + '</option>'; }).join('') : '<option value="">no unit available</option>') + '</select></label>'
         + '<label>Reason<input id="bReason" data-keep placeholder="optional"></label></div><button class="btn"' + (units.length ? '' : ' disabled') + '>Reassign</button></form>'

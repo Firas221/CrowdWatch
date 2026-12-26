@@ -132,6 +132,10 @@ SEEDS = [
      "a console nobody has used for a while neither shows nor sounds an SOS"),
     ("S60", "crowdwatch/fx/FxApp.java", '        b.setMinWidth(Region.USE_PREF_SIZE); // in a narrow window it said "..." and nobody knew which button it was\n', "",
      "on a small screen the SOS button says \"...\""),
+    ("S61", "crowdwatch/core/Dispatch.java", "            if (nobody && !i.toldNobody) tellNobodyIsSent(i, heldBack(i));\n", "",
+     "whoever was waiting for a unit when the fire broke out is forgotten"),
+    ("S62", "crowdwatch/core/Views.java", "            return m.nobodySent(i) != null\n", "            return false\n",
+     "the list says that somebody waits for a unit although none will be sent"),
 ]
 
 def places():

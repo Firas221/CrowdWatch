@@ -119,7 +119,9 @@ class NobodyIntoDangerTest {
                 r.message);
         Incident i = m.findIncident(1002);
         assertEquals(IncidentStatus.WAITING, i.status);
-        assertNotNull(alert(AlertKind.EVACUATION, "I1002 Question at BAR waits: BAR is being evacuated (Fire)."));
+        assertNotNull(alert(AlertKind.EVACUATION, "I1002 Question at BAR: NOBODY IS SENT, BAR is being evacuated (Fire). It"));
+        assertEquals("waits: nobody is sent there", m.device(i));
+        assertNull(m.nobodySent(i), "nothing to decide");
         minutes(30);
         assertEquals(IncidentStatus.WAITING, i.status, "no stand-in and no other rule sends somebody later");
         assertEquals(Priority.LOW, i.priority);
@@ -167,10 +169,64 @@ class NobodyIntoDangerTest {
         fire();
         Incident i = report("MED", "BAR");
         assertEquals(IncidentStatus.WAITING, i.status);
-        assertNotNull(alert(AlertKind.EVACUATION, "I1002 Medical at BAR waits: BAR is being evacuated (Fire)."));
+        assertNotNull(alert(AlertKind.EVACUATION, "I1002 Medical at BAR: NOBODY IS SENT, BAR is being evacuated (Fire). " + CALL));
+        minutes(5);
+        assertEquals(1, count("I1002 Medical at BAR: NOBODY IS SENT"), "said once");
         m.resolve(i.id, "carried out");
         m.moveUnit("M1", "BAR", null);
         assertEquals("M1", report("MED", "BAR").unitId, "it is there already");
+    }
+
+    // Somebody hurt waited for a free unit when the fire broke out. From then on nobody was sent, and nobody was told: the list
+    // went on saying "waiting in the CRITICAL queue".
+    @Test
+    void whoeverWaitedAlreadyIsNotForgottenWhenTheFireBreaksOut() {
+        Incident first = report("MED", "HALL"), hurt = report("MED", "BAR"), wheelchair = report("PRM", "BAR");
+        assertEquals("M1", first.unitId);
+        assertEquals("waiting in the CRITICAL queue", m.device(hurt));
+        m.moveUnit(wheelchair.unitId, "GATE", null);
+        m.alarm("BAR", "Fire");
+        assertNull(m.nobodySent(hurt), "while there is only an alarm a unit is still sent");
+        assertNull(alert(AlertKind.EVACUATION, "NOBODY IS SENT"));
+        assertTrue(m.evacuate("Inside", "Ann").ok);
+        String said = hurt + " Medical at BAR: NOBODY IS SENT, BAR is being evacuated (Fire). " + CALL;
+        assertNotNull(alert(AlertKind.EVACUATION, said));
+        assertEquals("BAR is being evacuated (Fire). " + CALL, m.nobodySent(hurt));
+        assertEquals("nobody is sent - decide", m.device(hurt));
+        assertNull(m.nobodySent(first), "its unit goes on to the HALL");
+        assertNull(m.nobodySent(wheelchair), "a unit was on its way: there it is asked whether that goes in");
+        minutes(1);
+        m.block("LANE", null, "smoke", true, "Bob");
+        assertEquals(1, count(said), "said once");
+        m.resolve(first.id, "bandaged");
+        assertEquals(IncidentStatus.WAITING, hurt.status, "also when a unit is free nobody is sent in");
+        m.endEvacuation("Ann");
+        assertEquals("M1", hurt.unitId, "the fire is out: it goes at once");
+        assertNull(m.nobodySent(hurt));
+    }
+
+    @Test
+    void onlySomebodyWhoCannotLeaveAloneIsCalledSo() {
+        fire();
+        Incident i = report("CROWD", "BAR");
+        assertNull(m.nobodySent(i), "a crowd waits");
+        m.escalate(i.id);
+        assertEquals(
+                "BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES. If one of your units must go, choose it yourself",
+                m.nobodySent(i));
+        minutes(1);
+        assertNotNull(alert(AlertKind.EVACUATION, i + " Crowd control at BAR: NOBODY IS SENT, "), "it is urgent now");
+        assertTrue(m.reassign(i.id, "S1", "").ok);
+        assertNull(m.nobodySent(i), "decided");
+    }
+
+    private static final String CALL =
+            "TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself";
+
+    private int count(String text) {
+        int n = 0;
+        for (Alert a : m.alerts()) if (a.text.contains(text)) n++;
+        return n;
     }
 
     @Test
@@ -182,6 +238,9 @@ class NobodyIntoDangerTest {
                         + " yourself. 0 nearby unit(s) alerted.",
                 r.message);
         assertNotNull(alert(AlertKind.SOS, "NOBODY IS SENT, BAR is being evacuated (Fire)"));
+        minutes(1);
+        assertNull(alert(AlertKind.EVACUATION, "I1002 SOS"), "the SOS has said it already");
+        assertEquals("nobody is sent - decide", m.device(m.findIncident(1002)));
         assertFalse(told("S1", "SOS NEARBY at BAR (Bar), 2 min from you: SOS: trapped"));
         assertEquals(IncidentStatus.WAITING, m.findIncident(1002).status);
         m.moveUnit("S1", "BAR", null);
@@ -198,7 +257,7 @@ class NobodyIntoDangerTest {
         assertTrue(check.contains(" WARNING, Fire at BAR: do not put yourself at risk."), check);
         Result r = m.reportIncident("INFO", "BAR", "", "", null);
         assertTrue(r.message.contains("NOBODY IS SENT: BAR is not safe (Fire)."), r.message);
-        assertNotNull(alert(AlertKind.NO_UNIT, "waits: BAR is not safe (Fire)."));
+        assertNotNull(alert(AlertKind.NO_UNIT, "NOBODY IS SENT, BAR is not safe (Fire). It waits;"));
         assertEquals(Priority.CRITICAL, report("PRM", "BAR").priority);
         m.decideProposal(false, "Ann", null);
         assertEquals(IncidentStatus.ASSIGNED, m.findIncident(1002).status, "no fire: the question is answered now");

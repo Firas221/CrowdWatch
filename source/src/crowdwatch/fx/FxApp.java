@@ -1159,8 +1159,10 @@ public final class FxApp extends Application {
         int unack = 0, unreachable = 0;
         for (Incident i : m.openIncidentsByPriority()) {
             if (i.status == IncidentStatus.ASSIGNED && i.acknowledged == null) unack++;
-            if (!m.undecided(i)) continue;
-            Button b = chip(i.unitId + " waits before " + i.area.id + " - decide", "chip-bad", null);
+            boolean nobody = m.nobodySent(i) != null;
+            if (!nobody && !m.undecided(i)) continue;
+            String what = nobody ? i + " at " + i.area.id + ": nobody is sent" : i.unitId + " waits before " + i.area.id;
+            Button b = chip(what + " - decide", "chip-bad", null);
             int id = i.id;
             b.setFocusTraversable(true);
             b.setOnAction(e -> openIncident(id));

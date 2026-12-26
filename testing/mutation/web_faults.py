@@ -48,6 +48,7 @@ FAULTS = [
     ("W30", 51, CONSOLE, "if (i.undecided) c.unshift(", "if (false) c.unshift(", "nobody asks whether the scout before the fire goes in"),
     ("W31", "P4", CONSOLE, "    S.timer = setInterval(watch, POLL_MS); watch();\n", "", "a console nobody has touched for half an hour does not show an SOS"),
     ("W32", "P4", CONSOLE, "else if (S.calls && now - S.calls > 15000 &&", "else if (false &&", "an SOS sounds once in an empty control room"),
+    ("W33", 52, CONSOLE, "if (i.nobody) c.unshift(", "if (false) c.unshift(", "nobody sees that no unit is sent to somebody in the fire"),
 ]
 
 

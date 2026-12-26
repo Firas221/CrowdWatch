@@ -267,6 +267,7 @@
     [/^LIVE (\d\d:\d\d)$/, 'مباشر $1'],
     [/^(I\d+) - (LOW|NORMAL|HIGH|CRITICAL)( - AUTOMATIC)?$/, function (m, P) { return m[1] + ' - ' + P(m[2]) + (m[3] ? ' - تلقائي' : ''); }],
     [/^(WAITING|ASSIGNED|ON SCENE|RESOLVED) - (.+)$/, '%1 - %2'],
+    [/^(I\d+) at (\S+): nobody is sent - decide$/, '$1 في $2: لا يُرسل أحد - قرّر'], [/^NOBODY IS SENT to (\S+)$/, 'لا يُرسل أحد إلى $1'],
     [/^(\S+) waits before (\S+)( - decide)?$/, function (m) { return m[1] + ' تنتظر قبل ' + m[2] + (m[3] ? ' - قرّر' : ''); }],
     [/^Send (\S+) in$/, 'أرسل $1 إلى الداخل'], [/^Call (\S+) back$/, 'استدعِ $1 للعودة'], [/^Send (\S+) into (\S+)\?$/, 'إرسال $1 إلى داخل $2؟'],
     [/^marked by (.+) at (.+)$/, 'سجّله $1 في $2'], [/^alarm at (.+)$/, 'إنذار في $1'], [/^Open (.+) again\?$/, 'فتح $1 مجدداً؟'],

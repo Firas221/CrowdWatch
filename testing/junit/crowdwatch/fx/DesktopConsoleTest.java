@@ -860,6 +860,14 @@ class DesktopConsoleTest {
             press("Call " + unit + " back");
             assertNull(fx(() -> m().findIncident(id).unitId));
             assertEquals(crowdwatch.model.Enums.UnitStatus.AVAILABLE, fx(() -> m().findUnit(unit).status));
+            // whoever is in there is not forgotten
+            refreshNow();
+            press("I" + id + " at GATE-C: nobody is sent - decide");
+            waitFor(() -> labelTexts().contains("NOBODY IS SENT to GATE-C"), "that nobody is sent");
+            assertTrue(
+                    texts().contains("GATE-C is being evacuated (smoke). TELL THE EMERGENCY SERVICES. If one of your units must go, "
+                            + "choose it yourself."),
+                    texts().toString());
         } finally {
             fx(() -> {
                 m().endEvacuation("Test Officer");

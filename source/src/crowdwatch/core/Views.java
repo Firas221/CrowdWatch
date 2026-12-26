@@ -151,7 +151,10 @@ final class Views {
     /** @see CrowdMonitor#device(Incident) */
     String device(Incident i) {
         if (!i.open()) return "closed";
-        if (i.unitId == null) return "waiting in the " + i.priority + " queue";
+        if (i.unitId == null)
+            return m.nobodySent(i) != null
+                    ? "nobody is sent - decide"
+                    : Dispatch.heldBack(i) != null ? "waits: nobody is sent there" : "waiting in the " + i.priority + " queue";
         if (i.status == IncidentStatus.ON_SCENE) return "on scene";
         Unit u = m.findUnit(i.unitId);
         if (i.acknowledged == null && u != null && m.phoneSilent(u)) return "phone silent: call " + u.id + " by radio";

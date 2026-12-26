@@ -63,6 +63,8 @@ public class Incident {
     public boolean toldToStop;
     // true if a person sent the unit although the program sends nobody there by itself
     public boolean sentAnyway;
+    // true if the control room was told that the program sends nobody although somebody is in danger there (not saved)
+    public boolean toldNobody;
     // lost-person case: the meeting point that was told last, and the places that are not searched because they are not safe
     // as the control room was told last (not saved)
     public String toldMeeting, toldNotSearched = "";

@@ -43,6 +43,7 @@ final class SosResponse {
             outcome = "assigned to " + u.id + how + (call.isEmpty() ? "" : ". " + call);
         } else {
             m.queue(Priority.CRITICAL).enqueue(i);
+            i.toldNobody = held != null;
             i.history.addLast(new HistoryEntry(
                     m.now(), held != null ? "Nobody is sent: " + held : "No unit could be sent: first in the CRITICAL queue"));
             outcome = held != null

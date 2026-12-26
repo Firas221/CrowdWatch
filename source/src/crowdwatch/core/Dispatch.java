@@ -211,13 +211,8 @@ final class Dispatch {
         queue(i.priority).enqueue(i);
         String held = heldBack(i);
         if (held != null) {
-            i.history.addLast(new HistoryEntry(m.now(), "Nobody is sent: " + held));
-            m.alert(
-                    held(i),
-                    i.toString(),
-                    i + " " + i.category.label + " at " + i.area.id + " waits: " + held
-                            + ". The program sends nobody in; if somebody must go, choose the unit yourself");
-            return ". NOBODY IS SENT: " + held + ". It waits; if somebody must go, choose the unit yourself.";
+            tellNobodyIsSent(i, held);
+            return ". NOBODY IS SENT: " + held + ". " + instead(i) + ".";
         }
         i.history.addLast(new HistoryEntry(m.now(), "No suitable unit free: queued at " + i.priority));
         m.alert(
@@ -227,6 +222,47 @@ final class Dispatch {
                         + queue(i.priority).size() + ")");
         return ". No suitable unit is free, so it waits in the " + i.priority + " queue (position "
                 + queue(i.priority).size() + ").";
+    }
+
+    /**
+     * @return what the control room does about an incident to which the program sends nobody ({@link #heldBack}): for somebody
+     *     in danger it calls the emergency services now, everything else can wait
+     */
+    static String instead(Incident i) {
+        if (i.priority != Priority.CRITICAL) return "It waits; if somebody must go, choose the unit yourself";
+        return "TELL THE EMERGENCY SERVICES" + (cannotLeaveAlone(i.category) ? ": this person may not get out alone" : "")
+                + ". If one of your units must go, choose it yourself";
+    }
+
+    private void tellNobodyIsSent(Incident i, String held) {
+        i.toldNobody = true;
+        i.history.addLast(new HistoryEntry(m.now(), "Nobody is sent: " + held));
+        m.alert(
+                held(i),
+                i.toString(),
+                i + " " + i.category.label + " at " + i.area.id + ": NOBODY IS SENT, " + held + ". " + instead(i));
+    }
+
+    /**
+     * @return why nobody is sent to somebody in danger who waits for help, and what the control room has to do; or null if a
+     *     unit is on its way or will be sent as soon as one is free
+     */
+    String nobodySent(Incident i) {
+        boolean waits = i.status == IncidentStatus.WAITING && i.priority == Priority.CRITICAL && !Proposals.checksAlarm(i);
+        String held = waits ? heldBack(i) : null;
+        return held == null ? null : held + ". " + instead(i);
+    }
+
+    /**
+     * Tells the control room, once, of everybody in danger to whom nobody is sent any more. Somebody may have been waiting for
+     * a free unit when the fire broke out, and the list would go on saying that they wait for one.
+     */
+    void tellNobodySent() {
+        for (Incident i : m.incidentTree().inOrder()) {
+            boolean nobody = nobodySent(i) != null;
+            if (nobody && !i.toldNobody) tellNobodyIsSent(i, heldBack(i));
+            i.toldNobody = nobody;
+        }
     }
 
     // a person has to decide about it: in an evacuation, and for somebody in danger, the consoles sound for that
@@ -349,6 +385,7 @@ final class Dispatch {
      *     danger there, the unit is told to stop before the area and the control room decides ({@link #decide}). When the danger
      *     is over it is told to go on.
      * <li>A unit whose way led through a place that is dangerous now is told another one.
+     * <li>The control room hears of everybody in danger who waits and to whom nobody is sent now ({@link #tellNobodySent}).
      * </ul>
      * Who has arrived stays: the person there sees more than the program. So does whom a person sent in spite of the danger.
      */
@@ -380,6 +417,7 @@ final class Dispatch {
                     "dispatch",
                     "Called back: " + AutoRules.join(back) + ". What they were sent for waits, because nobody is sent there "
                             + "now; if somebody must go, choose the unit yourself");
+        tellNobodySent();
     }
 
     private void newWay(Incident i, Unit u) {
@@ -440,6 +478,7 @@ final class Dispatch {
 
     /** After a restart: what the unit of an incident was told before, as far as it can be worked out. */
     void toldSoFar(Incident i) {
+        i.toldNobody = nobodySent(i) != null;
         Unit u = i.status == IncidentStatus.ASSIGNED ? m.findUnit(i.unitId) : null;
         if (u == null) return;
         i.toldWay = way(u.area, i.area);
@@ -472,10 +511,10 @@ final class Dispatch {
         i.unitId = null;
         i.status = IncidentStatus.WAITING;
         queue(i.priority).enqueue(i);
+        i.toldNobody = true; // it decided so
         i.history.addLast(new HistoryEntry(m.now(), u.id + " called back by the control room"));
         m.tellEvacuation(u);
-        return Result.ok(u.id + " called back. NOBODY IS SENT: " + held + ". It waits; if somebody must go, choose the unit yourself."
-                + dispatchWaiting());
+        return Result.ok(u.id + " called back. NOBODY IS SENT: " + held + ". " + instead(i) + "." + dispatchWaiting());
     }
 
     /**

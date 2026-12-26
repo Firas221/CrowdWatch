@@ -71,6 +71,7 @@ if(s.overdue)b+=`<div class='b-sup'>SECURITY OFFICER CHECK-IN NEEDED (${e(s.offi
 if(s.review.length)b+=`<div class='b-rev'>${s.review.length} automatic dispatch(es) waiting for officer review</div>`;
 cwPut(document.getElementById('banner'),b);
 cwPut(document.getElementById('review'),i.filter(x=>x.stopped).map(x=>`<div><b>${e(x.unit)} waits before ${e(x.area)}</b> (I${x.id})<br><span class='srv'>${e(x.stopped)}</span><div class='row'><button class='sos' data-act='go-in' data-id='${x.id}'>Send it in</button><button data-act='call-back' data-id='${x.id}'>Call it back</button></div></div>`).join('')
++i.filter(x=>x.nobody).map(x=>`<div><b>I${x.id} ${e(x.label)} at ${e(x.area)}: NOBODY IS SENT</b><br><span class='srv'>${e(x.nobody)}</span></div>`).join('')
 +s.review.map(x=>`<div>I${x.id} at ${e(x.area)} -> ${e(x.unit||'queued')}<br><small>${e(x.details)}</small><div class='row'><button data-act='confirm' data-id='${x.id}'>Confirm</button><button data-act='false' data-id='${x.id}'>False alarm</button></div></div>`).join(''));
 document.getElementById('plan').textContent=s.plan.length?'Evacuation plan:\n'+s.plan.join('\n'):'';
 document.getElementById('alerts').textContent=l.map(x=>x.time.substring(11,16)+'  '+x.kind+'  '+x.text).join('\n');
