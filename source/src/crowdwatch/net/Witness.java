@@ -10,6 +10,8 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import crowdwatch.ds.AVLTree;
 
 /**
@@ -25,6 +27,12 @@ import crowdwatch.ds.AVLTree;
 public final class Witness {
     /** Longest lease a server may ask for. */
     public static final long MAX_LEASE_MILLIS = 5 * 60_000L;
+
+    /**
+     * How many requests are answered at the same time. With one, half a request from anybody in the network held up all the
+     * others for 5 seconds, and a server that cannot renew its lease has to stop taking changes.
+     */
+    private static final int THREADS = 256;
 
     /**
      * A venue's lease. How long it still runs is measured with the timer of the running program: setting the computer's
@@ -52,6 +60,7 @@ public final class Witness {
     private final Path file;
     private final AVLTree<String, Lease> leases = new AVLTree<>();
     private HttpServer server;
+    private ExecutorService workers;
 
     /**
      * @param key  the standby key of the venues it decides for
@@ -75,15 +84,29 @@ public final class Witness {
     public synchronized int start(int port) throws IOException {
         HttpDefaults.apply();
         server = HttpServer.create(new InetSocketAddress(port), 64);
+        workers = Executors.newFixedThreadPool(THREADS, r -> {
+            Thread t = new Thread(r, "witness");
+            t.setDaemon(true);
+            return t;
+        });
+        server.setExecutor(workers);
         server.createContext("/", this::handle);
         server.start();
         return server.getAddress().getPort();
     }
 
-    /** Stops listening. */
-    public synchronized void stop() {
-        if (server != null) server.stop(0);
-        server = null;
+    /** Stops listening. It does not hold the lock meanwhile: whoever is just being answered may need it. */
+    public void stop() {
+        HttpServer was;
+        ExecutorService with;
+        synchronized (this) {
+            was = server;
+            with = workers;
+            server = null;
+        }
+        if (was == null) return;
+        was.stop(0);
+        with.shutdownNow();
     }
 
     private void handle(HttpExchange ex) throws IOException {

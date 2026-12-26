@@ -12,6 +12,7 @@ import crowdwatch.util.WallTime;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -365,6 +366,45 @@ class FailoverTest {
         Thread.sleep(800);
         assertEquals("200", again.decide("airport", "standby", 2, 700, false)[0]);
         assertEquals("409", again.decide("airport", "main", 1, 700, false)[0], "the lower term is over for good");
+    }
+
+    // One half-sent request held up everybody for 5 seconds: with one every second anybody in the network could make the main
+    // server pause. And a witness that was stopped in the moment in which it answered waited for ever
+    @Test
+    void halfARequestHoldsUpNeitherTheOthersNorTheEnd() throws Exception {
+        Witness w = new Witness(KEY, dir.resolve("busy.txt"));
+        int at = w.start(0);
+        String head = "POST /witness/lease HTTP/1.1\r\nHost: x\r\n" + Standby.HEADER + ": ";
+        List<Socket> half = new ArrayList<>();
+        try {
+            for (int k = 0; k < 10; k++)
+                for (String sent : new String[] {"POST /wit", head + "wrong\r\nContent-Length: 60\r\n\r\nvenue=", head + KEY + "\r\nContent-Length: 60\r\n\r\nvenue="}) {
+                    Socket s = new Socket();
+                    s.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), at), 2000);
+                    s.getOutputStream().write(sent.getBytes(StandardCharsets.UTF_8));
+                    half.add(s);
+                }
+            HttpRequest lease = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + at + "/witness/lease"))
+                    .header(Standby.HEADER, KEY)
+                    .timeout(Duration.ofSeconds(3))
+                    .POST(HttpRequest.BodyPublishers.ofString("venue=airport&holder=main&term=1&millis=700"))
+                    .build();
+            assertEquals(200, http.send(lease, HttpResponse.BodyHandlers.ofString()).statusCode());
+            Thread rest = new Thread(() -> { // the others send the other half while it stops
+                sleep(100);
+                for (Socket s : half)
+                    try {
+                        s.getOutputStream().write("airport&holder=x&term=1&millis=700&more=and-more-of-it-----".getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException e) {
+                        return; // it is closed
+                    }
+            });
+            rest.start();
+            assertTimeoutPreemptively(Duration.ofSeconds(4), w::stop);
+            w.stop(); // once more changes nothing
+        } finally {
+            for (Socket s : half) s.close();
+        }
     }
 
     // ------------------------------------------------------------------ large copies

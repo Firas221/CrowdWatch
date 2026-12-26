@@ -165,6 +165,8 @@ SEEDS = [
      "a press that arrives late says that STOP was read"),
     ("S77", "crowdwatch/core/SavedState.java", """            for (String[] w : m.rules.holds.saved()) out.addLast(new Object[] {"told " + w[0], w[1], null});\n""", "",
      "after a restart whoever was away goes on holding people back"),
+    ("S78", "crowdwatch/net/Witness.java", "        server.setExecutor(workers);\n", "",
+     "half a request from anybody to the witness holds up the servers"),
 ]
 
 def places():
