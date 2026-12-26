@@ -45,6 +45,9 @@ else can do it again, and which test keeps each of them away.
 | Read everything that every unit and the control room are told in one fire, from the alarm to the all-clear, line by line (twice, before and after the repair) | in the repaired program: STOP at the bottom of the scout's page and the way in above it; a reminder that repeated the way in; a unit sent through the fire that nobody stopped; one moved into the zone "for cover"; a critical task given to a unit 18 minutes away that counted as being there; an injured person who had been waiting for a unit when the fire broke out, to whom nobody was sent any more, and nobody was told | `StopBeforeTheFireTest`, `NobodyIntoDangerTest`, Selenium tests 50 to 52 |
 | Filled an area to 130 % and evacuated a zone somewhere else; then played chance sequences of several emergencies at once | staff told to let everybody into the crush, or into the zone; units with the order for another place; somebody in danger who waited although a unit was free | `FlowHoldsTest`, `SeveralAtOnceTest`, `NobodyIntoDangerTest` |
 | Pressed the button next to the right one | "End evacuation" and "Dismiss" did it at once, and a scout was told to go into the fire | `DesktopConsoleTest`, Selenium test 54 |
+| Restarted the server in the middle of all that | every phone told of an "EVACUATION of null", also without one (since round 11); staff who did not hear any more that their order had changed | `SeveralAtOnceTest`, `DatabaseTest` |
+| Reported a second fire while the question "is the danger over?" was on the screen, and compared what it says with what then happens | the second fire ended with the first; the question before a dismissal did not say that a unit goes in; one that waits for ever; a question that went away after 3 seconds | `StopBeforeTheFireTest`, `BlockedPlacesApiTest`, Selenium test 55 |
+| Pressed Acknowledge on a phone without a network, and reported a fire before the network was back | the press counted for STOP, which nobody had read | `StopBeforeTheFireTest`, Selenium test 56 |
 | Let one phone fall asleep, or restarted the server and none came back, and sent an SOS | an SOS to a phone that nobody heard, noticed after 2 minutes; after a restart not at all | `PhonesTest`, `DatabaseTest`, Selenium test 49 |
 | Pressed only "Send SOS", on every page that has the button | help sent to the first area of the list | `DesktopConsoleTest`, Selenium test 46 |
 | Left the web console alone for 31 minutes, then sent an SOS | the sign-in page, and silence | `WatchTest`, personal logins test 4 |
@@ -87,7 +90,10 @@ else can do it again, and which test keeps each of them away.
     unit next to the place is told to let nobody in, before an officer has decided anything. If the way out itself is
     dangerously full, the control room hears it, but the plan stays as it is: a person has to choose another way.
 11. Ending an evacuation and dismissing a proposal ask first. "Start evacuation" on a proposal does not: it is the answer to a
-    question that is on the screen already, and it can be taken back.
+    question that is on the screen already, and it can be taken back. Any new alarm, marked place, zone or waiting unit in the
+    venue makes the answer invalid, also one far away: better one press more than an evacuation that ends too early.
+12. **Only a task and STOP have to be acknowledged.** An order for an evacuation, "hold flow" and "another way" sound once. The
+    control room sees which phones are silent, but not who has read those orders.
 
 # Round 9: reading the code for faults
 
