@@ -25,7 +25,7 @@ of its tests passing. **Expect a fourth to find something too.** That is why the
 | Security and privacy | 7.5 | **8** | nobody from outside has tested it |
 | The consoles and the scouts' phones in somebody's hands | 6 | **7.5** | used by robots so far, not by people, and never on a real phone |
 | Tests | 7.5 | **8** | they prove what somebody has thought of; the worst faults were found by reading, not by tests |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,084 lines, `Database` 1,840, `FxApp` 1,826, `Accounts` 1,296 |
+| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,101 lines, `Database` 1,840, `FxApp` 1,826, `Accounts` 1,296 |
 
 **Not ready for a real venue yet.** It is ready for a drill: with the venue's own staff, real phones and a safety officer who reads what
 the program tells people in a fire. See "What still keeps it from 10" below.
@@ -46,6 +46,7 @@ version, then in the repaired one, until nothing in it was wrong, late or contra
 |---|---|---|
 | A fire in each of 40 public areas of the three sample venues, one after the other: does the plan lead anybody through it? | **in 22 of 40**: 32 ways out led through the fire, and for 26 of them there was another | in no case |
 | People led through the fire when DUTYFREE-1 burns | 900 (GATE-A) | 0: by CURB-2, around it |
+| An officer hears of a fire by radio and starts the evacuation at once | the plan may lead through the fire; nobody has told the program where it burns, and nothing says so | the dialog asks "Where is the danger?"; as long as nobody has said it, the answer, the alert and the page say that the ways out may lead through it |
 | "This door is jammed", "this corridor is full of smoke" | could not be said | every plan, route and order leads around it within a second; no way left is an alert |
 | "Where can I buy water?", asked in the burning area | a scout was sent into the fire | NOBODY IS SENT; a person can still choose somebody |
 | A scout who is on the way when a fire breaks out there | walked in; in the first version of the repair too | STOP above everything on the phone, no way in, heard again every 10 s until it is acknowledged; the control room decides |
@@ -184,7 +185,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 56 tests in Chrome on every push, 52 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 57 tests in Chrome on every push, 53 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -200,13 +201,13 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,199 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| JUnit, the 190-case suite included | **1,202 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **94.8% of lines, 85.4% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 74 faults planted in the program on purpose, 50 of them faults of rounds 11 and 12 | all 74 noticed; three of them only after this check had shown that a test was too weak |
-| 33 faults planted in the web pages (`web_faults.py`) | all 33 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 56 of 56 |
-| The same in WebKit | 52 of 52; the other 4 need what only Chrome can be told to do, such as losing the network |
+| 75 faults planted in the program on purpose, 51 of them faults of rounds 11 and 12 | all 75 noticed; three of them only after this check had shown that a test was too weak |
+| 34 faults planted in the web pages (`web_faults.py`) | all 34 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 57 of 57 |
+| The same in WebKit | 53 of 53; the other 4 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |

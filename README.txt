@@ -60,9 +60,11 @@ Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route an
            another unit that hears its phone goes as backup
 Fire:      no evacuation plan, public route or way for a unit leads through the place of an alarm, or through an area, door or
            corridor that a person marked as blocked or dangerous (SOS and evacuation > Blocked and dangerous places); a running
-           evacuation is planned again at once. The program sends nobody into a danger by itself: what waits says NOBODY IS SENT,
-           and a person can choose a unit. A unit that is on its way there is told to STOP before the area, and the consoles ask
-           whether it goes in. NO WAY OUT and NO UNIT IN (people, and none of your units with them) are alerts.
+           evacuation is planned again at once. Whoever starts one without an alarm is asked where the danger is. The program
+           sends nobody into a danger by itself: what waits says NOBODY IS SENT, for somebody in danger with a sound and TELL
+           THE EMERGENCY SERVICES, and a person can choose a unit. A unit that is on its way there is told to STOP before the
+           area, and the consoles ask whether it goes in. NO WAY OUT and NO UNIT IN (people, and none of your units with them)
+           are alerts.
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
            if the server stops answering
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.
