@@ -1291,9 +1291,11 @@ class OpenConsoleTest(ConsoleCase):
         WebDriverWait(self.d, 90).until(lambda d: silent())
         self.wait.until(lambda d: re.search(r"\d+ phones? silent - call by radio", self.body()))
         r = self.api("/api/sos", {"area": "DUTYFREE-1", "text": "fight"})
-        self.assertIn("CALL A03 BY RADIO NOW: its phone has been silent for ", r["message"])
+        # A03 stands there, but the program may have moved another unit there meanwhile: its phone is silent as well
+        sent = re.search(r"assigned to (A\d+)\. CALL \1 BY RADIO NOW: (its phone has been silent for |it has no phone connected)", r["message"])
+        self.assertTrue(sent, r["message"])
         self.open_view("Units and scouts")
-        self.wait.until(lambda d: "phone silent: call A03 by radio" in self.body())
+        self.wait.until(lambda d: f"phone silent: call {sent.group(1)} by radio" in self.body())
 
 
 

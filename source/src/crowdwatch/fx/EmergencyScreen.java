@@ -399,6 +399,8 @@ final class EmergencyScreen {
                     .append(i.minutesOpen(m().now()))
                     .append(i.unitId)
                     .append(i.searchMinutes)
+                    .append(m().meetingFor(i.area.id)) // a fire moves it, and the search goes around the place
+                    .append(String.join(",", m().searchAreas(i).toArray(new String[0])))
                     .append('|');
         for (crowdwatch.core.AutoRules.Announcement a : m().pendingAnnouncements())
             sig.append('#').append(a.id);

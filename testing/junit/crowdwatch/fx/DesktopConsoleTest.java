@@ -1087,6 +1087,31 @@ class DesktopConsoleTest {
                 "tile shows found");
     }
 
+    // The tile was drawn anew once a minute: after a fire alarm it went on naming the meeting point in the fire.
+    @Test
+    void aLostChildsTileShowsTheNewMeetingPointAtOnce() throws Exception {
+        nav("SOS and evacuation");
+        assertTrue(fx(() -> m().reportIncident("LOST_PERSON", "DUTYFREE-1", "Girl, 5, yellow coat", "", null)).ok);
+        Incident lost = newest();
+        String old = fx(() -> m().meetingFor("DUTYFREE-1"));
+        waitFor(() -> lostTile("Meeting point: " + old + " "), "the case with its meeting point");
+        try {
+            String now = fx(() -> {
+                assertTrue(m().block(old, null, "smoke", true, "Test Officer").ok);
+                return m().meetingFor("DUTYFREE-1");
+            });
+            assertNotEquals(old, now);
+            waitFor(() -> lostTile("Meeting point: " + now + " "), "the new one");
+        } finally {
+            fx(() -> m().unblock(old, null, "Test Officer"));
+            fx(() -> m().resolve(lost.id, "found"));
+        }
+    }
+
+    private static boolean lostTile(String text) {
+        return labelTexts().stream().anyMatch(t -> t.startsWith("Search: ") && t.contains(text));
+    }
+
     @Test
     void theRouteScreenShowsTheShortestAndTheCrowdAwareRoute() throws Exception {
         nav("Routes");
