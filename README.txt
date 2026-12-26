@@ -63,8 +63,9 @@ Fire:      no evacuation plan, public route or way for a unit leads through the 
            evacuation is planned again at once. Whoever starts one without an alarm is asked where the danger is. The program
            sends nobody into a danger by itself: what waits says NOBODY IS SENT, for somebody in danger with a sound and TELL
            THE EMERGENCY SERVICES, and a person can choose a unit. A unit that is on its way there is told to STOP before the
-           area, and the consoles ask whether it goes in. NO WAY OUT and NO UNIT IN (people, and none of your units with them)
-           are alerts.
+           area, and the consoles ask whether it goes in. NO WAY OUT, THE WAY OUT IS TOO FULL and NO UNIT IN (people, and none
+           of your units with them) are alerts. From an area that is too full people are held back during an evacuation too;
+           only whoever leaves the zone is let through. Ending an evacuation and dismissing an alarm ask first.
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
            if the server stops answering
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.

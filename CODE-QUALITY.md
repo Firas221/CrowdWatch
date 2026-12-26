@@ -1,8 +1,8 @@
 # CrowdWatch code quality
 
-## Rating: 7.5 out of 10
+## Rating: 7 out of 10
 
-Twice this page said more than was true, and it is only fair to say so first.
+Three times this page said more than was true, and it is only fair to say so first.
 
 * The version before round 11 was rated **9.7** here. Those rounds measured what tools can measure (coverage, warnings, method
   lengths) and compared each version with the one before it, so a fault that had always been there never showed. On 23 December the
@@ -14,18 +14,26 @@ Twice this page said more than was true, and it is only fair to say so first.
   neither showed nor sounded an SOS. The honest rating was **6**. Round 12 fixes these faults, and the ones that turned up while
   the repair itself was read in the same way: its first version told a scout to STOP at the bottom of the phone's page and went on
   showing the way into the fire above it, and sent nobody to an injured person in the fire without telling anybody so.
+* After that it said **7.5**. Then the owner asked for the rating once more, and *two emergencies at the same time* were tried: a
+  crush in one stand, and an evacuation of another. The staff who held people back from the crush were told to let everybody through,
+  because round 12 had taken every area of the venue for a way out. And one press on "End evacuation" told a scout who was waiting
+  before a fire to go in. The honest rating was **6.5**. Round 13 fixes both. Its new test plays several emergencies at once; seven
+  more faults came to light before it passed.
 
-So there have been three closer looks, and each found faults that could cost lives in a program that had been called finished, with all
-of its tests passing. **Expect a fourth to find something too.** That is why the rating is below 8 although every known fault is fixed.
+So there have been four closer looks, and each found faults that could cost lives in a program that had been called finished, with all
+of its tests passing. In two of them the repair of one rule had broken another. **Expect a fifth to find something too.** That is why
+the rating is not higher although every known fault is fixed.
 
-| | Before round 12 | Now | What keeps it from more |
+| | Before round 13 | Now | What keeps it from more |
 |---|---|---|---|
-| Emergency rules and orders | 5 | **7.5** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them |
+| Emergency rules and orders | 5.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them |
 | Data safety | 8.5 | **8.5** | a killed server without a standby still loses up to 2 s |
-| Security and privacy | 7.5 | **8** | nobody from outside has tested it |
-| The consoles and the scouts' phones in somebody's hands | 6 | **7.5** | used by robots so far, not by people, and never on a real phone |
-| Tests | 7.5 | **8** | they prove what somebody has thought of; the worst faults were found by reading, not by tests |
-| Structure | 7.5 | **7.5** | four long classes: `CrowdMonitor` 2,101 lines, `Database` 1,840, `FxApp` 1,826, `Accounts` 1,296 |
+| Security and privacy | 8 | **8** | nobody from outside has tested it |
+| The consoles and the scouts' phones in somebody's hands | 7 | **7** | used by robots so far, not by people, and never on a real phone |
+| Tests | 7 | **7.5** | several emergencies at once are played now, but what is right in them was written down by the author of the rules |
+| Structure | 7 | **7** | four long classes: `CrowdMonitor` 2,124 lines, `Database` 1,840, `FxApp` 1,826, `Accounts` 1,296; new features are built three times, once for each console; pull request 21 is too large for anybody to review in one go |
+
+The emergency rules count most.
 
 **Not ready for a real venue yet.** It is ready for a drill: with the venue's own staff, real phones and a safety officer who reads what
 the program tells people in a fire. See "What still keeps it from 10" below.
@@ -33,6 +41,34 @@ the program tells people in a fire. See "What still keeps it from 10" below.
 **When you update:** a database that this version has opened cannot be opened by an older one. Update a main server and its
 standby together, and keep last night's backup. Do not update while an evacuation is in progress: older versions did not save
 where the alarm was, so the new one leads people around that place only after somebody has marked it.
+
+## Round 13: two emergencies at the same time, and one slip of the hand
+
+Until then one emergency at a time had been tried. An evacuation in one place and a crush in another had never met in a test, and
+nobody had asked what happens when somebody presses the button next to the right one.
+
+### Measured before and after
+
+| What was tried | Before | Now |
+|---|---|---|
+| An area is at 130 % and staff hold people back from it; then a zone is evacuated from which nobody comes that way (145 cases in the three sample venues) | told to let everybody through in **97** (before round 12 in none) | in none; in 4 cases nobody can hold them back, because the only staff there stand in the zone and lead people out |
+| One press on "End evacuation" while a scout waits before the fire | the fire counts as over, and the scout is told to go in | all three consoles ask first, and say both |
+| One press on "Dismiss" for a fire alarm | routes and units lead through the fire again | the same question |
+| Chance sequences of crowds, fires, false alarms, evacuations, blocked doors and calls for help, 90 steps each (`SeveralAtOnceTest`) | something wrong for somebody in **600 of 600** | nothing wrong in 3,600 of 3,600 |
+
+### Faults and what the program does now
+
+| Fault | Now |
+|---|---|
+| As soon as any zone was evacuated, every area of the venue counted as a way out, and nobody was held back anywhere | every passage is looked at by itself (`FlowHolds`): whoever leaves a zone or a danger is let through, everybody else is held back as before, also afterwards if it is still too full |
+| Staff in front of the zone who held people back from it were told to "let people through" - into the zone | "LET NOBODY INTO SEC-1 any more ... Let everybody out"; the order of the evacuation says it as well to whoever stands next to the zone |
+| After a fire alarm staff in its zone went on holding people back who were leaving it | they are let through from the first second |
+| Whoever had been told to let people through somewhere heard nothing when it began to burn there; so did a unit that had gone away and come back | everybody who was told anything about a place hears of every change; the regular check looks after it every 15 seconds |
+| A unit that was called to a task on its way elsewhere had the evacuation order for the place it was going to | it hears the one for the place where it is |
+| An evacuation called a unit back, and somebody in danger went on waiting although it was free now; the same when a case became CRITICAL | it is sent at once, and the regular check looks for such cases too |
+| People were led out through an area at 130 % because there is no other way, and nobody said so | an alert that sounds: THE WAY OUT IS TOO FULL |
+| "Please wait here" stood on the signs for an area that was being evacuated itself | withdrawn |
+| The simple console wrote its answers at the top of the page, out of sight of whoever pressed a button further down | they stay in sight |
 
 ## Round 12: one fire, followed by the people in it
 
@@ -185,7 +221,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 57 tests in Chrome on every push, 53 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 58 tests in Chrome on every push, 54 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -195,27 +231,27 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
 
-### How it was checked (rounds 11 and 12, on the finished program)
+### How it was checked (rounds 11 to 13)
 
 | Check | Result |
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,202 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| JUnit, the 190-case suite included | **1,219 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **94.8% of lines, 85.4% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 75 faults planted in the program on purpose, 51 of them faults of rounds 11 and 12 | all 75 noticed; three of them only after this check had shown that a test was too weak |
-| 34 faults planted in the web pages (`web_faults.py`) | all 34 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 57 of 57 |
-| The same in WebKit | 53 of 53; the other 4 need what only Chrome can be told to do, such as losing the network |
+| 82 faults planted in the program on purpose, 58 of them faults of rounds 11 to 13 | all 82 noticed; three of them only after this check had shown that a test was too weak |
+| 36 faults planted in the web pages (`web_faults.py`) | all 36 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 58 of 58 |
+| The same in WebKit | 54 of 54; the other 4 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
 ## What still keeps it from 10
 
-1. **No person who knows about fires has read what the program tells people in one.** The rules of round 12 (who is sent in, who
-   stops, what a visitor is told) are common sense put into code by an assistant. A safety officer has to read them;
+1. **No person who knows about fires has read what the program tells people in one.** The rules of rounds 12 and 13 (who is sent in,
+   who stops, who is held back, what a visitor is told) are common sense put into code by an assistant. A safety officer has to read them;
    `REVIEW-NOTES.md` lists the decisions to confirm.
 2. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one, and says where to begin.
 3. **No real control room has used it, and no real phone.** The owner tested the version before round 11 on Windows. This one has

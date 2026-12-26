@@ -28,7 +28,7 @@ lost. Everything specific to a venue (areas, links, exits, categories, units, ru
 | 8 | `db/Database` class comment, `db/Journal` | Saving, and what the standby follows. |
 | 9 | `net/Standby`, `net/Failover`, `net/Witness` class comments | Taking over safely. |
 | 10 | `core/Outbox`, `core/Evacuation`, `core/Proposals`, `util/WallTime` class comments | Orders that must arrive, evacuations that grow, and time when the clocks change. |
-| 11 | `core/Dangers`, `core/OnTheWay`, `core/Phones` class comments, `core/Dispatch.heldBack` and `lookAgain` | Fire and blocked doors, units that are stopped, and phones that do not hear. **Look at these first if you have only an hour:** they decide who is sent into a danger, and no person has checked them yet. |
+| 11 | `core/Dangers`, `core/FlowHolds`, `core/OnTheWay`, `core/Phones` class comments, `core/Dispatch.heldBack` and `lookAgain` | Fire and blocked doors, people who are held back or let through, units that are stopped, and phones that do not hear. **Look at these first if you have only an hour:** they decide who is sent into a danger, and no person has checked them yet. |
 
 Skip `source/tests` (`TestRunner`, about 5,000 lines, the original 190-case suite kept as a regression check, in a jar of its own) and `fx/`
 (screens) unless you are reviewing the UI.
@@ -117,7 +117,8 @@ left as it is; `EvacuationTest.aLiftIsNeverUsed` uses it.
 
 **Tests:** `EvacuationTest` (one rule each, also adding and ending zones), `EvacuationProposalTest`, `EvacuationApiTest`,
 `DangersTest` (a fire in every public area of the three sample venues: nobody is led through it, and everybody who has another
-way gets one).
+way gets one), and `SeveralAtOnceTest` (chance sequences of several emergencies at once; after every step it looks whether
+the last word that anybody has is still right).
 
 ### 4. Saving only what changed (`db/Database`, `db/Journal`)
 

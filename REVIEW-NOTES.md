@@ -43,6 +43,8 @@ else can do it again, and which test keeps each of them away.
 | Set fire to every area of the three sample venues, one after the other, and read every route of the plan | in the airport 900 people led through the burning area although there was another way; no way to say that a door is blocked | `DangersTest`, `EvacuationTest`, Selenium tests 43, 44 and 53 |
 | Asked for water in the burning area, reported a child lost there, sent an SOS from it | a scout sent into the fire; the child to be brought to a meeting point in it; visitors asked to stay where they were | `NobodyIntoDangerTest`, `VisitorReportsTest`, Selenium tests 45 and 47 |
 | Read everything that every unit and the control room are told in one fire, from the alarm to the all-clear, line by line (twice, before and after the repair) | in the repaired program: STOP at the bottom of the scout's page and the way in above it; a reminder that repeated the way in; a unit sent through the fire that nobody stopped; one moved into the zone "for cover"; a critical task given to a unit 18 minutes away that counted as being there; an injured person who had been waiting for a unit when the fire broke out, to whom nobody was sent any more, and nobody was told | `StopBeforeTheFireTest`, `NobodyIntoDangerTest`, Selenium tests 50 to 52 |
+| Filled an area to 130 % and evacuated a zone somewhere else; then played chance sequences of several emergencies at once | staff told to let everybody into the crush, or into the zone; units with the order for another place; somebody in danger who waited although a unit was free | `FlowHoldsTest`, `SeveralAtOnceTest`, `NobodyIntoDangerTest` |
+| Pressed the button next to the right one | "End evacuation" and "Dismiss" did it at once, and a scout was told to go into the fire | `DesktopConsoleTest`, Selenium test 54 |
 | Let one phone fall asleep, or restarted the server and none came back, and sent an SOS | an SOS to a phone that nobody heard, noticed after 2 minutes; after a restart not at all | `PhonesTest`, `DatabaseTest`, Selenium test 49 |
 | Pressed only "Send SOS", on every page that has the button | help sent to the first area of the list | `DesktopConsoleTest`, Selenium test 46 |
 | Left the web console alone for 31 minutes, then sent an SOS | the sign-in page, and silence | `WatchTest`, personal logins test 4 |
@@ -80,6 +82,12 @@ else can do it again, and which test keeps each of them away.
    therefore keeps routes away from it.
 9. A phone counts as silent after **30 seconds**, and a unit that has not begun a NORMAL or LOW task is taken away for an SOS if
    it can be there **5 minutes** sooner than a free one.
+10. **Who is held back during an evacuation.** From an area that is too full people are held back all the time, unless they leave a
+    danger or a zone, or come along a way out that the plan uses. So staff can have both tasks at once. On a fire alarm every
+    unit next to the place is told to let nobody in, before an officer has decided anything. If the way out itself is
+    dangerously full, the control room hears it, but the plan stays as it is: a person has to choose another way.
+11. Ending an evacuation and dismissing a proposal ask first. "Start evacuation" on a proposal does not: it is the answer to a
+    question that is on the screen already, and it can be taken back.
 
 # Round 9: reading the code for faults
 
