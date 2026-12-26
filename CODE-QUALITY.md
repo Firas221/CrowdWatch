@@ -21,16 +21,16 @@ Three times this page said more than was true, and it is only fair to say so fir
   the same with a restart of the server in the middle; more than a dozen further faults came to light before it passed.
 
 So there have been four closer looks, and each found faults that could cost lives in a program that had been called finished, with all
-of its tests passing. **Each round of repairs has also made a new fault**, which only the next one found: round 11 the false order to
-evacuate after every restart, round 12 the lost protection from a crush, and the first version of round 13 a question that went away
-before anybody could read it. **Expect a fifth look to find something too.** That is why the rating is not higher although every
-known fault is fixed.
+of its tests passing. **Each round of repairs has also made a new fault.** Round 11 sent a false order to evacuate to every phone after
+every restart, and round 12 took away the protection from a crush; only round 13 found both. Its own first version asked a question
+that went away before anybody could read it. **Expect a fifth look to find something too.** That is why the rating is not higher
+although every known fault is fixed.
 
 | | Before round 13 | Now | What keeps it from more |
 |---|---|---|---|
 | Emergency rules and orders | 5.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them |
 | Data safety | 8.5 | **8.5** | a killed server without a standby still loses up to 2 s |
-| Security and privacy | 8 | **8** | nobody from outside has tested it |
+| Security and privacy | 7.5 | **8** | nobody from outside has tested it; whoever is in the network can still flood it |
 | The consoles and the scouts' phones in somebody's hands | 7 | **7** | used by robots so far, not by people, and never on a real phone |
 | Tests | 7 | **7.5** | several emergencies at once are played now, but what is right in them was written down by the author of the rules |
 | Structure | 7 | **7** | four long classes: `CrowdMonitor` 2,184 lines, `Database` 1,841, `FxApp` 1,826, `Accounts` 1,296; new features are built three times, once for each console; pull request 21 is too large for anybody to review in one go |
@@ -83,6 +83,7 @@ nobody had asked what happens when somebody presses the button next to the right
 | If a person had marked the place of the alarm as well, nobody told the unit after the dismissal that it may go on: it waited, and the consoles showed it on its way | it is told |
 | The simple console took its question off the button with the next refresh, after 3 seconds at most: whoever read first had to press again and again | it stays for 10 seconds |
 | The simple console wrote its answers at the top of the page, out of sight of whoever pressed a button further down | they stay in sight |
+| Found because a test hung: the witness answered one request at a time. Half a request from anybody in the network, without a key, held up all the others for 5 seconds; with one every second a main server without a connected standby paused after 19 to 37 seconds and took no SOS any more. It had been so since there is a witness | it answers 256 at a time; 40 half-sent requests hold up nobody (0.03 s) |
 
 ## Round 12: one fire, followed by the people in it
 
@@ -249,12 +250,12 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 
 | Check | Result |
 |---|---|
-| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 25 of 25 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
+| The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 26 of 26 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
-| JUnit, the 190-case suite included | **1,230 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
-| Coverage | **94.8% of lines, 85.4% of branches** (round 9: 92.3 and 81.1) |
+| JUnit, the 190-case suite included | **1,231 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| Coverage | **94.9% of lines, 85.9% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 89 faults planted in the program on purpose, 65 of them faults of rounds 11 to 13 | all 89 noticed; three of them only after this check had shown that a test was too weak |
+| 90 faults planted in the program on purpose, 66 of them faults of rounds 11 to 13 | all 90 noticed; three of them only after this check had shown that a test was too weak |
 | 40 faults planted in the web pages (`web_faults.py`) | all 40 noticed; two of them only after this check had shown that a test was too weak |
 | Web consoles, scouts' and visitors' pages in Chrome | 60 of 60 |
 | The same in WebKit | 56 of 56; the other 4 need what only Chrome can be told to do, such as losing the network |
