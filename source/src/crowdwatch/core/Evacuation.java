@@ -30,8 +30,12 @@ final class Evacuation {
     private final AVLTree<String, String> orders = new AVLTree<>();
     // the areas with people and without a unit that the control room was told of last
     private LinkedList<String> toldAlone = new LinkedList<>();
+    // areas on the ways out that are dangerously full, as far as the control room was told in this evacuation
+    private final LinkedList<String> toldFull = new LinkedList<>();
     // one row per area: {area, exit, path, walk minutes, people, minutes to clear}
     final LinkedList<String[]> plan = new LinkedList<>();
+    // "A>B" for every passage on the way out of a zone
+    private final AVLTree<String, Boolean> passages = new AVLTree<>();
     // estimated minutes until the last person is out, for the current plan (0 if not known)
     int clear;
 
@@ -46,7 +50,9 @@ final class Evacuation {
         zones.clear();
         orders.clear();
         plan.clear();
+        passages.clear();
         toldAlone = new LinkedList<>();
+        toldFull.clear();
     }
 
     /** @return the zones being evacuated, or null if none */
@@ -105,8 +111,9 @@ final class Evacuation {
                                         + zone() + ". New orders sent to " + told + " unit(s).")
                         + around
                         + where);
-        String stuck = tellNoWayOut() + tellNobodyGuides() + tellSilent();
+        String stuck = tellNoWayOut() + tellTooFull() + tellNobodyGuides() + tellSilent();
         m.rules.onEvacuation(name);
+        String next = m.dispatchWaiting(); // whoever was called back is free for somebody who waits
         m.changed();
         return Result.ok(
                 (first
@@ -115,7 +122,8 @@ final class Evacuation {
                                 : "Evacuation extended to " + name + ": " + added + " more area(s), new orders sent to "
                                         + told + " unit(s).")
                         + where
-                        + stuck);
+                        + stuck
+                        + next);
     }
 
     /**
@@ -135,6 +143,7 @@ final class Evacuation {
                         + " unit(s).");
         m.rules.onNewPlan(zones);
         return " The evacuation plan was worked out again, new orders sent to " + told + " unit(s)." + tellNoWayOut()
+                + tellTooFull()
                 + tellNobodyGuides()
                 + (told == 0 ? "" : tellSilent());
     }
@@ -155,6 +164,24 @@ final class Evacuation {
         return !zones.isEmpty() && (a.evacuating || a.restricted || planFor(a.id) != null);
     }
 
+    /** @return true if the way out for people in a zone leads from one area straight into the other */
+    boolean leads(Area from, Area to) {
+        return passages.contains(from.id + ">" + to.id);
+    }
+
+    // reads from the plan which passages people from a zone are led through
+    private void readPassages() {
+        passages.clear();
+        for (String[] r : plan) {
+            if (!m.findArea(r[0]).evacuating || r[1].equals("-")) continue; // without a way there are only words about it
+            String before = null;
+            for (String id : EvacuationPlanner.ids(r[2])) {
+                if (before != null) passages.insert(before + ">" + id, true);
+                before = id;
+            }
+        }
+    }
+
     // people in the zone whom no way out avoids the danger: that is for a person to decide, at once
     private String tellNoWayOut() {
         LinkedList<String> stuck = new LinkedList<>();
@@ -167,6 +194,41 @@ final class Evacuation {
                 "NO WAY OUT for " + String.join("; ", stuck.toArray(new String[0]))
                         + ". Decide now what the people there do, and tell the emergency services.");
         return " NO WAY OUT for " + stuck.size() + " area(s): see the plan and decide.";
+    }
+
+    /**
+     * Tells the control room, once for each area, that people from a zone are led through one that is dangerously full already.
+     * The plan goes around such an area if it can: this is where there is no other way, or only a very much longer one.
+     */
+    String tellTooFull() {
+        LinkedList<String> full = new LinkedList<>(), each = new LinkedList<>();
+        boolean more = false;
+        for (Area a : m.areaTree().inOrder()) {
+            if (a.level != CrowdLevel.CRITICAL) continue;
+            LinkedList<String> from = new LinkedList<>();
+            for (String[] r : plan) {
+                Area start = m.findArea(r[0]);
+                if (start != a
+                        && start.evacuating
+                        && start.occupancy > 0
+                        && !r[1].equals("-")
+                        && !from.contains(start.id)
+                        && EvacuationPlanner.ids(r[2]).contains(a.id)) from.addLast(start.id);
+            }
+            if (from.isEmpty()) continue;
+            full.addLast(a.id);
+            each.addLast("people from " + AutoRules.join(from) + " are led through " + a.id + " (" + a.percent() + "%)");
+            if (toldFull.contains(a.id)) continue;
+            toldFull.addLast(a.id);
+            more = true;
+        }
+        if (!more) return "";
+        m.alert(
+                AlertKind.EVACUATION,
+                zone(),
+                "THE WAY OUT IS TOO FULL: " + String.join("; ", each.toArray(new String[0]))
+                        + ". Send staff there, let nobody else in, and open another way if you can");
+        return " THE WAY OUT IS TOO FULL at " + AutoRules.join(full) + ": see the alert.";
     }
 
     /** @return true if people have to leave an area and no unit is there to guide them */
@@ -209,7 +271,7 @@ final class Evacuation {
     private Result planAgain() {
         buildPlan();
         int told = tellUnits();
-        String more = tellNoWayOut() + tellNobodyGuides() + (told == 0 ? "" : tellSilent());
+        String more = tellNoWayOut() + tellTooFull() + tellNobodyGuides() + (told == 0 ? "" : tellSilent());
         if (told > 0)
             m.alert(
                     AlertKind.EVACUATION,
@@ -228,7 +290,7 @@ final class Evacuation {
      *
      * @return how many units were told
      */
-    private int tellUnits() {
+    int tellUnits() {
         int told = 0;
         for (Unit u : m.unitTree().inOrder()) if (tell(u)) told++;
         return told;
@@ -254,12 +316,22 @@ final class Evacuation {
         String away = away();
         if (!u.area.evacuating || row == null)
             return "EVACUATION of " + zone() + " in progress: keep exits " + exitList()
-                    + " clear and do not enter the zone unless sent." + away;
+                    + " clear and do not enter the zone unless sent." + letNobodyIn(u.area) + away;
         if (row[1].equals("-"))
             return "EVACUATE " + zoneOf(u.area) + ": " + row[2] + " for the people in " + u.area.id
                     + ". Call the control room now." + away;
         return "EVACUATE " + zoneOf(u.area) + ": guide everyone from " + u.area.id + " to exit " + row[1] + " via "
                 + row[2] + " (" + row[3] + " min). Then report at " + row[1] + "." + away;
+    }
+
+    // for whoever stands right in front of a zone
+    private String letNobodyIn(Area a) {
+        LinkedList<String> in = new LinkedList<>();
+        for (Graph.Edge e : m.map().neighbours(m.map().indexOf(a.id))) {
+            Area n = m.findArea(m.map().name(e.to));
+            if (n.evacuating && !n.restricted) in.addLast(n.id);
+        }
+        return in.isEmpty() ? "" : " Let nobody into " + AutoRules.join(in) + ".";
     }
 
     // the first of the zones an area belongs to
@@ -285,11 +357,7 @@ final class Evacuation {
         if (!in.ok) return in;
         String ended = one == null ? zone() : one.name, officer = m.officer();
         for (Zone z : zones) if (one == null || z == one) m.rules.signs.expireAbout(z.name); // "please leave ..."
-        // the alarms that led to it are over as well, but not where another zone goes on; what a person marked stays marked
-        LinkedList<Area> over = new LinkedList<>(), goOn = new LinkedList<>();
-        for (Zone z : zones) for (Area a : m.zoneAreas(z.name)) (one == null || z == one ? over : goOn).addLast(a);
-        for (Area a : goOn) while (over.remove(a)) {}
-        m.dangers.over(over);
+        m.dangers.over(over(one)); // the alarms that led to it are over as well; what a person marked stays marked
         String blocked = m.dangers.none() ? "" : " Still marked as blocked: " + m.dangers.list() + ".";
         if (one == null || zones.size() == 1) {
             reset();
@@ -323,10 +391,37 @@ final class Evacuation {
                         + (zones.isEmpty() ? "" : "; the evacuation of " + zone() + " goes on"));
         m.incidentsAgain(); // whoever was told to stop before the zone goes on
         m.rules.lost.lookAgain();
+        m.rules.flowAgain(); // where it is still too full people are held back again
         String next = m.dispatchWaiting(); // what had to wait because nobody was sent into the zone
         m.changed();
         return Result.ok("Evacuation of " + ended + " ended."
                 + (zones.isEmpty() ? "" : " The evacuation of " + zone() + " goes on.") + blocked + next);
+    }
+
+    // the areas that are not evacuated any more when one zone, or all of them (null), have ended
+    private LinkedList<Area> over(Zone one) {
+        LinkedList<Area> over = new LinkedList<>(), goOn = new LinkedList<>();
+        for (Zone z : zones) for (Area a : m.zoneAreas(z.name)) (one == null || z == one ? over : goOn).addLast(a);
+        for (Area a : goOn) while (over.remove(a)) {}
+        return over;
+    }
+
+    /**
+     * What the end of an evacuation means besides, for the question before it: one press on the wrong button told a scout who
+     * was waiting before a fire to go in.
+     *
+     * @param zoneName a zone, or null for all of them
+     * @return the dangers that count as over then, and the units that go on into an area they were stopped before; or ""
+     */
+    String ifEnded(String zoneName) {
+        Zone one = null;
+        for (Zone z : zones) if (z.name.equalsIgnoreCase(zoneName)) one = z;
+        LinkedList<Area> over = over(one);
+        StringBuilder sb = new StringBuilder(m.dangers.ifOver(over));
+        for (Incident i : m.openIncidentsByPriority())
+            if (m.stopped(i) != null && over.contains(i.area))
+                sb.append(sb.length() == 0 ? "" : " ").append(i.unitId + " goes on into " + i.area.id + " at once.");
+        return sb.toString();
     }
 
     // marks exactly the areas of the zones being evacuated
@@ -351,6 +446,7 @@ final class Evacuation {
         plan.clear();
         for (String[] r : planner.rows()) plan.addLast(r);
         clear = planner.clearMinutes();
+        readPassages();
     }
 
     /**
@@ -376,6 +472,7 @@ final class Evacuation {
         plan.clear();
         for (String[] r : saved) plan.addLast(r);
         clear = savedClear;
+        readPassages();
         return out;
     }
 

@@ -124,10 +124,11 @@ final class ApiViews {
                 .put("officerStatus", m.officerStatus())
                 .put("overdue", m.officerOverdue())
                 .put("evacuation", m.evacuationZone())
-                .raw("evacuations", threes(m.evacuationZones(), "zone", "by", "since"))
+                .raw("evacuations", evacuations())
+                .put("ifEnded", m.ifEvacuationEnded(null))
                 .raw("dangers", dangers())
                 .put("archived", m.archivedCount())
-                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                .raw("proposals", proposals())
                 // the oldest one, for programs written when there was only one
                 .raw("proposal", m.proposal() == null ? "null" : three(m.proposal(), "zone", "reason", "time"))
                 .put("notSaved", m.saveProblem())
@@ -680,6 +681,32 @@ final class ApiViews {
         j.end();
     }
 
+    /** @return the zones that are evacuated; "ifEnded" says what the end of one means besides */
+    private String evacuations() {
+        Json j = new Json().array();
+        for (String[] z : m.evacuationZones())
+            j.object()
+                    .put("zone", z[0])
+                    .put("by", z[1])
+                    .put("since", z[2])
+                    .put("ifEnded", m.ifEvacuationEnded(z[0]))
+                    .end();
+        return j.end().toString();
+    }
+
+    /** @return the evacuations that are proposed; "ifDismissed" says what it means to dismiss one */
+    private String proposals() {
+        Json j = new Json().array();
+        for (String[] p : m.proposals())
+            j.object()
+                    .put("zone", p[0])
+                    .put("reason", p[1])
+                    .put("time", p[2])
+                    .put("ifDismissed", p[3])
+                    .end();
+        return j.end().toString();
+    }
+
     /** @return rows of three texts as a JSON array of objects with these names */
     private static String threes(LinkedList<String[]> rows, String a, String b, String c) {
         Json j = new Json().array();
@@ -768,8 +795,9 @@ final class ApiViews {
                     .end();
         return j.end()
                 .put("evacuation", m.evacuationZone())
+                .put("ifEnded", m.ifEvacuationEnded(null))
                 .raw("dangers", dangers())
-                .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
+                .raw("proposals", proposals())
                 .put("notSaved", m.saveProblem())
                 .array("plan")
                 .values(m.evacuationPlan())

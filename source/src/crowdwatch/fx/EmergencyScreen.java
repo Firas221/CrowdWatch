@@ -100,7 +100,7 @@ final class EmergencyScreen {
             if (r.ok) zonePick.setValue(null);
         });
         Button end = FxApp.button(
-                "End evacuation", "btn", e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer()))));
+                "End evacuation", "btn", e -> endEvacuation(null));
         TextField bc = new TextField();
         bc.setPromptText("Message to every unit on duty");
         HBox.setHgrow(bc, javafx.scene.layout.Priority.ALWAYS);
@@ -205,6 +205,17 @@ final class EmergencyScreen {
         signsCard.setPrefWidth(460);
         signsCard.setMinWidth(380);
         return signsCard;
+    }
+
+    /** Asks before an evacuation ends: one press on the wrong button would tell every unit that the danger is over. */
+    private void endEvacuation(String zone) {
+        String all = m().evacuationZone();
+        boolean one = zone != null && m().evacuationZones().size() > 1;
+        if (all != null
+                && !app.confirm("End the evacuation of " + (one ? zone + " only" : all) + "?\n"
+                        + (one ? "The evacuation of the other zones goes on." : "Every unit is told to resume normal duties.") + "\n"
+                        + m().ifEvacuationEnded(one ? zone : null) + "\nOnly do this if you know that the danger is over.")) return;
+        app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), zone)));
     }
 
     /**
@@ -357,7 +368,7 @@ final class EmergencyScreen {
                         FxApp.button(
                                 "End " + z[0] + " only",
                                 "btn",
-                                e -> app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), z[0]))))));
+                                e -> endEvacuation(z[0]))));
         Redraw.put(zonesBox, each.toArray(new Node[0]));
         evacState.setText(
                 zone == null
@@ -403,7 +414,11 @@ final class EmergencyScreen {
                     FxApp.button(
                             "Dismiss",
                             "btn",
-                            e -> app.act(app.asOfficer(() -> m().decideProposal(false, app.officer(), p[0])))));
+                            e -> {
+                                if (app.confirm("Dismiss the proposal to evacuate " + p[0] + "?\n" + p[3]
+                                        + "\nOnly do this if you know that there is no danger."))
+                                    app.act(app.asOfficer(() -> m().decideProposal(false, app.officer(), p[0])));
+                            }));
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("card");
             row.setStyle("-fx-border-color: #FF4D5E;");

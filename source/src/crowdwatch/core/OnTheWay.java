@@ -127,8 +127,10 @@ final class OnTheWay {
     /** A unit on the way gets a task elsewhere: from now on it counts as being where it turns off. */
     void divert(Unit u, Area to) {
         Trip t = trip(u);
-        if (t != null) u.area = m.findArea(t.places[turn(t, m.distancesFrom(to.id))]);
         trips.delete(u.id);
+        if (t == null) return;
+        u.area = m.findArea(t.places[turn(t, m.distancesFrom(to.id))]);
+        m.tellEvacuation(u); // until now it had the order for the place it was going to
     }
 
     // why a unit is not to go on, or null

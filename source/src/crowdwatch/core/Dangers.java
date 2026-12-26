@@ -164,6 +164,17 @@ final class Dangers {
         return opened;
     }
 
+    /** @return in words what {@link #over} would do, for the question before it; "" if nothing */
+    String ifOver(LinkedList<Area> areas) {
+        LinkedList<String> open = new LinkedList<>();
+        for (Danger d : all) {
+            boolean here = false;
+            for (Area a : areas) here |= a.id.equals(d.place);
+            if (here && d.alarm != null && d.mark == null) open.addLast(d.toString());
+        }
+        return open.isEmpty() ? "" : "From then on routes and units lead through " + AutoRules.join(open) + " again.";
+    }
+
     // puts one in the place of another (either may be null), tells the areas and forgets the ways worked out before
     private void put(Danger before, Danger now) {
         if (before != null) all.remove(before);

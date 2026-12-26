@@ -58,7 +58,9 @@ public class Area {
     public LocalDateTime criticalSince;
     // percentage points added during a scheduled event, so its levels start earlier (0 normally)
     public int thresholdOffset;
-    // true while units next to this area are told to hold people back
+    // true from the moment this area became HIGH until it is below again, if people are held back in front of it as a rule
+    public boolean tooFull;
+    // true while people really are: not, for example, while everybody who comes there leaves a zone that is evacuated
     public boolean flowHeld;
     // "AREA|LEVEL" once the control room was told the area is short of reinforcements at that level
     public String reinforceShortNoted;
@@ -84,6 +86,7 @@ public class Area {
     /** @return what the rules must still know about this area after a restart, in one text, or null if nothing */
     public String rules() {
         return new Pairs()
+                .put("tooFull", tooFull)
                 .put("flowHeld", flowHeld)
                 .put("belowHigh", belowHighSince)
                 .put("critical", criticalSince)
@@ -97,6 +100,7 @@ public class Area {
     /** Puts back what {@link #rules} gave. */
     public void rules(String saved) {
         flowHeld = Pairs.is(saved, "flowHeld");
+        tooFull = flowHeld || Pairs.is(saved, "tooFull"); // earlier versions have saved only the first
         belowHighSince = Pairs.time(saved, "belowHigh");
         criticalSince = Pairs.time(saved, "critical");
         lastSensor = Pairs.time(saved, "sensor");

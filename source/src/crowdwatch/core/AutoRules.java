@@ -3,7 +3,6 @@ package crowdwatch.core;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
@@ -77,6 +76,7 @@ public final class AutoRules {
 
     private final CrowdMonitor m;
     final PublicSigns signs;
+    final FlowHolds holds;
     final Staffing staffing;
     final LostPersons lost;
     final HandoverReport handover;
@@ -87,6 +87,7 @@ public final class AutoRules {
     AutoRules(CrowdMonitor m) {
         this.m = m;
         signs = new PublicSigns(m);
+        holds = new FlowHolds(m, signs);
         staffing = new Staffing(m);
         lost = new LostPersons(m, signs);
         handover = new HandoverReport(m, this);
@@ -98,6 +99,7 @@ public final class AutoRules {
     /** Forgets everything (a new venue was loaded). */
     void reset() {
         signs.reset();
+        holds.reset();
         proposals.reset();
         staffing.reset();
         events.reset();
@@ -309,116 +311,17 @@ public final class AutoRules {
 
     // ================================================================ 3. crowd flow
 
-    /** Called when an area's level changes: holds or releases the flow into it, drafts a sign. @return text for the result */
+    /** Called when an area's level changes: see {@link FlowHolds#onLevel}. @return text for the result */
     String onLevel(Area a, CrowdLevel before, CrowdLevel level) {
         if (v() == null) return "";
-        String flow = flow(a, before, level);
+        String flow = holds.onLevel(a, before, level);
+        if (level == CrowdLevel.CRITICAL && before != level) m.tooFull(); // perhaps people are led there
         return level.compareTo(before) > 0 ? flow + staffing.reinforce(a) : flow;
     }
 
-    /**
-     * Holds or releases the flow into an area when it crosses HIGH, and drafts a sign. In an evacuation, and next to an alarm,
-     * nobody is held back or asked to wait: people are leaving.
-     */
-    private String flow(Area a, CrowdLevel before, CrowdLevel level) {
-        boolean high = level.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0,
-                wasHigh = before.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0;
-        if (high && !wasHigh && !a.flowHeld && auto() && v().holdFlow && !a.restricted && !peopleLeave(a)) {
-            LinkedList<String> told = new LinkedList<>();
-            for (Unit u : unitsNextTo(a)) {
-                m.notifyUnit(
-                        u,
-                        MessageKind.HOLD,
-                        null,
-                        "HOLD FLOW into " + a.id + " (" + a.name + ", " + a.percent() + "% " + level
-                                + "): slow people going from " + u.area.id + " towards " + a.id
-                                + " - queue them or offer another way. You will be told when it is normal again.",
-                        a.id);
-                told.addLast(u.id);
-            }
-            a.flowHeld = true;
-            if (!told.isEmpty())
-                m.alert(
-                        AlertKind.FLOW,
-                        a.id,
-                        "Flow into " + a.id + " held: " + join(told) + " told to slow people coming in");
-            if (v().signs)
-                signs.draft(
-                        a.id,
-                        a.name + " is very busy. Please wait here or follow staff directions" + alternative(a) + ".");
-            return told.isEmpty() ? "" : " FLOW: " + told.size() + " unit(s) told to hold people back.";
-        }
-        if (!high && a.flowHeld) {
-            a.flowHeld = false;
-            for (Unit u : unitsNextTo(a))
-                m.notifyUnit(
-                        u,
-                        MessageKind.HOLD,
-                        null,
-                        "FLOW NORMAL into " + a.id + ": it is back to " + level + ". Let people through as usual.",
-                        a.id);
-            m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " back to normal (" + level + ")");
-            signs.expireAbout(a.id);
-        }
-        return "";
-    }
-
-    /**
-     * @return ", or use X" for another access point (gate, entrance or checkpoint) of the same type in the
-     *         same sector that is LOW: a real alternative, such as another gate; "" for halls, stands and
-     *         other areas, where a neighbour of the same type is not something people can switch to
-     */
-    private String alternative(Area a) {
-        if (!a.type.equals("GATE") && !a.type.equals("ENTRANCE") && !a.type.equals("CHECKPOINT")) return "";
-        for (Area b : m.areaTree().inOrder())
-            if (b != a
-                    && !b.restricted
-                    && !b.evacuating
-                    && b.danger == null
-                    && b.type.equals(a.type)
-                    && b.sector.equals(a.sector)
-                    && b.level == CrowdLevel.LOW
-                    && m.distancesFrom(a.id).distanceTo(b.id) <= 10) return ", or use " + b.name;
-        return "";
-    }
-
-    // true if people may come into this area because they leave a danger or a zone: they are not held back
-    private boolean peopleLeave(Area a) {
-        if (m.leaving(a)) return true;
-        Graph g = m.map();
-        for (Graph.Edge e : g.neighbours(g.indexOf(a.id))) if (m.findArea(g.name(e.to)).keepOut) return true;
-        return false;
-    }
-
-    /** An evacuation or an alarm started: where people leave, nobody is held back or asked to wait any more. */
-    void letPeopleLeave() {
-        for (Area a : m.areaTree().inOrder()) {
-            if (!peopleLeave(a)) continue;
-            if (!m.evacuates(a.id)) signs.expireAbout(a.id); // "... is very busy. Please wait here"
-            if (!a.flowHeld) continue;
-            a.flowHeld = false;
-            for (Unit u : unitsNextTo(a))
-                m.notifyUnit(
-                        u,
-                        MessageKind.HOLD,
-                        null,
-                        "HOLD FLOW into " + a.id + " is OVER: hold nobody back, let people through to leave.",
-                        a.id);
-            m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " is not held any more: people have to leave");
-        }
-    }
-
-    /** @return units on duty standing in areas with a walking link to {@code a} */
-    private LinkedList<Unit> unitsNextTo(Area a) {
-        LinkedList<Unit> out = new LinkedList<>();
-        Graph g = m.map();
-        for (Graph.Edge e : g.neighbours(g.indexOf(a.id))) {
-            String n = g.name(e.to);
-            for (Unit u : m.unitTree().inOrder())
-                if (u.area.id.equals(n) && (u.status == UnitStatus.AVAILABLE || u.status == UnitStatus.BUSY))
-                    out.addLast(u);
-        }
-        return out;
+    /** An evacuation or a danger began, changed or ended: see {@link FlowHolds#lookAgain}. */
+    void flowAgain() {
+        holds.lookAgain();
     }
 
     // ================================================================ 4 and 5. scheduled events, evacuation proposals
@@ -438,10 +341,10 @@ public final class AutoRules {
         return proposals.decide(start, by, zone);
     }
 
-    /** An evacuation started or grew: its proposal is settled, people are let through, and a public message is drafted. */
+    /** An evacuation started or grew: its proposal is settled, whoever leaves is let through, and a public message is drafted. */
     void onEvacuation(String zone) {
         proposals.settle();
-        letPeopleLeave();
+        flowAgain();
         lost.lookAgain();
         if (v().signs) signs.draft(zone, leave(zone));
     }

@@ -119,8 +119,13 @@ final class PublicSigns {
 
     /** Expires the drafts about one thing (an area, a zone or an incident) that no longer apply. */
     void expireAbout(String ref) {
+        expireAbout(ref, "");
+    }
+
+    /** The same, but only those that hold these words. */
+    void expireAbout(String ref, String words) {
         for (AutoRules.Announcement an : announcements)
-            if (an.status.equals("PROPOSED") && ref.equals(an.ref)) {
+            if (an.status.equals("PROPOSED") && ref.equals(an.ref) && an.text.contains(words)) {
                 an.status = "EXPIRED";
                 an.decided = m.now();
             }

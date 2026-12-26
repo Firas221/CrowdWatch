@@ -609,3 +609,17 @@ waits before BAR
 waits before BAR - decide
 your role OFFICER cannot use GET /api/users (needs ADMIN)
 your role OFFICER must keep two-step sign-in; an administrator can reset it if the phone is lost
+From then on routes and units lead through DUTYFREE-1 (Fire) again.
+From then on routes and units lead through DUTYFREE-1 (Fire), GATE-B (Smoke) again. A05 goes on into GATE-B at once. A06 goes on into DUTYFREE-1 at once.
+A05 goes on into GATE-B at once.
+It is not proposed again for 10 min.
+LET NOBODY INTO SEC-1 any more, because SEC-1 is being evacuated. Let everybody out.
+LET NOBODY INTO BAR any more, because BAR is not safe (Fire). Let everybody out.
+Nobody is let into BAR any more, because BAR is being evacuated (Fire): A02, A03 told so
+People who have to leave are let into SEC-2 by A06, A07, everybody else is held back by A08
+THE WAY OUT IS TOO FULL: people from STAGE are led through MID (130%). Send staff there, let nobody else in, and open another way if you can
+THE WAY OUT IS TOO FULL: people from CONC-E, STAND-E are led through CONC-N (130%); people from STAND-E are led through TURN-N (97%). Send staff there, let nobody else in, and open another way if you can
+Evacuation of T1 Airside started: 4 area(s), plan sent to 8 unit(s). THE WAY OUT IS TOO FULL at PASS-1, SEC-1: see the alert. NO UNIT in 1 area(s) to guide people out: see the plan.
+Evacuation of T1 Airside started: 4 area(s), plan sent to 8 unit(s). Next from queue: I1006 -> A02.
+EVACUATION of Terminal 2 in progress: keep exits CURB-1, CURB-2, TRAIN clear and do not enter the zone unless sent. Let nobody into SEC-2, CHECKIN-2. Keep everyone away from CHECKIN-2 (Fire).
+EVACUATION of c in progress: keep exits E1, E2 clear and do not enter the zone unless sent. Let nobody into C.

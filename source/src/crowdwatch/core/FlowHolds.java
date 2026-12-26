@@ -1,0 +1,258 @@
+package crowdwatch.core;
+
+import crowdwatch.ds.AVLTree;
+import crowdwatch.ds.Graph;
+import crowdwatch.ds.LinkedList;
+import crowdwatch.model.Area;
+import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.model.Enums.CrowdLevel;
+import crowdwatch.model.Enums.MessageKind;
+import crowdwatch.model.Enums.UnitStatus;
+import crowdwatch.model.Unit;
+
+/**
+ * Holds people back in front of an area that is too full: the units next to it are told to slow whoever goes there, and a public
+ * message that asks people to wait is drafted.
+ * <p>
+ * An area that is too full is a danger of its own, so this goes on while another part of the venue is evacuated. Every passage
+ * into the area is looked at by itself ({@link #order}): whoever leaves a danger or a zone is let through, nobody is let into
+ * one, and everybody else is held back as before. Who was told anything about an area hears of every change, so that the last
+ * word is always the right one: when all is over, people are held back again if the area is still too full. The monitor holds its
+ * write lock around every call.
+ */
+final class FlowHolds {
+    /** What a unit does about people who go from where it stands into an area. */
+    private enum Order {
+        /** The area is too full: slow them. */
+        HOLD,
+        /** It is too full, but they have to leave through it. */
+        LET,
+        /** It is dangerous or being evacuated: let nobody in. */
+        STOP,
+        NORMAL
+    }
+
+    private final CrowdMonitor m;
+    private final PublicSigns signs;
+    // "unit|area" -> what the unit was told last; nothing for a unit that was never told anything about the area
+    private final AVLTree<String, Order> told = new AVLTree<>();
+    // the areas about which somebody was told anything
+    private final AVLTree<String, Boolean> talkedAbout = new AVLTree<>();
+    // the areas for which "please wait here" was drafted and not withdrawn
+    private final LinkedList<String> signed = new LinkedList<>();
+
+    FlowHolds(CrowdMonitor m, PublicSigns signs) {
+        this.m = m;
+        this.signs = signs;
+    }
+
+    /** Forgets everything (a new venue was loaded). */
+    void reset() {
+        told.clear();
+        talkedAbout.clear();
+        signed.clear();
+    }
+
+    /** Called when an area's level changes: holds or releases the flow into it when it crosses HIGH. @return text for the result */
+    String onLevel(Area a, CrowdLevel before, CrowdLevel level) {
+        boolean high = level.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0,
+                wasHigh = before.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0;
+        if (high && !wasHigh && !a.tooFull && m.automation() && m.venue().holdFlow && !a.restricted) {
+            a.tooFull = true;
+            int begin = tell(a, standing());
+            sign(a);
+            return begin == 0 ? "" : " FLOW: " + begin + " unit(s) told to hold people back.";
+        }
+        if (high || !a.tooFull) return "";
+        boolean held = a.flowHeld;
+        a.tooFull = false;
+        tell(a, standing());
+        if (held) alert(a, "Flow into " + a.id + " back to normal (" + level + ")");
+        withdraw(a);
+        return "";
+    }
+
+    /** An evacuation or a danger began, changed or ended: who is held back and who is let through is worked out again. */
+    void lookAgain() {
+        watch();
+        for (Area a : m.areaTree().inOrder()) {
+            if (nobodyWaits(a)) withdraw(a);
+            else if (a.tooFull && !signed.contains(a.id)) sign(a);
+        }
+    }
+
+    /**
+     * Looks whether the last word that every unit has is still right for the place where it stands. The regular checks do this
+     * too, because units come and go.
+     */
+    void watch() {
+        AVLTree<String, LinkedList<Unit>> standing = null;
+        for (Area a : m.areaTree().inOrder()) {
+            if (!a.tooFull && !a.keepOut && !a.flowHeld && !talkedAbout.contains(a.id)) continue;
+            if (standing == null) standing = standing();
+            tell(a, standing);
+        }
+    }
+
+    /** After a restart: which units hold people back, as far as it can be worked out. */
+    void toldSoFar() {
+        for (Area a : m.areaTree().inOrder()) {
+            if (!a.tooFull) continue;
+            for (Unit u : unitsNextTo(a, standing()))
+                if (a.flowHeld && order(u.area, a) == Order.HOLD) remember(u, a, Order.HOLD);
+            if (!nobodyWaits(a)) signed.addLast(a.id);
+        }
+    }
+
+    /**
+     * What happens to people who go from one area into another.
+     * <ul>
+     * <li>Nobody is let into a danger, nor into a zone from outside.
+     * <li>Whoever comes from a danger or a zone, or from one that may be evacuated any moment, is let through, and so is
+     *     everybody on a way out that the plan uses.
+     * <li>Everybody else is held back if the area is too full, also while there is an evacuation somewhere else.
+     * </ul>
+     */
+    private Order order(Area from, Area a) {
+        boolean leave = from.evacuating || from.keepOut || m.rules.proposals.alarmIn(from) || m.leads(from, a);
+        if (a.keepOut || a.evacuating && !leave) return Order.STOP;
+        return !a.tooFull ? Order.NORMAL : leave ? Order.LET : Order.HOLD;
+    }
+
+    // tells the units next to an area what has changed for them; returns how many begin to hold people back
+    private int tell(Area a, AVLTree<String, LinkedList<Unit>> standing) {
+        LinkedList<String> begin = new LinkedList<>(), let = new LinkedList<>(), stop = new LinkedList<>();
+        LinkedList<String> hold = new LinkedList<>();
+        LinkedList<Unit> next = unitsNextTo(a, standing);
+        for (Unit u : next) {
+            Order now = order(u.area, a), before = told.search(key(u, a));
+            // the first word is to hold people back, or to keep them out of a danger; in front of a zone the order of the
+            // evacuation says it
+            if (before == null && !(now == Order.HOLD ? m.automation() : now == Order.STOP && a.keepOut)) continue;
+            if (now == Order.HOLD) hold.addLast(u.id);
+            if (now == before || now == Order.NORMAL && before == Order.LET) continue; // it lets people through already
+            if (now == Order.HOLD) begin.addLast(u.id);
+            if (now == Order.LET) let.addLast(u.id);
+            if (now == Order.STOP) stop.addLast(u.id);
+            m.notifyUnit(u, MessageKind.HOLD, null, words(now, u.area, a), a.id);
+            remember(u, a, now);
+        }
+        a.flowHeld = !hold.isEmpty() || next.isEmpty() && heldFromSomewhere(a);
+        if (!begin.isEmpty())
+            alert(a, "Flow into " + a.id + " held: " + AutoRules.join(begin) + " told to slow people coming in");
+        if (!stop.isEmpty())
+            alert(a, "Nobody is let into " + a.id + " any more, because " + Dispatch.unsafe(a) + ": " + AutoRules.join(stop) + " told so");
+        if (!let.isEmpty())
+            alert(
+                    a,
+                    hold.isEmpty()
+                            ? "Flow into " + a.id + " is not held any more: people have to leave"
+                            : "People who have to leave are let into " + a.id + " by " + AutoRules.join(let)
+                                    + ", everybody else is held back by " + AutoRules.join(hold));
+        return begin.size();
+    }
+
+    private static String words(Order order, Area from, Area a) {
+        return switch (order) {
+            case HOLD -> "HOLD FLOW into " + a.id + " (" + a.name + ", " + a.percent() + "% " + a.level + "): slow people going from "
+                    + from.id + " towards " + a.id
+                    + " - queue them or offer another way. You will be told when it is normal again.";
+            case LET -> "HOLD FLOW into " + a.id + " is OVER: hold nobody back, let people through to leave.";
+            case STOP -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
+            case NORMAL -> "FLOW NORMAL into " + a.id + ": it is back to " + a.level + ". Let people through as usual.";
+        };
+    }
+
+    private void remember(Unit u, Area a, Order order) {
+        told.delete(key(u, a));
+        told.insert(key(u, a), order);
+        talkedAbout.insert(a.id, true);
+    }
+
+    private static String key(Unit u, Area a) {
+        return u.id + "|" + a.id;
+    }
+
+    private void alert(Area a, String text) {
+        m.alert(AlertKind.FLOW, a.id, text);
+    }
+
+    private boolean heldFromSomewhere(Area a) {
+        for (Area from : neighbours(a)) if (order(from, a) == Order.HOLD) return true;
+        return false;
+    }
+
+    // ------------------------------------------------------------------ the public
+
+    /**
+     * @return true if nobody is asked to wait in front of an area: people leave through it, or may, or it is next to a danger.
+     *     Whoever has to leave could take the message for themselves, so none is shown while a part of the same site is evacuated
+     */
+    private boolean nobodyWaits(Area a) {
+        if (m.leaving(a)) return true;
+        for (Area n : neighbours(a)) if (n.keepOut) return true;
+        return false;
+    }
+
+    private void withdraw(Area a) {
+        signs.expireAbout(a.id, WAIT);
+        signed.remove(a.id);
+    }
+
+    private static final String WAIT = " is very busy. Please wait here";
+
+    private void sign(Area a) {
+        if (!m.venue().signs || nobodyWaits(a)) return;
+        signed.addLast(a.id);
+        signs.draft(a.id, a.name + WAIT + " or follow staff directions" + alternative(a) + ".");
+    }
+
+    /**
+     * @return ", or use X" for another access point (gate, entrance or checkpoint) of the same type in the
+     *         same sector that is LOW: a real alternative, such as another gate; "" for halls, stands and
+     *         other areas, where a neighbour of the same type is not something people can switch to
+     */
+    private String alternative(Area a) {
+        if (!a.type.equals("GATE") && !a.type.equals("ENTRANCE") && !a.type.equals("CHECKPOINT")) return "";
+        for (Area b : m.areaTree().inOrder())
+            if (b != a
+                    && !b.restricted
+                    && !b.evacuating
+                    && b.danger == null
+                    && b.type.equals(a.type)
+                    && b.sector.equals(a.sector)
+                    && b.level == CrowdLevel.LOW
+                    && m.distancesFrom(a.id).distanceTo(b.id) <= 10) return ", or use " + b.name;
+        return "";
+    }
+
+    // ------------------------------------------------------------------ who stands where
+
+    private LinkedList<Area> neighbours(Area a) {
+        LinkedList<Area> out = new LinkedList<>();
+        Graph g = m.map();
+        for (Graph.Edge e : g.neighbours(g.indexOf(a.id))) out.addLast(m.findArea(g.name(e.to)));
+        return out;
+    }
+
+    /** @return the units on duty by the area they stand in; one that is still on its way to an area does not stand there */
+    private AVLTree<String, LinkedList<Unit>> standing() {
+        AVLTree<String, LinkedList<Unit>> out = new AVLTree<>();
+        for (Unit u : m.unitTree().inOrder()) {
+            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY || m.onTheWay.goal(u) != null) continue;
+            LinkedList<Unit> there = out.search(u.area.id);
+            if (there == null) out.insert(u.area.id, there = new LinkedList<>());
+            there.addLast(u);
+        }
+        return out;
+    }
+
+    private LinkedList<Unit> unitsNextTo(Area a, AVLTree<String, LinkedList<Unit>> standing) {
+        LinkedList<Unit> out = new LinkedList<>();
+        for (Area n : neighbours(a)) {
+            LinkedList<Unit> there = standing.search(n.id);
+            if (there != null) for (Unit u : there) out.addLast(u);
+        }
+        return out;
+    }
+}

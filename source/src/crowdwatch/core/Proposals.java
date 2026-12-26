@@ -133,6 +133,7 @@ final class Proposals {
         if (evacuating(zone)) then = " " + zone + " is being evacuated already.";
         else if (!m.venue().exits.isEmpty()) {
             propose(zone, kind + " at " + a.id, false);
+            m.rules.flowAgain(); // from now on people may leave the whole zone, not only the place of the alarm
             then = " Evacuation of " + zone + " proposed.";
         }
         return Result.ok(kind + " at " + a.id + ": " + r.message + then);
@@ -171,6 +172,7 @@ final class Proposals {
                 p.zone,
                 "Evacuation proposal for " + p.zone + " dismissed by " + m.officer() + through);
         if (!opened.isEmpty()) m.lookAgain(AutoRules.join(opened) + " is open again");
+        else m.rules.flowAgain(); // the zone is not about to be evacuated any more
         m.changed();
         return Result.ok("Evacuation proposal for " + p.zone + " dismissed" + through + ".");
     }
@@ -195,10 +197,18 @@ final class Proposals {
         return AutoRules.join(z);
     }
 
-    /** @return the proposals not decided yet, oldest first: {zone, reason, time} */
+    /** @return the proposals not decided yet, oldest first: {zone, reason, time, what it means to dismiss it} */
     LinkedList<String[]> all() {
         LinkedList<String[]> out = new LinkedList<>();
-        for (Proposal p : open) out.addLast(new String[] {p.zone, p.reason, p.at.format(HistoryEntry.FORMAT)});
+        for (Proposal p : open)
+            out.addLast(new String[] {
+                p.zone,
+                p.reason,
+                p.at.format(HistoryEntry.FORMAT),
+                p.crowd
+                        ? "It is not proposed again for " + m.venue().proposeMinutes + " min."
+                        : m.dangers.ifOver(m.zoneAreas(p.zone))
+            });
         return out;
     }
 

@@ -193,7 +193,7 @@ class DangersTest {
                         + " ROOM. Call the control room now. Keep everyone away from BAR (Fire).",
                 last("U2"));
         assertEquals(
-                "EVACUATION of In in progress: keep exits EAST, WEST clear and do not enter the zone unless sent."
+                "EVACUATION of In in progress: keep exits EAST, WEST clear and do not enter the zone unless sent. Let nobody into YARD."
                         + " Keep everyone away from BAR (Fire).",
                 last("U3"));
     }
@@ -254,8 +254,12 @@ class DangersTest {
         assertEquals("HALL (zone) -> EAST via [HALL -> BAR -> EAST] (2 min)", line("HALL"));
         m.alarm("BAR", "Smoke");
         assertEquals("HALL (zone) -> WEST via [HALL -> LANE -> YARD -> WEST] (9 min)", line("HALL"));
-        for (String u : new String[] {"U1", "U2", "U3"})
-            assertTrue(last(u).endsWith("Keep everyone away from BAR (Smoke)."), u + ": " + last(u));
+        for (String u : new String[] {"U1", "U2", "U3"}) {
+            String order = "";
+            for (int k = 0; k < m.findUnit(u).inbox.size(); k++)
+                if (m.findUnit(u).inbox.get(k).kind == MessageKind.EVACUATE) order = m.findUnit(u).inbox.get(k).text;
+            assertTrue(order.endsWith("Keep everyone away from BAR (Smoke)."), u + ": " + order);
+        }
         boolean told = false;
         for (Alert a : m.alerts())
             told |= a.text.equals("EVACUATION of In: plan worked out again because of BAR (Smoke), new orders sent to 3 unit(s).");
@@ -300,6 +304,8 @@ class DangersTest {
         }
         m.alarm("BAR", "Fire");
         assertEquals(2, m.proposals().size(), "one for the crowd in BAR, one for the alarm");
+        assertEquals("It is not proposed again for 1 min.", m.proposals().getFirst()[3]);
+        assertEquals("From then on routes and units lead through BAR (Fire) again.", m.proposals().get(1)[3]);
         assertTrue(m.decideProposal(false, "Ann", "BAR").ok);
         assertEquals("Fire", m.findArea("BAR").danger);
         assertTrue(m.decideProposal(false, "Ann", "In").ok);

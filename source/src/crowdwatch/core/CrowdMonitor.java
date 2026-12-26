@@ -951,6 +951,7 @@ public final class CrowdMonitor {
     void toldSoFar() {
         for (Incident i : incidents.inOrder()) dispatch.toldSoFar(i);
         rules.lost.toldSoFar();
+        rules.holds.toldSoFar();
     }
 
     /** @return the dangerous and blocked places on the shortest way between two areas, in words, or "" */
@@ -965,9 +966,15 @@ public final class CrowdMonitor {
         return evacuation.affects(a);
     }
 
+    /** @return true if the plan leads people from a zone out of one area straight into the other; see {@link Evacuation#leads} */
+    boolean leads(Area from, Area to) {
+        return evacuation.leads(from, to);
+    }
+
     /**
-     * @return true if the rules send nobody to an area for the crowd there, and hold nobody back in front of it: people leave
-     *     through it, or it is dangerous, or it may be evacuated any moment because of an alarm
+     * @return true if the rules send nobody to an area for a crowd that is expected there, and ask nobody to wait in front of
+     *     it: a part of the same site is evacuated, or it is dangerous, or it may be evacuated any moment because of an alarm.
+     *     People are held back from an area that is too full all the same ({@link FlowHolds})
      */
     boolean leaving(Area a) {
         return a.keepOut || affected(a) || rules.proposals.alarmIn(a);
@@ -976,6 +983,11 @@ public final class CrowdMonitor {
     /** Tells a unit what to do in the evacuation in progress, if there is one and it was not told the same before. */
     void tellEvacuation(Unit u) {
         evacuation.tell(u);
+    }
+
+    /** An area has become dangerously full: see {@link Evacuation#tellTooFull}. */
+    void tooFull() {
+        evacuation.tellTooFull();
     }
 
     /** @return true if a zone of this name is being evacuated */
@@ -1001,7 +1013,7 @@ public final class CrowdMonitor {
     String lookAgain(String because) {
         dispatch.lookAgain();
         String told = evacuation.replan(because);
-        rules.letPeopleLeave();
+        rules.flowAgain();
         rules.lost.lookAgain();
         return told + dispatchWaiting();
     }
@@ -1615,6 +1627,10 @@ public final class CrowdMonitor {
             timedChecks.run(t, done);
             checks.run("gate counts", () -> done.append(checkCounts(t)));
             rules.tick(t, done);
+            checks.run("urgent cases that wait", () -> dispatch.sendToUrgent(done));
+            // last, because the rules move units: whoever has come to another place hears what is to be done there
+            checks.run("evacuation orders", evacuation::tellUnits);
+            checks.run("people who are held back", rules.holds::watch);
             if (done.length() > 0) changed();
             return done.toString().trim();
         } finally {
@@ -1734,6 +1750,13 @@ public final class CrowdMonitor {
     public Result endEvacuation(String by, String zone) {
         try (Hold lockHeld = write()) {
             return evacuation.end(by, zone);
+        }
+    }
+
+    /** @return in words what the end of an evacuation (null: of every zone) means besides; see {@link Evacuation#ifEnded} */
+    public String ifEvacuationEnded(String zone) {
+        try (Hold lockHeld = read()) {
+            return evacuation.ifEnded(zone);
         }
     }
 
@@ -2021,13 +2044,13 @@ public final class CrowdMonitor {
             return rules.announce(text, by);
         }
     }
-    /** @return the oldest evacuation proposal {zone, reason, time}, or null if none */
+    /** @return the oldest evacuation proposal, as in {@link #proposals}, or null if none */
     public String[] proposal() {
         LinkedList<String[]> all = proposals();
         return all.isEmpty() ? null : all.getFirst();
     }
 
-    /** @return the evacuations proposed and not decided on yet, oldest first: {zone, reason, time} */
+    /** @return the evacuations proposed and not decided on yet, oldest first: {zone, reason, time, what it means to dismiss it} */
     public LinkedList<String[]> proposals() {
         try (Hold lockHeld = read()) {
             return rules.proposals.all();

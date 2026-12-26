@@ -35,7 +35,7 @@ class HandoverReportTest {
         area: GATE | Gate | Ground | ENTRANCE | 100
         area: HALL | Hall | Ground | HALL | 100
         area: SIDE | Side room | Ground | HALL | 100
-        area: CELLAR | Cellar | Ground | HALL | 100
+        area: CELLAR | Cellar | Below | HALL | 100
         link: GATE HALL 2
         link: HALL SIDE 2
         link: GATE CELLAR 2
@@ -92,7 +92,7 @@ class HandoverReportTest {
         time = time.plusMinutes(5);
         m.reportIncident("LOST", "SIDE", "boy, 6, red cap", "", null);
         m.reportIncident("MED", "HALL", "fell", "", null);
-        m.alarm("CELLAR", "smoke"); // not next to HALL and SIDE, where people are held back
+        m.alarm("CELLAR", "smoke"); // not in the zone of HALL and SIDE, where people are held back
         time = time.plusMinutes(3);
         return m;
     }
@@ -139,7 +139,7 @@ class HandoverReportTest {
         String r = busy().handoverReport();
         assertTrue(r.contains("\nLOST PERSONS\n  I1003  MISSING 3 min, last seen SIDE\n"), r);
         assertTrue(r.contains("\nUNITS\n  C1  BUSY at GATE  on I1001\n  M1  BUSY at SIDE  on I1004\n"), r);
-        assertTrue(r.contains("\nEVACUATION PROPOSED for Ground: smoke at CELLAR - awaiting a decision\n"), r);
+        assertTrue(r.contains("\nEVACUATION PROPOSED for Below: smoke at CELLAR - awaiting a decision\n"), r);
         assertTrue(
                 r.contains("\nPUBLIC MESSAGES AWAITING APPROVAL\n"
                         + "  #1  Hall is very busy. Please wait here or follow staff directions.\n"
@@ -152,7 +152,7 @@ class HandoverReportTest {
     void theAlertsAreCountedByKind() {
         String r = busy().handoverReport();
         assertTrue(
-                r.endsWith("\nALERTS IN MEMORY: 17  ALARM 1  ANNOUNCE 2  AUTO_DISPATCH 2  CROWD 2  ESCALATED 1  FLOW 1"
+                r.endsWith("\nALERTS IN MEMORY: 18  ALARM 1  ANNOUNCE 2  AUTO_DISPATCH 2  CROWD 2  ESCALATED 1  FLOW 2"
                         + "  LOST 1  NO_UNIT 2  PROPOSAL 1  REPOSITION 2  SOS 1  SYSTEM 1\n"),
                 r);
     }

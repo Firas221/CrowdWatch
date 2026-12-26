@@ -124,6 +124,22 @@ class StopBeforeTheFireTest {
         assertTrue(history("M1 did not answer twice: marked UNREACHABLE, the task waits again"));
     }
 
+    // one press on the wrong button told every unit that the danger was over, and M1 to go into the fire
+    @Test
+    void theQuestionBeforeTheEndSaysWhoGoesInThen() {
+        fireWhileM1IsOnTheWay();
+        String units = "M1 goes on into BAR at once. P1 goes on into BAR at once."; // to him, and to look what the alarm is about
+        String all = "From then on routes and units lead through BAR (Fire) again. " + units;
+        assertEquals(all, m.ifEvacuationEnded(null));
+        assertEquals(all, m.ifEvacuationEnded(m.evacuationZone()));
+        m.evacuate("GATE", "Ann");
+        assertEquals("", m.ifEvacuationEnded("GATE"), "the fire is not there");
+        m.block("BAR", null, "smoke", true, "Bob");
+        assertEquals(units, m.ifEvacuationEnded(null), "what a person has marked stays marked");
+        m.endEvacuation("Ann");
+        assertEquals("", m.ifEvacuationEnded(null));
+    }
+
     @Test
     void whileItWaitsTheControlRoomIsAskedAgainAndTheUnitIsNotPushed() {
         fireWhileM1IsOnTheWay();
@@ -551,7 +567,8 @@ class StopBeforeTheFireTest {
         for (String u : new String[] {"M1", "P1", "S1"}) if (last(u).startsWith("COUNT CHECK at HALL")) who = u;
         assertNotNull(who);
         m.block("HALL", null, "smoke", true, "Bob");
-        assertEquals("STOP: do not go to HALL any more, HALL is not safe (smoke). Wait for your next task.", last(who));
+        assertTrue(told(who).contains("STOP: do not go to HALL any more, HALL is not safe (smoke). Wait for your next task."));
+        assertEquals("LET NOBODY INTO HALL any more, because HALL is not safe (smoke). Let everybody out.", last(who));
         assertEquals("GATE", m.findUnit(who).area.id);
 
         load();

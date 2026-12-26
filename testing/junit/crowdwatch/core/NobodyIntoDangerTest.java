@@ -205,6 +205,30 @@ class NobodyIntoDangerTest {
         assertNull(m.nobodySent(hurt));
     }
 
+    // two ways were found by which somebody in danger went on waiting although a unit had become free
+    @Test
+    void theRegularCheckSendsAFreeUnitToSomebodyInDangerWhateverHasFreedIt() {
+        Incident first = report("MED", "HALL"), hurt = report("MED", "STAGE"), question = report("INFO", "LANE");
+        assertEquals("M1", first.unitId);
+        assertNull(hurt.unitId);
+        first.unitId = null; // no rule of today does this without looking who waits
+        first.status = IncidentStatus.RESOLVED;
+        m.findUnit("M1").status = UnitStatus.AVAILABLE;
+        m.tick();
+        assertEquals("M1", hurt.unitId);
+        assertNotEquals("M1", question.unitId);
+    }
+
+    @Test
+    void whoIsCalledBackIsFreeForSomebodyInDanger() {
+        Incident question = report("INFO", "BAR"), hurt = report("MED", "GATE");
+        assertEquals("M1", question.unitId);
+        assertNull(hurt.unitId);
+        Result r = m.evacuate("Inside", "Ann");
+        assertEquals("M1", hurt.unitId, r.message);
+        assertTrue(r.message.contains(" Next from queue: " + hurt + " -> M1."), r.message);
+    }
+
     @Test
     void onlySomebodyWhoCannotLeaveAloneIsCalledSo() {
         fire();
@@ -411,10 +435,13 @@ class NobodyIntoDangerTest {
         assertTrue(told("S1", "HOLD FLOW into STAGE is OVER: hold nobody back, let people through to leave."));
         assertEquals(0, m.pendingAnnouncements().length, "\"Please wait here\" is not shown any more");
         m.updateOccupancy("HALL", 80, Source.STAFF);
-        assertFalse(m.findArea("HALL").flowHeld);
+        assertTrue(told("M1", "HOLD FLOW into HALL"), "nobody has to go from the GATE towards the fire");
+        assertEquals(0, m.pendingAnnouncements().length);
         m.evacuate("Inside", "Ann");
+        assertFalse(m.findArea("HALL").flowHeld);
+        assertTrue(told("M1", "LET NOBODY INTO HALL any more, because HALL is being evacuated. Let everybody out."), last("M1"));
         m.updateOccupancy("LANE", 80, Source.STAFF);
-        assertFalse(m.findArea("LANE").flowHeld, "outside the zone, but people leave through it");
+        assertFalse(m.findArea("LANE").flowHeld, "outside the zone, but whoever comes there leaves the zone");
         assertEquals(1, m.pendingAnnouncements().length);
         assertEquals(
                 "Attention please. For your safety, please leave Inside calmly by the nearest exit (GATE, DOCK). Keep away from Bar."

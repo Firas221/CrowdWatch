@@ -40,9 +40,11 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'evacuate':if(chosen('zone','Choose what is to be evacuated.')&&cwSure(b,'Press again: evacuate '+v('zone')))ctl('/api/evacuate',{zone:v('zone'),danger:v('evDanger')},()=>empty('evDanger'));break;
   case 'block':if(chosen('blArea','Choose the place that is blocked.'))ctl('/api/blocked',{area:v('blArea'),to:v('blTo'),why:v('blWhy'),danger:document.getElementById('blDanger').checked?1:0},()=>empty('blArea','blTo','blWhy','blDanger'));break;
   case 'unblock':if(chosen('blArea','Choose the place to open again.')&&cwSure(b,'Press again: lead people through '+v('blArea')+(v('blTo')?' - '+v('blTo'):'')))ctl('/api/blocked/end',{area:v('blArea'),to:v('blTo')},()=>empty('blArea','blTo'));break;
-  case 'evacuate-end':ctl('/api/evacuate/end',{});break;
+  // the first press says what follows
+  case 'evacuate-end':if(cwSure(b,'Press again if the danger is over'))ctl('/api/evacuate/end',{});else if(got&&got.s.ifEnded)say(got.s.ifEnded,null);break;
   case 'propose-start':ctl('/api/proposal',{decision:'start',zone:b.dataset.zone});break;
-  case 'propose-dismiss':ctl('/api/proposal',{decision:'dismiss',zone:b.dataset.zone});break;
+  case 'propose-dismiss':if(cwSure(b,'Press again if there is no danger'))ctl('/api/proposal',{decision:'dismiss',zone:b.dataset.zone});
+   else{const p=got.s.proposals.find(p=>p.zone===b.dataset.zone);if(p&&p.ifDismissed)say(p.ifDismissed,null);}break;
   case 'broadcast':ctl('/api/broadcast',{text:v('bc')});break;
   case 'confirm':review(b.dataset.id,true);break;
   case 'false':review(b.dataset.id,false);break;

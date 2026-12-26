@@ -50,6 +50,9 @@ FAULTS = [
     ("W32", "P4", CONSOLE, "else if (S.calls && now - S.calls > 15000 &&", "else if (false &&", "an SOS sounds once in an empty control room"),
     ("W33", 52, CONSOLE, "if (i.nobody) c.unshift(", "if (false) c.unshift(", "nobody sees that no unit is sent to somebody in the fire"),
     ("W34", 53, CONSOLE, "zone: S.zone, danger: burns }", "zone: S.zone }", "the officer says where it burns, and the plan leads through it all the same"),
+    ("W35", 54, CONSOLE, "one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg }, showLivePlan); });",
+     "'', '', function () { }); act('/api/evacuate/end', { zone: arg }, showLivePlan);", "one press on the wrong button ends an evacuation"),
+    ("W36", 54, SRC + "web/classic.js", "if(cwSure(b,'Press again if the danger is over'))", "", "so it does in the simple console"),
 ]
 
 

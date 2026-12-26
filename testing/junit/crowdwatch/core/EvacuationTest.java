@@ -114,7 +114,7 @@ class EvacuationTest {
                 "EVACUATE WEST: guide everyone from A to exit E1 via [A -> C -> E1] (5 min). Then report at E1.",
                 in.text);
         assertEquals(
-                "EVACUATION of WEST in progress: keep exits E1, E2 clear and do not enter the zone unless sent.",
+                "EVACUATION of WEST in progress: keep exits E1, E2 clear and do not enter the zone unless sent. Let nobody into A.",
                 lastMessage("U2").text);
         assertEquals(before, m.findUnit("U3").inbox.size(), "an off-duty unit is not told");
     }
@@ -178,7 +178,7 @@ class EvacuationTest {
         UnitMessage told = m.findUnit("U1").inbox.get(m.findUnit("U1").inbox.size() - 2);
         assertEquals("Evacuation of WEST ended by Bob, but the evacuation of MID GOES ON.", told.text);
         assertEquals(
-                "EVACUATION of MID in progress: keep exits E1, E2 clear and do not enter the zone unless sent.",
+                "EVACUATION of MID in progress: keep exits E1, E2 clear and do not enter the zone unless sent. Let nobody into C.",
                 lastMessage("U1").text);
         assertEquals("Evacuation of MID ended.", m.endEvacuation("Bob", "MID").message);
         assertNull(m.evacuationZone());

@@ -283,6 +283,22 @@ window.cwServer = {
     [/^(\S+) is not safe \((.+)\)$/, '$1 غير آمن (%2)'],
     [/^(\S+) is being evacuated \((.+)\)$/, 'يجري إخلاء $1 (%2)'],
 
+    // ---------------------------------------------------------------- the questions before an evacuation ends or an alarm is dismissed
+    [/^From then on routes and units lead through (.+?) again\.(.*)$/, function (m, P) { return 'من تلك اللحظة تمر الطرق والوحدات عبر ' + cwPlaces(m[1], P) + ' من جديد.' + P(m[2]); }],
+    [/^ ?(\S+) goes on into (\S+) at once\.(.*)$/, function (m, P) { return 'تواصل ' + m[1] + ' إلى داخل ' + m[2] + ' فوراً.' + P(m[3]); }],
+    [/^It is not proposed again for (\d+) min\.$/, 'لن يُقترح من جديد خلال $1 دقيقة.'],
+
+    // ---------------------------------------------------------------- people who are held back
+    [/^ ?Let nobody into ([^.]+)\.(.*)$/, function (m, P) { return 'لا تدع أحداً يدخل ' + cwPlaces(m[1], P) + '.' + P(m[2]); }],
+    [/^LET NOBODY INTO (\S+) any more, because (.+)\. Let everybody out\.$/, 'لا تدع أحداً يدخل $1 بعد الآن: %2. دع الجميع يخرج.'],
+    [/^Nobody is let into (\S+) any more, because (.+): (.+) told so$/, 'لا يُسمح لأحد بدخول $1 بعد الآن: %2. أُبلغت $3'],
+    [/^People who have to leave are let into (\S+) by (.+), everybody else is held back by (.+)$/, 'من عليه المغادرة تدعه $2 يمر إلى $1، والباقون توقفهم $3'],
+    [/^THE WAY OUT IS TOO FULL at (.+?): see the alert\.(.*)$/, 'طريق الخروج مكتظ جداً عند $1: انظر التنبيه.%2'],
+    [/^THE WAY OUT IS TOO FULL: (.+)\. Send staff there, let nobody else in, and open another way if you can$/, function (m, P) {
+      return 'طريق الخروج مكتظ جداً: ' + m[1].split('; ').map(function (x) { return P(x); }).join('؛ ') + '. أرسل موظفين إلى هناك ولا تدع غيرهم يدخل وافتح طريقاً آخر إن أمكن';
+    }],
+    [/^people from (.+) are led through (\S+) \((\d+)%\)$/, 'يُقاد الناس من $1 عبر $2 ($3%)'],
+
     // ---------------------------------------------------------------- where nobody is sent
     [/^Nobody is sent: (.+)$/, 'لا يُرسل أحد: %1'],
     [/^It waits; if somebody must go, choose the unit yourself$/, 'البلاغ ينتظر؛ إن لزم أن يذهب أحد فاختر الوحدة بنفسك'],

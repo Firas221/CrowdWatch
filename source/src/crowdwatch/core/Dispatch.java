@@ -652,7 +652,6 @@ final class Dispatch {
      */
     void raise(Incident i, Priority to, String why) {
         Priority from = i.priority;
-        boolean held = i.status == IncidentStatus.WAITING && heldBack(i) != null;
         if (i.status == IncidentStatus.WAITING) {
             queue(from).remove(i);
             queue(to).enqueue(i);
@@ -669,7 +668,8 @@ final class Dispatch {
                     i,
                     "PRIORITY RAISED to " + to + " for " + i + " at " + i.area.id + (why == null ? "" : ": " + why)
                             + ".");
-        if (held && heldBack(i) == null) dispatchWaiting(); // it is worth sending somebody now
+        // as CRITICAL it may get a unit that was not sent before: nobody, or only by a way that does not cross the zone
+        if (i.status == IncidentStatus.WAITING && heldBack(i) == null) dispatchWaiting();
     }
 
     /**
@@ -681,11 +681,28 @@ final class Dispatch {
      * @return text describing each assignment made, or an empty string
      */
     String dispatchWaiting() {
+        return dispatchWaiting(queues.length);
+    }
+
+    /**
+     * The regular check: whatever has changed since no unit was free, nobody in danger waits while there is one now.
+     *
+     * @param done text about what the checks did
+     */
+    void sendToUrgent(StringBuilder done) {
+        boolean free = false;
+        for (Unit u : m.unitTree().inOrder()) free |= u.status == UnitStatus.AVAILABLE;
+        if (free) done.append(dispatchWaiting(Priority.CRITICAL.ordinal() + 1));
+    }
+
+    // from so many queues, beginning with the most urgent one
+    private String dispatchWaiting(int most) {
         StringBuilder sb = new StringBuilder();
         boolean progress = true;
         while (progress) {
             progress = false;
-            for (Queue<Incident> q : queues) {
+            for (int n = 0; n < most; n++) {
+                Queue<Incident> q = queues[n];
                 for (Incident i : q) {
                     Unit u = unitFor(i, i.category.skill, null);
                     if (u == null) continue;

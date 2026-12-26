@@ -822,7 +822,11 @@ class DesktopConsoleTest {
         pressAndAnswer("Evacuate zone", dialog -> assertTrue(labels(dialog).contains("Where is the danger?"), labels(dialog)));
         waitFor(() -> zone.equals(m().evacuationZone()), "the evacuation starts");
         waitFor(() -> labelTexts().contains(unknown), "that nobody has said it");
-        press("End evacuation");
+        pressAndCancel("End evacuation");
+        assertEquals(zone, m().evacuationZone(), "one press on the wrong button ends nothing");
+        pressAndAnswer("End evacuation", dialog -> assertTrue(
+                dialog.getContentText().contains("Only do this if you know that the danger is over."), dialog.getContentText()));
+        waitFor(() -> m().evacuationZone() == null, "it has ended");
         waitFor(() -> !labelTexts().contains(unknown), "nothing to say");
         chooseZone(zone);
         pressAndAnswer("Evacuate zone", dialog -> {
@@ -834,7 +838,8 @@ class DesktopConsoleTest {
         waitFor(() -> labelTexts().contains(unknown), "not known any more");
         assertTrue(texts().contains("EVACUATION of " + zone + " in progress. Plan sent to every unit:"));
         assertFalse(m().evacuationPlan().isEmpty());
-        press("End evacuation");
+        pressAndAnswer("End evacuation", dialog -> {});
+        waitFor(() -> m().evacuationZone() == null, "it has ended");
         assertNull(m().evacuationZone());
         assertTrue(texts().contains("No evacuation in progress. The plan appears here when one starts."));
     }
@@ -906,8 +911,10 @@ class DesktopConsoleTest {
             waitFor(() -> "GATE-A + GATE-C".equals(m().evacuationZone()), "the evacuation is extended");
             refreshNow();
             assertTrue(shows("Live plan"), "the live plan again, not the preview");
-            press("End GATE-A only");
-            assertEquals("GATE-C", m().evacuationZone());
+            pressAndAnswer("End GATE-A only", dialog -> assertTrue(
+                    dialog.getContentText().startsWith("End the evacuation of GATE-A only?\nThe evacuation of the other zones goes on."),
+                    dialog.getContentText()));
+            waitFor(() -> "GATE-C".equals(m().evacuationZone()), "the other one goes on");
             assertTrue(texts().contains("EVACUATION of GATE-C in progress. Plan sent to every unit:"));
         } finally {
             fx(() -> m().endEvacuation("Test Officer"));
@@ -923,10 +930,14 @@ class DesktopConsoleTest {
             refreshNow();
             for (String zone : new String[] {first, second})
                 assertTrue(shows("EVACUATION PROPOSED for " + zone), zone);
-            press("Dismiss"); // the first card, the oldest proposal
-            assertEquals(second, fx(() -> m().proposal()[0]));
-            press("Dismiss");
-            assertNull(fx(() -> m().proposal()));
+            pressAndCancel("Dismiss"); // the first card, the oldest proposal
+            assertEquals(2, fx(() -> m().proposals().size()), "one press on the wrong button dismisses nothing");
+            pressAndAnswer("Dismiss", dialog -> assertTrue(
+                    dialog.getContentText().contains("From then on routes and units lead through GATE-A (Smoke) again."),
+                    dialog.getContentText()));
+            waitFor(() -> second.equals(m().proposal()[0]), "the other one stays");
+            pressAndAnswer("Dismiss", dialog -> {});
+            waitFor(() -> m().proposal() == null, "both are dismissed");
         } finally {
             fx(() -> {
                 while (m().proposal() != null) m().decideProposal(false, "Test Officer", m().proposal()[0]);
