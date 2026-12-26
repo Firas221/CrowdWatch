@@ -52,7 +52,7 @@ FAULTS = [
     ("W34", 53, CONSOLE, "zone: S.zone, danger: burns }", "zone: S.zone }", "the officer says where it burns, and the plan leads through it all the same"),
     ("W35", 54, CONSOLE, "one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg }, showLivePlan); });",
      "'', '', function () { }); act('/api/evacuate/end', { zone: arg }, showLivePlan);", "one press on the wrong button ends an evacuation"),
-    ("W36", 54, SRC + "web/classic.js", "if(cwSure(b,'Press again if the danger is over'))", "", "so it does in the simple console"),
+    ("W36", 54, SRC + "web/classic.js", "if(cwSure(b,'Press again if the danger is over'))", "if(true)", "so it does in the simple console"),
 ]
 
 
