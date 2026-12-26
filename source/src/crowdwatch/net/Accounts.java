@@ -30,7 +30,9 @@ import java.util.function.Supplier;
  * A successful login gives a random session token, valid for {@link #SESSION_HOURS} hours, that
  * the console sends as {@code Authorization: Bearer <token>}. A session also ends after
  * {@link #IDLE_MINUTES} minutes without activity (property {@value #IDLE_PROPERTY}, 0 = never):
- * requests marked as the console's own background refresh do not count as activity.
+ * requests marked as the console's own background refresh do not count as activity. The console it was opened on stands in
+ * a control room, though, so until the session would have expired it may still ask whether there is an SOS, and for
+ * nothing else ({@link #watcher}).
  * <p>
  * <b>Roles</b> (each includes the ones before it):
  * <ul>
@@ -206,6 +208,8 @@ public class Accounts {
         final LocalDateTime expires;
         // last activity, or null for a session read from the file (its idle time starts at its next use)
         LocalDateTime lastSeen;
+        // ended because nobody used it: it opens nothing any more, but see watcher()
+        boolean locked;
 
         Session(String u, LocalDateTime e, LocalDateTime seen) {
             user = u;
@@ -988,13 +992,14 @@ public class Accounts {
                 sessions.delete(k);
                 return null;
             }
+            if (s.locked) return null;
             if (idleMinutes == 0
                     || s.lastSeen == null
                     || WallTime.between(s.lastSeen, now).toMinutes() < idleMinutes) {
                 if (active || s.lastSeen == null) s.lastSeen = now;
                 return new Who(u.name, u.role, null, mustSetUpTwoStep(u));
             }
-            sessions.delete(k);
+            s.locked = true;
             idle = u;
         }
         record(
@@ -1006,6 +1011,18 @@ public class Accounts {
                 true);
         saveQuietly();
         return null;
+    }
+
+    /**
+     * Whether a console may be told that there is an SOS: while somebody is signed in to it, and also after the session has
+     * ended because nobody touched it, until {@link #SESSION_HOURS} hours after the sign-in. Signing out ends that as well.
+     *
+     * @return whose session it is, or null if the token is unknown or expired or the user has been switched off
+     */
+    public synchronized String watcher(String token, LocalDateTime now) {
+        Session s = token == null ? null : sessions.search(tokenKey(token));
+        User u = s == null ? null : user(s.user);
+        return u == null || !u.active || WallTime.after(now, s.expires) ? null : u.name;
     }
 
     /** @return the minutes without activity after which a session ends (0 = never) */
@@ -1128,6 +1145,7 @@ public class Accounts {
      *   step|name|number   (the last authenticator code used, as the number of its 30-second step)
      *   device|SHA-256 of the code|unit   (a plain code from an earlier version is hashed when read)
      *   session|SHA-256 of the token|user|expiry   (signed-in users stay signed in after a restart)
+     *   locked|SHA-256 of the token|user|expiry   (one that ended because nobody used it, see watcher)
      * Never add a field to the user line: a version that does not know it would leave the user out.
      */
     private void load(String[] lines, boolean sealed) {
@@ -1146,9 +1164,11 @@ public class Accounts {
                     String c = field(f, 1);
                     ds.insert(c.matches("[0-9a-f]{64}") ? c : tokenKey(c.toUpperCase(Locale.ROOT)), field(f, 2));
                 }
-                case "session" -> {
+                case "session", "locked" -> {
                     try {
-                        ss.insert(field(f, 1), new Session(field(f, 2), LocalDateTime.parse(field(f, 3)), null));
+                        Session s = new Session(field(f, 2), LocalDateTime.parse(field(f, 3)), null);
+                        s.locked = f[0].equals("locked");
+                        ss.insert(field(f, 1), s);
                     } catch (DateTimeParseException e) {
                         Log.warn("a saved session could not be read: that person signs in again");
                     }
@@ -1229,7 +1249,7 @@ public class Accounts {
         for (String k : sessions.keysInOrder()) {
             Session s = sessions.search(k);
             if (lastNow == null || s.expires.isAfter(lastNow.minusDays(1)))
-                sb.append(line("session", k, s.user, s.expires));
+                sb.append(line(s.locked ? "locked" : "session", k, s.user, s.expires));
         }
         return sb.toString();
     }

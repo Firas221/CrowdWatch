@@ -110,6 +110,7 @@ final class Occupancy {
      */
     private String autoDispatch(Area a, boolean trend) {
         if (!m.automationOn() || m.venue() == null || m.venue().autoCategory == null || a.restricted) return "";
+        if (a.evacuating || a.keepOut) return ""; // people leave from there; nobody is sent to manage a queue
         if (!trend && a.level.compareTo(CrowdLevel.valueOf(m.venue().autoLevel)) < 0) return "";
         Incident open = a.autoIncident == 0 ? null : m.findIncident(a.autoIncident);
         if (open != null && open.open()) {

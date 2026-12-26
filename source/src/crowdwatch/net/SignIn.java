@@ -48,8 +48,10 @@ final class SignIn {
         "POST /api/found",
         "POST /api/foundperson",
         "POST /api/reassign",
+        "POST /api/stopped",
         "POST /api/escalate",
-        "POST /api/alarm"
+        "POST /api/alarm",
+        "POST /api/blocked"
     };
 
     private static final String[] ADMIN_ONLY = {
@@ -95,7 +97,7 @@ final class SignIn {
     private static final String[] AUDITED = {
         "id", "ids", "unit", "area", "from", "to", "count", "delta", "source", "category", "language", "incident", "temp",
         "humidity", "battery", "on", "decision", "zone", "name", "role", "active", "twostep", "directory", "kind", "user",
-        "officer", "format"
+        "officer", "format", "danger"
     };
     // parameters it does not even mention
     private static final String[] SECRET = {"password", "current", "code", "key", "token", "back"};
@@ -166,7 +168,9 @@ final class SignIn {
     /** @return who is calling: a signed-in user, a scout device code, the scout key, or null */
     Accounts.Who identify(Accounts acc, HttpExchange ex, String given) {
         if (acc != null) {
-            boolean active = !"1".equals(ex.getRequestHeaders().getFirst(ApiServer.BACKGROUND));
+            // a console that only watches is not in use
+            boolean active = !"1".equals(ex.getRequestHeaders().getFirst(ApiServer.BACKGROUND))
+                    && !ApiServer.WATCH.endsWith(ex.getRequestURI().getPath());
             Accounts.Who w = acc.session(bearer(ex), m.now(), active);
             if (w != null) return w;
             w = acc.session(cookie(ex, COOKIE), m.now(), active); // the plain dashboard signs in with a cookie

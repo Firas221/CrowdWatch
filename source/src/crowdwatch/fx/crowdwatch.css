@@ -116,6 +116,7 @@
 .tile-pct { -fx-font-size: 22px; -fx-font-weight: bold; }
 .tile.rising { -fx-border-color: #A78BFA; -fx-border-width: 2; }
 .tile.evac { -fx-border-color: #FF8A3D; -fx-border-style: segments(6, 4); -fx-border-width: 2; }
+.tile.danger { -fx-border-color: #E11D48; -fx-border-style: solid; -fx-border-width: 3; }
 .lvl-LOW { -fx-background-color: #DCFCE7; -fx-text-fill: #166534; -fx-border-color: #22C55E88; }
 .lvl-MODERATE { -fx-background-color: #FEF3C7; -fx-text-fill: #92400E; -fx-border-color: #FFAA0088; }
 .lvl-HIGH { -fx-background-color: #FFEDD5; -fx-text-fill: #9A3412; -fx-border-color: #FF8A3D88; }

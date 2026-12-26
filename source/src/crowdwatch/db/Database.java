@@ -1048,9 +1048,10 @@ public class Database {
         for (Table t : tables) t.compare(before == null ? null : before.get(t.name));
         for (Table t : tables) encrypt(t.changed(), t.personal);
         for (Table t : tables)
-            if (t.name.equals("state")) // drafts of public messages and reasons of proposals may name a person
+            if (t.name.equals("state")) // public messages and reasons of proposals and blocked places may name a person
                 for (Object[] r : t.changed())
-                    if (((String) r[0]).matches("(sign|proposal) \\d+")) r[1] = cipher().encrypt((String) r[1], LINE);
+                    if (((String) r[0]).matches("(sign|proposal|danger) \\d+"))
+                        r[1] = cipher().encrypt((String) r[1], LINE);
         encrypt(s.archiveRows, INCIDENT_TEXTS);
         encrypt(s.archiveHistory, LINE_TEXT);
         int written = 0;
@@ -1379,7 +1380,7 @@ public class Database {
                 i.searchMinutes,
                 i.lostSteps,
                 i.followUps,
-                i.waitHandled ? 1 : 0
+                (i.waitHandled ? 1 : 0) + (i.sentAnyway ? 2 : 0)
             };
         }
 
@@ -1703,7 +1704,9 @@ public class Database {
         i.searchMinutes = rs.getInt("search_min");
         i.lostSteps = rs.getInt("lost_steps");
         i.followUps = rs.getInt("follow_ups");
-        i.waitHandled = rs.getInt("wait_handled") == 1;
+        int handled = rs.getInt("wait_handled"); // 1 = the long-wait rule acted, 2 = a person sent the unit into danger
+        i.waitHandled = (handled & 1) != 0;
+        i.sentAnyway = (handled & 2) != 0;
         return i;
     }
 
@@ -1777,11 +1780,16 @@ public class Database {
                 }
                 case "venue_files", "data_key" -> {} // read before
                 case "phone" -> m.saved().phoneOpen(Long.parseLong(rs.getString("text")));
+                case "phones" -> m.saved().phonesAsked(dt(rs.getTimestamp("stamp")));
                 default -> more.insert(
                         rs.getString("name"),
                         new Object[] {texts.read(rs.getString("text")), dt(rs.getTimestamp("stamp"))});
             }
         });
+        for (int k = 1; more.search("danger " + k) != null; k++) {
+            Object[] d = more.search("danger " + k);
+            m.saved().danger((String) d[0], (LocalDateTime) d[1]);
+        }
         m.saved().officer(text[0], stamp[0], text[1], text[2], stamp[1]);
         for (int k = 2; more.search("evacuation " + k) != null; k++) {
             Object[] zone = more.search("evacuation " + k), by = more.search("evacuation " + k + " by");

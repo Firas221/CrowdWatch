@@ -32,6 +32,17 @@ final class PublicSigns {
         m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message drafted (#" + a.id + "), approve or reject: " + text);
     }
 
+    /** Drafts a message again if it says something else than the last one about the same thing, which is out of date then. */
+    void draftAgain(String ref, String text) {
+        for (AutoRules.Announcement a : announcements) {
+            if (!a.ref.equals(ref)) continue;
+            if (a.text.equals(text)) return;
+            break;
+        }
+        expireAbout(ref);
+        draft(ref, text);
+    }
+
     /** Puts back a draft that waited for a decision when it was saved; nobody is told again. */
     void restore(String ref, String text, LocalDateTime time) {
         announcements.addFirst(new AutoRules.Announcement(nextAnnouncement++, time, ref, text));

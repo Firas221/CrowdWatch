@@ -615,9 +615,9 @@ class DeliveryTest {
         assertEquals("Console radio relay", c.name());
         Unit u = m.findUnit("M1");
         c.deliver(u, new UnitMessage(time, MessageKind.TASK, 1001, "go to HALL"));
-        u.lastContact = time.minusSeconds(30);
+        u.phoneSeen = time.minusSeconds(30);
         c.deliver(u, new UnitMessage(time, MessageKind.TASK, 1001, "still offline"));
-        u.lastContact = time.minusSeconds(29);
+        u.phoneSeen = time.minusSeconds(29);
         c.deliver(u, new UnitMessage(time, MessageKind.TASK, 1001, "device shows it"));
         assertEquals("RADIO >> M1 (Medic): go to HALL\nRADIO >> M1 (Medic): still offline\n", printed());
         assertEquals(1, c.skipped());

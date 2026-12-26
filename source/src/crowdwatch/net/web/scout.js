@@ -149,6 +149,7 @@ function draw() {
   $('who').textContent = u.id + ' - ' + u.name;
   $('state').textContent = T(u.status) + ' @ ' + u.area;
   drawEvacuation(u);
+  drawBlocked(u);
   drawNews(u);
   drawTask(u);
   drawMap(u);
@@ -170,16 +171,27 @@ function drawEvacuation(u) {
     : '';
 }
 
+// where nobody is led through: visitors ask a scout for the way. In an evacuation the order says it
+const danger = d => d.area + (d.to ? ' - ' + d.to : '') + ' (' + d.why + ')';
+function drawBlocked(u) {
+  show('blocked', u.dangers.length && !u.order);
+  $('blocked').innerHTML = '<div>' + T('Lead nobody through:') + ' <b class="no-i18n" dir="auto">' + u.dangers.map(d => esc(danger(d))).join(', ') + '</b></div>';
+}
+
 function drawTask(u) {
   const box = $('task'), t = u.task;
-  box.className = t ? t.priority + (t.acknowledged ? '' : ' new') : 'none';
+  box.className = t ? t.priority + (t.acknowledged ? '' : ' new') + (t.stop ? ' stop' : '') : 'none';
   $('ack').classList.toggle('due', !!t && !t.acknowledged);
   show('foundTask', u.lostTask);
   if (!t) { cwPut(box, standBy(u)); return; }
   const typed = /^Automatic: /.test(t.details) ? 'srv' : 'no-i18n';
-  cwPut(box, '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
+  // before a fire: no way in, but why not, and who decides
+  const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
+    + T('Do not go in. Tell the control room what you see: it decides whether you go in.') + '</div>' : '';
+  const warning = t.warning && !t.stop ? '<div class="halt srv" dir="auto">' + esc(t.warning) + '</div>' : '';
+  cwPut(box, stop + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
     + '<br>' + T('Where') + ': <b>' + esc(t.area) + '</b> ' + esc(t.areaName)
-    + '<br>' + T('Route:') + ' ' + esc(T(t.route))
+    + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')
     + '<br>' + T('Status:') + ' ' + T(t.status) + (t.acknowledged ? ' ' + T('(acknowledged)') : ' - <b>' + T('PLEASE ACKNOWLEDGE') + '</b>'));
 }
@@ -207,7 +219,12 @@ function since(messages, known) {
 }
 
 // everything that is new is heard, an order longer than news, and also when a note came right after it
+let lastStop = 0;
 function ring(u) {
+  // somebody walks towards a fire: that is heard again and again until they have acknowledged it
+  if (!task || !task.stop || task.acknowledged) lastStop = 0;
+  else if (!lastStop) lastStop = performance.now();
+  else if (performance.now() - lastStop > 10000) { lastStop = performance.now(); alarm(); }
   const seen = stored('cwSeen'), newest = u.messages.length ? mark(u.messages[0]) : 'none';
   if (newest === seen) return;
   store('cwSeen', newest);
@@ -227,8 +244,10 @@ function drawNews(u) {
   cwPut($('news'), unread.length ? unread.slice(0, 3).map(line).join('') + (more > 0 ? '<div>and ' + more + ' more under Messages</div>' : '')
     + '<button data-act="read">Seen</button>' : '');
 }
+// what the task's own box says as well. That the way, the priority or the meeting point has changed is news
+const IN_BOX = /^((GO ON: |GO IN: |REMINDER - not acknowledged: )?(TASK|SOS) I\d|(REMINDER - not acknowledged: )?STOP before )/;
 function isElsewhere(m, u) {
-  return /^(TASK|REMINDER|SOS)$/.test(m.kind)                                  // the task has its own box
+  return /^(TASK|REMINDER|SOS)$/.test(m.kind) && IN_BOX.test(m.text)           // the task has its own box
     || m.kind === 'EVACUATE' && (!u.order || m.text === u.order)               // and so has an evacuation, as long as it lasts
     || m.kind === 'LOOKOUT' && !u.lookouts.some(l => l.id === m.incident)      // found meanwhile
     || closedHere.has(m.incident);
@@ -486,7 +505,7 @@ async function loadMap() {
 function drawMap(u) {
   show('map', layout && layout.map && u.task);
   if ($('map').hidden) return;
-  const stops = /^\[(.*)\]/.exec(u.task.route || ''), way = stops ? stops[1].split(' -> ') : [u.area, u.task.area];
+  const stops = /^\[(.*)\]/.exec(u.task.route || ''), way = stops ? stops[1].split(' -> ') : [];   // no line where there is no way
   const middle = {}, shown = layout.areas.filter(a => way.concat(u.area, u.task.area).includes(a.id));
   layout.areas.forEach(a => { middle[a.id] = [a.x + a.w / 2, a.y + a.h / 2]; });
   let left = 0, top = 0, right = layout.w, bottom = layout.h;
@@ -510,11 +529,16 @@ function drawMap(u) {
   const points = way.map(id => middle[id]).filter(Boolean);
   const route = points.length < 2 ? '' : '<polyline points="' + points.map(p => p.join(',')).join(' ')
     + '" fill="none" stroke="#ffd166" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="22 14"/>';
+  const signs = u.dangers.map(d => {
+    const a = middle[d.area], b = d.to ? middle[d.to] : a;
+    return a && b ? noEntry((a[0] + b[0]) / 2, (a[1] + b[1]) / 2) : '';
+  }).join('');
   const drawing = '<svg viewBox="' + [left, top, right - left, bottom - top].join(' ') + '">'
-    + (mapUrl ? '<image href="' + mapUrl + '" width="' + layout.w + '" height="' + layout.h + '"/>' : '') + areas + route + '</svg>';
+    + (mapUrl ? '<image href="' + mapUrl + '" width="' + layout.w + '" height="' + layout.h + '"/>' : '') + areas + route + signs + '</svg>';
   if (drawing !== drawn) $('map').innerHTML = drawn = drawing;   // not every 3 seconds: it flickers, and costs battery
 }
 let drawn = '';
+const noEntry = (x, y) => '<g class="no-way"><circle cx="' + x + '" cy="' + y + '" r="26" fill="#e11d48" stroke="#fff" stroke-width="3"/><rect x="' + (x - 16) + '" y="' + (y - 4) + '" width="32" height="8" fill="#fff"/></g>';
 
 // ---- to the standby server and back ----
 // The server may be gone and the standby in charge: goes on there as the same unit, with what is not sent yet. The part of an

@@ -10,7 +10,6 @@ import crowdwatch.core.VenueProfile;
 import crowdwatch.util.WallTime;
 import java.util.Locale;
 
-import static crowdwatch.net.ApiServer.deviceText;
 import static crowdwatch.net.ApiServer.err;
 import static crowdwatch.net.ApiServer.toList;
 
@@ -45,6 +44,8 @@ final class ApiViews {
                     .put("minutesToCritical", m.minutesToCritical(a))
                     .put("restricted", a.restricted)
                     .put("evacuating", a.evacuating)
+                    .put("danger", a.danger)
+                    .put("keepOut", a.keepOut)
                     .put("stale", a.staleSince != null)
                     .put("suspect", a.suspect)
                     .put("flowHeld", a.flowHeld)
@@ -79,7 +80,9 @@ final class ApiViews {
                     .put("reported", i.reported.format(HistoryEntry.FORMAT))
                     .put("automatic", i.automatic)
                     .put("review", i.automatic && i.reviewedBy == null)
-                    .put("device", deviceText(i))
+                    .put("device", m.device(i))
+                    .put("stopped", m.stopped(i))
+                    .put("undecided", m.undecided(i))
                     .put("acknowledged", i.acknowledged != null || i.status == IncidentStatus.ON_SCENE)
                     .put("reminders", i.reminders)
                     .put("lost", i.lostCase())
@@ -90,8 +93,8 @@ final class ApiViews {
 
     /** @return true if a unit's device has been in contact within the last 30 seconds */
     private boolean online(Unit u) {
-        return u.lastContact != null
-                && WallTime.between(u.lastContact, m.now()).getSeconds()
+        return u.phoneSeen != null
+                && WallTime.between(u.phoneSeen, m.now()).getSeconds()
                         < crowdwatch.core.ConsoleRelay.DEVICE_ONLINE_SECONDS;
     }
 
@@ -121,6 +124,7 @@ final class ApiViews {
                 .put("overdue", m.officerOverdue())
                 .put("evacuation", m.evacuationZone())
                 .raw("evacuations", threes(m.evacuationZones(), "zone", "by", "since"))
+                .raw("dangers", dangers())
                 .put("archived", m.archivedCount())
                 .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
                 // the oldest one, for programs written when there was only one
@@ -149,6 +153,54 @@ final class ApiViews {
                                         server.dataFolder().resolve("sites.txt")))
                 .end()
                 .toString();
+    }
+
+    /**
+     * What a console shows and sounds while nobody is signed in to it: that there is an SOS, an alarm to decide on or an
+     * evacuation, and where. Nothing that somebody typed and no names: anybody may be standing in front of it.
+     */
+    String watch() {
+        Json j = new Json()
+                .object()
+                .put("venue", m.venueName())
+                .put("now", m.now().toLocalTime().withNano(0).toString())
+                .array("open");
+        for (Incident i : m.openIncidentsByPriority())
+            if (i.category.code.equals("SOS"))
+                urgent(j, "SOS", i.area.id + " - " + i.area.name, i.reported.format(HistoryEntry.FORMAT));
+        for (String[] p : m.proposals()) urgent(j, "PROPOSAL", p[0], p[2]);
+        for (String[] z : m.evacuationZones()) urgent(j, "EVACUATION", z[0], z[2]);
+        j.end().array("alerts");
+        int n = 0;
+        for (Alert a : m.alerts()) {
+            if (n++ == 50) break;
+            j.object()
+                    .put("time", a.time.toString())
+                    .put("kind", a.kind.name())
+                    .put("ref", a.ref)
+                    .end();
+        }
+        return j.end().end().toString();
+    }
+
+    private static void urgent(Json j, String kind, String where, String since) {
+        j.object().put("kind", kind).put("where", where).put("since", since).end();
+    }
+
+    /** @return the places nobody is led through as a JSON array, the newest first; see {@link CrowdMonitor#dangers} */
+    private String dangers() {
+        Json j = new Json().array();
+        String[][] all = m.dangers().toArray(new String[0][]);
+        for (int k = all.length - 1; k >= 0; k--)
+            j.object()
+                    .put("area", all[k][0])
+                    .put("to", all[k][1])
+                    .put("why", all[k][2])
+                    .put("danger", all[k][3].equals("danger"))
+                    .put("by", all[k][4])
+                    .put("since", all[k][5])
+                    .end();
+        return j.end().toString();
     }
 
     /** @return the weather and heat stress as JSON, or null without a recent reading */
@@ -196,6 +248,8 @@ final class ApiViews {
                     .put("status", u.status.name())
                     .put("skills", u.skillList())
                     .put("online", online(u))
+                    .put("silent", m.phoneSilent(u))
+                    .put("silentMinutes", m.phoneMinutes(u))
                     .put("battery", u.battery)
                     .put("shift", u.shift)
                     .put("staged", u.stagedFor)
@@ -209,7 +263,7 @@ final class ApiViews {
                         .put("label", t.category.label)
                         .put("area", t.area.id)
                         .put("priority", t.priority.name())
-                        .put("device", deviceText(t))
+                        .put("device", m.device(t))
                         .end();
             j.end();
         }
@@ -221,13 +275,7 @@ final class ApiViews {
         Incident i = m.findIncident(id);
         if (i == null) return err("no incident I" + id + " in memory (it may be archived)");
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
-        String route = "-";
-        if (u != null) {
-            CrowdMonitor.Route r = m.responderRoute(u.area.id, i.area.id);
-            route = u.area == i.area
-                    ? "the unit is there"
-                    : r.found() ? r.path + " (" + r.walk + " min)" : "no route - ask the control room";
-        }
+        String route = u == null ? "-" : u.area == i.area ? "the unit is there" : m.way(u.area, i.area);
         Json j = new Json()
                 .object()
                 .put("ok", true)
@@ -246,7 +294,8 @@ final class ApiViews {
                 .put("automatic", i.automatic)
                 .put("reviewedBy", i.reviewedBy)
                 .put("open", i.open())
-                .put("device", deviceText(i))
+                .put("device", m.device(i))
+                .put("stopped", m.stopped(i))
                 .put("route", route)
                 .put("lost", i.lostCase())
                 .put("foundWhere", i.foundWhere)
@@ -255,6 +304,7 @@ final class ApiViews {
                 .values(m.searchAreas(i))
                 .end()
                 .put("meeting", m.meetingFor(i.area.id))
+                .raw("free", freeUnits(i))
                 .array("history");
         for (HistoryEntry e : i.history)
             j.object()
@@ -262,6 +312,20 @@ final class ApiViews {
                     .put("text", e.text)
                     .end();
         return j.end().end().toString();
+    }
+
+    /** @return the free units that a person can send to an incident, nearest first; "min" is -1 if there is no way there */
+    private String freeUnits(Incident i) {
+        Json j = new Json().array();
+        if (i.open())
+            for (CrowdMonitor.Choice c : m.choices(i))
+                j.object()
+                        .put("id", c.unit().id)
+                        .put("name", c.unit().name)
+                        .put("area", c.unit().area.id)
+                        .put("min", c.minutes())
+                        .end();
+        return j.end().toString();
     }
 
     // overview: people, capacity, and areas per level
@@ -319,6 +383,7 @@ final class ApiViews {
                 .put("OFF_DUTY", us[2])
                 .put("UNREACHABLE", us[3])
                 .put("online", online)
+                .put("silent", m.silentPhones())
                 .end();
     }
 
@@ -461,6 +526,7 @@ final class ApiViews {
                     .put("inZone", "zone".equals(r[4]))
                     .put("people", r[5])
                     .put("clear", r[6])
+                    .put("alone", "alone".equals(r[7]))
                     .end();
         }
         return j.end()
@@ -470,9 +536,9 @@ final class ApiViews {
     }
 
     /**
-     * @return the venue layout as JSON: the names of its places, drawing size, each area's position and crowd level, exits
-     *         with their flow, links with capacity and lifts, fire zones; "map" is false, and there are only the names, when
-     *         the venue has no layout
+     * @return the venue layout as JSON: the names of its places, links with capacity and lifts, drawing size, each area's
+     *         position and crowd level, exits with their flow, fire zones; "map" is false, and there are only the names and
+     *         links, when the venue has no layout
      */
     String layout() {
         VenueProfile v = m.venue();
@@ -481,6 +547,17 @@ final class ApiViews {
         for (Area a : m.areaTree().inOrder()) if (!a.restricted) j.value(a.id);
         j.end().array("staffOnly");
         for (Area a : m.areaTree().inOrder()) if (a.restricted) j.value(a.id);
+        j.end();
+        j.array("links");
+        if (v != null)
+            for (String[] l : v.links)
+                j.object()
+                        .put("a", l[0].toUpperCase(Locale.ROOT))
+                        .put("b", l[1].toUpperCase(Locale.ROOT))
+                        .put("capacity", m.linkCapacity(l[0], l[1]))
+                        .put("lift", m.isLift(l[0], l[1]))
+                        .put("blocked", blocked(l[0], l[1]))
+                        .end();
         j.end();
         if (!map) return j.end().toString();
         j
@@ -503,22 +580,23 @@ final class ApiViews {
                     .put("pct", a.percent())
                     .put("restricted", a.restricted)
                     .put("evacuating", a.evacuating)
+                    .put("danger", a.danger)
                     .put("exit", v.exits.contains(a.id))
                     .put("flow", m.exitFlow(a.id))
                     .put("zone", m.fireZoneOf(a.id))
                     .end();
         }
-        j.end().array("links");
-        for (String[] l : v.links)
-            j.object()
-                    .put("a", l[0].toUpperCase(Locale.ROOT))
-                    .put("b", l[1].toUpperCase(Locale.ROOT))
-                    .put("capacity", m.linkCapacity(l[0], l[1]))
-                    .put("lift", m.isLift(l[0], l[1]))
-                    .end();
         j.end().array("zones");
         for (String[] z : v.fireZones) j.value(z[0]);
         return j.end().end().toString();
+    }
+
+    // whether the passage between two areas is marked as blocked
+    private boolean blocked(String a, String b) {
+        for (String[] d : m.dangers())
+            if (d[0].equalsIgnoreCase(a) && d[1].equalsIgnoreCase(b) || d[0].equalsIgnoreCase(b) && d[1].equalsIgnoreCase(a))
+                return true;
+        return false;
     }
 
     /**
@@ -545,21 +623,20 @@ final class ApiViews {
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
                 .put("order", m.evacuationOrder(u))
+                .raw("dangers", dangers())
                 .put("standby", server.standbyPeer())
                 .end()
                 .toString();
     }
 
-    // the unit's open task with the route from where it is, or null
+    // the unit's open task with the route from where it is and what it has to know about the place, or null. "stop" says why it
+    // was told to stop before the area; then there is no route
     private void task(Json j, Unit u, Incident t) {
         if (t == null) {
             j.raw("task", "null");
             return;
         }
-        CrowdMonitor.Route r = m.responderRoute(u.area.id, t.area.id);
-        String way = u.area == t.area
-                ? "you are there"
-                : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room";
+        String stop = m.stopped(t);
         j.object("task")
                 .put("id", t.id)
                 .put("category", t.category.code)
@@ -570,7 +647,9 @@ final class ApiViews {
                 .put("areaName", t.area.name)
                 .put("details", t.details)
                 .put("acknowledged", t.acknowledged != null)
-                .put("route", way)
+                .put("route", stop == null ? m.way(u.area, t.area) : "")
+                .put("stop", stop)
+                .put("warning", m.warning(t.area))
                 .end();
     }
 
@@ -687,6 +766,7 @@ final class ApiViews {
                     .end();
         return j.end()
                 .put("evacuation", m.evacuationZone())
+                .raw("dangers", dangers())
                 .raw("proposals", threes(m.proposals(), "zone", "reason", "time"))
                 .put("notSaved", m.saveProblem())
                 .array("plan")
@@ -714,7 +794,7 @@ final class ApiViews {
 
     /**
      * @param q parameters from, to and avoid (avoid=0 gives the shortest walk; anything else the crowd-aware route)
-     * @return JSON with found, walkMinutes and path
+     * @return JSON with found, walkMinutes and path; if there is none because of a danger, "why" says what is in the way
      */
     String route(AVLTree<String, String> q) {
         CrowdMonitor.Route r = m.route(q.search("from"), q.search("to"), !"0".equals(q.search("avoid")));
@@ -722,6 +802,7 @@ final class ApiViews {
                 .object()
                 .put("found", r.found())
                 .put("walkMinutes", r.found() ? r.walk : -1)
+                .put("why", r.found() ? "" : m.inTheWay(m.findArea(q.search("from")), m.findArea(q.search("to"))))
                 .array("path")
                 .values(r.path)
                 .end()

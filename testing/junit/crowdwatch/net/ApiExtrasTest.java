@@ -224,4 +224,57 @@ class ApiExtrasTest {
     void anUnknownEndpointIsNotFound() throws Exception {
         assertEquals(404, call("GET /api/nothing", null).code);
     }
+
+    // ------------------------------------------------------------------ codes for visitors
+
+    private String qr(String host, boolean https) throws Exception {
+        return new String(
+                extras.handle("GET /api/qr", q(), SignIn.SYSTEM, host, https, "127.0.0.1").body, StandardCharsets.UTF_8);
+    }
+
+    // printed on the server's own computer, every code led to "localhost": on a visitor's phone that is the phone
+    @Test
+    void codesPrintedOnTheServersOwnComputerLeadToAnAddressPhonesCanReach() throws Exception {
+        crowdwatch.ds.LinkedList<String> all = crowdwatch.util.OwnAddress.all();
+        for (String host : new String[] {"localhost:8080", "127.0.0.1:8080"}) {
+            String page = qr(host, false);
+            assertFalse(page.contains("//localhost") || page.contains("//127."), page);
+            if (all.isEmpty()) {
+                assertTrue(page.contains("No codes: no phone can reach this server."), page);
+                continue;
+            }
+            String base = "http://" + all.getFirst() + ":8080";
+            assertTrue(page.contains("<small>" + base + "/help?area=HALL</small>"), page);
+            assertTrue(page.contains("These codes lead to <b>" + base + "</b>. <b>Try one with a phone before you print them.</b>"));
+            assertTrue(page.contains("<b>" + base + "/scout</b>"), "the address for the staff's phones");
+            assertTrue(page.contains("The connection is not encrypted"), page);
+        }
+    }
+
+    @Test
+    void theAddressThePersonUsesOrThatWasSetIsKept() throws Exception {
+        String page = qr("192.168.7.7:8080", true);
+        assertTrue(page.contains("<small>https://192.168.7.7:8080/help?area=HALL</small>"), page);
+        assertFalse(page.contains("not encrypted") || page.contains("Give it a fixed one"), page);
+        System.setProperty(crowdwatch.util.OwnAddress.PROPERTY, "https://crowd.example.org");
+        try {
+            assertTrue(qr("localhost:8080", false).contains("<small>https://crowd.example.org/help?area=HALL</small>"));
+        } finally {
+            System.clearProperty(crowdwatch.util.OwnAddress.PROPERTY);
+        }
+    }
+
+    @Test
+    void aServerThatAnswersOnlyThisComputerPrintsNoCodes() throws Exception {
+        extras = new ApiExtras(m, new ApiServer(m, null));
+        String page = qr("192.168.7.7:8080", false);
+        assertTrue(page.contains("It answers only this computer until there are users or a control key."), page);
+        assertFalse(page.contains("/help?area="), page);
+    }
+
+    @Test
+    void theSimpleSignInPageSaysWhenAPasswordWouldTravelUnencrypted() {
+        assertTrue(Dashboard.loginPage(null, true).contains("This connection is not encrypted"));
+        assertFalse(Dashboard.loginPage(null, false).contains("not encrypted"));
+    }
 }

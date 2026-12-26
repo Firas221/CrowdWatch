@@ -64,7 +64,7 @@ class EvacuationTest {
     }
 
     private String line(String area) {
-        for (String l : m.evacuationPlan()) if (l.startsWith(area + " ")) return l;
+        for (String l : m.evacuationPlan()) if (l.startsWith(area + " ") || l.startsWith(area + ":")) return l;
         return null;
     }
 
@@ -261,7 +261,7 @@ class EvacuationTest {
     void anAreaWithNoWayOutNeedsStaff() {
         m.evacuate("WEST", "Ann");
         assertArrayEquals(
-                new String[] {"W", "-", "no route to an exit: send staff", "-", "", "0", "-"},
+                new String[] {"W", "-", "no route to an exit: send staff", "-", "", "0", "-", ""},
                 row(m.evacuationRows(null), "W"));
     }
 
@@ -270,15 +270,15 @@ class EvacuationTest {
         CrowdMonitor l = load(VENUE + "link: U C 1 lift\n");
         l.evacuate("WEST", "Ann");
         String u = null;
-        for (String x : l.evacuationPlan()) if (x.startsWith("U ")) u = x;
-        assertEquals("U -> - via no route to an exit: send staff (- min)", u);
-        assertFalse(l.responderRoute("U", "C").path.isEmpty(), "staff can still take it on a normal day");
+        for (String x : l.evacuationPlan()) if (x.startsWith("U:")) u = x;
+        assertEquals("U: no route to an exit: send staff", u);
+        assertFalse(l.route("U", "C", false, false).path.isEmpty(), "staff can still take it on a normal day");
     }
 
     @Test
     void peopleOutsideTheZoneAreNotSentThroughIt() {
         m.evacuate("WEST", "Ann");
-        assertEquals("W -> - via no route to an exit: send staff (- min)", line("W"), "its only way is through A");
+        assertEquals("W: no route to an exit: send staff", line("W"), "its only way is through A");
         LinkedList<String[]> mid = new CrowdMonitor(() -> time).evacuationRows("MID");
         assertTrue(mid.isEmpty(), "no venue, no plan");
     }
@@ -286,7 +286,7 @@ class EvacuationTest {
     @Test
     void theZoneSendsTheOutsideCrowdToAnotherExit() {
         String[] a = row(m.evacuationRows("MID"), "A");
-        assertArrayEquals(new String[] {"A", "E2", "[A -> B -> E2]", "6", "", "0", "6"}, a);
+        assertArrayEquals(new String[] {"A", "E2", "[A -> B -> E2]", "6", "", "0", "6", ""}, a);
         String[] c = row(m.evacuationRows("MID"), "C");
         assertEquals("zone", c[4]);
         assertEquals("E1", c[1]);
@@ -315,7 +315,7 @@ class EvacuationTest {
         m.evacuate("Z1", "Ann");
         assertEquals("C (zone) -> E1 via [C -> E1] (3 min)", line("C"));
         assertEquals("D (zone) -> E1 via [D -> C -> E1] (4 min)", line("D"));
-        assertEquals("A -> - via no route to an exit: send staff (- min)", line("A"), "outside: may not go in");
+        assertEquals("A: no route to an exit: send staff", line("A"), "outside: may not go in");
     }
 
     @Test
@@ -406,8 +406,8 @@ class EvacuationTest {
         LinkedList<String> h = new LinkedList<>();
         for (String l : plan) if (l.startsWith("H ")) h.addLast(l);
         assertEquals(2, h.size());
-        assertEquals("H (zone) -> E1 via [H -> E1] (2 min, 8000 people out in about 82 min)", h.getFirst());
-        assertEquals("H (zone) -> E2 via [H -> E2] (3 min, 4000 people out in about 43 min)", h.getLast());
+        assertEquals("H (zone) -> E1 via [H -> E1] (2 min, 8000 people out in about 82 min) - NO UNIT THERE", h.getFirst());
+        assertEquals("H (zone) -> E2 via [H -> E2] (3 min, 4000 people out in about 43 min) - NO UNIT THERE", h.getLast());
         assertEquals(82, c.evacuationClearMinutes());
         assertTrue(c.evacuationClearMinutesKnown());
         assertEquals(100, c.exitFlow("e1"));
@@ -438,7 +438,7 @@ class EvacuationTest {
         c.evacuate("MAIN", "Ann");
         String h = null;
         for (String l : c.evacuationPlan()) if (l.startsWith("H ")) h = l;
-        assertEquals("H (zone) -> E1 via [H -> E1] (2 min, 1000 people out in about 12 min)", h);
+        assertEquals("H (zone) -> E1 via [H -> E1] (2 min, 1000 people out in about 12 min) - NO UNIT THERE", h);
     }
 
     @Test
@@ -448,7 +448,7 @@ class EvacuationTest {
         c.evacuate("MAIN", "Ann");
         LinkedList<String> h = new LinkedList<>();
         for (String l : c.evacuationPlan()) if (l.startsWith("H ")) h.addLast(l);
-        assertEquals("[H (zone) -> E1 via [H -> E1] (2 min, 12000 people out in about 122 min)]", h.toString());
+        assertEquals("[H (zone) -> E1 via [H -> E1] (2 min, 12000 people out in about 122 min) - NO UNIT THERE]", h.toString());
         assertEquals(20, c.linkCapacity("H", "E2"));
         assertEquals(122, c.evacuationClearMinutes());
     }
@@ -459,7 +459,7 @@ class EvacuationTest {
         c.updateOccupancy("H", 20_000, Source.SENSOR); // four groups, all to E1: one row
         c.evacuate("MAIN", "Ann");
         LinkedList<String[]> rows = c.evacuationRows(null);
-        assertArrayEquals(new String[] {"H", "E1", "[H -> E1]", "2", "zone", "20000", "202"}, row(rows, "H"));
+        assertArrayEquals(new String[] {"H", "E1", "[H -> E1]", "2", "zone", "20000", "202", "alone"}, row(rows, "H"));
     }
 
     @Test
@@ -468,7 +468,7 @@ class EvacuationTest {
         c.updateOccupancy("L", 40, Source.SENSOR);
         c.evacuate("MAIN", "Ann");
         assertArrayEquals(
-                new String[] {"L", "-", "no route to an exit: send staff", "-", "", "40", "-"},
+                new String[] {"L", "-", "no route to an exit: send staff", "-", "", "40", "-", ""},
                 row(c.evacuationRows(null), "L"));
         assertTrue(c.isLift("H", "L"));
         assertFalse(c.isLift("H", "E1"));

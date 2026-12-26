@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -62,6 +63,39 @@ class ScriptsTest {
             server.descendants().forEach(ProcessHandle::destroyForcibly);
             server.destroyForcibly();
         }
+    }
+
+    // Phones could not open the page of a server on Windows, and nothing said why. Somebody who pressed "Cancel" when Windows
+    // asked about Java had even made a rule that keeps everybody out. Only on the machines of the automatic tests: it changes
+    // the firewall.
+    @Test
+    void theWindowsFirewallLetsPhonesThrough() throws Exception {
+        Assumptions.assumeTrue(WINDOWS && "true".equals(System.getenv("GITHUB_ACTIONS")), "only on a Windows test machine");
+        Path program = programFolder(dir.resolve("CrowdWatch"));
+        String blocks = "CrowdWatch test blocks Java";
+        assertEquals(0, netsh("add", "name=" + blocks, "dir=in", "action=block", "program=C:\\CrowdWatchTest\\bin\\java.exe").code);
+        try {
+            Ended made = run(program, "allow-phones", "18099");
+            assertEquals("The firewall lets phones and other computers through to port 18099 now", made.out);
+            Ended rule = netsh("show", "name=CrowdWatch");
+            assertTrue(rule.code == 0 && rule.out.contains("18099"), rule.out);
+            assertNotEquals(0, netsh("show", "name=" + blocks).code, "the rule against Java is gone");
+            run(program, "allow-phones", "18100");
+            assertFalse(netsh("show", "name=CrowdWatch").out.contains("18099"), "one rule, for the port of now");
+            assertEquals(0, run(program, "allow-phones", "remove").code);
+            assertNotEquals(0, netsh("show", "name=CrowdWatch").code);
+        } finally {
+            netsh("delete", "name=" + blocks);
+            netsh("delete", "name=CrowdWatch");
+        }
+    }
+
+    private Ended netsh(String what, String... rule) throws Exception {
+        List<String> command = new ArrayList<>(List.of("netsh", "advfirewall", "firewall", what, "rule"));
+        command.addAll(List.of(rule));
+        Process p = new ProcessBuilder(command).redirectErrorStream(true).start();
+        String said = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        return new Ended(p.waitFor(), said);
     }
 
     private String log() {

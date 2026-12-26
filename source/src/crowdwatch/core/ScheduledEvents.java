@@ -74,7 +74,7 @@ final class ScheduledEvents {
         applyOffsets(zone, " event thresholds");
         int placed = 0;
         for (Area a : zone) {
-            if (a.restricted || staffing.hasUnit(a)) continue;
+            if (a.restricted || a.danger != null || m.leaving(a) || staffing.hasUnit(a)) continue;
             // a unit already standing in the zone covers its own area: it is not moved
             Unit u = staffing.freeUnitFor(a, zone);
             if (u == null) break;

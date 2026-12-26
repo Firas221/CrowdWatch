@@ -57,6 +57,15 @@ public class Incident {
     public int lostSteps;
     // follow-ups because the unit acknowledged but did not arrive (1 = reminder, 2 = backup sent)
     public int followUps;
+    // the way the unit was told last: it is told another one if that becomes dangerous (not saved)
+    public String toldWay;
+    // true if the unit was told to stop before the area because that is being evacuated (not saved)
+    public boolean toldToStop;
+    // true if a person sent the unit although the program sends nobody there by itself
+    public boolean sentAnyway;
+    // lost-person case: the meeting point that was told last, and the places that are not searched because they are not safe
+    // as the control room was told last (not saved)
+    public String toldMeeting, toldNotSearched = "";
     // true once the long-wait rule has acted on this waiting incident
     public boolean waitHandled;
 

@@ -10,7 +10,8 @@ import java.util.Locale;
 
 /**
  * Lost persons: a lookout goes to every unit, the search area widens with time, the case is escalated at 15 and
- * 30 minutes, and a found person is brought to the meeting point. The monitor holds its lock around every call.
+ * 30 minutes, and a found person is brought to the meeting point, which is never in a zone that is being evacuated. The
+ * monitor holds its lock around every call.
  */
 final class LostPersons {
     private final CrowdMonitor m;
@@ -31,7 +32,7 @@ final class LostPersons {
             extra = " Raised to CRITICAL (child or vulnerable person).";
         }
         int n = lookout(i, "LOOKOUT");
-        String meet = meeting(i);
+        String meet = i.toldMeeting = meeting(i), not = i.toldNotSearched = notSearched(i);
         i.history.addLast(new HistoryEntry(
                 m.now(),
                 "Lookout sent to " + n + " unit(s); search " + AutoRules.join(searchAreas(i)) + "; reporter to wait at "
@@ -40,8 +41,10 @@ final class LostPersons {
                 AlertKind.LOST,
                 i.toString(),
                 "Lost person " + i + " last seen at " + i.area.id + ": lookout sent to " + n + " unit(s), search area "
-                        + AutoRules.join(searchAreas(i)) + ", reporter to wait at " + meet);
-        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra;
+                        + AutoRules.join(searchAreas(i)) + ", reporter to wait at " + meet
+                        + (not.isEmpty() ? "" : "; " + tellBrigade(not)));
+        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra
+                + (not.isEmpty() ? "" : " N" + tellBrigade(not).substring(1) + ".");
     }
 
     /** Sends the description to every unit on duty except the one on the case; units at exits are asked to check people leaving. */
@@ -72,13 +75,65 @@ final class LostPersons {
         return m.meetingFor(i.area.id);
     }
 
+    /**
+     * An evacuation or a danger came or went: where the meeting point of an open case is another one now, every unit is told,
+     * and the control room tells whoever waits there. It is also told when the person may be where nobody can search now.
+     */
+    void lookAgain() {
+        for (Incident i : cases()) {
+            String not = i.foundAt != null ? "" : notSearched(i);
+            if (!not.isEmpty() && !not.equals(i.toldNotSearched))
+                m.alert(AlertKind.EVACUATION, i.toString(), i + " (" + i.category.label + "): " + tellBrigade(not));
+            i.toldNotSearched = not;
+            String now = meeting(i), before = i.toldMeeting;
+            i.toldMeeting = now;
+            if (before == null || before.equals(now)) continue;
+            for (Unit u : m.unitTree().inOrder())
+                if (u.status != UnitStatus.OFF_DUTY)
+                    m.notifyUnit(
+                            u,
+                            MessageKind.LOOKOUT,
+                            i,
+                            "NEW MEETING POINT for " + i + ": " + now + ", NOT " + before + ". Bring the person there.");
+            i.history.addLast(new HistoryEntry(m.now(), "Meeting point is " + now + " now, not " + before));
+            m.alert(
+                    AlertKind.LOST,
+                    i.toString(),
+                    "New meeting point for " + i + ": " + now + ", not " + before + ". Send whoever waits at " + before
+                            + " to " + now);
+        }
+    }
+
+    /** After a restart: see {@link CrowdMonitor#toldSoFar}. */
+    void toldSoFar() {
+        for (Incident i : cases()) {
+            i.toldMeeting = meeting(i);
+            i.toldNotSearched = i.foundAt != null ? "" : notSearched(i);
+        }
+    }
+
+    private static String tellBrigade(String not) {
+        return "nobody is asked to search " + not + ": tell the fire brigade that the person may be there";
+    }
+
+    /** @return the places the person may be in although nobody is asked to search them, because they are not safe, or "" */
+    private String notSearched(Incident i) {
+        if (m.dangers.none() || i.searchMinutes <= 0) return "";
+        Graph.Paths p = m.map().shortestPaths(i.area.id);
+        LinkedList<String> out = new LinkedList<>();
+        for (Area a : m.areaTree().inOrder())
+            if (a.keepOut && !a.restricted && p.distanceTo(a.id) <= i.searchMinutes) out.addLast(m.dangers.at(a.id).toString());
+        return out.isEmpty() ? "" : AutoRules.join(out);
+    }
+
     /** @return areas within the case's search radius of where the person was last seen, nearest first */
     LinkedList<String> searchAreas(Incident i) {
         LinkedList<String> out = new LinkedList<>();
         if (i.searchMinutes <= 0) return out;
         Graph.Paths p = m.distancesFrom(i.area.id);
         for (int d = 0; d <= i.searchMinutes; d++)
-            for (Area a : m.areaTree().inOrder()) if (p.distanceTo(a.id) == d && !a.restricted) out.addLast(a.id);
+            for (Area a : m.areaTree().inOrder())
+                if (p.distanceTo(a.id) == d && !a.restricted && !a.keepOut) out.addLast(a.id); // nobody searches a fire
         return out;
     }
 
@@ -136,7 +191,7 @@ final class LostPersons {
         if (i.unitId == null) {
             Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
                     ? finder
-                    : m.bestUnit(a, null, i.language, null);
+                    : m.unitFor(i, null, null);
             if (u != null) {
                 if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
                 m.assign(i, u);
@@ -181,7 +236,7 @@ final class LostPersons {
         i.foundAt = m.now();
         i.foundWhere = a.id;
         i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String meet = meeting(i);
+        String meet = i.toldMeeting = meeting(i);
         i.history.addLast(new HistoryEntry(
                 m.now(),
                 "FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(m.now()) + " min; bring to "

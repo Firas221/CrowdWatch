@@ -1,5 +1,6 @@
 package crowdwatch.net;
 
+import crowdwatch.util.OwnAddress;
 import crowdwatch.util.Json;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -16,7 +17,6 @@ import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.Source;
-import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.util.Log;
 
 /**
@@ -120,6 +120,8 @@ public final class ApiServer {
         "POST /api/password/reset",
         "GET /metrics"
     };
+    // all that a console may still ask after it was signed out because nobody touched it
+    static final String WATCH = "GET /api/watch";
     // an officer decides that this server takes changes although it can reach neither the witness nor the standby
     private static final String GO_ON = "POST /api/goon";
     // changes still allowed while this server is paused or stepped down
@@ -723,6 +725,14 @@ public final class ApiServer {
             return true;
         }
         if (in(c.endpoint, PUBLIC)) return false;
+        if (c.endpoint.equals(WATCH) && mayWatch(c)) {
+            String watch;
+            try (var lockHeld = m.read()) {
+                watch = views.watch();
+            }
+            send(c.ex, 200, JSON, watch);
+            return true;
+        }
         if (c.who == null) {
             send(
                     c.ex,
@@ -736,6 +746,14 @@ public final class ApiServer {
         if (c.post()) audit(c.who, c.endpoint, c.q, false, refused);
         send(c.ex, 403, JSON, err(refused));
         return true;
+    }
+
+    // whoever is signed in, and a console that was signed out because nobody touched it
+    private boolean mayWatch(Call c) {
+        if (c.who != null) return c.who.role != null;
+        return c.acc != null
+                && (c.acc.watcher(SignIn.bearer(c.ex), m.now()) != null
+                        || c.acc.watcher(SignIn.cookie(c.ex, SignIn.COOKIE), m.now()) != null);
     }
 
     // the control key, or the key for monitoring tools
@@ -766,7 +784,8 @@ public final class ApiServer {
                     200,
                     HTML,
                     Dashboard.loginPage(
-                            c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)"));
+                            c.who == null ? c.q.search("msg") : SignIn.SET_UP_FIRST + " (in the web console)",
+                            plain(ex)));
             return true;
         }
         if (endpoint.equals(GO_ON)) {
@@ -814,6 +833,14 @@ public final class ApiServer {
             }
         }
         return servedPage(c);
+    }
+
+    // whether what is typed would travel through a network for everybody in it to read
+    private static boolean plain(HttpExchange ex) {
+        String set = OwnAddress.set();
+        return !(ex instanceof com.sun.net.httpserver.HttpsExchange)
+                && !OwnAddress.onlyHere(header(ex, "Host"))
+                && (set == null || set.startsWith("http://"));
     }
 
     private static String cacheKey(Call c) {
@@ -986,6 +1013,7 @@ public final class ApiServer {
         AVLTree<String, String> q = c.q;
         return switch (c.endpoint) {
             case "POST /api/reassign" -> m.reassign(num(q.search("id")), q.search("unit"), q.search("reason"));
+            case "POST /api/stopped" -> m.decideStopped(num(q.search("id")), "go".equals(q.search("decision")));
             case "POST /api/escalate" -> m.escalate(num(q.search("id")));
             case "POST /api/found" -> m.found(num(q.search("id")), q.search("area"), by(q));
             case "POST /api/foundperson" ->
@@ -993,6 +1021,9 @@ public final class ApiServer {
             case "POST /api/move" -> m.movePeople(q.search("from"), q.search("to"), num(q.search("count")), source(q));
             case "POST /api/countcheck/reset" -> m.resetCountCheck(q.search("officer"));
             case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
+            case "POST /api/blocked" ->
+                m.block(q.search("area"), q.search("to"), q.search("why"), "1".equals(q.search("danger")), by(q));
+            case "POST /api/blocked/end" -> m.unblock(q.search("area"), q.search("to"), by(q));
             case "POST /api/proposal" -> m.decideProposal(
                     "start".equals(q.search("decision")), q.search("officer"), q.search("zone"));
             case "POST /api/announcement" ->
@@ -1026,15 +1057,6 @@ public final class ApiServer {
             case "POST /api/automation" -> automation(q);
             default -> null;
         };
-    }
-
-    /** @return what the assigned unit's device has done with an incident, in words */
-    static String deviceText(Incident i) {
-        if (!i.open()) return "closed";
-        if (i.unitId == null) return "waiting in the " + i.priority + " queue";
-        if (i.status == IncidentStatus.ON_SCENE) return "on scene";
-        if (i.acknowledged != null) return "acknowledged";
-        return i.reminders > 0 ? "not acknowledged - reminder sent" : "sent, not yet acknowledged";
     }
 
     static LinkedList<String> toList(String[] a) {

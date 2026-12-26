@@ -156,6 +156,47 @@ class VisitorReportsTest {
         assertNull(i.unitId);
     }
 
+    // "Please stay where you are" was the answer to everybody, also in the burning area
+    @Test
+    void whoeverWritesFromAnEvacuatedAreaIsToldToLeaveIt() {
+        assertTrue(send(phone(1), WIFI, "help", "GATE-A", "x").endsWith(" Please stay where you are.\"}"));
+        m.alarm("DUTYFREE-1", "Fire");
+        String near = send(phone(2), WIFI, "help", "DUTYFREE-1", "where is the exit");
+        assertTrue(
+                near.endsWith("The control room has been told. Please leave this area now and follow the staff. If you cannot leave,"
+                        + " call the emergency number.\"}"),
+                near);
+        m.decideProposal(true, "Omar", null);
+        String zone = send(phone(3), WIFI, "help", "PASS-1", "where is the exit");
+        assertTrue(
+                zone.endsWith("The control room has been told. This area is being evacuated: please leave it now towards Terminal 1"
+                        + " Kerbside and follow the staff. Do not use lifts. If you cannot leave, call the emergency number.\"}"),
+                zone);
+        String hurt = send(phone(4), WIFI, "medical", "GATE-A", "broken leg");
+        assertTrue(hurt.contains("Staff have been told and are on their way. This area is being evacuated:"), hurt);
+        assertTrue(hurt.endsWith("If you cannot leave, wait for them.\"}"), hurt);
+        assertTrue(send(phone(5), WIFI, "help", "TRAIN", "x").endsWith(" Please stay where you are.\"}"), "far away");
+    }
+
+    @Test
+    void theHelpPageChoosesNothingByItselfAndSaysWhenToLeave() throws Exception {
+        String[][] areas = {{"HALL", "Main hall"}, {"GATE", "Gate"}};
+        String page = HelpPage.page(areas, null, "Venue", null);
+        assertTrue(page.contains("<select id='area'><option value=''>Choose where you are</option><option value='HALL'>Main hall"), page);
+        assertFalse(page.contains(" selected") || page.contains("class='on'") || page.contains("class='leave"), page);
+        page = HelpPage.page(areas, "gate", "Venue", "Leave <now>");
+        assertTrue(page.contains("<option value='GATE' selected>Gate</option>"), "the area of the code");
+        assertTrue(page.contains("<p class='leave srv' role='alert'>Leave &lt;now&gt;</p>"), page);
+        assertNull(VisitorReports.leave(m, m.findArea("GATE-A")));
+        assertNull(VisitorReports.leave(m, null));
+        m.evacuate("TRAIN", "Omar");
+        assertEquals(
+                "This area is being evacuated: please leave it now towards Terminal 2 Kerbside and follow the staff. Do not use"
+                        + " lifts.",
+                VisitorReports.leave(m, m.findArea("TRAIN")));
+        assertNull(VisitorReports.leave(m, m.findArea("CURB-2")));
+    }
+
     @Test
     void theHelpPageGivesAPhoneItsCookieOnce() throws Exception {
         ApiServer api = new ApiServer(m, "control-key-123", null, 0);

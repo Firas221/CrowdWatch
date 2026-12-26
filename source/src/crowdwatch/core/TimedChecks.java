@@ -9,8 +9,9 @@ import java.time.LocalDateTime;
 
 /**
  * The monitor's own time-based checks, run by every {@link CrowdMonitor#tick} in this order: the SUPERVISION alert
- * when no officer has checked in, chasing tasks that were not acknowledged (a reminder, then UNREACHABLE and the
- * task goes on), and archiving incidents resolved longer ago than the archive time. Called under the monitor's lock.
+ * when no officer has checked in, chasing tasks that were not acknowledged (a reminder, unless the unit's phone is silent,
+ * then UNREACHABLE and the task goes on), and archiving incidents resolved longer ago than the archive time. Called under the
+ * monitor's lock.
  */
 final class TimedChecks {
     private final CrowdMonitor m;
@@ -58,7 +59,8 @@ final class TimedChecks {
             if (WallTime.between(i.notified, t).getSeconds() < ackSeconds) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
-            if (i.reminders == 0) remindUnacknowledged(i, u, t, done);
+            // a phone that is silent does not hear a reminder either
+            if (i.reminders == 0 && !m.phones.silent(u)) remindUnacknowledged(i, u, t, done);
             else markUnreachable(i, u, t, done);
         }
     }
@@ -67,7 +69,7 @@ final class TimedChecks {
     private void remindUnacknowledged(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
         i.reminders = 1;
         i.notified = t;
-        m.notifyUnit(u, MessageKind.REMINDER, i, "REMINDER - not acknowledged: " + m.taskText(i, u));
+        m.notifyUnit(u, MessageKind.REMINDER, i, "REMINDER - not acknowledged: " + m.order(i, u));
         i.history.addLast(new HistoryEntry(
                 t, "No acknowledgement from " + u.id + " after " + m.venue().ackMinutes + " min: reminder sent"));
         m.alert(
@@ -79,23 +81,37 @@ final class TimedChecks {
 
     /** Second miss: the unit is UNREACHABLE and the task goes to the next best unit, or back to its queue. */
     private void markUnreachable(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
+        boolean stopped = m.stopped(i) != null;
         m.release(i, "No answer");
         u.status = UnitStatus.UNREACHABLE;
         u.history.addLast(new HistoryEntry(t, "Marked UNREACHABLE: did not acknowledge " + i));
         i.unitId = null;
         i.onScene = null;
         i.status = IncidentStatus.WAITING;
-        i.history.addLast(new HistoryEntry(t, u.id + " did not answer twice: marked UNREACHABLE, task reassigned"));
-        Unit next = m.bestUnit(i.area, i.category.skill, i.language, u);
-        String where;
+        String how = i.reminders == 0 ? " and its phone is silent" : " twice";
+        Unit next = m.unitFor(i, i.category.skill, u);
+        i.history.addLast(new HistoryEntry(
+                t,
+                u.id + " did not answer" + how + ": marked UNREACHABLE, "
+                        + (next == null ? "the task waits again" : "task reassigned")));
+        String where, held = Dispatch.heldBack(i);
         if (next != null) {
-            m.assign(i, next);
-            where = "reassigned to " + next.id;
+            String call = m.assign(i, next);
+            where = "reassigned to " + next.id + (call.isEmpty() ? "" : ". " + call);
         } else {
             m.queue(i.priority).enqueue(i);
-            where = "no other unit free, waiting in the " + i.priority + " queue";
+            where = held == null
+                    ? "no other unit free, waiting in the " + i.priority + " queue"
+                    : "nobody else is sent: " + held + ". It waits; if somebody must go, choose the unit yourself";
         }
-        m.alert(AlertKind.NO_ACK, i.toString(), u.id + " did not answer " + i + " twice: marked UNREACHABLE, " + where);
+        // nobody knows whether it has read that it is to stop
+        if (stopped)
+            where += ". " + u.id + " MAY BE IN " + i.area.id + ": call it by radio, and tell the emergency services if it does not "
+                    + "answer";
+        m.alert(
+                stopped ? AlertKind.EVACUATION : AlertKind.NO_ACK,
+                i.toString(),
+                u.id + " did not answer " + i + how + ": marked UNREACHABLE, " + where);
         done.append("REASSIGNED ").append(i).append(' ');
     }
 

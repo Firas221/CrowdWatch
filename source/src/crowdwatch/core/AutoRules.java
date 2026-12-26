@@ -149,6 +149,7 @@ public final class AutoRules {
     /** Asks the nearest free unit to count an area by eye (automation only). @return text for the alert */
     private String askToCount(Area a, String why) {
         if (!auto()) return " Send staff to count.";
+        if (m.leaving(a)) return " Nobody is sent there to count now: check the cameras.";
         Unit u = m.bestUnit(a, null, null, null);
         if (u == null) return " No free unit to count it: check the cameras.";
         m.notifyUnit(
@@ -158,6 +159,7 @@ public final class AutoRules {
                 "COUNT CHECK at " + a.id + " (" + a.name + "): " + why
                         + ". Count the people there and send the number to the control room.");
         u.history.addLast(new HistoryEntry(now(), "Asked to count " + a.id));
+        m.onTheWay.sent(u, a);
         return " " + u.id + " asked to count.";
     }
 
@@ -191,13 +193,29 @@ public final class AutoRules {
     private void chaseArrivals(LocalDateTime t, StringBuilder done) {
         long arrive = v().onSceneMinutes * 60L;
         for (Incident i : m.incidentTree().inOrder()) {
-            if (i.status != IncidentStatus.ASSIGNED || i.acknowledged == null || i.followUps >= 2) continue;
-            if (WallTime.between(i.acknowledged, t).getSeconds() < arrive * (i.followUps + 1)) continue;
+            if (i.status != IncidentStatus.ASSIGNED || i.acknowledged == null) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
-            if (i.followUps == 0) remindNotArrived(i, u, t, done);
+            long since = WallTime.between(i.acknowledged, t).getSeconds();
+            if (i.toldToStop) askToDecide(i, u, since, done);
+            else if (i.followUps >= 2 || since < arrive * (i.followUps + 1)) continue;
+            else if (i.followUps == 0) remindNotArrived(i, u, t, done);
             else sendBackup(i, u, t, done);
         }
+    }
+
+    /** A unit waits before a dangerous area: the control room is reminded, not the unit; it is not to go in by itself. */
+    private void askToDecide(Incident i, Unit u, long since, StringBuilder done) {
+        long every = v().ackMinutes * 60L;
+        String held = m.stopped(i);
+        if (!m.undecided(i) || i.followUps >= 5 || since < every * (i.followUps + 1)) return;
+        i.followUps++;
+        m.alert(
+                AlertKind.EVACUATION,
+                i.toString(),
+                u.id + " has been waiting before " + i.area.id + " for " + since / 60 + " min (" + i + " " + i.category.label
+                        + "): " + held + ". Decide whether somebody goes in");
+        done.append("DECIDE ").append(i).append(' ');
     }
 
     /** First follow-up: reminds the unit that it is not on scene yet. */
@@ -224,24 +242,8 @@ public final class AutoRules {
         i.followUps = 2;
         if (i.priority != Priority.CRITICAL)
             m.raise(i, Priority.values()[i.priority.ordinal() - 1], u.id + " still not on scene");
-        Unit b = m.bestUnit(i.area, i.category.skill, i.language, u);
-        if (b == null) b = m.bestUnit(i.area, null, i.language, u);
-        String extra;
-        if (b != null) {
-            CrowdMonitor.Route r = m.route(b.area.id, i.area.id, false, false);
-            m.notifyUnit(
-                    b,
-                    MessageKind.BACKUP,
-                    i,
-                    "BACKUP for " + i + " " + i.category.label + " at " + i.area.id + ": " + u.id
-                            + " has not arrived. Route: "
-                            + (b.area == i.area
-                                    ? "you are there"
-                                    : r.found() ? r.path + " (" + r.walk + " min)" : "ask the control room")
-                            + ". Tell the control room when you are there.");
-            b.history.addLast(new HistoryEntry(t, "Sent as backup for " + i));
-            extra = "; " + b.id + " sent as backup";
-        } else extra = "; no unit free for backup";
+        Unit b = m.backup(i, u, "has not arrived");
+        String extra = b != null ? "; " + b.id + " sent as backup" : "; no unit free for backup";
         i.history.addLast(new HistoryEntry(t, u.id + " still not on scene: escalated" + extra));
         m.alert(
                 AlertKind.FOLLOW_UP,
@@ -276,8 +278,9 @@ public final class AutoRules {
         for (Incident i : m.incidentTree().inOrder()) {
             if (i.status != IncidentStatus.WAITING || i.waitHandled) continue;
             if (WallTime.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
+            if (Dispatch.heldBack(i) != null) continue; // it waits because nobody is sent there
             i.waitHandled = true;
-            Unit u = m.bestUnit(i.area, null, i.language, null);
+            Unit u = m.unitFor(i, null, null);
             if (u != null && i.category.skill != null && !i.category.skill.isBlank()) {
                 m.queue(i.priority).remove(i);
                 m.assign(i, u);
@@ -313,11 +316,14 @@ public final class AutoRules {
         return level.compareTo(before) > 0 ? flow + staffing.reinforce(a) : flow;
     }
 
-    /** Holds or releases the flow into an area when it crosses HIGH, and drafts a sign. */
+    /**
+     * Holds or releases the flow into an area when it crosses HIGH, and drafts a sign. In an evacuation, and next to an alarm,
+     * nobody is held back or asked to wait: people are leaving.
+     */
     private String flow(Area a, CrowdLevel before, CrowdLevel level) {
         boolean high = level.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0,
                 wasHigh = before.compareTo(CrowdMonitor.ALERT_LEVEL) >= 0;
-        if (high && !wasHigh && !a.flowHeld && auto() && v().holdFlow && !a.restricted) {
+        if (high && !wasHigh && !a.flowHeld && auto() && v().holdFlow && !a.restricted && !peopleLeave(a)) {
             LinkedList<String> told = new LinkedList<>();
             for (Unit u : unitsNextTo(a)) {
                 m.notifyUnit(
@@ -368,11 +374,38 @@ public final class AutoRules {
             if (b != a
                     && !b.restricted
                     && !b.evacuating
+                    && b.danger == null
                     && b.type.equals(a.type)
                     && b.sector.equals(a.sector)
                     && b.level == CrowdLevel.LOW
                     && m.distancesFrom(a.id).distanceTo(b.id) <= 10) return ", or use " + b.name;
         return "";
+    }
+
+    // true if people may come into this area because they leave a danger or a zone: they are not held back
+    private boolean peopleLeave(Area a) {
+        if (m.leaving(a)) return true;
+        Graph g = m.map();
+        for (Graph.Edge e : g.neighbours(g.indexOf(a.id))) if (m.findArea(g.name(e.to)).keepOut) return true;
+        return false;
+    }
+
+    /** An evacuation or an alarm started: where people leave, nobody is held back or asked to wait any more. */
+    void letPeopleLeave() {
+        for (Area a : m.areaTree().inOrder()) {
+            if (!peopleLeave(a)) continue;
+            if (!m.evacuates(a.id)) signs.expireAbout(a.id); // "... is very busy. Please wait here"
+            if (!a.flowHeld) continue;
+            a.flowHeld = false;
+            for (Unit u : unitsNextTo(a))
+                m.notifyUnit(
+                        u,
+                        MessageKind.HOLD,
+                        null,
+                        "HOLD FLOW into " + a.id + " is OVER: hold nobody back, let people through to leave.",
+                        a.id);
+            m.alert(AlertKind.FLOW, a.id, "Flow into " + a.id + " is not held any more: people have to leave");
+        }
     }
 
     /** @return units on duty standing in areas with a walking link to {@code a} */
@@ -405,17 +438,23 @@ public final class AutoRules {
         return proposals.decide(start, by, zone);
     }
 
-    /** An evacuation started or grew: its proposal is settled and a public message is drafted. */
+    /** An evacuation started or grew: its proposal is settled, people are let through, and a public message is drafted. */
     void onEvacuation(String zone) {
         proposals.settle();
-        if (v().signs)
-            signs.draft(
-                    zone,
-                    "Attention please. For your safety, please leave " + zone + " calmly by the nearest exit ("
-                            + m.exits() + "). Follow staff directions. Do not use lifts.");
+        letPeopleLeave();
+        lost.lookAgain();
+        if (v().signs) signs.draft(zone, leave(zone));
     }
 
-    // ================================================================ 6-8. lost persons, handover, public signs
+    private String leave(String zone) {
+        return "Attention please. For your safety, please leave " + zone + " calmly by the nearest exit (" + m.exits() + ")."
+                + m.keepAway() + " Follow staff directions. Do not use lifts.";
+    }
+
+    /** The plan was worked out again: if people have to use other exits or keep away from more places, they are told again. */
+    void onNewPlan(LinkedList<Evacuation.Zone> zones) {
+        if (v().signs) for (Evacuation.Zone z : zones) signs.draftAgain(z.name(), leave(z.name()));
+    }
 
     /** See {@link LostPersons#onReported}. */
     String onReported(Incident i) {

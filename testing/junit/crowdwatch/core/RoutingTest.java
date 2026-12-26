@@ -72,7 +72,7 @@ class RoutingTest {
     void publicRoutesAvoidTheEvacuationZoneButResponderRoutesMayCrossIt() {
         assertTrue(m.evacuate("B", "Ann").ok);
         assertEquals("[A -> C]", m.route("A", "C", false).path.toString());
-        assertEquals("[A -> B -> C]", m.responderRoute("A", "C").path.toString());
+        assertEquals("[A -> B -> C]", m.route("A", "C", false, false).path.toString());
         assertEquals("[A -> B]", m.route("A", "B", false).path.toString(), "the zone itself can be the destination");
     }
 
@@ -105,7 +105,9 @@ class RoutingTest {
         assertEquals(misses + 1, m.cacheMisses());
         assertSame(p, m.distancesFrom("A"));
         assertEquals(hits + 1, m.cacheHits());
-        assertEquals(2, p.distanceTo("C"), "distances include staff-only areas: responders may use them");
+        assertEquals(4, p.distanceTo("C"), "as on the route a unit is given: not through the staff-only area");
+        assertEquals(m.route("A", "C", false).walk, p.distanceTo("C"));
+        assertEquals(1, p.distanceTo("R"), "but a unit can be sent into it");
         assertTrue(m.connect("B", "I", 3));
         assertNotSame(p, m.distancesFrom("A"), "a new link: worked out again");
         assertEquals(5, m.distancesFrom("A").distanceTo("I"));

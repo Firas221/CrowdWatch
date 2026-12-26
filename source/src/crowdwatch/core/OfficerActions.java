@@ -67,7 +67,7 @@ final class OfficerActions {
             }
         m.alert(AlertKind.BROADCAST, "all", supervision.officer() + " to all units: " + text.trim());
         m.changed();
-        return Result.ok("Message sent to " + n + " unit(s).");
+        return Result.ok("Message sent to " + n + " unit(s)." + m.phones.callAll());
     }
 
     /** See {@link CrowdMonitor#resetCountCheck}. */

@@ -44,6 +44,7 @@ final class Shifts {
 
     // signs a unit off when its shift is over (after its task if busy) and on again when it starts
     private void followShift(Unit u, boolean on, LocalDateTime t, StringBuilder done) {
+        if (!on && m.affected(u.area)) return; // nobody is signed off in the middle of an evacuation
         if (!on && u.status == UnitStatus.AVAILABLE) {
             u.status = UnitStatus.OFF_DUTY;
             u.shiftOff = true;
@@ -74,6 +75,7 @@ final class Shifts {
                     null,
                     "Your shift (" + u.shift + ") has started. You are on duty at " + u.area.id + ".");
             m.alert(AlertKind.SHIFT, u.id, u.id + " on duty: shift " + u.shift);
+            m.tellEvacuation(u);
             m.dispatchWaiting();
             done.append("ON ").append(u.id).append(' ');
         } else if (on && u.offAfterTask) u.offAfterTask = false;

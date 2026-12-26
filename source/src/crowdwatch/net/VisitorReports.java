@@ -17,7 +17,8 @@ import java.util.function.LongSupplier;
  * Anybody can send a report without signing in, so there must be a limit; but behind the venue's own Wi-Fi a thousand
  * phones share one address, and an emergency is exactly when many people write at once. So a phone is known by a cookie,
  * the limits per address and for the venue are far higher, and a report over a limit is not turned away: it is shown to
- * the control room, which decides. Only a flood beyond that is refused.
+ * the control room, which decides. Only a flood beyond that is refused. Whoever writes from an area that is being evacuated
+ * is told to leave it, not to wait there.
  */
 final class VisitorReports {
     /** Reports that become an incident at once, in {@link #MINUTES} minutes: from one phone ... */
@@ -78,7 +79,7 @@ final class VisitorReports {
                 case INCIDENT -> incident(kind, a, MARK + cut(details, DETAILS), contact, language);
                 case SHOW -> {
                     m.visitorReport(a, kind, cut(details, DETAILS), contact);
-                    yield thanks(false);
+                    yield thanks(a, false);
                 }
                 case REFUSE -> Reply.refuse(
                         429, "Too many reports at the moment: please ask a member of staff or call the emergency number.");
@@ -99,18 +100,34 @@ final class VisitorReports {
                 : m.reportIncident(category(kind).code, a.id, text, contact, language);
         if (!r.ok) return Reply.json(422, ApiServer.answer(false, r.message));
         Incident i = m.findIncident(before);
-        return thanks(i == null || i.unitId != null);
+        return thanks(a, i == null || i.unitId != null);
     }
 
-    // says that somebody is coming only if somebody was sent
-    private static Reply thanks(boolean sent) {
+    // says that somebody is coming only if somebody was sent, and to stay only where people can stay
+    private Reply thanks(Area a, boolean sent) {
+        String told = sent
+                ? "Thank you. Staff have been told and are on their way."
+                : "Thank you. The control room has been told.";
+        String leave = leave(m, a);
+        if (leave == null) return Reply.json(200, ApiServer.answer(true, told + " Please stay where you are."));
         return Reply.json(
                 200,
                 ApiServer.answer(
                         true,
-                        sent
-                                ? "Thank you. Staff have been told and are on their way. Please stay where you are."
-                                : "Thank you. The control room has been told. Please stay where you are."));
+                        told + " " + leave
+                                + (sent
+                                        ? " If you cannot leave, wait for them."
+                                        : " If you cannot leave, call the emergency number.")));
+    }
+
+    /** @return what people in an area do now because it is being evacuated or not safe, or null if they can stay there */
+    static String leave(CrowdMonitor m, Area a) {
+        if (a == null || !a.evacuating && !a.keepOut) return null;
+        if (!a.evacuating) return "Please leave this area now and follow the staff.";
+        String id = m.exitFor(a);
+        Area exit = id == null || id.equals(a.id) ? null : m.findArea(id);
+        return "This area is being evacuated: please leave it now" + (exit == null ? "" : " towards " + exit.name)
+                + " and follow the staff. Do not use lifts.";
     }
 
     /**

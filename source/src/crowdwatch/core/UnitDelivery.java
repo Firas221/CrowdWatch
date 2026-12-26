@@ -72,7 +72,7 @@ final class UnitDelivery {
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
             MessageKind kind = i.category == m.sosCategory() ? MessageKind.SOS : MessageKind.TASK;
-            o.post(u, new UnitMessage(m.now(), kind, i.id, m.taskText(i, u)), i.toString());
+            o.post(u, new UnitMessage(m.now(), kind, i.id, m.order(i, u)), i.toString());
         }
         for (Unit u : m.unitTree().inOrder()) {
             String order = m.evacuationOrder(u);

@@ -42,9 +42,10 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 #sound{background:#ffd54f;color:#000}#unread{background:#1d63d8}#other{background:#2e7d32}
 #net{padding:8px 12px;border:2px solid #ffd54f;background:#000;color:#ffd54f;font-weight:700}
 #setup,#main{padding:14px}
-/* what is new comes first: an evacuation, then a task nobody has acknowledged, then the news */
-#main{display:flex;flex-direction:column}#trouble{order:-4}#evac{order:-3}#task.new{order:-2}#news{order:-1}
-#trouble,#evac,#news,#task,#look>div{margin:0 0 8px;padding:12px;border-radius:12px}
+/* what is new comes first: that this unit must not go on, an evacuation, then a task nobody has acknowledged, then the news */
+#main{display:flex;flex-direction:column}#trouble{order:-5}#task.new{order:-2}#task.stop{order:-4}#evac{order:-3}#news{order:-1}
+#trouble,#evac,#blocked,#news,#task,#look>div{margin:0 0 8px;padding:12px;border-radius:12px}
+#blocked{background:#7f1d1d;color:#fff}
 #trouble{background:#7f0000}
 #evac{background:#ff6f00;color:#000;font-size:1.1rem;font-weight:700}
 #news{background:#0d47a1;font-size:1.05rem;line-height:1.35}#news>div{margin-bottom:8px}
@@ -52,6 +53,7 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 #news button{background:#fff;color:#0d47a1;font-weight:700}
 #task{padding:14px;background:#26394d;font-size:1.1rem;line-height:1.4}
 #task.CRITICAL{background:#8b1a1a}#task.HIGH{background:#9a5a00}#task.none{color:#c8d6e5}#task button{background:#2e7d32}
+#task .halt{margin:0 0 10px;padding:10px;border-radius:8px;background:#ffd54f;color:#000;font-weight:700}#task .halt b{font-size:1.5rem}
 #map svg{display:block;direction:ltr;width:100%%;height:auto;max-height:45vh;border-radius:10px;background:#0b1322}#map{margin:0 0 8px}
 #look>div{background:#4a2a6b}.found{background:#7c3aed;font-weight:700}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.row button{padding:8px 2px;font-size:min(1em,4.1vw)}
@@ -94,6 +96,7 @@ html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
 <div id='evac' hidden></div>
 <div id='news' role='alert' hidden></div>
 <div id='task' class='none'>No task. Stand by.</div>
+<div id='blocked' role='status' hidden></div>
 <div id='map' hidden></div>
 <button id='foundTask' class='found' data-act='found-task' hidden>Person FOUND (I am with them)</button>
 <div id='look'></div>

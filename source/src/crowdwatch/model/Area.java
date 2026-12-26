@@ -40,6 +40,10 @@ public class Area {
     public LocalDateTime lastTrendAlert;
     // true while this area is part of an evacuation zone; routes then avoid it
     public boolean evacuating;
+    // why nobody is led through this area ("Fire", "door jammed"), or null; see crowdwatch.core.Dangers
+    public String danger;
+    // true if that is dangerous for whoever goes there (an alarm, smoke), not only a way that is blocked
+    public boolean keepOut;
     // number of the open automatic crowd incident for this area, 0 if none
     public int autoIncident;
     // time of the latest count from an automatic source (sensor, simulation, import); null if none yet

@@ -6,6 +6,7 @@ import crowdwatch.model.Area;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.CrowdLevel;
 import crowdwatch.model.HistoryEntry;
+import crowdwatch.model.Incident;
 import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 import java.util.Locale;
@@ -95,6 +96,19 @@ final class Proposals {
         m.changed();
     }
 
+    /** @return true if there was an alarm in the zone of this area and nobody has decided yet whether it is evacuated */
+    boolean alarmIn(Area a) {
+        for (Proposal p : open) if (!p.crowd && m.zoneAreas(p.zone).contains(a)) return true;
+        return false;
+    }
+
+    private static final String CHECK = " - check and report";
+
+    /** @return true if nobody has asked for help there, but a unit was sent to look because of an alarm ({@link #alarm}) */
+    static boolean checksAlarm(Incident i) {
+        return i.details.endsWith(CHECK);
+    }
+
     /**
      * A fire or other alarm: an SOS-level check is sent at once, and the evacuation of the fire zone the area is in, or
      * of its sector, is proposed.
@@ -105,7 +119,10 @@ final class Proposals {
         if (CrowdMonitor.tooLong("Alarm text", what, 120) != null) return CrowdMonitor.tooLong("Alarm text", what, 120);
         String kind = what == null || what.isBlank() ? "Fire alarm" : what.trim();
         m.alert(AlertKind.ALARM, a.id, kind.toUpperCase(Locale.ROOT) + " at " + a.id + " (" + a.name + ")");
-        Result r = m.sos(a.id, null, kind + " - check and report");
+        boolean more = m.dangers.alarm(a, kind); // from now on nobody is led through, whatever is decided
+        if (more) m.onTheWay.turnBack(); // so that the nearest unit is looked for where they are
+        Result r = m.sos(a.id, null, kind + CHECK);
+        if (more) m.lookAgain(a.id + " (" + kind + ")");
         String zone = m.fireZoneOf(a.id) != null ? m.fireZoneOf(a.id) : a.sector, then = "";
         if (evacuating(zone)) then = " " + zone + " is being evacuated already.";
         else if (!m.venue().exits.isEmpty()) {
@@ -138,9 +155,18 @@ final class Proposals {
         if (!in.ok) return in;
         open.remove(p);
         if (p.crowd) dismissed.insert(p.zone, m.now());
-        m.alert(AlertKind.PROPOSAL, p.zone, "Evacuation proposal for " + p.zone + " dismissed by " + m.officer());
+        // the officer decided about the alarm; one about a crowd says nothing about a fire
+        LinkedList<String> opened = p.crowd ? new LinkedList<>() : m.dangers.over(m.zoneAreas(p.zone));
+        String through = opened.isEmpty()
+                ? ""
+                : ". Routes lead through " + AutoRules.join(opened) + " again: mark it as dangerous if it is not safe";
+        m.alert(
+                AlertKind.PROPOSAL,
+                p.zone,
+                "Evacuation proposal for " + p.zone + " dismissed by " + m.officer() + through);
+        if (!opened.isEmpty()) m.lookAgain(AutoRules.join(opened) + " is open again");
         m.changed();
-        return Result.ok("Evacuation proposal for " + p.zone + " dismissed.");
+        return Result.ok("Evacuation proposal for " + p.zone + " dismissed" + through + ".");
     }
 
     /** An evacuation started or grew: proposals for zones that are now being evacuated are settled. */

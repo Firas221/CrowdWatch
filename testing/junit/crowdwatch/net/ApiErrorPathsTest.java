@@ -155,7 +155,7 @@ class ApiErrorPathsTest {
                 """), false);
         refused(404, "this venue has no map drawing", call("GET", "/api/map"));
         assertEquals(
-                "{\"map\":false,\"places\":[\"HALL\"],\"staffOnly\":[\"SAFE\"]}",
+                "{\"map\":false,\"places\":[\"HALL\"],\"staffOnly\":[\"SAFE\"],\"links\":[]}",
                 call("GET", "/api/layout").body(),
                 "a phone asks where its scout is, also without a drawing");
     }

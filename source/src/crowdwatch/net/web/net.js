@@ -41,6 +41,8 @@
       }, 100);
     }, true);
   });
+  // what is typed here travels through the network for everybody in it to read
+  window.cwPlain = location.protocol === 'http:' && !/^(localhost|.+\.localhost|127\..*|\[::1\])$/.test(location.hostname);
   // draws now, or when nothing is pressed any more; after 5 seconds in any case: old figures are worse than a lost press
   window.cwDraw = function (draw) {
     if (performance.now() - Math.max(pressed, marked) < 5000) { if (later.indexOf(draw) < 0) later.push(draw); } else draw();

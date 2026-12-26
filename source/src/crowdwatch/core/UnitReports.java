@@ -62,11 +62,16 @@ final class UnitReports {
         if (u == null) return Result.fail("No unit " + unitId + ".");
         Area a = m.findArea(areaId);
         if (a == null) return Result.fail("Unknown area: " + areaId);
-        if (a == u.area) return Result.ok(u.id + " is at " + a.id + ".");
+        if (a == u.area) {
+            m.onTheWay.at(u, a);
+            return Result.ok(u.id + " is at " + a.id + ".");
+        }
         if (a.restricted) return Result.fail(a.name + " is staff-only: ask the control room to approve the move.");
         String from = u.area.id;
         u.area = a;
+        m.onTheWay.at(u, a);
         u.history.addLast(new HistoryEntry(m.now(), "Reported its position: " + from + " -> " + a.id));
+        m.tellEvacuation(u); // in a zone it has other orders than outside
         m.devicePoll(u.id);
         m.changed();
         return Result.ok(u.id + " is now at " + a.id + ".");
@@ -110,6 +115,7 @@ final class UnitReports {
         if (status == UnitStatus.BUSY) return Result.fail("A unit becomes BUSY only through an assignment.");
         u.status = status;
         u.history.addLast(new HistoryEntry(m.now(), "Status " + status));
+        m.tellEvacuation(u);
         String extra = status == UnitStatus.AVAILABLE ? m.dispatchWaiting() : "";
         m.changed();
         return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
@@ -124,12 +130,14 @@ final class UnitReports {
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (a == u.area) return Result.fail("Unit " + u.id + " is already at " + a.id + ".");
         if (a.restricted && !approved) return Result.fail(a.name + " is restricted: supervisor approval is required.");
-        if (m.distancesFrom(u.area.id).distanceTo(a.id) >= Graph.INF)
+        if (m.map().shortestPaths(u.area.id).distanceTo(a.id) >= Graph.INF)
             return Result.fail(a.id + " cannot be reached from " + u.area.id + ".");
         String from = u.area.id;
         u.area = a;
+        m.onTheWay.ended(u);
         u.history.addLast(new HistoryEntry(
                 m.now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
+        m.tellEvacuation(u);
         m.changed();
         return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id
                 + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");

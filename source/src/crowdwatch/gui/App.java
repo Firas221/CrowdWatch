@@ -3,7 +3,10 @@ package crowdwatch.gui;
 import java.nio.file.Path;
 import crowdwatch.core.*;
 import crowdwatch.db.Database;
+import crowdwatch.util.KeepAwake;
+import crowdwatch.util.Log;
 import crowdwatch.util.LogFiles;
+import crowdwatch.util.OwnAddress;
 import java.util.Locale;
 
 /**
@@ -286,6 +289,7 @@ public class App {
         }
         int port = args.length > 1 ? Integer.parseInt(args[1]) : 8090;
         crowdwatch.net.Witness w = new crowdwatch.net.Witness(key, data("witness-leases.txt"));
+        KeepAwake.start(Log::warn);
         System.out.println(
                 "CrowdWatch witness on port " + w.start(port) + ": set " + crowdwatch.net.Standby.WITNESS_VARIABLE
                         + "=http://<this-pc>:" + port + " on the main server and the standby.");
@@ -326,6 +330,7 @@ public class App {
             System.out.println("WARNING: the venue file cannot be used (" + p.problem() + "). The standby follows " + p.code
                     + " all the same; put the file right before this server is ever started on its own.");
         String key = crowdwatch.net.Standby.key();
+        KeepAwake.start(Log::warn);
         while (true) {
             java.io.PrintStream out = System.out, err = System.err;
             LogFiles.tee(data("logs"), Database.safeName(p.code) + "-standby");
@@ -460,6 +465,8 @@ public class App {
         }
         System.out.println("CrowdWatch server for " + m.venueName() + " on " + (https ? "https" : "http")
                 + "://localhost:" + bound + "/  (Ctrl+C to stop)");
+        if (!api.onlyThisComputer()) printAddress(OwnAddress.base("localhost:" + bound, https));
+        KeepAwake.start(m::systemAlert);
         if (db != null) printStorage(db);
         crowdwatch.db.Autosave saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
@@ -716,6 +723,20 @@ public class App {
             System.out.println("Drill script started: " + ds.name());
         }
         return notifier;
+    }
+
+    /** The address for phones and other computers, and whether others in the network can read what is sent there. */
+    private static void printAddress(String base) {
+        System.out.println(
+                base == null
+                        ? "This computer is not connected to a network: phones and other computers cannot reach it."
+                        : "Phones and other computers: " + base + "/   scouts: " + base + "/scout"
+                                + (System.getProperty("os.name").startsWith("Windows")
+                                        ? "\nIf they cannot open it, the Windows firewall keeps them out: run allow-phones.bat as administrator."
+                                        : ""));
+        if (base != null && base.startsWith("http://"))
+            System.out.println("WARNING: the connection is NOT ENCRYPTED: others in the same network can read passwords, keys "
+                    + "and what phones send. For real use start with HTTPS (CROWDWATCH_HTTPS=1 or --https, see the guide).");
     }
 
     // a shorter control key can be found by trying
@@ -979,7 +1000,11 @@ public class App {
                 ip = me.getHostAddress();
             } catch (java.io.IOException ignored) {
             }
-            crowdwatch.net.Tls.selfSigned(ks, pw, "localhost", "127.0.0.1", host, ip);
+            // phones open the server by its address in the network, which is not always the one the computer names first
+            java.util.List<String> names = new java.util.ArrayList<>(java.util.List.of("localhost", "127.0.0.1", host));
+            for (String a : OwnAddress.all()) names.add(a);
+            if (!names.contains(ip)) names.add(ip);
+            crowdwatch.net.Tls.selfSigned(ks, pw, names.toArray(new String[0]));
             System.out.println("Made a self-signed certificate in " + ks
                     + " - browsers will warn until it is trusted; use the venue's own certificate for real use.");
         }

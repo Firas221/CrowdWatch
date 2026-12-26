@@ -11,8 +11,9 @@ import java.time.LocalDateTime;
 
 /**
  * What the database keeps beside areas, units and incidents, and how it is put back after a restart or a takeover: the
- * officer's check-in, the evacuations and proposals, public messages waiting for approval, the gate counts, the alerts,
- * which of them the officer's phone was not told yet, and the versions of the venue file that were used.
+ * officer's check-in, the evacuations and proposals, places nobody is led through, public messages waiting for approval, the
+ * gate counts, the alerts, which of them the officer's phone was not told yet, when a unit's phone was heard of last, and the
+ * versions of the venue file that were used.
  * {@link CrowdMonitor#saved()} gives it out. Each method takes the monitor's lock itself.
  */
 public final class SavedState {
@@ -53,8 +54,9 @@ public final class SavedState {
     }
 
     /**
-     * @return the evacuation's zones, the open proposals, the public messages waiting for approval and how many alerts the
-     *         officer's phone was not told yet, as the database keeps them: {name, text, time}
+     * @return the evacuation's zones, the open proposals, the places nobody is led through, the public messages waiting for
+     *         approval, when a unit's phone asked last and how many alerts the officer's phone was not told yet, as the database
+     *         keeps them: {name, text, time}
      */
     public LinkedList<Object[]> rows() {
         try (var lockHeld = m.read()) {
@@ -70,13 +72,23 @@ public final class SavedState {
             k = 0;
             for (Object[] p : m.rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
             k = 0;
+            for (Object[] d : m.dangers.saved()) out.addLast(new Object[] {"danger " + ++k, d[0], d[1]});
+            k = 0;
             for (AutoRules.Announcement a : m.rules.pending())
                 out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
             // alerts get new numbers when they are loaded, so what is kept is how many are newer than the mark
             if (venueFiles != null) out.addLast(new Object[] {"venue_files", venueFiles, null});
+            if (m.phones.last() != null) out.addLast(new Object[] {"phones", "asked", m.phones.last()});
             if (m.dutyPhone.mark() >= 0)
                 out.addLast(new Object[] {"phone", Long.toString(Math.max(0, alerts.newest() - m.dutyPhone.mark())), null});
             return out;
+        }
+    }
+
+    /** Puts back a place nobody is led through, as {@link #rows} gave it; before the evacuation, so that its plan heeds it. */
+    public void danger(String saved, LocalDateTime since) {
+        try (var lockHeld = m.write()) {
+            m.dangers.restore(saved, since);
         }
     }
 
@@ -84,6 +96,13 @@ public final class SavedState {
     public void evacuationZone(String zone, String by, LocalDateTime started) {
         try (var lockHeld = m.write()) {
             evacuation.restore(zone, by, started);
+        }
+    }
+
+    /** Puts back when a unit's phone asked for the last time before the restart. */
+    public void phonesAsked(LocalDateTime last) {
+        try (var lockHeld = m.write()) {
+            m.phones.restore(last);
         }
     }
 
@@ -167,10 +186,12 @@ public final class SavedState {
 
     /**
      * Last step of loading: the phones' message lists are empty after a restart, so whoever has an order in a running
-     * evacuation finds it there again.
+     * evacuation finds it there again. What units were told before about ways and meeting points is worked out again, so
+     * that they hear of the next change.
      */
     public void orders() {
         try (var lockHeld = m.write()) {
+            m.toldSoFar();
             for (Unit u : m.unitTree().inOrder()) {
                 String order = evacuation.order(u);
                 if (order != null) u.inbox.add(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order));

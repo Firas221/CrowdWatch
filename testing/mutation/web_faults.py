@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SUITE = "testing/selenium/test_web_console.py"
 SRC = "source/src/crowdwatch/net/"
-SCOUT, PAGE, NET = SRC + "web/scout.js", SRC + "ScoutPage.java", SRC + "web/net.js"
+SCOUT, PAGE, NET, CONSOLE = SRC + "web/scout.js", SRC + "ScoutPage.java", SRC + "web/net.js", SRC + "web/console.js"
 
 FAULTS = [
     ("W01", 32, PAGE, "#bar{position:sticky;bottom:var(--under,0px);", "#bar{", "SOS and Acknowledge scroll away"),
@@ -36,6 +36,18 @@ FAULTS = [
      "a scout's message comes back to the scout"),
     ("W19", 41, SCOUT, "if (e.key === 'Enter' && e.target.tagName === 'INPUT') start();", "", "Go on the phone's keyboard does nothing"),
     ("W20", 42, SCOUT, "(covered > 80 ? Math.round(covered) : 0)", "0", "an iPhone's keyboard covers SEND SOS"),
+    ("W21", 43, CONSOLE, "Nobody is led through: ", "", "the console does not say where nobody is led through"),
+    ("W22", 44, CONSOLE, "pill('CRITICAL', 'NO WAY OUT')", "pill('CRITICAL', 'NONE')", "in Arabic, people without a way out are in \"no danger\""),
+    ("W23", 45, CONSOLE, "'<option value=\"\">Choose a unit</option>' + units", "units", "whoever presses Reassign too early sends the first unit into the fire"),
+    ("W24", 46, CONSOLE, "return (id ? '' : '<option value=\"\">Choose the place</option>') + S.venue", "return S.venue", "SOS goes to the first area of the list"),
+    ("W25", 46, SRC + "web/help.js", " if(!area.value){ask(area,'Choose where you are.');return;}\n", "", "a visitor's report without a place is not sent, and nothing says why"),
+    ("W26", 47, SRC + "HelpPage.java", "leave == null ? \"\" :", "true ? \"\" :", "a visitor in an area that is being evacuated reads nothing of it"),
+    ("W27", 48, SCOUT, "show('blocked', u.dangers.length && !u.order);", "show('blocked', false);", "a scout leads visitors through the fire"),
+    ("W28", 50, SCOUT, "const stop = t.stop ?", "const stop = false ?", "a scout walks into the fire, and STOP stands at the bottom of the page"),
+    ("W29", 50, SCOUT, "else if (performance.now() - lastStop > 10000)", "else if (false)", "STOP is heard once, in a pocket"),
+    ("W30", 51, CONSOLE, "if (i.undecided) c.unshift(", "if (false) c.unshift(", "nobody asks whether the scout before the fire goes in"),
+    ("W31", "P4", CONSOLE, "    S.timer = setInterval(watch, POLL_MS); watch();\n", "", "a console nobody has touched for half an hour does not show an SOS"),
+    ("W32", "P4", CONSOLE, "else if (S.calls && now - S.calls > 15000 &&", "else if (false &&", "an SOS sounds once in an empty control room"),
 ]
 
 
@@ -46,8 +58,10 @@ def place(fault):
 
 
 def run(numbers, fault=None):
-    """@return whether these tests pass, and what the first failure says"""
-    names = [re.search(rf"def (test_{n}_\w+)", open(os.path.join(ROOT, SUITE), encoding="utf-8").read()).group(1) for n in numbers]
+    """@return whether these tests pass, and what the first failure says; a number of PersonalLoginsTest begins with P"""
+    code, names = open(os.path.join(ROOT, SUITE), encoding="utf-8").read(), []
+    for n in map(str, numbers):
+        names.append(("PersonalLoginsTest." if n[0] == "P" else "OpenConsoleTest.") + re.search(rf"def (test_{n.lstrip('P')}_\w+)", code).group(1))
     with tempfile.TemporaryDirectory(prefix="cw-web-") as d:
         for part in ("source", "program", "examples", "testing/selenium"):
             shutil.copytree(os.path.join(ROOT, part), os.path.join(d, part), ignore=shutil.ignore_patterns("crowdwatch-data", "build", "__pycache__"))
@@ -56,7 +70,7 @@ def run(numbers, fault=None):
             with open(os.path.join(d, fault[2]), "w", encoding="utf-8") as f: f.write(place(fault))
         built = subprocess.run(["./build.sh", "--no-tests"], cwd=d, capture_output=True, text=True)
         if built.returncode: sys.exit(f"{fault and fault[0]} does not build: {built.stdout[-400:]}{built.stderr[-400:]}")
-        r = subprocess.run([sys.executable, SUITE] + ["OpenConsoleTest." + n for n in names], cwd=d, capture_output=True, text=True, timeout=900)
+        r = subprocess.run([sys.executable, SUITE] + names, cwd=d, capture_output=True, text=True, timeout=900)
         said = re.findall(r"^(?:\w+\.)*\w+(?:Error|Exception): ?(.*)", r.stderr, re.M)
         return r.returncode == 0, (said or [""])[0][:110]
 
@@ -68,7 +82,7 @@ if __name__ == "__main__":
         sys.exit()
     todo = [x for x in FAULTS if x[0] in sys.argv] or FAULTS
     at_a_time = int(sys.argv[sys.argv.index("-j") + 1]) if "-j" in sys.argv else 2
-    tests = sorted({x[1] for x in todo})
+    tests = sorted({x[1] for x in todo}, key=str)
     with ThreadPoolExecutor(at_a_time) as pool:
         for good, why in pool.map(run, [tests[k::at_a_time] for k in range(at_a_time) if tests[k::at_a_time]]):
             if not good: sys.exit("BROKEN: a test fails without a fault, so the results would mean nothing: " + why)

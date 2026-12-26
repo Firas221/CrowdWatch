@@ -1,5 +1,7 @@
 package crowdwatch.core;
 
+import crowdwatch.util.WallTime;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
@@ -96,6 +98,11 @@ public final class CrowdMonitor {
     private final AVLTree<String, Integer> exitFlow = new AVLTree<>();
     // people in and out through the gates, for the count check
     private final GateCounts gates = new GateCounts(this);
+    // places nobody is led through: alarms, blocked doors and corridors
+    final Dangers dangers = new Dangers(this, routing);
+    // which units hear what is sent to their phones
+    final Phones phones = new Phones(this);
+    final OnTheWay onTheWay = new OnTheWay(this);
     // answers SOS calls
     private final SosResponse sosResponse = new SosResponse(this);
     // the evacuation in progress, if any, and its plan
@@ -367,6 +374,9 @@ public final class CrowdMonitor {
         dispatch.reset();
         archive.reset();
         supervision.reset();
+        phones.reset();
+        onTheWay.reset();
+        dangers.reset();
         evacuation.reset();
         rules.reset();
         records.reset();
@@ -893,6 +903,148 @@ public final class CrowdMonitor {
         return dispatch.bestUnit(area, skill, language, exclude);
     }
 
+    /** {@link #assign} without an alert if the unit does not hear its phone: the caller tells the control room. */
+    String assignQuietly(Incident i, Unit u) {
+        return dispatch.assign(i, u, false);
+    }
+
+    /** See {@link Dispatch#backup}. */
+    Unit backup(Incident i, Unit u, String why) {
+        return dispatch.backup(i, u, why, false);
+    }
+
+    /** The unit to send to an incident, or null; see {@link Dispatch#unitFor}. */
+    Unit unitFor(Incident i, String skill, Unit exclude) {
+        return dispatch.unitFor(i, skill, exclude);
+    }
+
+    /**
+     * A unit that a person can send to an incident.
+     *
+     * @param minutes its walk there around every danger, or -1 if there is no way
+     */
+    public record Choice(Unit unit, int minutes) {}
+
+    /** @return the free units with the skill an incident needs, the nearest first and those without a way last */
+    public LinkedList<Choice> choices(Incident i) {
+        try (Hold lockHeld = read()) {
+            return dispatch.choices(i);
+        }
+    }
+
+    /**
+     * @return the way for a unit in words, "[A -> B] (4 min)": around every danger and, if possible, around a zone that is
+     *     being evacuated; or that there is none and why
+     */
+    public String way(Area from, Area to) {
+        try (Hold lockHeld = read()) {
+            return dispatch.way(from, to);
+        }
+    }
+
+    /** An evacuation or a danger changed: see {@link Dispatch#lookAgain}. */
+    void incidentsAgain() {
+        dispatch.lookAgain();
+    }
+
+    /** After a restart: what units and the control room were told before, as far as it can be worked out. */
+    void toldSoFar() {
+        for (Incident i : incidents.inOrder()) dispatch.toldSoFar(i);
+        rules.lost.toldSoFar();
+    }
+
+    /** @return the dangerous and blocked places on the shortest way between two areas, in words, or "" */
+    public String inTheWay(Area from, Area to) {
+        try (Hold lockHeld = read()) {
+            return from == null || to == null ? "" : routing.inTheWay(from, to);
+        }
+    }
+
+    /** @return true if an evacuation is in progress that people of this area take part in or meet; see {@link Evacuation#affects} */
+    boolean affected(Area a) {
+        return evacuation.affects(a);
+    }
+
+    /**
+     * @return true if the rules send nobody to an area for the crowd there, and hold nobody back in front of it: people leave
+     *     through it, or it is dangerous, or it may be evacuated any moment because of an alarm
+     */
+    boolean leaving(Area a) {
+        return a.keepOut || affected(a) || rules.proposals.alarmIn(a);
+    }
+
+    /** Tells a unit what to do in the evacuation in progress, if there is one and it was not told the same before. */
+    void tellEvacuation(Unit u) {
+        evacuation.tell(u);
+    }
+
+    /** @return true if a zone of this name is being evacuated */
+    boolean evacuates(String zone) {
+        for (Evacuation.Zone z : evacuation.zones()) if (z.name().equalsIgnoreCase(zone)) return true;
+        return false;
+    }
+
+    /** @return " Keep away from ..." with the names of the areas with a danger, for the public, or "" */
+    String keepAway() {
+        StringBuilder sb = new StringBuilder();
+        for (Area a : areas.inOrder())
+            if (a.danger != null && !a.restricted) sb.append(sb.length() == 0 ? "" : ", ").append(a.name);
+        return sb.length() == 0 ? "" : " Keep away from " + sb + ".";
+    }
+
+    /**
+     * A danger came or went: units under way, ways out, held-back crowds, meeting points and what waits are looked at again.
+     *
+     * @param because what changed, for the control room
+     * @return text for the answer
+     */
+    String lookAgain(String because) {
+        dispatch.lookAgain();
+        String told = evacuation.replan(because);
+        rules.letPeopleLeave();
+        rules.lost.lookAgain();
+        return told + dispatchWaiting();
+    }
+
+    /**
+     * Marks an area, or the passage from it to a neighbouring area, as blocked: a door that is jammed, a broken lift, a
+     * corridor full of smoke. Evacuation plans, public routes and the ways given to units lead around it from now on, and an
+     * evacuation in progress is planned again.
+     *
+     * @param toId      the neighbouring area, if only the passage between the two is blocked; or null or blank
+     * @param why       what is wrong, or null
+     * @param dangerous true if it is dangerous to go there: the program sends nobody to the area by itself then
+     */
+    public Result block(String areaId, String toId, String why, boolean dangerous, String by) {
+        try (Hold lockHeld = write()) {
+            return dangers.mark(areaId, toId, why, dangerous, by);
+        }
+    }
+
+    /** Opens a place again that an alarm or {@link #block} had marked. */
+    public Result unblock(String areaId, String toId, String by) {
+        try (Hold lockHeld = write()) {
+            return dangers.open(areaId, toId, by);
+        }
+    }
+
+    /**
+     * @return the places nobody is led through, oldest first: {area, other area or "", why, "danger" or "blocked", who marked
+     *     it or "" for an alarm, since}
+     */
+    public LinkedList<String[]> dangers() {
+        try (Hold lockHeld = read()) {
+            return dangers.rows();
+        }
+    }
+
+    /** @return the exit the people of an area are led to in the evacuation in progress, or null */
+    public String exitFor(Area a) {
+        try (Hold lockHeld = read()) {
+            return evacuation.exitFor(a);
+        }
+    }
+
     /**
      * Records a new incident and dispatches it straight away.
      * <p>
@@ -942,16 +1094,34 @@ public final class CrowdMonitor {
     }
 
     /** Links an incident and a unit: the incident becomes ASSIGNED and the unit BUSY. */
-    void assign(Incident i, Unit u) {
-        dispatch.assign(i, u);
+    String assign(Incident i, Unit u) {
+        return dispatch.assign(i, u, true);
     }
 
-    /**
-     * The task as it is shown on the unit's device or read out on the radio: incident, priority,
-     * place, walking route from where the unit is, and details.
-     */
-    String taskText(Incident i, Unit u) {
-        return dispatch.taskText(i, u);
+    /** @return what the unit of an incident has to do now: its task, or to stop before the area; see {@link Dispatch#order} */
+    String order(Incident i, Unit u) {
+        return dispatch.order(i, u);
+    }
+
+    /** @return why the unit of an incident was told to stop before its area and waits there, or null if it does not */
+    public String stopped(Incident i) {
+        try (Hold lockHeld = read()) {
+            return dispatch.stopped(i);
+        }
+    }
+
+    /** @return true if a unit waits before a dangerous area until somebody decides whether it goes in ({@link #decideStopped}) */
+    public boolean undecided(Incident i) {
+        try (Hold lockHeld = read()) {
+            return dispatch.undecided(i);
+        }
+    }
+
+    /** @return what somebody who goes to an area has to know: that it is not safe or blocked; or "" */
+    public String warning(Area a) {
+        try (Hold lockHeld = read()) {
+            return dispatch.warning(a).trim();
+        }
     }
 
     /** @return true if a radio gateway or other delivery channel is connected */
@@ -975,6 +1145,7 @@ public final class CrowdMonitor {
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text, String about) {
         UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
         u.inbox.add(msg);
+        phones.sent(u, msg);
         delivery.send(u, msg, about);
     }
 
@@ -1079,6 +1250,19 @@ public final class CrowdMonitor {
     public Result reassign(int id, String unitId, String reason) {
         try (Hold lockHeld = write()) {
             Result r = dispatch.reassign(id, unitId, reason);
+            if (r.ok) changed();
+            return r;
+        }
+    }
+
+    /**
+     * Decides about a unit that was told to stop before a dangerous area and waits there ({@link #stopped}).
+     *
+     * @param goIn true if it goes in, false if it is called back and the incident waits
+     */
+    public Result decideStopped(int id, boolean goIn) {
+        try (Hold lockHeld = write()) {
+            Result r = dispatch.decide(id, goIn);
             if (r.ok) changed();
             return r;
         }
@@ -1340,7 +1524,35 @@ public final class CrowdMonitor {
     public void devicePoll(String unitId) {
         try (Hold lockHeld = read()) {
             Unit u = findUnit(unitId);
-            if (u != null) u.lastContact = now();
+            if (u == null) return;
+            u.lastContact = now();
+            phones.seen(u);
+        }
+    }
+
+    /** @return true if a unit does not hear what is sent to its phone, unless somebody calls it by radio */
+    public boolean phoneSilent(Unit u) {
+        try (Hold lockHeld = read()) {
+            return phones.silent(u);
+        }
+    }
+
+    /** @return whole minutes since the unit's phone has asked for what is new, or -1 if it never did */
+    public long phoneMinutes(Unit u) {
+        return phones.minutes(u);
+    }
+
+    /** @return what the assigned unit's device has done with an incident, in words */
+    public String device(Incident i) {
+        try (Hold lockHeld = read()) {
+            return views.device(i);
+        }
+    }
+
+    /** @return how many units on duty do not hear what is sent to them */
+    public int silentPhones() {
+        try (Hold lockHeld = read()) {
+            return phones.silentCount();
         }
     }
 
@@ -1380,6 +1592,7 @@ public final class CrowdMonitor {
             checks.run("minute counts", () -> records.sample(t));
             checks.run("saving", () -> storage.watch(t));
             checks.run("delivery", delivery::watch);
+            checks.run("phones", () -> phones.watch(t));
             checks.run("the certificate", () -> certificate.check(t));
             timedChecks.run(t, done);
             checks.run("gate counts", () -> done.append(checkCounts(t)));
@@ -1388,6 +1601,24 @@ public final class CrowdMonitor {
             return done.toString().trim();
         } finally {
             checks.done();
+        }
+    }
+
+    /**
+     * The computer was asleep for so long, or the program stood still for another reason: nobody could reach it, and it warned
+     * nobody. The phones get time to come back before one counts as silent.
+     */
+    void slept(long seconds) {
+        try (Hold lockHeld = write()) {
+            phones.comeBack();
+            LocalDateTime from = WallTime.plus(now(), Duration.ofSeconds(-seconds));
+            long min = Math.round(seconds / 60.0);
+            alert(
+                    AlertKind.DELIVERY,
+                    "server",
+                    "THE SERVER'S COMPUTER SLEPT for " + min + " min, since " + from.format(HistoryEntry.FORMAT)
+                            + " (or its clock was put forward): no SOS and no alarm came in, and nobody was warned. Ask your units "
+                            + "whether they need help, and switch off that this computer falls asleep");
         }
     }
 
@@ -1512,16 +1743,6 @@ public final class CrowdMonitor {
     /** @return real walking minutes along a path of area IDs */
     int walkMinutes(LinkedList<String> path) {
         return routing.walkMinutes(path);
-    }
-
-    /**
-     * Route for a responder: like {@link #route} with the shortest walk, but allowed through an
-     * evacuation zone (responders may have to go in).
-     */
-    public Route responderRoute(String fromId, String toId) {
-        try (Hold lockHeld = read()) {
-            return route(fromId, toId, false, false);
-        }
     }
 
     /** @return when the officer last checked in, or null */

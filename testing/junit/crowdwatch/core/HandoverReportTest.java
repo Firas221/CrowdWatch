@@ -35,8 +35,10 @@ class HandoverReportTest {
         area: GATE | Gate | Ground | ENTRANCE | 100
         area: HALL | Hall | Ground | HALL | 100
         area: SIDE | Side room | Ground | HALL | 100
+        area: CELLAR | Cellar | Ground | HALL | 100
         link: GATE HALL 2
         link: HALL SIDE 2
+        link: GATE CELLAR 2
         category: CROWD | Crowd control | HIGH | crowd-control
         category: LOST | Lost person | HIGH | lost-person | personal
         category: MED | Medical | CRITICAL | first-aid
@@ -90,7 +92,7 @@ class HandoverReportTest {
         time = time.plusMinutes(5);
         m.reportIncident("LOST", "SIDE", "boy, 6, red cap", "", null);
         m.reportIncident("MED", "HALL", "fell", "", null);
-        m.alarm("SIDE", "smoke");
+        m.alarm("CELLAR", "smoke"); // not next to HALL and SIDE, where people are held back
         time = time.plusMinutes(3);
         return m;
     }
@@ -120,7 +122,7 @@ class HandoverReportTest {
                         + "  I1002  CRITICAL  Crowd control at SIDE  WAITING  open 8 min  NEEDS REVIEW\n"
                         + "  I1003  CRITICAL  Lost person at SIDE  WAITING  open 3 min\n"
                         + "  I1004  CRITICAL  Medical at HALL  ASSIGNED (M1)  open 3 min\n"
-                        + "  I1005  CRITICAL  SOS - person in danger at SIDE  WAITING  open 3 min\n"
+                        + "  I1005  CRITICAL  SOS - person in danger at CELLAR  WAITING  open 3 min\n"
                         + "  I1001  HIGH  Crowd control at HALL  ASSIGNED (C1)  open 8 min  NEEDS REVIEW\n"),
                 r);
     }
@@ -137,7 +139,7 @@ class HandoverReportTest {
         String r = busy().handoverReport();
         assertTrue(r.contains("\nLOST PERSONS\n  I1003  MISSING 3 min, last seen SIDE\n"), r);
         assertTrue(r.contains("\nUNITS\n  C1  BUSY at GATE  on I1001\n  M1  BUSY at SIDE  on I1004\n"), r);
-        assertTrue(r.contains("\nEVACUATION PROPOSED for Ground: smoke at SIDE - awaiting a decision\n"), r);
+        assertTrue(r.contains("\nEVACUATION PROPOSED for Ground: smoke at CELLAR - awaiting a decision\n"), r);
         assertTrue(
                 r.contains("\nPUBLIC MESSAGES AWAITING APPROVAL\n"
                         + "  #1  Hall is very busy. Please wait here or follow staff directions.\n"

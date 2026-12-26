@@ -195,15 +195,19 @@ class ConsoleCase(unittest.TestCase):
 
 class OpenConsoleTest(ConsoleCase):
     """A server on this computer without users and keys."""
+    posts = {}
 
     def setUp(self):
-        """Every test begins with free units and without an evacuation, whatever the one before it has left."""
+        """Every test begins with free units at their posts and without an evacuation, whatever the one before it has left."""
         super().setUp()
         self.no_proposals()
         if self.api("/api/overview")["evacuation"]: self.api("/api/evacuate/end", {"officer": "Khalid"})
+        for d in self.api("/api/overview")["dangers"]: self.api("/api/blocked/end", {"area": d["area"], "to": d["to"], "officer": "Khalid"})
         for i in self.api("/api/incidents"):
             if i["status"] != "RESOLVED": self.assertTrue(self.api("/api/resolve", {"id": i["id"], "note": "a test has ended"})["ok"], i)
         self.earlier = {i["id"] for i in self.api("/api/incidents")}
+        for u in self.api("/api/units"):
+            if self.posts.setdefault(u["id"], u["area"]) != u["area"]: self.api("/api/position", {"unit": u["id"], "area": self.posts[u["id"]]})
 
     def calls(self):
         """The SOS of this test."""
@@ -556,6 +560,10 @@ class OpenConsoleTest(ConsoleCase):
         self.click(f"main tr[data-arg='{number}']")
         self.wait.until(lambda d: f"I{number} - " in d.find_element(By.ID, "blade").text)
 
+    def simple_console(self):
+        self.d.get(self.base + "/classic")
+        self.wait.until(lambda d: len(self.css("#areas tr")) > 10, "its data: until then the page moves")
+
     def report(self, category, area, details):
         self.assertTrue(self.api("/api/incidents", {"category": category, "area": area, "details": details})["ok"])
         return max(i["id"] for i in self.api("/api/incidents"))
@@ -577,7 +585,7 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: "/ Units and scouts" in self.body())
         # the simple console and the phone page
         self.api("/api/alarm", {"area": "GATE-C", "text": "smoke behind the counter"})
-        self.d.get(self.base + "/classic")
+        self.simple_console()
         self.d.find_element(By.ID, "officer").send_keys("Khalid")
         self.wait.until(lambda d: self.css("#banner [data-act=propose-dismiss]"))
         self.press("#banner [data-act=propose-dismiss]", 3.5)
@@ -741,6 +749,7 @@ class OpenConsoleTest(ConsoleCase):
         for language in ("en", "ar"):
             self.d.get(self.base + "/help?area=GATE-B")
             self.d.execute_script("cwLang.set(arguments[0])", language)
+            self.tap("[data-kind=help]")
             self.d.find_element(By.ID, "details").send_keys("I need help with " + language)
             self.d.execute_script("const b = document.getElementById('send'); scrollBy(0, b.getBoundingClientRect().bottom - innerHeight + 4)")   # just in sight
             self.tap("#send")
@@ -789,10 +798,15 @@ class OpenConsoleTest(ConsoleCase):
         off = "window.confirm = () => false; window.prompt = () => null"
         running = lambda: self.api("/api/overview")["evacuation"]
         self.addCleanup(self.api, "/api/evacuate/end", {"officer": "Khalid"})
-        self.d.get(self.base + "/classic")
+        self.simple_console()
         self.d.execute_script(off)
         self.d.find_element(By.ID, "officer").send_keys("Khalid")
-        zone = self.d.execute_script("return document.getElementById('zone').value")
+        self.click("[data-act=evacuate]")
+        self.assertEqual("Choose what is to be evacuated.", self.d.find_element(By.ID, "msg").text, "no zone is filled in by itself")
+        self.assertEqual("Evacuate", self.css("[data-act=evacuate]")[0].text)
+        zone = "GATE-A"
+        self.steadily(lambda: Select(self.d.find_element(By.ID, "zone")).select_by_value(zone), "to choose")
+        time.sleep(0.6)
         self.click("[data-act=evacuate]")
         self.assertEqual("Press again: evacuate " + zone, self.css("[data-act=evacuate]")[0].text)
         self.assertIsNone(running())
@@ -1044,6 +1058,243 @@ class OpenConsoleTest(ConsoleCase):
         time.sleep(4)
         self.assertEqual(0, self.d.execute_script("return window.rang"))
 
+    # ---- fire, blocked doors, and what nobody has chosen -----------------------------------
+    def test_43_a_fire_and_a_blocked_door_are_led_around(self):
+        """The plan led 900 people through the burning area, and nobody could tell the program that a door was blocked."""
+        self.sign_in()
+        self.api("/api/alarm", {"area": "DUTYFREE-1", "text": "Fire"})
+        self.wait.until(lambda d: "Nobody is led through: DUTYFREE-1 (Fire)" in d.find_element(By.ID, "banners").text)
+        self.open_view("SOS and evacuation")
+        self.choose("kArea", "ARRIVALS-1")
+        self.wait.until(lambda d: [o.get_attribute("textContent") for o in self.css("#kTo option")] == ["the whole place", "BAGGAGE-1", "CURB-1", "TRAIN"], "its neighbours")
+        self.choose("kTo", "TRAIN")
+        self.steadily(lambda: self.d.find_element(By.ID, "kWhy").send_keys("door jammed"), "to write")
+        time.sleep(3.2)    # drawn anew meanwhile: what was chosen stays
+        self.click("form[data-form=block] button")
+        self.toast("ARRIVALS-1 - TRAIN (door jammed) is marked as blocked: every route leads around it.")
+        self.wait.until(lambda d: "BLOCKED ARRIVALS-1 - TRAIN (door jammed)" in self.body())
+        self.assertEqual(["", "", ""], [self.d.find_element(By.ID, i).get_attribute("value") for i in ("kArea", "kTo", "kWhy")])
+        self.click("main [data-act=propstart]")
+        self.wait.until(lambda d: self.css(".exit-tag"), "the live plan")
+        ways = self.d.execute_script("return [...document.querySelectorAll('main .tbl-wrap tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
+        gate = [w for w in ways if w.startswith("GATE-A")]
+        self.assertEqual(1, len(gate), ways)
+        self.assertNotIn("DUTYFREE-1", gate[0])
+        self.assertIn("CURB-2", gate[0])
+        self.assertEqual(2, len(self.css("main svg.venue-map .no-way")), "a sign for the fire and one for the door")
+        self.shot("43-around-the-fire")
+        self.click("[data-act=unblock][data-arg='ARRIVALS-1|TRAIN']")
+        self.wait.until(lambda d: "Open ARRIVALS-1 - TRAIN again?" in d.find_element(By.ID, "modal").text)
+        self.click("#modal [data-act=sure]")
+        self.toast("ARRIVALS-1 - TRAIN is open again")
+        self.assertEqual(["DUTYFREE-1"], [d["area"] for d in self.api("/api/overview")["dangers"]])
+        self.assertNoScriptErrors()
+
+    def test_44_people_without_a_way_out_stand_first_in_the_plan(self):
+        """And in Arabic the words for them do not say that there is no danger."""
+        self.sign_in()
+        self.api("/api/alarm", {"area": "DUTYFREE-1", "text": "Fire"})
+        self.api("/api/blocked", {"area": "GATE-B", "to": "GATE-C", "why": "door jammed", "officer": "Khalid"})
+        zone = self.api("/api/overview")["proposals"][0]["zone"]
+        r = self.api("/api/proposal", {"decision": "start", "zone": zone, "officer": "Khalid"})
+        self.assertIn("NO WAY OUT for 2 area(s)", r["message"])
+        self.open_view("SOS and evacuation")
+        self.wait.until(lambda d: len(self.css("tr.stuck")) == 2)
+        first = self.css("main .tbl-wrap tbody tr")[0]
+        self.assertIn("stuck", first.get_attribute("class"))
+        self.assertIn("NO WAY OUT that avoids DUTYFREE-1 (Fire); through staff-only areas: [GATE-A -> APRON", first.text)
+        self.in_arabic()
+        self.wait.until(lambda d: "لا مخرج" in self.css("tr.stuck")[0].text)
+        self.assertNotIn("لا خطر", self.css("tr.stuck")[0].text)
+
+    def test_45_nobody_is_sent_into_the_fire_unless_a_person_chooses_who(self):
+        """Somebody asked for water in the burning area, and a scout was sent there."""
+        self.sign_in()
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.click("[data-act=report]")
+        Select(self.wait.until(EC.visibility_of_element_located((By.ID, "rCat")))).select_by_value("INFO")
+        Select(self.d.find_element(By.ID, "rArea")).select_by_visible_text("GATE-B")
+        self.d.find_element(By.ID, "rDetails").send_keys("Where can I buy water?")
+        self.d.find_element(By.CSS_SELECTOR, "form[data-form=report] .btn-primary").click()
+        self.toast("NOBODY IS SENT: GATE-B is being evacuated (Fire).")
+        number = max(i["id"] for i in self.api("/api/incidents") if i["category"] == "INFO")
+        self.open_incident(number)
+        self.wait.until(lambda d: len(self.css("#bUnit option")) > 2)
+        self.assertEqual("Choose a unit", self.css("#bUnit option")[0].text)
+        self.click("form[data-form=reassign] button")
+        time.sleep(0.5)
+        self.assertIsNone(self.api(f"/api/incident?id={number}")["unit"], "nobody was chosen")
+        nearest = self.css("#bUnit option")[1]
+        unit, words = nearest.get_attribute("value"), nearest.get_attribute("textContent")
+        self.assertRegex(words, r"^A0\d - .+ \([A-Z0-9-]+, \d+ min\)$")
+        self.steadily(lambda: Select(self.d.find_element(By.ID, "bUnit")).select_by_value(unit), "to choose the unit")
+        time.sleep(0.6)
+        self.click("form[data-form=reassign] button")
+        self.toast("reassigned from the queue to " + unit)
+        self.assertEqual(unit, self.api(f"/api/incident?id={number}")["unit"])
+
+    def test_46_no_place_is_filled_in_by_itself(self):
+        """The first area of the list was: whoever only pressed "Send SOS" sent help to the wrong place."""
+        incidents = lambda: len(self.api("/api/incidents"))
+        self.sign_in()
+        before = incidents()
+        self.click(".actions [data-act=sos]")
+        self.wait.until(lambda d: self.css("#dArea"))
+        self.click("form[data-form=sosd] .btn-sos")
+        time.sleep(1)
+        self.assertEqual(before, incidents(), "no place, no SOS")
+        Select(self.d.find_element(By.ID, "dArea")).select_by_visible_text("GATE-C")
+        time.sleep(0.6)
+        self.click("form[data-form=sosd] .btn-sos")
+        self.wait.until(lambda d: [i["area"] for i in self.calls()] == ["GATE-C"])
+        self.open_view("SOS and evacuation")
+        for field in ("sArea", "aArea", "kArea"):
+            self.wait.until(lambda d: self.d.find_element(By.ID, field).get_attribute("value") == "", field)
+            self.assertFalse(self.d.execute_script("return document.getElementById(arguments[0]).validity.valid", field), field)
+        self.open_view("Lost persons")
+        for field in ("lArea", "fpArea"):
+            self.wait.until(lambda d: self.d.find_element(By.ID, field).get_attribute("value") == "", field)
+        # the simple console
+        self.simple_console()
+        self.click("[data-act=sos]")
+        self.wait.until(lambda d: "Choose where help is needed." in d.find_element(By.ID, "msg").text)
+        self.assertEqual(1, len(self.calls()))
+        self.steadily(lambda: Select(self.d.find_element(By.ID, "sosArea")).select_by_value("GATE-A"), "to choose")
+        time.sleep(0.6)
+        self.click("[data-act=sos]")
+        self.wait.until(lambda d: len(self.calls()) == 2)
+        self.wait.until(lambda d: self.d.find_element(By.ID, "sosArea").get_attribute("value") == "", "the next one asks again")
+        # and visitors: neither the place nor what they need
+        self.phone()
+        self.d.get(self.base + "/help")
+        self.d.find_element(By.ID, "details").send_keys("My father has fallen")
+        before = incidents()
+        self.d.execute_script("document.getElementById('send').scrollIntoView({block: 'center'})")
+        self.tap("#send")
+        self.wait.until(lambda d: self.in_sight("#ask"))
+        self.assertEqual("Tap what you need first.", self.d.find_element(By.ID, "ask").text)
+        self.tap("[data-kind=medical]")
+        self.d.execute_script("document.getElementById('send').scrollIntoView({block: 'center'})")
+        self.tap("#send")
+        self.wait.until(lambda d: self.in_sight("#ask") and self.d.find_element(By.ID, "ask").text == "Choose where you are.")
+        self.assertEqual(before, incidents())
+        Select(self.d.find_element(By.ID, "area")).select_by_value("GATE-C")
+        self.d.execute_script("document.getElementById('send').scrollIntoView({block: 'center'})")
+        self.tap("#send")
+        self.wait.until(lambda d: self.css("#out.ok"))
+        self.assertEqual("MEDICAL", max(self.api("/api/incidents"), key=lambda i: i["id"])["category"])
+
+    def test_47_a_visitor_in_an_evacuated_area_is_told_to_leave(self):
+        """Everybody was told to stay where they are."""
+        self.api("/api/evacuate", {"zone": "PASS-1", "officer": "Khalid"})
+        self.phone()
+        self.d.get(self.base + "/help?area=PASS-1")
+        told = "This area is being evacuated: please leave it now towards Terminal 1 Kerbside and follow the staff. Do not use lifts."
+        self.assertTrue(self.in_sight(".leave"))
+        self.assertEqual(told, self.css(".leave")[0].text)
+        self.tap("[data-kind=help]")
+        self.d.find_element(By.ID, "details").send_keys("Where is the exit?")
+        self.d.execute_script("document.getElementById('send').scrollIntoView({block: 'center'})")
+        self.tap("#send")
+        self.wait.until(lambda d: self.css("#out.ok"))
+        self.assertIn(told, self.d.find_element(By.ID, "out").text)
+        self.assertNotIn("stay where you are", self.d.find_element(By.ID, "out").text)
+        self.in_arabic()
+        self.wait.until(lambda d: "يجري إخلاء هذه المنطقة" in self.css(".leave")[0].text)
+
+    def test_48_a_scout_sees_where_nobody_is_led_through(self):
+        self.api("/api/alarm", {"area": "PASS-1", "text": "Fire"})
+        self.phone()
+        unit = [u for u in self.api("/api/units") if u["id"] == "A06"][0]
+        self.scout(unit)
+        self.wait.until(lambda d: "Lead nobody through: PASS-1 (Fire)" in d.find_element(By.ID, "blocked").text)
+        self.api("/api/evacuate", {"zone": "PASS-1", "officer": "Khalid"})
+        self.wait.until(lambda d: "Keep everyone away from PASS-1 (Fire)." in d.find_element(By.ID, "evac").text)
+        self.wait.until(lambda d: not d.find_element(By.ID, "blocked").is_displayed(), "the order says it")
+
+    def fire_on_the_way(self, area):
+        """Somebody is on the way to a person in an area, and a fire breaks out there. Returns the incident and the unit."""
+        number = self.report("MEDICAL", area, "A man has fallen")
+        unit = self.api(f"/api/incident?id={number}")["unit"]
+        self.assertTrue(unit)
+        self.api("/api/ack", {"unit": unit})
+        self.api("/api/alarm", {"area": area, "text": "Fire"})
+        self.api("/api/evacuate", {"zone": area, "officer": "Khalid"})
+        return number, unit
+
+    def test_50_a_scout_who_walks_towards_a_fire_sees_stop_and_no_way_in(self):
+        """The order to stop stood at the bottom, under Messages, and the task above it went on showing the way into the fire."""
+        self.phone()
+        number = self.report("MEDICAL", "GATE-B", "A man has fallen")
+        unit = [u for u in self.api("/api/units") if u["id"] == self.api(f"/api/incident?id={number}")["unit"]][0]
+        self.scout(unit)
+        task = lambda: self.d.find_element(By.ID, "task").text
+        self.wait.until(lambda d: "-> GATE-B]" in task())
+        self.tap("#ack")
+        self.wait.until(lambda d: "(acknowledged)" in task())
+        self.d.execute_script("""window.rang = 0; const make = AudioContext.prototype.createOscillator;
+                                 AudioContext.prototype.createOscillator = function () { window.rang++; return make.call(this); };""")
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.wait.until(lambda d: self.css("#task .halt") and self.in_sight("#task .halt"), "without scrolling")
+        self.assertIn("STOP before GATE-B\nGATE-B is being evacuated (Fire)\nDo not go in.", task())
+        self.assertNotIn("->", task())
+        self.assertEqual([], self.css("#map polyline"))
+        self.assertIn("PLEASE ACKNOWLEDGE", task(), "that the task was acknowledged says nothing about this")
+        time.sleep(4)
+        rang = self.d.execute_script("return window.rang")
+        self.assertGreater(rang, 0)
+        self.wait.until(lambda d: d.execute_script("return window.rang") > rang, "again and again")
+        self.tap("#ack")
+        self.wait.until(lambda d: "(acknowledged)" in task())
+        self.assertEqual("waits before GATE-B - decide", self.api(f"/api/incident?id={number}")["device"])
+        self.in_arabic()
+        self.wait.until(lambda d: "توقف قبل GATE-B" in task() and "لا تدخل." in task())
+        self.api("/api/stopped", {"id": number, "decision": "go"})
+        self.wait.until(lambda d: "-> GATE-B]" in task())
+        self.assertEqual("تحذير، حريق في GATE-B: لا تعرّض نفسك للخطر.", self.css("#task .halt")[0].text)
+        self.d.execute_script("cwLang.set('en')")
+        self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task())
+
+    def test_51_the_control_room_decides_whether_a_unit_goes_in(self):
+        """A unit stood before the fire and waited for a decision that no console asked for."""
+        number, unit = self.fire_on_the_way("GATE-B")
+        self.sign_in()
+        self.wait.until(lambda d: unit + " waits before GATE-B - decide" in self.body())
+        self.click(f"[data-act=go][data-arg='incident:{number}']")
+        self.wait.until(lambda d: self.css(".decide") and "GATE-B is being evacuated (Fire)" in self.css(".decide")[0].text)
+        self.click("[data-act=goin]")
+        self.wait.until(lambda d: f"Send {unit} into GATE-B?" in d.find_element(By.ID, "modal").text)
+        self.assertTrue(self.api(f"/api/incident?id={number}")["stopped"], "not before the second press")
+        self.click("#modal [data-act=sure]")
+        self.toast(f"{unit} goes in for I{number}.")
+        self.wait.until(lambda d: not self.css(".decide"))
+        self.wait.until(lambda d: "waits before GATE-B - decide" not in self.body(), "and nobody asks about the unit that looks after the alarm")
+        self.assertNoScriptErrors()
+        # and in the simple console, which has no details of an incident
+        self.api("/api/evacuate/end", {"officer": "Khalid"})
+        self.api("/api/resolve", {"id": number, "note": "he is well"})
+        number, unit = self.fire_on_the_way("DUTYFREE-1")
+        self.simple_console()
+        self.d.find_element(By.ID, "officer").send_keys("Khalid")
+        self.wait.until(lambda d: unit + " waits before DUTYFREE-1" in d.find_element(By.ID, "review").text)
+        self.click("[data-act=call-back]")
+        self.wait.until(lambda d: self.api(f"/api/incident?id={number}")["unit"] is None)
+        self.wait.until(lambda d: unit + " waits before DUTYFREE-1" not in d.find_element(By.ID, "review").text)
+
+    def test_49_the_control_room_sees_that_a_phone_is_silent(self):
+        """It learned after two minutes that an SOS had gone to a phone that was asleep."""
+        self.api("/api/unit?id=A03")    # the phone of A03 asks once, and falls asleep
+        self.sign_in()
+        silent = lambda: [u for u in self.api("/api/units") if u["id"] == "A03"][0]["silent"]
+        WebDriverWait(self.d, 90).until(lambda d: silent())
+        self.wait.until(lambda d: re.search(r"\d+ phones? silent - call by radio", self.body()))
+        r = self.api("/api/sos", {"area": "DUTYFREE-1", "text": "fight"})
+        self.assertIn("CALL A03 BY RADIO NOW: its phone has been silent for ", r["message"])
+        self.open_view("Units and scouts")
+        self.wait.until(lambda d: "phone silent: call A03 by radio" in self.body())
+
 
 
 class PersonalLoginsTest(ConsoleCase):
@@ -1094,6 +1345,41 @@ class PersonalLoginsTest(ConsoleCase):
             "localStorage.getItem('cw.token'), 'Content-Type': 'application/x-www-form-urlencoded'}, body: 'zone=GATE-A'})"
             ".then(r => done(r.status));")
         self.assertEqual(403, r)
+
+    def test_4_a_console_nobody_touches_goes_on_watching(self):
+        """After half an hour it stood on the sign-in page, and an SOS was neither shown nor heard."""
+        self.log_in("olga", "Quiet-river-stones-4")
+        self.toast("Signed in as olga (OPERATOR)")
+        self.wait.until(lambda d: "People on site" in self.body())
+        token = self.d.execute_script("return localStorage.getItem('cw.token')")
+        # as when the half hour is over: the server answers nothing any more but whether there is an SOS
+        self.d.execute_script("""window.rang = 0; let last = -9999; const make = AudioContext.prototype.createOscillator;
+            AudioContext.prototype.createOscillator = function () {
+                if (performance.now() - last > 1000) window.rang++;   // three tones are one ring
+                last = performance.now(); return make.call(this); };
+            window.over = true; const ask = window.fetch;
+            window.fetch = (p, o) => window.over && !/watch|login|logout|me$/.test(p) ? Promise.resolve(new Response('{"ok":false}', { status: 401 })) : ask(p, o);""")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "lgUser")))
+        self.wait.until(lambda d: "An SOS is still shown and sounded here." in d.find_element(By.ID, "lgWatch").text)
+        self.assertFalse(self.d.find_element(By.ID, "app").is_displayed())
+        self.assertEqual("olga", self.d.find_element(By.ID, "lgUser").get_attribute("value"))
+        self.d.execute_script("window.rang = 0")
+        sos = lambda text: urllib.request.urlopen(urllib.request.Request(self.base + "/api/sos", data=("area=GATE-B&text=" + text).encode(),
+                                                                         headers={"Authorization": "Bearer " + token}), timeout=10).read()
+        sos("Omar+has+a+knife")
+        self.wait.until(lambda d: "SOS: GATE-B - Gates B1-B6" in d.find_element(By.ID, "lgWatch").text)
+        self.wait.until(lambda d: d.execute_script("return window.rang") > 0, "and heard")
+        self.assertNotIn("knife", self.body(), "anybody may be standing there")
+        self.assertIn("SOS", self.d.title)
+        # twice more: once it can be another alert, such as that no officer has checked in
+        WebDriverWait(self.d, 50).until(lambda d: d.execute_script("return window.rang") >= 3, "again and again, until somebody comes")
+        self.d.execute_script("window.over = false")
+        self.d.find_element(By.ID, "lgPass").send_keys("Quiet-river-stones-4", Keys.ENTER)
+        self.wait.until(lambda d: "People on site" in self.body())
+        self.assertFalse(self.d.find_element(By.ID, "lgWatch").is_displayed())
+        self.assertNotIn("SOS", self.d.title)
+        refused = self.d.execute_async_script("const done = arguments[1]; fetch('/api/watch', {headers: {Authorization: 'Bearer ' + arguments[0]}}).then(r => done(r.status))", token)
+        self.assertEqual(401, refused, "the old session has ended")
 
     def assertNoScriptErrorsExceptRefusals(self):
         errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE" and "/api/login" not in e["message"]]

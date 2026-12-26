@@ -177,7 +177,15 @@ h2 { margin: 0; font-size: 17px; font-weight: 700; }
 .lane-tiles { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .tile { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 140px; padding: 10px 12px; border-radius: 14px; cursor: pointer; border: 1px solid; }
 .tile.rising { border-color: var(--VIOLET); }
+#lgWatch { display: grid; gap: 6px; font-weight: 700; }
+#lgWatch .now { padding: 12px 14px; border-radius: 12px; background: #E11D48; color: #fff; font-size: 17px; }
+#lgWatch .calm { padding: 10px 14px; border-radius: 12px; background: var(--tint); border: 1px solid var(--border); font-size: 13px; }
 .tile.evac { outline: 2px dashed var(--HIGH); outline-offset: 2px; }
+.tile.danger { background: repeating-linear-gradient(135deg, #E11D4833 0 8px, transparent 8px 16px); }
+.tile.danger .lv { color: #fff; background: #E11D48; opacity: 1; padding: 1px 5px; border-radius: 6px; font-weight: 800; }
+tr.stuck td { background: #E11D4822; font-weight: 700; }
+.form label.check { flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; }
+.form label.check input { width: auto; flex: none; }
 .tile-top { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font-size: 12px; font-weight: 700; }
 .tile-top .lv { font-size: 10px; opacity: .9; flex: none; }
 .tile-top span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -241,6 +249,8 @@ tr.sel td { background: rgba(47,124,246,.12); }
 .tl:last-child::before { background: var(--LOW); }
 .tl .t { color: var(--sub); font-size: 11px; }
 .blade-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.decide { display: flex; flex-direction: column; gap: 8px; padding: 14px; border: 2px solid var(--CRITICAL); border-radius: 12px; font-size: 13px; }
+.decide > b { font-size: 16px; }
 .form { display: flex; flex-direction: column; gap: 10px; }
 .form label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .form .inline { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }

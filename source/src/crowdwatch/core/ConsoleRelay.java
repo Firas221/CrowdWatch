@@ -70,8 +70,9 @@ public class ConsoleRelay implements UnitChannel {
 
     /** Prints the message unless the unit's device is online or it is only a "task closed" note. */
     public synchronized void deliver(Unit u, UnitMessage msg) {
-        boolean online = u.lastContact != null
-                && WallTime.between(u.lastContact, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
+        // its phone, not a call by radio, shows it the message
+        boolean online = u.phoneSeen != null
+                && WallTime.between(u.phoneSeen, clock.now()).getSeconds() < DEVICE_ONLINE_SECONDS;
         if (online || msg.kind == MessageKind.RELEASED) {
             skipped++;
             return;

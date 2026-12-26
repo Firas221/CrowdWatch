@@ -30,6 +30,8 @@ public class Unit {
     // last time the unit's device contacted the system, null if never; volatile because a poll sets it under the read
     // lock
     public volatile LocalDateTime lastContact;
+    // last time the unit's phone asked for what is new, null if never: a call by radio is a contact, but no phone
+    public volatile LocalDateTime phoneSeen;
     // battery of the unit's phone in percent as it last reported it, -1 if unknown; warned once when low
     public int battery = -1;
     public boolean batteryWarned;

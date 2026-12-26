@@ -6,7 +6,6 @@ import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.db.Database;
 import crowdwatch.model.Enums.Source;
-import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
@@ -274,14 +273,14 @@ class ApiFaultsTest {
     @Test
     void sitesAreAskedAtTheSameTime() throws Exception {
         AtomicInteger asked = new AtomicInteger();
+        // kept: a socket nobody holds is closed by the garbage collector, and then the program asks again
+        java.util.List<Socket> held = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
         try (ServerSocket silent = new ServerSocket(0, 50, InetAddress.getLoopbackAddress())) {
             Thread t = new Thread(() -> {
                 try {
                     while (true) {
-                        Socket s = silent.accept();
-                        InputStream in = s.getInputStream();
+                        held.add(silent.accept());
                         asked.incrementAndGet();
-                        if (in == null) return;
                     }
                 } catch (Exception closed) {
                     // the test is over

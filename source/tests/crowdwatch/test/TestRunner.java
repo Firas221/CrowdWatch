@@ -4597,7 +4597,7 @@ public class TestRunner {
                     try (var h = ld.read()) {
                         if (ld.findArea(a) == null || ld.findUnit("A0" + (1 + k % 8)) == null)
                             ldErrors.incrementAndGet();
-                        ld.responderRoute(a, b);
+                        ld.route(a, b, false);
                         ld.meetingFor(a);
                         ld.searchAreas(ldLost);
                         ld.unitsAt(a);

@@ -25,6 +25,7 @@ import crowdwatch.model.*;
 import crowdwatch.util.Http;
 import crowdwatch.util.Log;
 import crowdwatch.util.TextFile;
+import crowdwatch.util.OwnAddress;
 import crowdwatch.util.WallTime;
 import java.util.concurrent.CompletableFuture;
 import static crowdwatch.net.ApiServer.err;
@@ -177,7 +178,11 @@ final class ApiExtras {
             case "GET /help":
                 return Reply.text(
                         "text/html; charset=utf-8",
-                        HelpPage.page(publicAreas(), q.search("area"), m.venueName()),
+                        HelpPage.page(
+                                publicAreas(),
+                                q.search("area"),
+                                m.venueName(),
+                                VisitorReports.leave(m, m.findArea(q.search("area")))),
                         null);
             case "GET /api/qr":
                 return qrPage(host, https);
@@ -518,8 +523,12 @@ final class ApiExtras {
         return out.toArray(new String[0][]);
     }
 
+    /**
+     * Codes for visitors, one per area, to print. They lead to an address that phones can reach: on the server's own screen
+     * the console is open at "localhost", which on a phone is the phone.
+     */
     private Reply qrPage(String host, boolean https) {
-        String base = (https ? "https://" : "http://") + (host == null ? "localhost" : host);
+        String base = server.onlyThisComputer() ? null : OwnAddress.base(host, https);
         StringBuilder sb = new StringBuilder(
                         "<!DOCTYPE html><html><head><meta charset='utf-8'><title>CrowdWatch help codes</title><style>")
                 .append(
@@ -527,10 +536,25 @@ final class ApiExtras {
                 .append(
                         ".c{border:1px solid #ccd;border-radius:10px;padding:12px;text-align:center;break-inside:avoid}.c b{display:block;font-size:16px}.c small{word-break:break-all;color:#556}")
                 .append(
-                        "button{padding:8px 14px;margin-bottom:12px}@media print{button{display:none}}</style></head><body><h1>")
-                .append(ApiServer.html(m.venueName()))
+                        ".note{border:2px solid #d97706;border-radius:10px;padding:4px 16px;margin-bottom:14px;background:#fffbeb;max-width:900px}.scout{display:flex;gap:16px;align-items:center}")
                 .append(
-                        " - help codes for visitors</h1><p>Print and put each code up in its area. Scanning it opens the help page with the area already chosen. Help / مساعدة</p>")
+                        "button{padding:8px 14px;margin-bottom:12px}@media print{button,.note{display:none}}</style></head><body><h1>")
+                .append(ApiServer.html(m.venueName()))
+                .append(" - help codes for visitors</h1>");
+        if (base == null)
+            return Reply.text(
+                    "text/html; charset=utf-8",
+                    sb.append("<div class='note'><p><b>No codes: no phone can reach this server.</b> ")
+                            .append(
+                                    server.onlyThisComputer()
+                                            ? "It answers only this computer until there are users or a control key."
+                                            : "This computer is not connected to a network: connect it.")
+                            .append(" Then open this page again.</p></div></body></html>")
+                            .toString(),
+                    null);
+        noteAboutAddress(sb, base, host);
+        sb.append("<p>Print and put each code up in its area. Scanning it opens the help page with the area already chosen."
+                        + " Help / مساعدة</p>")
                 .append("<button data-print>Print</button><div class='grid'>");
         for (String[] a : publicAreas()) {
             String url = base + "/help?area=" + java.net.URLEncoder.encode(a[0], StandardCharsets.UTF_8);
@@ -544,6 +568,34 @@ final class ApiExtras {
         }
         return Reply.text(
                 "text/html; charset=utf-8", sb.append("</div></body></html>").toString(), null);
+    }
+
+    // what to try before a hundred codes are printed; it is not printed itself
+    private static void noteAboutAddress(StringBuilder sb, String base, String host) {
+        String scout = base + "/scout";
+        sb.append("<div class='note'><p>These codes lead to <b>")
+                .append(ApiServer.html(base))
+                .append("</b>. <b>Try one with a phone before you print them.</b> If it does not open: is the phone in the same")
+                .append(" network, and does the firewall of the server's computer let phones in? See the guide, Phones cannot")
+                .append(" connect.</p>");
+        if (OwnAddress.set() == null && OwnAddress.onlyHere(host)) {
+            LinkedList<String> others = OwnAddress.all();
+            others.remove(OwnAddress.name(base.substring(base.indexOf("//") + 2)));
+            sb.append("<p>This is the address of the server's computer in its network. Give it a fixed one: if it changes, printed")
+                    .append(" codes lead nowhere.")
+                    .append(others.isEmpty() ? "" : " It has other addresses as well: " + String.join(", ", others.toArray(new String[0])) + ".")
+                    .append(" To use another address or a name, start the server with ")
+                    .append(OwnAddress.VARIABLE)
+                    .append("=http://...</p>");
+        }
+        if (base.startsWith("http://"))
+            sb.append("<p>The connection is not encrypted: others in the same network can read what visitors and staff send. For")
+                    .append(" real use start the server with HTTPS and a certificate that phones accept.</p>");
+        sb.append("<div class='scout'>")
+                .append(QrCode.encode(scout).svg(3))
+                .append("<p>For the phones of your staff, not to be put up: <b>")
+                .append(ApiServer.html(scout))
+                .append("</b></p></div></div>");
     }
 
     // ------------------------------------------------------------------ monitoring

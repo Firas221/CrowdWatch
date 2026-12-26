@@ -148,6 +148,18 @@ final class Views {
         return out.toArray(new String[0]);
     }
 
+    /** @see CrowdMonitor#device(Incident) */
+    String device(Incident i) {
+        if (!i.open()) return "closed";
+        if (i.unitId == null) return "waiting in the " + i.priority + " queue";
+        if (i.status == IncidentStatus.ON_SCENE) return "on scene";
+        Unit u = m.findUnit(i.unitId);
+        if (i.acknowledged == null && u != null && m.phoneSilent(u)) return "phone silent: call " + u.id + " by radio";
+        if (m.stopped(i) != null) return "waits before " + i.area.id + (m.undecided(i) ? " - decide" : "");
+        if (i.acknowledged != null) return "acknowledged";
+        return i.reminders > 0 ? "not acknowledged - reminder sent" : "sent, not yet acknowledged";
+    }
+
     /** @see CrowdMonitor#zoneAreas(String) */
     LinkedList<Area> zoneAreas(String zone) {
         LinkedList<Area> out = new LinkedList<>();
@@ -175,17 +187,32 @@ final class Views {
     /** @see CrowdMonitor#meetingFor(String) */
     String meetingFor(String areaId) {
         Area a = m.findArea(areaId);
-        if (a == null || m.venue() == null || m.venue().meetingPoint == null) return areaId;
+        if (a == null || m.venue() == null) return areaId;
         Graph.Paths p = m.distancesFrom(a.id);
         String best = null;
         int bestD = Graph.INF;
-        for (String mp : m.venue().meetingPoint.split("\\s+")) {
-            int d = p.distanceTo(mp);
-            if (d < bestD) {
-                bestD = d;
-                best = mp;
+        if (m.venue().meetingPoint != null)
+            for (String mp : m.venue().meetingPoint.split("\\s+")) {
+                int d = p.distanceTo(mp);
+                if (d < bestD && safe(m.findArea(mp))) {
+                    bestD = d;
+                    best = mp;
+                }
             }
-        }
+        if (best != null) return best;
+        if (safe(a)) return a.id;
+        // the venue's own places are out of the question: an exit outside the zone, or else the nearest safe area
+        for (int pass = 0; pass < 2 && best == null; pass++)
+            for (Area b : areas.inOrder()) {
+                int d = p.distanceTo(b.id);
+                if (d >= bestD || b.restricted || !safe(b) || pass == 0 && !m.venue().exits.contains(b.id)) continue;
+                bestD = d;
+                best = b.id;
+            }
         return best == null ? a.id : best;
+    }
+
+    private static boolean safe(Area a) {
+        return a != null && !a.evacuating && a.danger == null;
     }
 }

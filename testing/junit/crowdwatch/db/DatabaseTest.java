@@ -206,6 +206,59 @@ class DatabaseTest {
 
     // after a restart at night nobody of the day shift came on duty, and held flows were never released
     @Test
+    void alarmsBlockedPlacesAndWhomAPersonSentSurviveARestart() throws Exception {
+        m.loadVenue(
+                VenueProfile.parse(VENUE + "exit: GATE\narea: YARD | Yard | Outside | PLAZA | 100\nlink: GATE YARD 1\n"
+                        + "category: ASK | Question | LOW\nunit: S1 | Steward | GATE\n"),
+                true);
+        m.alarm("YARD", "Fire");
+        m.resolve(1001, "seen");
+        m.moveUnit("S1", "GATE", null);
+        m.block("HALL", "GATE", "door jammed | by Omar\nKhan", false, "Olga");
+        m.evacuate("Outside", "Olga");
+        m.reportIncident("ASK", "YARD", "", "", null);
+        int id = m.nextIncidentId() - 1;
+        assertNull(m.findIncident(id).unitId);
+        assertTrue(m.reassign(id, "S1", "").ok);
+        db.save(m);
+        CrowdMonitor again = restarted();
+        assertEquals(2, again.dangers().size());
+        for (int k = 0; k < 2; k++) assertArrayEquals(m.dangers().get(k), again.dangers().get(k));
+        assertEquals("door jammed | by Omar Khan", again.dangers().get(1)[2]);
+        assertTrue(again.findArea("YARD").keepOut);
+        assertArrayEquals(m.evacuationPlan().toArray(new String[0]), again.evacuationPlan().toArray(new String[0]));
+        assertTrue(again.findIncident(id).sentAnyway);
+        assertFalse(again.findIncident(id).waitHandled);
+        again.block("GATE", null, "smoke", true, "Olga");
+        assertEquals("S1", again.findIncident(id).unitId, "nobody overrules the person who sent it");
+        again.endEvacuation("Olga");
+        again.unblock("GATE", "HALL", "Olga");
+        again.unblock("GATE", null, "Olga");
+        db.save(again);
+        assertTrue(restarted().dangers().isEmpty());
+    }
+
+    // nobody was told that the phones had not come back after a restart, and an SOS went to one that was silent
+    @Test
+    void thatPhonesWereInUseSurvivesARestart() throws Exception {
+        m.devicePoll("M1");
+        db.save(m);
+        time = time.plusMinutes(5);
+        CrowdMonitor again = restarted();
+        assertEquals(0, again.silentPhones(), "they have a minute to come back");
+        time = time.plusSeconds(60);
+        assertTrue(again.phoneSilent(again.findUnit("M1")));
+        assertTrue(again.sos("HALL", null, "help").message.contains("CALL M1 BY RADIO NOW: it has no phone connected"));
+        again.devicePoll("M1");
+        assertFalse(again.phoneSilent(again.findUnit("M1")));
+        db.save(again);
+        time = time.plusHours(12);
+        again = restarted();
+        time = time.plusSeconds(60);
+        assertEquals(0, again.silentPhones(), "half a day later they are not expected any more");
+    }
+
+    @Test
     void whatTheRulesRememberSurvivesARestart() throws Exception {
         String venue = VENUE.replace("unit: M1", "unit: D1 | Day | HALL | crowd | 06:00-14:00\nunit: M1") + "exit: GATE\n";
         time = LocalDateTime.of(2026, 12, 16, 13, 50);
@@ -217,12 +270,12 @@ class DatabaseTest {
         away.reinforcing = "HALL";
         away.home = "GATE";
         Area hall = m.findArea("HALL");
-        hall.flowHeld = true;
         hall.criticalSince = time.minusMinutes(4);
         hall.belowHighSince = time.minusMinutes(3);
         hall.suspect = "count jumped from 5 to 900; really = no";
         hall.lastSensor = time;
         m.evacuate("GATE", "Ann"); // drafts a public message
+        hall.flowHeld = true; // the evacuation of an area next to it would have ended that
         db.save(m);
 
         CrowdMonitor again = restarted();

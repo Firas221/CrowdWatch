@@ -168,6 +168,49 @@ class DesktopConsoleTest {
         });
     }
 
+    // On a laptop with 1366 x 768 pixels at 150 % the window is 911 wide, and the red button said "..."
+    @Test
+    void everyButtonKeepsItsWordsOnASmallLaptop() throws Exception {
+        double width = fx(stage::getWidth), height = fx(stage::getHeight);
+        fx(() -> {
+            stage.setWidth(911);
+            stage.setHeight(512);
+            return null;
+        });
+        List<String> cut = new ArrayList<>();
+        try {
+            for (String screen : new String[] {
+                "Overview", "Areas and crowd", "Incidents", "Units and scouts", "Routes", "SOS and evacuation", "Alerts", "Reports",
+                "Data structures", "Venue and server"
+            }) {
+                nav(screen);
+                refreshNow();
+                cut.addAll(fx(() -> {
+                    root().applyCss();
+                    root().layout();
+                    List<String> c = new ArrayList<>();
+                    for (Node n : root().lookupAll(".button")) {
+                        if (!(n instanceof Button b) || b.getText() == null || b.getText().isEmpty() || !b.isVisible()) continue;
+                        Node words = b.lookup(".text");
+                        if (words instanceof javafx.scene.text.Text t && !t.getText().equals(b.getText()))
+                            c.add(screen + ": \"" + b.getText() + "\" says \"" + t.getText() + "\"");
+                    }
+                    Button sos = findButton(root(), "SOS");
+                    javafx.geometry.Bounds at = sos.localToScene(sos.getLayoutBounds());
+                    if (at.getMinX() < 0 || at.getMaxX() > stage.getScene().getWidth()) c.add(screen + ": SOS is outside: " + at);
+                    return c;
+                }));
+            }
+        } finally {
+            fx(() -> {
+                stage.setWidth(width);
+                stage.setHeight(height);
+                return null;
+            });
+        }
+        assertEquals(List.of(), cut);
+    }
+
     // The window refreshes after every change and replaced the button that was just being pressed: with ten sensor reports a
     // second every press on "On scene", "Resolve..." or "Start evacuation" did nothing.
     @Test
@@ -543,7 +586,7 @@ class DesktopConsoleTest {
         assertEquals(crowdwatch.model.Enums.UnitStatus.AVAILABLE, fx(() -> m().findUnit(id).status));
         fx(() -> {
             for (Node n : root().lookupAll(".combo-box"))
-                if (n.getParent() instanceof javafx.scene.layout.HBox h
+                if (n.getParent() instanceof javafx.scene.layout.Pane h
                         && h.getChildren().stream().anyMatch(c -> c instanceof Button b && "Move".equals(b.getText())))
                     cast(n).setValue("CURB-1");
             return null;
@@ -555,6 +598,8 @@ class DesktopConsoleTest {
             fields(d).get(0).setText("Z9");
             fields(d).get(1).setText("Extra Steward");
             fields(d).get(2).setText("first-aid,arabic");
+            assertTrue(d.lookupButton(ButtonType.OK).isDisabled(), "without a place it cannot be added");
+            choose(d, 0, "CURB-1");
         });
         waitFor(() -> m().findUnit("Z9") != null, "the new unit");
         assertEquals("Extra Steward", fx(() -> m().findUnit("Z9").name));
@@ -741,7 +786,9 @@ class DesktopConsoleTest {
     void anIncidentReportedInTheDialogCanBeEscalatedAndResolvedFromItsPanel() throws Exception {
         int before = fx(() -> m().incidentTree().size());
         pressAndAnswer("Report incident", dialog -> {
+            assertTrue(dialog.lookupButton(ButtonType.OK).isDisabled(), "nothing is chosen by itself");
             choose(dialog, 0, "INFO");
+            assertTrue(dialog.lookupButton(ButtonType.OK).isDisabled(), "the place is not chosen yet");
             choose(dialog, 1, "GATE-A");
             fields(dialog).get(0).setText("Lost umbrella near gate A4");
         });
@@ -767,8 +814,10 @@ class DesktopConsoleTest {
     @Test
     void anEvacuationIsStartedAfterConfirmingAndEndedFromTheEmergencyScreen() throws Exception {
         nav("SOS and evacuation");
-        String zone = fx(() -> zoneChoice().getValue());
-        assertNotNull(zone, "a zone is chosen");
+        assertNull(fx(() -> zoneChoice().getValue()), "no zone is chosen by itself");
+        assertTrue(fx(() -> findButton(root(), "Evacuate zone").isDisabled()));
+        String zone = "GATE-A";
+        chooseZone(zone);
         pressAndAnswer("Evacuate zone", dialog -> {});
         waitFor(() -> zone.equals(m().evacuationZone()), "the evacuation starts");
         assertTrue(texts().contains("EVACUATION of " + zone + " in progress. Plan sent to every unit:"));
@@ -776,6 +825,48 @@ class DesktopConsoleTest {
         press("End evacuation");
         assertNull(m().evacuationZone());
         assertTrue(texts().contains("No evacuation in progress. The plan appears here when one starts."));
+    }
+
+    /** A fire breaks out where a unit is going: it waits before the area, and this console asks whether it goes in. */
+    @Test
+    void whetherAUnitGoesIntoAFireIsDecidedWithTwoButtons() throws Exception {
+        int id = report("INFO", "GATE-C", "Somebody is stuck"); // whoever is sent comes from another area
+        fx(() -> {
+            Incident i = m().findIncident(id);
+            m().findUnit(i.unitId).area = m().findArea("CURB-1");
+            while (i.priority != crowdwatch.model.Enums.Priority.CRITICAL) m().escalate(id);
+            m().block("GATE-C", null, "smoke", true, "Test Officer");
+            return m().evacuate("GATE-C", "Test Officer");
+        });
+        String unit = fx(() -> m().findIncident(id).unitId);
+        try {
+            refreshNow();
+            press(unit + " waits before GATE-C - decide"); // the chip at the top leads to the incident
+            waitFor(() -> labelTexts().contains(unit + " waits before GATE-C"), "the question");
+            assertTrue(texts().contains("GATE-C is being evacuated (smoke)."));
+            pressAndCancel("Send " + unit + " in");
+            assertNotNull(fx(() -> m().stopped(m().findIncident(id))), "nobody goes in by mistake");
+            pressAndAnswer("Send " + unit + " in", d -> {});
+            waitFor(() -> m().stopped(m().findIncident(id)) == null, "it goes in");
+            assertTrue(fx(() -> m().findIncident(id).sentAnyway));
+            waitFor(() -> !labelTexts().contains(unit + " waits before GATE-C"), "decided");
+            // it is safe for a while, and then not again: this time it is called back
+            fx(() -> {
+                m().findIncident(id).sentAnyway = false;
+                m().unblock("GATE-C", null, "Test Officer");
+                return m().block("GATE-C", null, "smoke", true, "Test Officer");
+            });
+            refreshNow();
+            press("Call " + unit + " back");
+            assertNull(fx(() -> m().findIncident(id).unitId));
+            assertEquals(crowdwatch.model.Enums.UnitStatus.AVAILABLE, fx(() -> m().findUnit(unit).status));
+        } finally {
+            fx(() -> {
+                m().endEvacuation("Test Officer");
+                m().unblock("GATE-C", null, "Test Officer");
+                return m().resolve(id, "over");
+            });
+        }
     }
 
     @Test
@@ -857,8 +948,114 @@ class DesktopConsoleTest {
     @Test
     void aCancelledConfirmationStartsNothing() throws Exception {
         nav("SOS and evacuation");
+        chooseZone("GATE-A");
         pressAndCancel("Evacuate zone");
         assertNull(m().evacuationZone());
+    }
+
+    private static void chooseZone(String zone) throws Exception {
+        fx(() -> {
+            zoneChoice().setValue(zone);
+            return null;
+        });
+    }
+
+    // The first area of the list was filled in: whoever only pressed "Send SOS" sent help to the wrong place.
+    @Test
+    void anSosIsOnlySentToAPlaceThatWasChosen() throws Exception {
+        nav("Overview");
+        int before = fx(() -> m().incidentTree().size());
+        answer("SOS", d -> {
+            Button send = (Button) d.lookupButton(d.getButtonTypes().get(0));
+            assertEquals("Send SOS", send.getText());
+            assertTrue(send.isDisabled(), "no place is chosen by itself");
+            send.fire();
+            choose(d, 0, "GATE-B");
+            fields(d).get(0).setText("fight");
+            assertFalse(send.isDisabled());
+            send.fire();
+        });
+        waitFor(() -> m().incidentTree().size() == before + 1, "one SOS");
+        Incident sos = newest();
+        assertEquals("GATE-B", sos.area.id);
+        assertEquals("SOS: fight", sos.details);
+        fx(() -> m().resolve(sos.id, "over"));
+
+        nav("SOS and evacuation");
+        press("Send SOS");
+        waitFor(() -> labelTexts().contains("Choose the place where help is needed."), "it asks for the place");
+        assertEquals(before + 1, fx(() -> m().incidentTree().size()));
+        fx(() -> {
+            comboWithPrompt("Choose the place").setValue("GATE-C");
+            return null;
+        });
+        pressAndAnswer("Send SOS", d -> {});
+        waitFor(() -> m().incidentTree().size() == before + 2, "the SOS");
+        Incident other = newest();
+        assertEquals("GATE-C", other.area.id);
+        assertNull(fx(() -> comboWithPrompt("Choose the place").getValue()), "the next SOS asks again");
+        fx(() -> m().resolve(other.id, "over"));
+    }
+
+    @Test
+    void aBlockedPassageIsMarkedShownAndOpenedAgain() throws Exception {
+        nav("SOS and evacuation");
+        assertTrue(fx(() -> findButton(root(), "Mark this place").isDisabled()));
+        fx(() -> {
+            comboWithPrompt("Which place?").setValue("DUTYFREE-1");
+            ComboBox<String> passage = comboWithPrompt("the whole place");
+            passage.getOnShowing().handle(null);
+            assertEquals(List.of("the whole place", "PASS-1", "GATE-A", "GATE-B"), passage.getItems(), "its neighbours");
+            passage.setValue("PASS-1");
+            fieldWithPrompt("What is wrong").setText("door jammed");
+            return null;
+        });
+        press("Mark this place");
+        waitFor(() -> labelTexts().stream().anyMatch(t -> t.startsWith("BLOCKED:  DUTYFREE-1 - PASS-1 (door jammed)")), "the list");
+        assertTrue(banners().contains("NOBODY IS LED THROUGH: DUTYFREE-1 - PASS-1 (door jammed)"), banners());
+        assertNull(fx(() -> comboWithPrompt("Which place?").getValue()), "the next one starts empty");
+        nav("Overview");
+        waitFor(() -> root().lookup("#no-entry") != null, "a sign on the drawing");
+        nav("SOS and evacuation");
+        pressAndCancel("Open it again");
+        assertEquals(1, fx(() -> m().dangers().size()));
+        pressAndAnswer("Open it again", d -> {});
+        waitFor(() -> m().dangers().isEmpty(), "open again");
+        refreshNow();
+        assertFalse(banners().contains("NOBODY IS LED THROUGH"), banners());
+    }
+
+    private static TextField fieldWithPrompt(String start) {
+        for (Node n : root().lookupAll(".text-field"))
+            if (n instanceof TextField t && t.getPromptText() != null && t.getPromptText().startsWith(start)) return t;
+        throw new AssertionError("no field " + start);
+    }
+
+    // "Reassign..." asked for the ID of a unit, typed from memory
+    @Test
+    void anotherUnitIsChosenFromAListWithTheNearestFirst() throws Exception {
+        int id = report("INFO", "GATE-B", "where is gate A");
+        String had = m().findIncident(id).unitId;
+        fx(() -> {
+            app.openIncident(id);
+            return null;
+        });
+        List<String> offered = new ArrayList<>();
+        answer("Reassign...", d -> {
+            ComboBox<String> units = cast(d.lookup(".combo-box"));
+            offered.addAll(units.getItems());
+            assertTrue(d.lookupButton(ButtonType.OK).isDisabled(), "none is chosen by itself");
+            ((Button) d.lookupButton(ButtonType.CANCEL)).fire();
+        });
+        assertEquals(had, m().findIncident(id).unitId);
+        assertFalse(offered.isEmpty());
+        assertTrue(offered.get(0).matches("A0\\d - .* \\([A-Z0-9-]+, \\d+ min\\)"), offered.toString());
+        pressAndAnswer("Reassign...", d -> {
+            ComboBox<String> units = cast(d.lookup(".combo-box"));
+            units.setValue(units.getItems().get(0));
+        });
+        waitFor(() -> offered.get(0).startsWith(m().findIncident(id).unitId + " - "), "the chosen one");
+        fx(() -> m().resolve(id, "over"));
     }
 
     @Test
@@ -866,7 +1063,7 @@ class DesktopConsoleTest {
         nav("SOS and evacuation");
         int before = fx(() -> m().lostCases().length);
         fx(() -> {
-            comboWithPrompt("Last seen at").setValue("DUTYFREE-1");
+            comboWithPrompt("Where?").setValue("DUTYFREE-1");
             textAreaWithPrompt("Description").setText("Boy, about 6, red cap, speaks French");
             return null;
         });
@@ -877,6 +1074,12 @@ class DesktopConsoleTest {
         assertNotNull(c);
         Incident lost = c;
         waitFor(() -> labelTexts().stream().anyMatch(t -> t.startsWith(lost + "  MISSING")), "its tile");
+        press("Mark found");
+        assertNull(lost.foundAt, "where is not chosen by itself");
+        fx(() -> {
+            comboWithPrompt("Found where?").setValue("DUTYFREE-1");
+            return null;
+        });
         press("Mark found");
         assertNotNull(lost.foundAt, "marked found");
         waitFor(
