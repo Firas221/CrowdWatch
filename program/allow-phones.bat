@@ -14,6 +14,6 @@ if "%PORT%"=="" set PORT=8080
 netsh advfirewall firewall add rule name="CrowdWatch" dir=in action=allow protocol=TCP localport=%PORT% >nul
 if errorlevel 1 (echo The firewall rule for port %PORT% could not be made & exit /b 1)
 rem whoever pressed "Cancel" when Windows asked about Java has made a rule that keeps everybody out, and it wins over ours
-powershell -NoProfile -NonInteractive -Command "Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True -ErrorAction SilentlyContinue | Where-Object { ($_ | Get-NetFirewallApplicationFilter).Program -like '*\java*.exe' } | Remove-NetFirewallRule" >nul 2>&1
+powershell -NoProfile -NonInteractive -Command "Get-NetFirewallRule -Direction Inbound -Action Block -Enabled True -ErrorAction SilentlyContinue | ForEach-Object { $p = ($_ | Get-NetFirewallApplicationFilter).Program; if ($p -like '*\java*.exe') { try { $_ | Remove-NetFirewallRule -ErrorAction Stop; 'Removed the rule that blocked ' + $p } catch { 'COULD NOT REMOVE the rule that blocks ' + $p + ': it may still keep phones out' } } }" 2>nul
 echo The firewall lets phones and other computers through to port %PORT% now
 exit /b 0

@@ -76,7 +76,8 @@ class ScriptsTest {
         assertEquals(0, netsh("add", "name=" + blocks, "dir=in", "action=block", "program=C:\\CrowdWatchTest\\bin\\java.exe").code);
         try {
             Ended made = run(program, "allow-phones", "18099");
-            assertEquals("The firewall lets phones and other computers through to port 18099 now", made.out);
+            assertTrue(made.out.contains("Removed the rule that blocked C:\\CrowdWatchTest\\bin\\java.exe"), made.out);
+            assertTrue(made.out.endsWith("The firewall lets phones and other computers through to port 18099 now"), made.out);
             Ended rule = netsh("show", "name=CrowdWatch");
             assertTrue(rule.code == 0 && rule.out.contains("18099"), rule.out);
             assertNotEquals(0, netsh("show", "name=" + blocks).code, "the rule against Java is gone");
