@@ -54,9 +54,9 @@ public final class SavedState {
     }
 
     /**
-     * @return the evacuation's zones, the open proposals, the places nobody is led through, the public messages waiting for
-     *         approval, when a unit's phone asked last and how many alerts the officer's phone was not told yet, as the database
-     *         keeps them: {name, text, time}
+     * @return the evacuation's zones, the open proposals, the places nobody is led through, who was told to hold people back or
+     *         let them through, the public messages waiting for approval, when a unit's phone asked last and how many alerts the
+     *         officer's phone was not told yet, as the database keeps them: {name, text, time}
      */
     public LinkedList<Object[]> rows() {
         try (var lockHeld = m.read()) {
@@ -73,6 +73,7 @@ public final class SavedState {
             for (Object[] p : m.rules.proposals.saved()) out.addLast(new Object[] {"proposal " + ++k, p[0], p[1]});
             k = 0;
             for (Object[] d : m.dangers.saved()) out.addLast(new Object[] {"danger " + ++k, d[0], d[1]});
+            for (String[] w : m.rules.holds.saved()) out.addLast(new Object[] {"told " + w[0], w[1], null});
             k = 0;
             for (AutoRules.Announcement a : m.rules.pending())
                 out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
@@ -89,6 +90,13 @@ public final class SavedState {
     public void danger(String saved, LocalDateTime since) {
         try (var lockHeld = m.write()) {
             m.dangers.restore(saved, since);
+        }
+    }
+
+    /** Puts back what a unit was told about the people who go into an area, as {@link #rows} gave it. */
+    public void told(String saved) {
+        try (var lockHeld = m.write()) {
+            m.rules.holds.restore(saved);
         }
     }
 
@@ -193,7 +201,7 @@ public final class SavedState {
         try (var lockHeld = m.write()) {
             m.toldSoFar();
             for (Unit u : m.unitTree().inOrder()) {
-                String order = evacuation.order(u);
+                String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one
                 if (order != null) u.inbox.add(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order));
             }
         }

@@ -126,7 +126,8 @@ final class ApiViews {
                 .put("evacuation", m.evacuationZone())
                 .raw("evacuations", evacuations())
                 .put("ifEnded", m.ifEvacuationEnded(null))
-                .raw("dangers", dangers())
+                .raw("dangers", dangers(true))
+                .put("dangerState", m.dangerState())
                 .put("archived", m.archivedCount())
                 .raw("proposals", proposals())
                 // the oldest one, for programs written when there was only one
@@ -189,19 +190,24 @@ final class ApiViews {
         j.object().put("kind", kind).put("where", where).put("since", since).end();
     }
 
-    /** @return the places nobody is led through as a JSON array, the newest first; see {@link CrowdMonitor#dangers} */
-    private String dangers() {
+    /**
+     * @param toDecide true for the consoles, which can open a place again: "ifOpened" says which units go in at once then
+     * @return the places nobody is led through as a JSON array, the newest first; see {@link CrowdMonitor#dangers}
+     */
+    private String dangers(boolean toDecide) {
         Json j = new Json().array();
         String[][] all = m.dangers().toArray(new String[0][]);
-        for (int k = all.length - 1; k >= 0; k--)
+        for (int k = all.length - 1; k >= 0; k--) {
             j.object()
                     .put("area", all[k][0])
                     .put("to", all[k][1])
                     .put("why", all[k][2])
                     .put("danger", all[k][3].equals("danger"))
                     .put("by", all[k][4])
-                    .put("since", all[k][5])
-                    .end();
+                    .put("since", all[k][5]);
+            if (toDecide) j.put("ifOpened", all[k][1].isEmpty() ? m.ifOpened(all[k][0]) : "");
+            j.end();
+        }
         return j.end().toString();
     }
 
@@ -626,7 +632,7 @@ final class ApiViews {
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
                 .put("order", m.evacuationOrder(u))
-                .raw("dangers", dangers())
+                .raw("dangers", dangers(false))
                 .put("standby", server.standbyPeer())
                 .end()
                 .toString();
@@ -650,6 +656,7 @@ final class ApiViews {
                 .put("areaName", t.area.name)
                 .put("details", t.details)
                 .put("acknowledged", t.acknowledged != null)
+                .put("sign", m.orderSign(t))
                 .put("route", stop == null ? m.way(u.area, t.area) : "")
                 .put("stop", stop)
                 .put("warning", m.warning(t.area))
@@ -796,7 +803,8 @@ final class ApiViews {
         return j.end()
                 .put("evacuation", m.evacuationZone())
                 .put("ifEnded", m.ifEvacuationEnded(null))
-                .raw("dangers", dangers())
+                .raw("dangers", dangers(true))
+                .put("dangerState", m.dangerState())
                 .raw("proposals", proposals())
                 .put("notSaved", m.saveProblem())
                 .array("plan")

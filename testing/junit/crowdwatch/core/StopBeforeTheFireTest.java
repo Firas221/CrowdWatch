@@ -107,6 +107,36 @@ class StopBeforeTheFireTest {
             assertFalse(t.startsWith("TASK") || t.contains("Route:") || t.contains("On scene"), t);
     }
 
+    // pressed where there is no network, for the task; it arrived after the order to stop, and counted for that
+    @Test
+    void aLatePressSaysNothingAboutANewerOrder() {
+        assertTrue(m.reportIncident("MED", "BAR", "a man, 40", "", null).ok);
+        i = m.findIncident(1001);
+        String task = m.orderSign(i);
+        m.updateOccupancy("HALL", 60, Source.STAFF); // the way takes longer now, but nobody was told another one
+        assertEquals(task, m.orderSign(i));
+        m.alarm("BAR", "Fire");
+        m.evacuate("Inside", "Ann");
+        String stop = m.orderSign(i);
+        assertEquals("NOT ACKNOWLEDGED: there is a newer order. Read it, then press again.", m.acknowledge("M1", task).message);
+        assertNull(i.acknowledged);
+        minutes(2);
+        assertTrue(told("M1").contains("REMINDER - not acknowledged: " + STOP), told("M1").toString());
+        assertEquals("M1 acknowledged I1001.", m.acknowledge("M1", stop).message);
+        assertTrue(m.acknowledge("M1", task).ok, "once it is acknowledged a late press changes nothing");
+        // by radio, or from a program that does not say what the unit has read
+        m.decideStopped(1001, true);
+        assertNull(i.acknowledged);
+        assertFalse(m.acknowledge("M1", stop).ok);
+        assertTrue(m.acknowledge("M1", "").ok);
+        // another task: the press was for the one before
+        m.resolve(1001, "");
+        m.reportIncident("MED", "GATE", "", "", null);
+        assertEquals("M1", m.findIncident(m.activeIncident("M1").id).unitId);
+        assertFalse(m.acknowledge("M1", stop).ok);
+        assertTrue(m.acknowledge("M1").ok);
+    }
+
     @Test
     void whoDoesNotAnswerMayBeInsideAndNobodyElseIsSent() {
         fireWhileM1IsOnTheWay();
@@ -138,6 +168,72 @@ class StopBeforeTheFireTest {
         assertEquals(units, m.ifEvacuationEnded(null), "what a person has marked stays marked");
         m.endEvacuation("Ann");
         assertEquals("", m.ifEvacuationEnded(null));
+    }
+
+    // the fire zone is proposed while a smaller one is evacuated already: the dismissal lets M1 in, and did not say so
+    @Test
+    void theQuestionBeforeADismissalAndAnOpeningSaysItToo() {
+        assertTrue(m.reportIncident("MED", "BAR", "a man, 40", "", null).ok);
+        m.alarm("BAR", "Fire");
+        m.evacuate("BAR", "Ann");
+        assertTrue(told("M1").contains(STOP));
+        String goIn = "M1 goes on into BAR at once. P1 goes on into BAR at once.";
+        assertEquals("From then on routes and units lead through BAR (Fire) again. " + goIn, m.proposals().getFirst()[3]);
+        assertEquals(goIn, m.ifOpened("BAR"));
+        assertEquals("", m.ifOpened("HALL"));
+        assertEquals("", m.ifOpened("NOWHERE"));
+        m.block("BAR", null, "smoke", true, "Bob");
+        assertEquals("", m.proposals().getFirst()[3], "what a person has marked as dangerous stays so, and M1 waits");
+        m.block("BAR", null, "smoke", false, "Bob");
+        assertEquals(goIn, m.proposals().getFirst()[3], "no way leads through it then, but it is not dangerous any more");
+        m.decideProposal(false, "Ann", null);
+        assertTrue(told("M1").stream().anyMatch(t -> t.startsWith("GO ON: ")), told("M1").toString());
+    }
+
+    // a second fire is reported while an officer reads the question whether the first is over
+    @Test
+    void thatTheDangerIsOverIsSaidOnlyOfWhatThePersonHasSeen() {
+        fireWhileM1IsOnTheWay();
+        String seen = m.dangerState();
+        m.updateOccupancy("GATE", 60, Source.STAFF);
+        m.reportIncident("INFO", "GATE", "Where is the exit?", "", null);
+        minutes(1);
+        assertEquals(seen, m.dangerState(), "what has nothing to do with a danger does not get in the way");
+        m.alarm("DOCK", "Smoke");
+        Result r = m.ifStill(seen, m::dangerState, () -> m.endEvacuation("Ann"));
+        assertEquals("NOT DONE: something has changed since you were asked. Look at it, then decide again.", r.message);
+        assertFalse(r.ok);
+        assertEquals("Inside", m.evacuationZone());
+        assertEquals(2, m.dangers().size());
+        assertNotNull(m.stopped(i));
+        assertTrue(m.ifStill(m.dangerState(), m::dangerState, () -> m.endEvacuation("Ann")).ok, "whoever has seen both");
+        assertNull(m.evacuationZone());
+        // programs that ask nobody do not say what they have seen
+        for (String none : new String[] {null, "", " "})
+            assertEquals("done", m.ifStill(none, m::dangerState, () -> Result.ok("done")).message);
+    }
+
+    @Test
+    void everythingThatIsNewInADangerIsAReasonToLookAgain() {
+        assertTrue(m.reportIncident("MED", "BAR", "a man, 40", "", null).ok);
+        Runnable[] news = {
+            () -> m.alarm("BAR", "Fire"),
+            () -> m.alarm("BAR", "Fire"), // a second detector: it is no false alarm
+            () -> m.evacuate("BAR", "Ann"),
+            () -> m.evacuate("Lanes", "Ann"),
+            () -> m.decideStopped(1001, false),
+            () -> m.block("BAR", null, "smoke", false, "Bob"),
+            () -> m.block("BAR", null, "smoke", true, "Bob"),
+            () -> m.block("HALL", "GATE", "door jammed", false, "Bob"),
+            () -> m.unblock("BAR", null, "Bob"),
+            () -> m.endEvacuation("Ann", "Lanes"),
+            () -> m.endEvacuation("Ann")
+        };
+        for (int k = 0; k < news.length; k++) {
+            String before = m.dangerState();
+            news[k].run();
+            assertNotEquals(before, m.dangerState(), "news " + k);
+        }
     }
 
     @Test

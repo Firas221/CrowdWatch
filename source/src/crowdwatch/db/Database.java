@@ -1760,7 +1760,7 @@ public class Database {
     private static void loadState(Connection c, CrowdMonitor m, Reader texts) throws SQLException {
         String[] text = new String[3]; // officer, evacuation zone, evacuation started by
         LocalDateTime[] stamp = new LocalDateTime[2]; // officer check-in, evacuation start
-        // further zones of the evacuation and the proposals: "evacuation 2", "evacuation 2 by", "proposal 1" ...
+        // further zones of the evacuation, the proposals and so on: "evacuation 2", "evacuation 2 by", "proposal 1", "told A03 1" ...
         crowdwatch.ds.AVLTree<String, Object[]> more = new crowdwatch.ds.AVLTree<>();
         eachRow(c, "SELECT * FROM state", rs -> {
             switch (rs.getString("name")) {
@@ -1803,6 +1803,7 @@ public class Database {
             Object[] a = more.search("sign " + k);
             m.saved().sign((String) a[0], (LocalDateTime) a[1]);
         }
+        for (String name : more.keysInOrder()) if (name.startsWith("told ")) m.saved().told((String) more.search(name)[0]);
         m.saved().orders();
     }
 

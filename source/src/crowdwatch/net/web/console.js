@@ -1101,8 +1101,11 @@
   }
   // asked by the page itself: the browser's own box can be switched off, and then says "no" without a word
   // about: what follows from it, as the server says it; or, if typed, a text that somebody has written
+  // S.seen goes with the answer: that a danger is over counts only for what was on the page when it was asked. A second fire may
+  // be reported while the question stands there.
   function sure(title, text, about, yes, then, typed) {
     S.sure = then;
+    S.seen = S.ov.dangerState || '';
     modal('red', title, text, '<div class="form">' + (about ? '<div class="' + (typed ? 'no-i18n' : 'srv') + '" dir="auto">' + esc(about) + '</div>' : '')
       + '<div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="sure">' + yes + '</button></div></div>');
   }
@@ -1186,7 +1189,7 @@
         var many = S.ov.evacuations.length > 1, one = many && S.ov.evacuations.filter(function (z) { return z.zone === arg; })[0];
         sure(one ? 'End the evacuation of ' + one.zone + ' only?' : 'End the evacuation of ' + S.ov.evacuation + '?',
           (one ? 'The evacuation of the other zones goes on.' : 'Every unit is told to resume normal duties.') + ' Only do this if you know that the danger is over.',
-          one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg }, showLivePlan); });
+          one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg, seen: S.seen }, showLivePlan); });
         break;
       case 'theme': theme(); break;
       case 'logout': logout(); break;
@@ -1194,16 +1197,17 @@
       case 'propdismiss':
         var no = proposals().filter(function (p) { return p.zone === arg; })[0];
         sure('Dismiss the proposal to evacuate ' + arg + '?', 'Only do this if you know that there is no danger.', no && no.ifDismissed, 'Dismiss',
-          function () { act('/api/proposal', { decision: 'dismiss', zone: arg }); });
+          function () { act('/api/proposal', { decision: 'dismiss', zone: arg, seen: S.seen }); });
         break;
       case 'goon':
         modal('red', 'Go on without the other server?', 'This server can reach neither the witness nor the standby. It may be cut off from the network',
           '<div class="form"><div>Only do this if you know that the other server is not in charge, for example because it is switched off. If both take changes there are two versions of the venue. This is logged with your name.</div><div class="dialog-foot"><button class="btn" data-act="close">Cancel</button><button class="btn-sos" data-act="goonyes">Go on anyway</button></div></div>');
         break;
       case 'goonyes': closeModal(); act('/api/goon', {}); break;
-      case 'unblock': var place = arg.split('|');
-        sure('Open ' + place[0] + (place[1] ? ' - ' + place[1] : '') + ' again?', 'People and units are led through it again at once. Only do this if you know that it is safe.', '', 'Open it again', function () { act('/api/blocked/end', { area: place[0], to: place[1] }); }); break;
-      case 'goin': sure('Send ' + S.detail.unit + ' into ' + S.detail.area + '?', 'It goes in as soon as it reads this, although nobody is sent there otherwise.', S.detail.stopped, 'Send it in', function () { act('/api/stopped', { id: arg, decision: 'go' }); }); break;
+      case 'unblock': var place = arg.split('|'), shut = S.ov.dangers.filter(function (d) { return d.area === place[0] && d.to === place[1]; })[0];
+        sure('Open ' + place[0] + (place[1] ? ' - ' + place[1] : '') + ' again?', 'People and units are led through it again at once. Only do this if you know that it is safe.', shut && shut.ifOpened, 'Open it again', function () { act('/api/blocked/end', { area: place[0], to: place[1], seen: S.seen }); }); break;
+      case 'goin': var why = S.detail.stopped;
+        sure('Send ' + S.detail.unit + ' into ' + S.detail.area + '?', 'It goes in as soon as it reads this, although nobody is sent there otherwise.', why, 'Send it in', function () { act('/api/stopped', { id: arg, decision: 'go', seen: why }); }); break;
       case 'callback': act('/api/stopped', { id: arg, decision: 'back' }); break;
       case 'signok': act('/api/announcement', { id: arg, decision: 'approve' }); break;
       case 'signno': act('/api/announcement', { id: arg, decision: 'reject' }); break;

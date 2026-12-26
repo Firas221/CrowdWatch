@@ -152,6 +152,19 @@ SEEDS = [
      "nobody hears that people are led through an area that is dangerously full"),
     ("S70", "crowdwatch/fx/EmergencyScreen.java", "        if (all != null\n", "        if (false\n",
      "one press on the wrong button ends an evacuation"),
+    ("S71", "crowdwatch/core/SavedState.java", "                String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one\n",
+     "                String order = evacuation.order(u);\n", "every restart tells every phone of an evacuation that there is not"),
+    ("S72", "crowdwatch/core/CrowdMonitor.java", "            return seen == null || seen.isBlank() || seen.equals(now.get())\n",
+     "            return seen == null || seen.isBlank() || !seen.isEmpty()\n", "a second fire ends with the first, unseen"),
+    ("S73", "crowdwatch/core/Dangers.java", "        alarms++;\n", "", "a second detector is taken for the first alarm"),
+    ("S74", "crowdwatch/core/Proposals.java", "(m.dangers.ifOver(zone) + \" \" + m.goOnInto(m.dangers.safeIfOver(zone))).trim()", "m.dangers.ifOver(zone)",
+     "nobody hears before a dismissal that a unit goes in then"),
+    ("S75", "crowdwatch/core/Proposals.java", "            m.incidentsAgain(); // where a person", "            // where a person",
+     "a unit waits for ever where a person has marked the place as well"),
+    ("S76", "crowdwatch/core/UnitReports.java", "if (read != null && !read.isBlank() && !read.equals(m.orderSign(i)))", "if (false)",
+     "a press that arrives late says that STOP was read"),
+    ("S77", "crowdwatch/core/SavedState.java", """            for (String[] w : m.rules.holds.saved()) out.addLast(new Object[] {"told " + w[0], w[1], null});\n""", "",
+     "after a restart whoever was away goes on holding people back"),
 ]
 
 def places():

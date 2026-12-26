@@ -467,6 +467,18 @@ final class Dispatch {
         return i.toldToStop && i.status == IncidentStatus.ASSIGNED ? heldBack(i) : null;
     }
 
+    /** @return in words which units go on into these areas if nothing keeps them out any more, for the question before it; or "" */
+    String goOnInto(LinkedList<Area> areas) {
+        boolean any = false;
+        for (Area a : areas) any |= unsafe(a) != null;
+        if (!any) return ""; // nobody waits there
+        StringBuilder sb = new StringBuilder();
+        for (Incident i : m.openIncidentsByPriority())
+            if (stopped(i) != null && areas.contains(i.area))
+                sb.append(sb.length() == 0 ? "" : " ").append(i.unitId + " goes on into " + i.area.id + " at once.");
+        return sb.toString();
+    }
+
     /** @return what the unit of an incident has to do now, as it was told last: its task, or to stop before the area */
     String order(Incident i, Unit u) {
         String held = stopped(i);

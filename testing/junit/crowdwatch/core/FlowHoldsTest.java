@@ -2,14 +2,17 @@ package crowdwatch.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import crowdwatch.db.Database;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.UnitMessage;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * People are held back in front of an area that is too full, also while another part of the venue is evacuated or burns. Round 12
@@ -232,5 +235,55 @@ class FlowHoldsTest {
         assertTrue(after.findArea("MID").tooFull && after.findArea("MID").flowHeld);
         after.findArea("BAR").rules("flowHeld=1");
         assertTrue(after.findArea("BAR").tooFull, "as an earlier version has saved it");
+    }
+
+    private CrowdMonitor restarted(Path folder) throws Exception {
+        Database db = new Database(folder.resolve("holds").toString());
+        try {
+            db.save(m);
+            CrowdMonitor again = new CrowdMonitor(() -> time);
+            assertTrue(db.load(again));
+            return again;
+        } finally {
+            db.close();
+        }
+    }
+
+    // W was on a task in the EAST when the BAR emptied, and the server was started again before it came back: it went on
+    // holding people back
+    @Test
+    void whoWasAwayWhenItEndedHearsItAlsoAfterARestart(@TempDir Path dir) throws Exception {
+        count("BAR", 130);
+        assertTrue(holds("W", "BAR") && holds("M", "BAR"));
+        m.moveUnit("W", "EAST", null);
+        time = time.plusMinutes(10);
+        m.tick();
+        count("BAR", 20);
+        assertTrue(holds("W", "BAR"), "it does not stand there now");
+        m = restarted(dir);
+        assertEquals("", word("W", "BAR") + word("M", "BAR"), "the phones' lists are empty after a restart");
+        m.moveUnit("W", "WEST", null);
+        time = time.plusMinutes(10);
+        m.tick();
+        assertEquals("FLOW NORMAL into BAR: it is back to LOW. Let people through as usual.", word("W", "BAR"));
+        assertEquals("", word("M", "BAR"), "that one has heard it before");
+    }
+
+    @Test
+    void afterARestartWhoeverHoldsPeopleBackFindsItOnThePhone(@TempDir Path dir) throws Exception {
+        count("BAR", 130);
+        m.block("MID", null, "smoke", true, "Bob");
+        String hold = word("W", "BAR"), stop = word("E", "MID"), let = word("M", "BAR");
+        assertTrue(hold.startsWith("HOLD FLOW into BAR (") && stop.startsWith("LET NOBODY INTO MID "), hold + stop);
+        assertEquals("HOLD FLOW into BAR is OVER: hold nobody back, let people through to leave.", let);
+        m = restarted(dir);
+        assertEquals(hold, word("W", "BAR"));
+        assertEquals(stop, word("E", "MID"));
+        assertEquals("", word("M", "BAR"), "nothing is asked of M now");
+        m.unblock("MID", null, "Bob");
+        assertTrue(holds("M", "BAR"), "it hears that this has changed");
+        // a unit or an area that is not in the venue file any more, or a text that nobody can read
+        for (String odd : new String[] {"X|BAR|HOLD", "M|X|HOLD", "M|BAR|x", "M|BAR", "", "|||"}) m.saved().told(odd);
+        assertTrue(holds("M", "BAR"));
     }
 }

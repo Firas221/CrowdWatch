@@ -9,6 +9,7 @@ import crowdwatch.model.Enums.CrowdLevel;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.Unit;
+import crowdwatch.model.UnitMessage;
 
 /**
  * Holds people back in front of an area that is too full: the units next to it are told to slow whoever goes there, and a public
@@ -32,10 +33,13 @@ final class FlowHolds {
         NORMAL
     }
 
+    /** What a unit was told last about people who go into an area. */
+    private record Word(String unit, String area, Order order) {}
+
     private final CrowdMonitor m;
     private final PublicSigns signs;
-    // "unit|area" -> what the unit was told last; nothing for a unit that was never told anything about the area
-    private final AVLTree<String, Order> told = new AVLTree<>();
+    // by "unit|area"; nothing for a unit that was never told anything about the area
+    private final AVLTree<String, Word> told = new AVLTree<>();
     // the areas about which somebody was told anything
     private final AVLTree<String, Boolean> talkedAbout = new AVLTree<>();
     // the areas for which "please wait here" was drafted and not withdrawn
@@ -94,13 +98,43 @@ final class FlowHolds {
         }
     }
 
-    /** After a restart: which units hold people back, as far as it can be worked out. */
+    /** @return {unit and number, "unit|area|order"} for everybody who was told more than to let people through as usual */
+    LinkedList<String[]> saved() {
+        LinkedList<String[]> out = new LinkedList<>();
+        String unit = "";
+        int k = 0;
+        for (Word w : told.inOrder()) {
+            if (w.order == Order.NORMAL) continue;
+            k = w.unit.equals(unit) ? k + 1 : 1;
+            unit = w.unit;
+            out.addLast(new String[] {unit + " " + k, unit + "|" + w.area + "|" + w.order});
+        }
+        return out;
+    }
+
+    /** Puts back what a unit was told, as {@link #saved} gave it: also one that was away when it changed has to hear of it. */
+    void restore(String saved) {
+        String[] f = saved.split("\\|", -1);
+        Unit u = m.findUnit(f[0]);
+        Area a = f.length < 3 ? null : m.findArea(f[1]);
+        for (Order o : Order.values()) if (u != null && a != null && o.name().equals(f[2])) remember(u, a, o);
+    }
+
+    /**
+     * After a restart the phones' lists are empty: whoever holds people back, or keeps them out of a danger, finds that there
+     * again. The data of earlier versions does not say who was told what; then it is worked out, as far as that is possible.
+     */
     void toldSoFar() {
+        boolean known = told.size() > 0;
+        AVLTree<String, LinkedList<Unit>> standing = standing();
         for (Area a : m.areaTree().inOrder()) {
-            if (!a.tooFull) continue;
-            for (Unit u : unitsNextTo(a, standing()))
-                if (a.flowHeld && order(u.area, a) == Order.HOLD) remember(u, a, Order.HOLD);
-            if (!nobodyWaits(a)) signed.addLast(a.id);
+            for (Unit u : unitsNextTo(a, standing)) {
+                Order now = order(u.area, a);
+                if (!known && now != Order.NORMAL && (now != Order.HOLD || a.flowHeld)) remember(u, a, now);
+                if (now == last(u, a) && (now == Order.HOLD || now == Order.STOP && a.keepOut))
+                    u.inbox.add(new UnitMessage(m.now(), MessageKind.HOLD, 0, words(now, u.area, a)));
+            }
+            if (a.tooFull && !nobodyWaits(a)) signed.addLast(a.id);
         }
     }
 
@@ -125,7 +159,7 @@ final class FlowHolds {
         LinkedList<String> hold = new LinkedList<>();
         LinkedList<Unit> next = unitsNextTo(a, standing);
         for (Unit u : next) {
-            Order now = order(u.area, a), before = told.search(key(u, a));
+            Order now = order(u.area, a), before = last(u, a);
             // the first word is to hold people back, or to keep them out of a danger; in front of a zone the order of the
             // evacuation says it
             if (before == null && !(now == Order.HOLD ? m.automation() : now == Order.STOP && a.keepOut)) continue;
@@ -164,13 +198,16 @@ final class FlowHolds {
     }
 
     private void remember(Unit u, Area a, Order order) {
-        told.delete(key(u, a));
-        told.insert(key(u, a), order);
+        String key = u.id + "|" + a.id;
+        told.delete(key);
+        told.insert(key, new Word(u.id, a.id, order));
         talkedAbout.insert(a.id, true);
     }
 
-    private static String key(Unit u, Area a) {
-        return u.id + "|" + a.id;
+    /** @return what a unit was told last about people who go into an area, or null */
+    private Order last(Unit u, Area a) {
+        Word w = told.search(u.id + "|" + a.id);
+        return w == null ? null : w.order;
     }
 
     private void alert(Area a, String text) {

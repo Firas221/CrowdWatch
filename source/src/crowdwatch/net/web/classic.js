@@ -31,6 +31,9 @@ async function send(path,data,after){data.once=cwOnce();if(ck)data.key=K();
   let j;try{j=await r.json();}catch(x){j={message:'HTTP '+r.status};}say(j.message,j.ok);if(j.ok&&after)after();break;
  }catch(lost){if(n==3){say('NOT CONFIRMED: the server does not answer. Look whether it was done before you repeat it.',false);break;}say('No answer yet: trying again...',null);}
  load();}
+// that a danger is over counts only for what was on the page at the first press: a second fire may be reported meanwhile
+function sure(b,question,follows,path,data,after){const r=cwSure(b,question,got&&got.s.dangerState);
+ if(r){data.seen=r.seen;ctl(path,data,after);}else if(follows)say(follows,null);}
 function review(id,ok){ctl('/api/review',{id:id,decision:ok?'confirm':'false'});}
 document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');if(!b)return;
  switch(b.dataset.act){
@@ -39,16 +42,19 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'sos':if(chosen('sosArea','Choose where help is needed.'))ctl('/api/sos',{area:v('sosArea'),text:v('sosText')},()=>empty('sosArea','sosText'));break;
   case 'evacuate':if(chosen('zone','Choose what is to be evacuated.')&&cwSure(b,'Press again: evacuate '+v('zone')))ctl('/api/evacuate',{zone:v('zone'),danger:v('evDanger')},()=>empty('evDanger'));break;
   case 'block':if(chosen('blArea','Choose the place that is blocked.'))ctl('/api/blocked',{area:v('blArea'),to:v('blTo'),why:v('blWhy'),danger:document.getElementById('blDanger').checked?1:0},()=>empty('blArea','blTo','blWhy','blDanger'));break;
-  case 'unblock':if(chosen('blArea','Choose the place to open again.')&&cwSure(b,'Press again: lead people through '+v('blArea')+(v('blTo')?' - '+v('blTo'):'')))ctl('/api/blocked/end',{area:v('blArea'),to:v('blTo')},()=>empty('blArea','blTo'));break;
   // the first press says what follows
-  case 'evacuate-end':if(cwSure(b,'Press again if the danger is over'))ctl('/api/evacuate/end',{});else if(got&&got.s.ifEnded)say(got.s.ifEnded,null);break;
+  case 'unblock':if(chosen('blArea','Choose the place to open again.')){
+   const d=got&&got.s.dangers.find(d=>d.area===v('blArea')&&d.to===v('blTo'));
+   sure(b,'Press again: lead people through '+v('blArea')+(v('blTo')?' - '+v('blTo'):''),d&&d.ifOpened,'/api/blocked/end',{area:v('blArea'),to:v('blTo')},()=>empty('blArea','blTo'));}break;
+  case 'evacuate-end':sure(b,'Press again if the danger is over',got&&got.s.ifEnded,'/api/evacuate/end',{});break;
   case 'propose-start':ctl('/api/proposal',{decision:'start',zone:b.dataset.zone});break;
-  case 'propose-dismiss':if(cwSure(b,'Press again if there is no danger'))ctl('/api/proposal',{decision:'dismiss',zone:b.dataset.zone});
-   else{const p=got.s.proposals.find(p=>p.zone===b.dataset.zone);if(p&&p.ifDismissed)say(p.ifDismissed,null);}break;
+  case 'propose-dismiss':{const p=got.s.proposals.find(p=>p.zone===b.dataset.zone);
+   sure(b,'Press again if there is no danger',p&&p.ifDismissed,'/api/proposal',{decision:'dismiss',zone:b.dataset.zone});}break;
   case 'broadcast':ctl('/api/broadcast',{text:v('bc')});break;
   case 'confirm':review(b.dataset.id,true);break;
   case 'false':review(b.dataset.id,false);break;
-  case 'go-in':if(cwSure(b,'Press again: send in'))ctl('/api/stopped',{id:b.dataset.id,decision:'go'});break;
+  case 'go-in':{const i=got.i.find(i=>i.id==b.dataset.id),r=cwSure(b,'Press again: send in',i&&i.stopped);
+   if(r)ctl('/api/stopped',{id:b.dataset.id,decision:'go',seen:r.seen});}break;
   case 'call-back':ctl('/api/stopped',{id:b.dataset.id,decision:'back'});break;
  }});
 let loading=false,seen='',got;

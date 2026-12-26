@@ -50,9 +50,14 @@ FAULTS = [
     ("W32", "P4", CONSOLE, "else if (S.calls && now - S.calls > 15000 &&", "else if (false &&", "an SOS sounds once in an empty control room"),
     ("W33", 52, CONSOLE, "if (i.nobody) c.unshift(", "if (false) c.unshift(", "nobody sees that no unit is sent to somebody in the fire"),
     ("W34", 53, CONSOLE, "zone: S.zone, danger: burns }", "zone: S.zone }", "the officer says where it burns, and the plan leads through it all the same"),
-    ("W35", 54, CONSOLE, "one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg }, showLivePlan); });",
+    ("W35", 54, CONSOLE, "one ? one.ifEnded : S.ov.ifEnded, 'End evacuation', function () { act('/api/evacuate/end', { zone: arg, seen: S.seen }, showLivePlan); });",
      "'', '', function () { }); act('/api/evacuate/end', { zone: arg }, showLivePlan);", "one press on the wrong button ends an evacuation"),
-    ("W36", 54, SRC + "web/classic.js", "if(cwSure(b,'Press again if the danger is over'))", "if(true)", "so it does in the simple console"),
+    ("W36", 54, SRC + "web/classic.js", "sure(b,'Press again if the danger is over',got&&got.s.ifEnded,'/api/evacuate/end',{});",
+     "ctl('/api/evacuate/end',{});", "so it does in the simple console"),
+    ("W37", 55, NET, "      if (x) ask(x, q[1].question, q[1].seen, q[1].until);\n", "", "the next refresh takes the question away before anybody has read it"),
+    ("W38", 55, CONSOLE, "    S.seen = S.ov.dangerState || '';\n", "    S.seen = '';\n", "a second fire ends with the first, unseen"),
+    ("W39", 55, SRC + "web/classic.js", "cwSure(b,question,got&&got.s.dangerState)", "cwSure(b,question,'')", "so it does in the simple console"),
+    ("W40", 56, SCOUT, ", read: task ? task.sign : ''", "", "a press that arrives late says that STOP was read"),
 ]
 
 

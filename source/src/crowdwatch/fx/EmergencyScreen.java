@@ -209,13 +209,32 @@ final class EmergencyScreen {
 
     /** Asks before an evacuation ends: one press on the wrong button would tell every unit that the danger is over. */
     private void endEvacuation(String zone) {
-        String all = m().evacuationZone();
+        String all = m().evacuationZone(), seen = m().dangerState();
         boolean one = zone != null && m().evacuationZones().size() > 1;
         if (all != null
                 && !app.confirm("End the evacuation of " + (one ? zone + " only" : all) + "?\n"
                         + (one ? "The evacuation of the other zones goes on." : "Every unit is told to resume normal duties.") + "\n"
                         + m().ifEvacuationEnded(one ? zone : null) + "\nOnly do this if you know that the danger is over.")) return;
-        app.act(app.asOfficer(() -> m().endEvacuation(app.officer(), zone)));
+        app.act(app.asOfficer(() -> m().ifStill(seen, m()::dangerState, () -> m().endEvacuation(app.officer(), zone))));
+    }
+
+    // The questions say what is true when the button is pressed: a row stays as it was drawn as long as it looks the same.
+
+    private void openAgain(String area, String to) {
+        String seen = m().dangerState(), goOn = to.isEmpty() ? m().ifOpened(area) : "", place = area;
+        for (String[] d : m().dangers()) if (d[0].equals(area) && d[1].equals(to)) place = dangerName(d);
+        if (app.confirm("Lead people and units through " + place + " again?\n" + (goOn.isEmpty() ? "" : goOn + "\n")
+                + "Only do this if you know that it is safe."))
+            app.act(app.asOfficer(() -> m().ifStill(seen, m()::dangerState, () -> m().unblock(area, to, app.officer()))));
+    }
+
+    private void dismiss(String zone) {
+        String seen = m().dangerState(), then = "";
+        for (String[] p : m().proposals()) if (p[0].equals(zone)) then = p[1] + "\n" + p[3];
+        if (app.confirm("Dismiss the proposal to evacuate " + zone + "?\n" + then
+                + "\nOnly do this if you know that there is no danger."))
+            app.act(app.asOfficer(
+                    () -> m().ifStill(seen, m()::dangerState, () -> m().decideProposal(false, app.officer(), zone))));
     }
 
     /**
@@ -287,10 +306,7 @@ final class EmergencyScreen {
             Label t = new Label((d[3].equals("danger") ? "NOT SAFE:  " : "BLOCKED:  ") + dangerName(d) + "  -  "
                     + (d[4].isEmpty() ? "alarm" : "marked by " + d[4]) + " at " + d[5]);
             t.setStyle("-fx-font-weight: bold;");
-            Button open = FxApp.button("Open it again", "btn", e -> {
-                if (app.confirm("Lead people and units through " + dangerName(d) + " again?\nOnly do this if you know that it is safe."))
-                    app.act(app.asOfficer(() -> m().unblock(d[0], d[1], app.officer())));
-            });
+            Button open = FxApp.button("Open it again", "btn", e -> openAgain(d[0], d[1]));
             rows.add(FxApp.flow(t, open));
         }
         Redraw.put(blockedBox, rows.toArray(new Node[0]));
@@ -414,11 +430,7 @@ final class EmergencyScreen {
                     FxApp.button(
                             "Dismiss",
                             "btn",
-                            e -> {
-                                if (app.confirm("Dismiss the proposal to evacuate " + p[0] + "?\n" + p[3]
-                                        + "\nOnly do this if you know that there is no danger."))
-                                    app.act(app.asOfficer(() -> m().decideProposal(false, app.officer(), p[0])));
-                            }));
+                            e -> dismiss(p[0])));
             row.setAlignment(Pos.CENTER_LEFT);
             row.getStyleClass().add("card");
             row.setStyle("-fx-border-color: #FF4D5E;");

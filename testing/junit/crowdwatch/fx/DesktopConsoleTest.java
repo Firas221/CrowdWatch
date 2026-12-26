@@ -824,6 +824,24 @@ class DesktopConsoleTest {
         waitFor(() -> labelTexts().contains(unknown), "that nobody has said it");
         pressAndCancel("End evacuation");
         assertEquals(zone, m().evacuationZone(), "one press on the wrong button ends nothing");
+        // a second fire is reported while the question is on the screen: nobody has said that this one is over
+        pressAndAnswer("End evacuation", dialog -> m().alarm("GATE-B", "Smoke"));
+        String no = "NOT DONE: something has changed since you were asked. Look at it, then decide again.";
+        waitFor(() -> labelTexts().stream().anyMatch(t -> t.contains(no)), "it says why");
+        assertEquals(zone, m().evacuationZone());
+        pressAndAnswer("Open it again", dialog -> m().alarm("GATE-B", "Smoke"));
+        assertTrue(fx(() -> m().findArea("GATE-B").keepOut), "reported again: it is no false alarm");
+        String proposed = fx(() -> m().proposals().getFirst()[0]);
+        pressAndAnswer("Dismiss", dialog -> {
+            assertTrue(dialog.getContentText().contains("Smoke at GATE-B\nFrom then on routes and units lead through GATE-B"),
+                    dialog.getContentText());
+            m().block("CURB-1", null, "x", false, "Bob");
+        });
+        assertEquals(proposed, fx(() -> m().proposals().getFirst()[0]));
+        fx(() -> m().unblock("CURB-1", null, "Bob"));
+        pressAndAnswer("Dismiss", dialog -> {});
+        waitFor(() -> m().proposals().isEmpty(), "dismissed by somebody who has seen all of it");
+        assertFalse(fx(() -> m().findArea("GATE-B").keepOut));
         pressAndAnswer("End evacuation", dialog -> assertTrue(
                 dialog.getContentText().contains("Only do this if you know that the danger is over."), dialog.getContentText()));
         waitFor(() -> m().evacuationZone() == null, "it has ended");

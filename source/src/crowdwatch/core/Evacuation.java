@@ -417,11 +417,7 @@ final class Evacuation {
         Zone one = null;
         for (Zone z : zones) if (z.name.equalsIgnoreCase(zoneName)) one = z;
         LinkedList<Area> over = over(one);
-        StringBuilder sb = new StringBuilder(m.dangers.ifOver(over));
-        for (Incident i : m.openIncidentsByPriority())
-            if (m.stopped(i) != null && over.contains(i.area))
-                sb.append(sb.length() == 0 ? "" : " ").append(i.unitId + " goes on into " + i.area.id + " at once.");
-        return sb.toString();
+        return (m.dangers.ifOver(over) + " " + m.goOnInto(over)).trim();
     }
 
     // marks exactly the areas of the zones being evacuated

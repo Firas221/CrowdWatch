@@ -82,11 +82,16 @@ class BlockedPlacesApiTest {
         assertTrue(m.evacuate(m.fireZoneOf("GATE-B"), "Omar").ok);
         String phone = call("GET", "/api/unit", "id", unit);
         assertTrue(
-                phone.contains("\"acknowledged\":false,\"route\":\"\",\"stop\":\"GATE-B is being evacuated (Fire)\","
+                phone.replaceAll("\"sign\":\"[^\"]+\",", "").contains("\"acknowledged\":false,\"route\":\"\",\"stop\":\"GATE-B is being evacuated (Fire)\","
                         + "\"warning\":\"WARNING, Fire at GATE-B: do not put yourself at risk.\""),
                 "no way in is shown: " + phone);
         for (String path : new String[] {"/api/incidents", "/api/incident?id=1001"})
             assertTrue(call("GET", path).contains("\"stopped\":\"GATE-B is being evacuated (Fire)\""), path);
+        String late = call("POST", "/api/ack", "unit", unit, "read", "1a2b3c");
+        assertTrue(late.contains("\"ok\":false") && late.contains("NOT ACKNOWLEDGED: there is a newer order."), late);
+        assertNull(i.acknowledged);
+        String sign = phone.replaceAll("(?s).*\"sign\":\"([^\"]+)\".*", "$1");
+        assertTrue(call("POST", "/api/ack", "unit", unit, "read", sign).contains(unit + " acknowledged I1001."), sign);
         String mine = token;
         token = "scout"; // the key of the phones
         String no = call("POST", "/api/stopped", "id", "1001", "decision", "go");
@@ -100,6 +105,45 @@ class BlockedPlacesApiTest {
         assertTrue(phone.contains("\"stop\":null,\"warning\":\"WARNING, Fire at GATE-B"), phone);
         assertFalse(phone.contains("\"route\":\"\""), phone);
         assertTrue(call("POST", "/api/stopped", "id", "1001").contains("No unit waits before the area of I1001."));
+    }
+
+    /** A second fire is reported while an officer reads the question whether the first is over. */
+    @Test
+    void anAnswerCountsOnlyForWhatWasOnThePage() throws Exception {
+        call("POST", "/api/incidents", "category", "LOST_PERSON", "area", "GATE-B", "details", "girl, 7");
+        m.alarm("GATE-B", "Fire");
+        assertTrue(m.evacuate("GATE-B", "Omar").ok);
+        signIn("omar");
+        String page = call("GET", "/api/overview"), seen = page.replaceAll("(?s).*\"dangerState\":\"([^\"]+)\".*", "$1");
+        assertTrue(seen.matches("[0-9a-f]{1,8}"), page);
+        assertTrue(call("GET", "/api/status").contains("\"dangerState\":\"" + seen + "\""));
+        String unit = m.findIncident(1001).unitId, goesIn = unit + " goes on into GATE-B at once.";
+        assertTrue(page.matches("(?s).*\"ifOpened\":\"[^\"]*" + goesIn + ".*"), page);
+        assertTrue(page.matches("(?s).*\"ifDismissed\":\"From then on [^\"]*" + goesIn + ".*"), page);
+        m.alarm("TRAIN", "Smoke");
+        String no = "{\"ok\":false,\"message\":\"NOT DONE: something has changed since you were asked. Look at it, then decide again.\"}";
+        String zone = m.proposals().getFirst()[0];
+        assertEquals(no, call("POST", "/api/evacuate/end", "seen", seen));
+        assertEquals(no, call("POST", "/api/proposal", "decision", "dismiss", "zone", zone, "seen", seen));
+        assertEquals(no, call("POST", "/api/blocked/end", "area", "GATE-B", "seen", seen));
+        assertEquals(no, call("POST", "/api/stopped", "id", "1001", "decision", "go", "seen", "GATE-B is not safe (Dust)"));
+        assertEquals(no, call("POST", "/api/stopped", "id", "4711", "decision", "go", "seen", "GATE-B is not safe (Dust)"));
+        assertEquals("GATE-B", m.evacuationZone());
+        assertEquals(2, m.dangers().size());
+        assertNotNull(m.stopped(m.findIncident(1001)));
+        // whoever has seen it decides
+        String why = m.stopped(m.findIncident(1001));
+        assertTrue(call("POST", "/api/stopped", "id", "1001", "decision", "go", "seen", why).contains("\"ok\":true"));
+        for (String[] what : new String[][] {
+            {"/api/proposal", "decision", "dismiss", "zone", zone}, {"/api/blocked/end", "area", "TRAIN"}, {"/api/evacuate/end"}
+        }) {
+            String[] with = java.util.Arrays.copyOf(what, what.length + 2);
+            with[what.length] = "seen";
+            with[what.length + 1] = m.dangerState();
+            String answer = call("POST", what[0], java.util.Arrays.copyOfRange(with, 1, with.length));
+            assertTrue(answer.contains("\"ok\":true"), what[0] + ": " + answer);
+        }
+        assertNull(m.evacuationZone());
     }
 
     @Test
@@ -138,7 +182,9 @@ class BlockedPlacesApiTest {
                 + "{\"area\":\"ARRIVALS-1\",\"to\":\"TRAIN\",\"why\":\"door jammed\",\"danger\":false,\"by\":\"olga\",\"since\":\"16/12 10:00\"}]";
         for (String page : new String[] {"/api/overview", "/api/status", "/api/unit?id=A01"}) {
             String p = call("GET", page);
-            assertTrue(p.contains(both), page + ": " + p);
+            // only a console can open them again
+            String mine = page.contains("unit") ? both : both.replace("\"16/12 10:00\"}", "\"16/12 10:00\",\"ifOpened\":\"\"}");
+            assertTrue(p.contains(mine), page + ": " + p);
         }
         String areas = call("GET", "/api/areas");
         assertTrue(areas.contains("\"danger\":\"smoke\",\"keepOut\":true"), areas);

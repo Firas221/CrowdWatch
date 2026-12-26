@@ -613,6 +613,8 @@ From then on routes and units lead through DUTYFREE-1 (Fire) again.
 From then on routes and units lead through DUTYFREE-1 (Fire), GATE-B (Smoke) again. A05 goes on into GATE-B at once. A06 goes on into DUTYFREE-1 at once.
 A05 goes on into GATE-B at once.
 It is not proposed again for 10 min.
+NOT DONE: something has changed since you were asked. Look at it, then decide again.
+NOT ACKNOWLEDGED: there is a newer order. Read it, then press again.
 LET NOBODY INTO SEC-1 any more, because SEC-1 is being evacuated. Let everybody out.
 LET NOBODY INTO BAR any more, because BAR is not safe (Fire). Let everybody out.
 Nobody is let into BAR any more, because BAR is being evacuated (Fire): A02, A03 told so

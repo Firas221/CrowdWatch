@@ -150,7 +150,7 @@ final class IncidentDrawer {
         Button in = FxApp.button("Send " + unit + " in", "btn-danger", e -> {
             if (app.confirm("Send " + unit + " into " + area + "?\n" + why
                     + ". It goes in as soon as it reads this, although nobody is sent there otherwise."))
-                app.act(m().decideStopped(id, true));
+                app.act(m().ifStill(why, () -> m().stopped(i), () -> m().decideStopped(id, true)));
         });
         Button back = FxApp.button("Call " + unit + " back", "btn", e -> app.act(m().decideStopped(id, false)));
         return toDecide(

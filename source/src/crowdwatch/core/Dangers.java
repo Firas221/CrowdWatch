@@ -60,6 +60,8 @@ final class Dangers {
     private final LinkedList<Danger> all = new LinkedList<>();
     // whether one of them is a passage, so that a search looks them up only then
     private boolean passages;
+    // how many alarms there have been, also those that were raised before in the same place
+    private int alarms;
 
     Dangers(CrowdMonitor m, Routing routing) {
         this.m = m;
@@ -97,6 +99,7 @@ final class Dangers {
 
     /** An alarm was raised in an area. @return false if the same one was raised there before */
     boolean alarm(Area a, String kind) {
+        alarms++;
         Danger d = at(a.id);
         String what = oneLine(kind), before = d == null ? null : d.alarm;
         if (before != null && before.contains(what)) return false;
@@ -173,6 +176,20 @@ final class Dangers {
             if (here && d.alarm != null && d.mark == null) open.addLast(d.toString());
         }
         return open.isEmpty() ? "" : "From then on routes and units lead through " + AutoRules.join(open) + " again.";
+    }
+
+    /** @return the areas among these that would not be dangerous any more after {@link #over} */
+    LinkedList<Area> safeIfOver(LinkedList<Area> areas) {
+        LinkedList<Area> safe = new LinkedList<>();
+        for (Area a : areas) if (at(a.id) != null && !at(a.id).keepOut) safe.addLast(a);
+        return safe;
+    }
+
+    /** @return everything that is known about them, and the number of alarms: another text as soon as something is new */
+    String state() {
+        StringBuilder sb = new StringBuilder().append(alarms);
+        for (Danger d : all) sb.append('\n').append(d).append(d.keepOut).append(d.since);
+        return sb.toString();
     }
 
     // puts one in the place of another (either may be null), tells the areas and forgets the ways worked out before

@@ -576,7 +576,8 @@ async function arrive() {
 const ACTIONS = {
   start,
   sos,
-  ack: () => post('/api/ack', { unit }, 'Acknowledge'),
+  // with what is on the screen: the press may arrive late, when there is another order that nobody has read
+  ack: () => post('/api/ack', { unit, read: task ? task.sign : '' }, 'Acknowledge'),
   onscene: () => forTask('/api/onscene', 'On scene'),
   resolve,
   read,

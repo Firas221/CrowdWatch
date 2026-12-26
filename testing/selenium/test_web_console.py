@@ -188,8 +188,9 @@ class ConsoleCase(unittest.TestCase):
         self.d.save_screenshot(os.path.join(kept, self._testMethodName + ".png"))
         shutil.copy(self.server.log.name, os.path.join(kept, self._testMethodName + "-server.log"))
 
-    def assertNoScriptErrors(self):
-        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE"]
+    def assertNoScriptErrors(self, *refused):
+        """refused: addresses where the server was meant to refuse something, which the browser counts as an error"""
+        errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE" and not any(r + " " in e["message"] for r in refused)]
         self.assertEqual([], errors, "no errors in the browser console")
 
 
@@ -1263,6 +1264,32 @@ class OpenConsoleTest(ConsoleCase):
         self.d.execute_script("cwLang.set('en')")
         self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task())
 
+    def test_56_an_old_press_does_not_say_that_stop_was_read(self):
+        """A scout acknowledged the task where there is no network. The press arrived after a fire had broken out: it counted for
+        STOP, the phone made no sound, and nobody reminded the scout."""
+        self.phone()
+        number = self.report("MEDICAL", "GATE-B", "A man has fallen")
+        unit = [u for u in self.api("/api/units") if u["id"] == self.api(f"/api/incident?id={number}")["unit"]][0]
+        self.scout(unit)
+        shown = lambda id: self.d.find_element(By.ID, id).text
+        self.wait.until(lambda d: "-> GATE-B]" in shown("task") and "PLEASE ACKNOWLEDGE" in shown("task"))
+        self.d.execute_script("""window.cut = true; const f = window.fetch;
+                                 window.fetch = (...a) => window.cut ? Promise.reject(new TypeError('no network')) : f(...a);""")
+        self.tap("#ack")
+        self.wait.until(lambda d: "NOT SENT YET: Acknowledge" in shown("wait"))
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.d.execute_script("window.cut = false")
+        self.wait.until(lambda d: "STOP before GATE-B" in shown("task"))
+        self.wait.until(lambda d: shown("wait") == "")
+        mine = lambda: self.api("/api/unit?id=" + unit["id"])["task"]
+        self.assertFalse(mine()["acknowledged"], "STOP has not been read yet")
+        self.assertIn("PLEASE ACKNOWLEDGE", shown("task"))
+        self.tap("#ack")
+        self.wait.until(lambda d: "(acknowledged)" in shown("task"))
+        self.assertTrue(mine()["acknowledged"])
+        self.assertNoScriptErrors("/api/ack")
+
     def test_51_the_control_room_decides_whether_a_unit_goes_in(self):
         """A unit stood before the fire and waited for a decision that no console asked for."""
         number, unit = self.fire_on_the_way("GATE-B")
@@ -1394,6 +1421,52 @@ class OpenConsoleTest(ConsoleCase):
         self.click("#modal [data-act=sure]")
         self.wait.until(lambda d: not dangers())
         self.assertNoScriptErrors()
+
+    def test_55_a_second_fire_does_not_end_with_the_first(self):
+        """It was reported while the question about the first stood on the screen, and "the danger is over" was said of both."""
+        no = "NOT DONE: something has changed since you were asked. Look at it, then decide again."
+        dangers = lambda: sorted(d["area"] for d in self.api("/api/overview")["dangers"])
+        self.fire_on_the_way("GATE-B")
+        self.sign_in()
+        self.open_view("SOS and evacuation")
+        self.click(".btn-green[data-act=evacend]")
+        self.wait.until(lambda d: "End the evacuation of GATE-B?" in d.find_element(By.ID, "modal").text)
+        self.api("/api/alarm", {"area": "GATE-C", "text": "Smoke"})
+        self.wait.until(lambda d: "GATE-C (Smoke)" in self.body())
+        self.click("#modal [data-act=sure]")
+        self.toast(no)
+        self.assertEqual("GATE-B", self.api("/api/overview")["evacuation"])
+        self.assertEqual(["GATE-B", "GATE-C"], dangers())
+        # the simple console: its question stays on the button, although the page is drawn anew every 3 seconds
+        self.simple_console()
+        self.d.find_element(By.ID, "officer").send_keys("Khalid")
+        zone = [p["zone"] for p in self.api("/api/overview")["proposals"] if "GATE-C" in p["reason"]][0]
+        dismiss = f"#banner [data-act=propose-dismiss][data-zone='{zone}']"
+        words = lambda: self.d.execute_script("const b = document.querySelector(arguments[0]); return b && b.textContent", dismiss)
+        anew = "window.drawn = 0; new MutationObserver(() => window.drawn++).observe(document.getElementById('banner'), {childList: true})"
+        self.wait.until(lambda d: words() == "Dismiss")
+        self.d.execute_script(anew)
+        self.click(dismiss)
+        self.wait.until(lambda d: d.execute_script("return window.drawn") >= 2)
+        self.assertEqual("Press again if there is no danger", words())
+        self.api("/api/alarm", {"area": "GATE-C", "text": "Smoke"})   # a second detector
+        self.click(dismiss)
+        self.wait.until(lambda d: no in d.find_element(By.ID, "msg").text)
+        self.assertEqual(["GATE-B", "GATE-C"], dangers())
+        self.wait.until(lambda d: words() == "Dismiss")
+        self.wait.until(lambda d: d.execute_script("return got.s.dangerState") == self.api("/api/overview")["dangerState"])
+        self.click(dismiss)
+        self.wait.until(lambda d: words() == "Press again if there is no danger")
+        self.d.execute_script("window.drawn = 0")
+        self.wait.until(lambda d: d.execute_script("return window.drawn") >= 1)
+        self.click(dismiss)
+        self.wait.until(lambda d: dangers() == ["GATE-B"])
+        # nobody answers: the button is what it was
+        self.click("[data-act=evacuate-end]")
+        self.wait.until(lambda d: self.css("[data-act=evacuate-end]")[0].text == "Press again if the danger is over")
+        self.wait.until(lambda d: self.css("[data-act=evacuate-end]")[0].text == "End evacuation")
+        self.assertEqual(["GATE-B"], dangers())
+        self.assertNoScriptErrors("/api/evacuate/end", "/api/proposal")
 
     def test_49_the_control_room_sees_that_a_phone_is_silent(self):
         """It learned after two minutes that an SOS had gone to a phone that was asleep."""

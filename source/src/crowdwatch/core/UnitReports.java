@@ -143,8 +143,8 @@ final class UnitReports {
                 + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
     }
 
-    /** See {@link CrowdMonitor#acknowledge}. */
-    Result acknowledge(String unitId) {
+    /** See {@link CrowdMonitor#acknowledge(String, String)}. */
+    Result acknowledge(String unitId, String read) {
         Unit u = m.findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
         m.contact(u);
@@ -154,6 +154,8 @@ final class UnitReports {
             return Result.ok(u.id + " has no open task.");
         }
         if (i.acknowledged != null) return Result.ok(i + " was already acknowledged.");
+        if (read != null && !read.isBlank() && !read.equals(m.orderSign(i)))
+            return Result.fail("NOT ACKNOWLEDGED: there is a newer order. Read it, then press again.");
         i.acknowledged = m.now();
         i.history.addLast(new HistoryEntry(m.now(), u.id + " acknowledged the task"));
         m.changed();

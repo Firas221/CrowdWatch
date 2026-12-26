@@ -168,6 +168,7 @@ window.cwServer = {
     [/^(\S+) is on scene at (.+)\.$/, 'وصلت $1 إلى $2.'],
     [/^(I\d+) is (\w+); only an ASSIGNED incident can be marked on scene\.$/, 'حالة $1: %2. لا يُسجَّل الوصول إلا لبلاغ مُسند.'],
     [/^(I\d+) was already acknowledged\.$/, 'سبق تأكيد استلام $1.'],
+    [/^NOT ACKNOWLEDGED: there is a newer order\. Read it, then press again\.$/, 'لم يُؤكَّد الاستلام: هناك أمر أحدث. اقرأه ثم اضغط من جديد.'],
     [/^(\S+) acknowledged (I\d+)\.$/, 'أكدت $1 استلام $2.'],
     [/^(\S+) has no open task\.$/, 'لا مهمة مفتوحة لدى $1.'],
     [/^(I\d+) confirmed by (.+)\.$/, 'أكّد $2 الإرسال في $1.'],
@@ -287,6 +288,7 @@ window.cwServer = {
     [/^From then on routes and units lead through (.+?) again\.(.*)$/, function (m, P) { return 'من تلك اللحظة تمر الطرق والوحدات عبر ' + cwPlaces(m[1], P) + ' من جديد.' + P(m[2]); }],
     [/^ ?(\S+) goes on into (\S+) at once\.(.*)$/, function (m, P) { return 'تواصل ' + m[1] + ' إلى داخل ' + m[2] + ' فوراً.' + P(m[3]); }],
     [/^It is not proposed again for (\d+) min\.$/, 'لن يُقترح من جديد خلال $1 دقيقة.'],
+    [/^NOT DONE: something has changed since you were asked\. Look at it, then decide again\.$/, 'لم يُنفَّذ: تغيّر شيء منذ أن سُئلت. انظر إليه ثم قرر من جديد.'],
 
     // ---------------------------------------------------------------- people who are held back
     [/^ ?Let nobody into ([^.]+)\.(.*)$/, function (m, P) { return 'لا تدع أحداً يدخل ' + cwPlaces(m[1], P) + '.' + P(m[2]); }],

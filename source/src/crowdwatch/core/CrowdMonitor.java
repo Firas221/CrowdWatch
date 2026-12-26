@@ -6,6 +6,7 @@ import java.time.LocalDateTime;
 import java.util.Locale;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 import crowdwatch.ds.*;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
@@ -1057,6 +1058,48 @@ public final class CrowdMonitor {
         }
     }
 
+    /** @return in words which units go into an area at once if it is opened again ({@link #unblock}); or "" */
+    public String ifOpened(String areaId) {
+        try (Hold lockHeld = read()) {
+            LinkedList<Area> area = new LinkedList<>();
+            if (findArea(areaId) != null) area.addLast(findArea(areaId));
+            return dispatch.goOnInto(area);
+        }
+    }
+
+    /**
+     * A sign of everything that is dangerous now. It is another one as soon as there is an alarm, a place is marked or opened, an
+     * evacuation starts, grows or ends, or another unit waits before a danger. See {@link #ifStill}.
+     */
+    public String dangerState() {
+        try (Hold lockHeld = read()) {
+            StringBuilder sb = new StringBuilder().append(evacuationZone()).append(dangers.state());
+            for (Incident i : openIncidentsByPriority()) if (dispatch.stopped(i) != null) sb.append('\n').append(i.unitId).append(i.id);
+            return Integer.toHexString(sb.toString().hashCode());
+        }
+    }
+
+    /**
+     * Whoever says "the danger is over" says it of what they have seen. If a second fire was reported while they were asked, it
+     * is not ended with the first.
+     *
+     * @param seen     what it is about, as it was when the question was asked; null or "" if nobody was asked
+     * @param now      says what it is about now, for example {@link #dangerState}
+     * @param decision what is done if both are the same
+     */
+    public Result ifStill(String seen, Supplier<String> now, Supplier<Result> decision) {
+        try (Hold lockHeld = write()) {
+            return seen == null || seen.isBlank() || seen.equals(now.get())
+                    ? decision.get()
+                    : Result.fail("NOT DONE: something has changed since you were asked. Look at it, then decide again.");
+        }
+    }
+
+    /** See {@link Dispatch#goOnInto}. */
+    String goOnInto(LinkedList<Area> areas) {
+        return dispatch.goOnInto(areas);
+    }
+
     /** @return the exit the people of an area are led to in the evacuation in progress, or null */
     public String exitFor(Area a) {
         try (Hold lockHeld = read()) {
@@ -1541,8 +1584,25 @@ public final class CrowdMonitor {
      * records a radio acknowledgement). Stops the reminders for that task.
      */
     public Result acknowledge(String unitId) {
+        return acknowledge(unitId, null);
+    }
+
+    /**
+     * As {@link #acknowledge(String)}, but only for the order that the unit has read. A press can arrive minutes late, from a
+     * place without a network, when the unit has been told to stop meanwhile.
+     *
+     * @param read {@link #orderSign} of the order on its screen; null or "" if that is not known
+     */
+    public Result acknowledge(String unitId, String read) {
         try (Hold lockHeld = write()) {
-            return unitReports.acknowledge(unitId);
+            return unitReports.acknowledge(unitId, read);
+        }
+    }
+
+    /** @return a sign of what the unit of an incident was told last about it: another one after every other order */
+    public String orderSign(Incident i) {
+        try (Hold lockHeld = read()) {
+            return Integer.toHexString((i.id + " " + dispatch.stopped(i) + " " + i.toldWay).hashCode());
         }
     }
 

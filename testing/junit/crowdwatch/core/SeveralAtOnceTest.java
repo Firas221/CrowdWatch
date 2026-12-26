@@ -2,6 +2,7 @@ package crowdwatch.core;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import crowdwatch.db.Database;
 import crowdwatch.ds.Graph;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Area;
@@ -15,14 +16,17 @@ import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -48,8 +52,19 @@ class SeveralAtOnceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"airport", "stadium", "umrah"})
-    void whateverHappensAtOnceTheLastWordIsRight(String venue) {
-        for (int seed = 1; seed <= SEEDS; seed++) {
+    void whateverHappensAtOnceTheLastWordIsRight(String venue) throws Exception {
+        play(venue, SEEDS, null);
+    }
+
+    // a power cut in the middle of it. Since round 11 every restart had told every phone of an "EVACUATION of null"
+    @ParameterizedTest
+    @ValueSource(strings = {"airport", "stadium", "umrah"})
+    void alsoWhenTheServerIsRestartedOrAnotherTakesOver(String venue, @TempDir Path dir) throws Exception {
+        play(venue, Math.max(3, SEEDS / 5), dir);
+    }
+
+    private void play(String venue, int seeds, Path restarts) throws Exception {
+        for (int seed = 1; seed <= seeds; seed++) {
             time = LocalDateTime.of(2026, 12, 27, 14, 0);
             random = new Random(seed * 7919L);
             m = new CrowdMonitor(() -> time);
@@ -64,13 +79,34 @@ class SeveralAtOnceTest {
                     high.add(a.id);
                     tooFull.add(a.id);
                 }
+            int first = restarts == null ? -1 : 15 + random.nextInt(35), second = restarts == null ? -1 : 50 + random.nextInt(35);
             for (int k = 0; k < STEPS; k++) {
-                steps.add(step());
+                if (k == first || k == second) restart(restarts.resolve(seed + "-" + k));
+                else steps.add(step());
                 for (Unit u : m.unitTree().inOrder()) m.acknowledge(u.id);
                 m.tick(); // the regular check, every 15 seconds
                 look(venue + ", seed " + seed + ", step " + k);
             }
         }
+    }
+
+    /** The venue is saved and loaded again, by another server or the same one. */
+    private void restart(Path folder) throws Exception {
+        Database db = new Database(folder.resolve(m.venue().code).toString());
+        try {
+            db.save(m);
+            m = new CrowdMonitor(() -> time);
+            assertTrue(db.load(m));
+        } finally {
+            db.close();
+        }
+        steps.add("RESTART");
+        // people remember what they were told, but "as usual" is no order
+        word.values().removeIf("NORMAL"::equals);
+        if (m.evacuationZone() == null)
+            for (Unit u : m.unitTree().inOrder())
+                for (int k = 0; k < u.inbox.size(); k++)
+                    assertEquals(MessageKind.HOLD, u.inbox.get(k).kind, u.id + " is told after a restart: " + u.inbox.get(k).text);
     }
 
     // ------------------------------------------------------------------ what happens
@@ -98,9 +134,10 @@ class SeveralAtOnceTest {
         if (dice < 55) {
             if (m.proposals().isEmpty()) return "-";
             boolean start = random.nextBoolean();
-            String zone = m.proposals().get(random.nextInt(m.proposals().size()))[0];
-            m.decideProposal(start, "Ann", zone);
-            return (start ? "start " : "dismiss ") + zone;
+            String[] p = m.proposals().get(random.nextInt(m.proposals().size()));
+            if (start) m.decideProposal(true, "Ann", p[0]);
+            else asked("dismiss " + p[0], p[3], () -> m.decideProposal(false, "Ann", p[0]));
+            return (start ? "start " : "dismiss ") + p[0];
         }
         if (dice < 63) {
             String zone = random.nextBoolean() ? a.sector : a.id, danger = random.nextInt(3) == 0 ? any().id : null;
@@ -110,7 +147,7 @@ class SeveralAtOnceTest {
         if (dice < 72) {
             if (m.evacuationZones().isEmpty()) return "-";
             String one = random.nextBoolean() ? null : m.evacuationZones().getFirst()[0];
-            m.endEvacuation("Ann", one);
+            asked("end " + one, m.ifEvacuationEnded(one), () -> m.endEvacuation("Ann", one));
             return "end " + (one == null ? "all" : one);
         }
         if (dice < 78) {
@@ -125,7 +162,9 @@ class SeveralAtOnceTest {
         if (dice < 86) {
             if (m.dangers().isEmpty()) return "-";
             String[] d = m.dangers().get(random.nextInt(m.dangers().size()));
-            m.unblock(d[0], d[1], "Bob");
+            String place = d[0] + (d[1].isEmpty() ? "" : " - " + d[1]) + " (" + d[2] + ")";
+            asked("open " + place, "From then on routes and units lead through " + place + " again. "
+                    + (d[1].isEmpty() ? m.ifOpened(d[0]) : ""), () -> m.unblock(d[0], d[1], "Bob"));
             return "open " + d[0] + (d[1].isEmpty() ? "" : " - " + d[1]);
         }
         if (dice < 90) {
@@ -151,6 +190,25 @@ class SeveralAtOnceTest {
             for (Unit u : m.unitTree().inOrder()) m.acknowledge(u.id);
         }
         return minutes + " min";
+    }
+
+    /** Whoever is asked "is the danger over?" reads what follows from a yes. Afterwards exactly that has happened. */
+    private void asked(String question, String said, Runnable yes) {
+        String state = m.dangerState();
+        List<String> units = new ArrayList<>();
+        Map<String, String> places = new LinkedHashMap<>(); // with why nobody is led through
+        for (String[] d : m.dangers()) places.put(d[0] + "|" + d[1], d[0] + (d[1].isEmpty() ? "" : " - " + d[1]) + " (" + d[2] + ")");
+        List<Incident> waiting = new ArrayList<>();
+        for (Incident i : m.openIncidentsByPriority()) if (m.stopped(i) != null) waiting.add(i);
+        yes.run();
+        for (String[] d : m.dangers()) places.remove(d[0] + "|" + d[1]);
+        for (Incident i : waiting)
+            if (i.status == IncidentStatus.ASSIGNED && m.stopped(i) == null) units.add(i.unitId + " goes on into " + i.area.id + " at once.");
+        String is = (places.isEmpty() ? "" : "From then on routes and units lead through " + String.join(", ", places.values()) + " again. ")
+                + String.join(" ", units);
+        if (!said.startsWith("It is not proposed again for ") || !is.isEmpty())
+            assertEquals(is.trim(), said.trim(), () -> wrong("question", question + ": what it said is not what happened"));
+        if (!is.isEmpty()) assertNotEquals(state, m.dangerState());
     }
 
     // ------------------------------------------------------------------ what is right
@@ -192,7 +250,11 @@ class SeveralAtOnceTest {
             if (full(a)) high.add(a.id);
             else high.remove(a.id);
         }
-        for (Unit u : m.unitTree().inOrder()) listen(u);
+        for (Unit u : m.unitTree().inOrder()) {
+            for (int k = 0; k < u.inbox.size(); k++) written(u.inbox.get(k).text, u.id, when);
+            listen(u);
+        }
+        for (Alert x : m.alerts()) written(x.text, "the control room", when);
         for (Area a : m.areaTree().inOrder()) flow(a, ways, undecided, when);
         for (Unit u : m.unitTree().inOrder()) if (duty(u)) evacuationOrder(u, when);
         for (Incident i : m.openIncidentsByPriority()) incident(i, when);
@@ -201,6 +263,10 @@ class SeveralAtOnceTest {
                 Area a = m.findArea(s.ref); // two areas may have the same name
                 assertTrue(alone(a), () -> wrong(when, "a sign asks people to wait at " + a.id + " in an evacuation"));
             }
+    }
+
+    private void written(String text, String reader, String when) {
+        if (text.contains("null") && text.matches("(?s).*\\bnull\\b.*")) fail(wrong(when, reader + " reads: " + text));
     }
 
     // no way leads from an area to a zone that is evacuated
@@ -292,6 +358,9 @@ class SeveralAtOnceTest {
     }
 
     private void incident(Incident i, String when) {
+        if (i.toldToStop && i.status == IncidentStatus.ASSIGNED)
+            assertNotNull(m.stopped(i), () -> wrong(when, i.unitId + " was told to stop before " + i.area.id
+                    + " and may go on, but nobody has told it so"));
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
         boolean urgent = i.priority == Priority.CRITICAL, both = i.area.evacuating && i.area.keepOut;
         if (u == null) {

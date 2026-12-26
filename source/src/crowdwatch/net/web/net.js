@@ -78,7 +78,7 @@
   // uses it: the field they write in, what they entered, the button the keyboard is on and what was scrolled all stay. What can
   // be clicked can also be reached with Tab.
   window.cwPut = function (el, html, of) {
-    var same = el.cwOf === of, f = document.activeElement, rolled = [], kept = [], now = document.createElement('div');
+    var same = el.cwOf === of, f = document.activeElement, rolled = [], kept = [], asked = [], now = document.createElement('div');
     if (!same || !f || f === el || !el.contains(f)) f = null;
     var writing = f && /^(INPUT|SELECT|TEXTAREA)$/.test(f.tagName) && !/^(checkbox|range)$/.test(f.type), at = control(f);
     if (same) {
@@ -88,6 +88,7 @@
       [].forEach.call(el.querySelectorAll('input,select,textarea'), function (x) {
         if (entered(x) && !(writing && x === f)) kept.push([control(x), x.type === 'checkbox' ? x.checked : x.value]);
       });
+      [].forEach.call(el.querySelectorAll('[data-act]'), function (x) { if (x.asked) asked.push([control(x), x.asked]); });
     }
     el.cwOf = of;
     now.innerHTML = html;
@@ -103,6 +104,12 @@
       if (!x || to && x === f) return;
       if (x.type === 'checkbox') x.checked = k[1];
       else if (x.tagName !== 'SELECT' || [].some.call(x.options, function (o) { return o.value === k[1]; })) x.value = k[1];
+    });
+    // whoever reads what a button asks still has to find the question on it afterwards
+    asked.forEach(function (q) {
+      q[1].end();
+      var x = el.querySelector(q[0]);
+      if (x) ask(x, q[1].question, q[1].seen, q[1].until);
     });
     rolled.forEach(function (r) { var x = el.getElementsByClassName(r[0])[r[1]]; if (x) { x.scrollTop = r[2]; x.scrollLeft = r[3]; } });
     if (f && !to) f = el.querySelector(at);
@@ -137,17 +144,23 @@
     if (released) released.clicked = true;
     if (made && made.on === pressable(e) && performance.now() < made.until) { e.preventDefault(); e.stopImmediatePropagation(); }   // it came after all
   }, true);
-  // Asks in the button itself whether it is meant: true at the second press within 6 seconds. The browser's own question box can
-  // be switched off; then it says "no" by itself, and nothing happens, without a word.
-  window.cwSure = function (b, question) {
-    var sure = b.asked === question;
-    if (b.asked) b.notAsked();
-    if (sure) return true;
-    var label = b.textContent, late = setTimeout(function () { b.notAsked(); }, 6000);
-    b.notAsked = function () { clearTimeout(late); b.asked = ''; b.textContent = label; };
-    b.asked = b.textContent = question;
-    return false;
+  // Asks in the button itself whether it is meant. The browser's own question box can be switched off; then it says "no" by
+  // itself, and nothing happens, without a word.
+  // seen: what the question is about, for the server: it does nothing if that has changed when the answer comes.
+  // Gives null at the first press; { seen } of the first at the second, if it comes within 10 seconds.
+  window.cwSure = function (b, question, seen) {
+    var before = b.asked;
+    if (before) before.end();
+    if (before && before.question === question) return { seen: before.seen };
+    ask(b, question, seen || '', performance.now() + 10000);
+    return null;
   };
+  function ask(b, question, seen, until) {
+    var label = b.textContent, late = setTimeout(end, until - performance.now());
+    function end() { clearTimeout(late); b.asked = null; b.textContent = label; }
+    b.asked = { question: question, seen: seen, until: until, end: end };
+    b.textContent = question;
+  }
   // So is the same change again while the first is still under way: both get the one answer.
   var underWay = {};
   window.cwSingle = function (change, send) {

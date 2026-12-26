@@ -172,7 +172,10 @@ final class Proposals {
                 p.zone,
                 "Evacuation proposal for " + p.zone + " dismissed by " + m.officer() + through);
         if (!opened.isEmpty()) m.lookAgain(AutoRules.join(opened) + " is open again");
-        else m.rules.flowAgain(); // the zone is not about to be evacuated any more
+        else {
+            m.incidentsAgain(); // where a person has marked the place as well no route leads through it, but whoever waits may go on
+            m.rules.flowAgain(); // the zone is not about to be evacuated any more
+        }
         m.changed();
         return Result.ok("Evacuation proposal for " + p.zone + " dismissed" + through + ".");
     }
@@ -200,15 +203,17 @@ final class Proposals {
     /** @return the proposals not decided yet, oldest first: {zone, reason, time, what it means to dismiss it} */
     LinkedList<String[]> all() {
         LinkedList<String[]> out = new LinkedList<>();
-        for (Proposal p : open)
+        for (Proposal p : open) {
+            LinkedList<Area> zone = m.zoneAreas(p.zone);
             out.addLast(new String[] {
                 p.zone,
                 p.reason,
                 p.at.format(HistoryEntry.FORMAT),
                 p.crowd
                         ? "It is not proposed again for " + m.venue().proposeMinutes + " min."
-                        : m.dangers.ifOver(m.zoneAreas(p.zone))
+                        : (m.dangers.ifOver(zone) + " " + m.goOnInto(m.dangers.safeIfOver(zone))).trim()
             });
+        }
         return out;
     }
 

@@ -77,6 +77,15 @@ class DatabaseTest {
         assertFalse(x.fromUnit);
     }
 
+    // every restart had told every phone: "EVACUATION of null in progress: keep exits ... clear"
+    @Test
+    void withoutAnEvacuationARestartTellsNobodyOfOne() throws Exception {
+        db.save(m);
+        CrowdMonitor again = restarted();
+        assertNull(again.evacuationZone());
+        for (Unit u : again.unitTree().inOrder()) assertEquals(0, u.inbox.size(), u.id);
+    }
+
     @Test
     void messageTextIsNotStoredInTheClear() throws Exception {
         m.messageUnit("M1", "Meet the mother of Sami Haddad at the gate", "Olga", 0);

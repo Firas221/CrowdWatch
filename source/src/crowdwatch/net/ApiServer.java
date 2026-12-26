@@ -1013,7 +1013,14 @@ public final class ApiServer {
         AVLTree<String, String> q = c.q;
         return switch (c.endpoint) {
             case "POST /api/reassign" -> m.reassign(num(q.search("id")), q.search("unit"), q.search("reason"));
-            case "POST /api/stopped" -> m.decideStopped(num(q.search("id")), "go".equals(q.search("decision")));
+            case "POST /api/stopped" -> {
+                int id = num(q.search("id"));
+                Incident i = m.findIncident(id);
+                yield m.ifStill(
+                        q.search("seen"),
+                        () -> i == null ? null : m.stopped(i),
+                        () -> m.decideStopped(id, "go".equals(q.search("decision"))));
+            }
             case "POST /api/escalate" -> m.escalate(num(q.search("id")));
             case "POST /api/found" -> m.found(num(q.search("id")), q.search("area"), by(q));
             case "POST /api/foundperson" ->
@@ -1023,9 +1030,12 @@ public final class ApiServer {
             case "POST /api/alarm" -> m.alarm(q.search("area"), q.search("text"));
             case "POST /api/blocked" ->
                 m.block(q.search("area"), q.search("to"), q.search("why"), "1".equals(q.search("danger")), by(q));
-            case "POST /api/blocked/end" -> m.unblock(q.search("area"), q.search("to"), by(q));
-            case "POST /api/proposal" -> m.decideProposal(
-                    "start".equals(q.search("decision")), q.search("officer"), q.search("zone"));
+            case "POST /api/blocked/end" -> m.ifStill(
+                    q.search("seen"), m::dangerState, () -> m.unblock(q.search("area"), q.search("to"), by(q)));
+            case "POST /api/proposal" -> m.ifStill(
+                    q.search("seen"),
+                    m::dangerState,
+                    () -> m.decideProposal("start".equals(q.search("decision")), q.search("officer"), q.search("zone")));
             case "POST /api/announcement" ->
                 m.decideAnnouncement(num(q.search("id")), "approve".equals(q.search("decision")), q.search("officer"));
             case "POST /api/announce" -> m.announce(q.search("text"), q.search("officer"));
@@ -1042,7 +1052,7 @@ public final class ApiServer {
                         q.search("language"));
             case "POST /api/resolve" -> m.resolve(num(q.search("id")), q.search("note"));
             case "POST /api/onscene" -> m.confirmOnScene(num(q.search("id")));
-            case "POST /api/ack" -> m.acknowledge(q.search("unit"));
+            case "POST /api/ack" -> m.acknowledge(q.search("unit"), q.search("read"));
             case "POST /api/sos" -> m.sos(q.search("area"), q.search("unit"), q.search("text"));
             case "POST /api/checkin" -> m.officerCheckIn(q.search("officer"));
             case "POST /api/review" ->
@@ -1052,7 +1062,8 @@ public final class ApiServer {
                         !"false".equals(q.search("decision")),
                         q.search("note"));
             case "POST /api/evacuate" -> m.evacuate(q.search("zone"), q.search("officer"), q.search("danger"));
-            case "POST /api/evacuate/end" -> m.endEvacuation(q.search("officer"), q.search("zone"));
+            case "POST /api/evacuate/end" -> m.ifStill(
+                    q.search("seen"), m::dangerState, () -> m.endEvacuation(q.search("officer"), q.search("zone")));
             case "POST /api/broadcast" -> m.broadcast(q.search("text"), q.search("officer"));
             case "POST /api/automation" -> automation(q);
             default -> null;
