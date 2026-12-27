@@ -5,8 +5,11 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 import crowdwatch.util.WallTime;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Lost persons: a lookout goes to every unit, the search area widens with time, the case is escalated at 15 and
@@ -310,43 +313,40 @@ final class LostPersons {
         return out.toArray(new Incident[0]);
     }
 
+    // in the two languages of the consoles; the Arabic ones as plain() writes them
+    private static final Pattern VULNERABLE = Pattern.compile(" (?:child|children|kid|boy|girl|baby|toddler|infant|son|daughter|elderly"
+            + "|old man|old woman|dementia|alzheimer|disabled|wheelchair|autistic|autism|blind) "
+            + "| (?:و|ف|ب|ل|لل|ال|وال|بال)?(?:طفل|طفله|طفلي|طفلتي|اطفال|ولد|ولدي|بنت|بنتي|صبي|صبيه|رضيع|رضيعه|ابني|ابنتي|ابنه|ابنها"
+            + "|ابنته|ابنتها|مسن|مسنه|عجوز|كبير السن|كبيره السن|خرف|زهايمر|معاق|معاقه|كرسي متحرك|توحد|متوحد|كفيف|كفيفه|اعمي) ");
+    // "age 7", "aged 80" or "7 years", "7yo", "7 y"
+    private static final Pattern AGE = Pattern.compile(" (?:(?:aged?|عمره|عمرها|عمر) (\\d{1,3})"
+            + "|(\\d{1,3}) ?(?:y|yo|yr|yrs|year|years|سنه|سنوات|سنين|عام|عاما|اعوام))(?= )");
+
     /**
-     * @return true if a description mentions a child or a vulnerable adult: words such as child, boy,
+     * @return true if a description mentions a child or a vulnerable adult, in English or Arabic: words such as child, boy,
      *         girl, baby, elderly, dementia or wheelchair, or an age of 12 or under or 75 or over
      */
     static boolean vulnerable(String text) {
         if (text == null) return false;
-        String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ") + " ";
-        for (String w : new String[] {
-            " child ",
-            " children ",
-            " kid ",
-            " boy ",
-            " girl ",
-            " baby ",
-            " toddler ",
-            " infant ",
-            " son ",
-            " daughter ",
-            " elderly ",
-            " old man ",
-            " old woman ",
-            " dementia ",
-            " alzheimer ",
-            " disabled ",
-            " wheelchair ",
-            " autistic ",
-            " autism ",
-            " blind "
-        }) if (t.contains(w)) return true;
-        // ages written as "7 years", "7yo", "7 y" or "age 7" / "aged 80"
-        for (String re : new String[] {" (\\d{1,3}) ?(?:y|yo|yr|yrs|year|years) ", " aged? (\\d{1,3}) "}) {
-            java.util.regex.Matcher age = java.util.regex.Pattern.compile(re).matcher(t);
-            while (age.find()) {
-                int n = Integer.parseInt(age.group(1));
-                if (n <= 12 || n >= 75 && n < 120) return true;
-            }
+        String t = plain(text);
+        if (VULNERABLE.matcher(t).find()) return true;
+        Matcher age = AGE.matcher(t);
+        while (age.find()) {
+            int n = Integer.parseInt(age.group(1) != null ? age.group(1) : age.group(2));
+            if (n <= 12 || n >= 75 && n < 120) return true;
         }
         return false;
+    }
+
+    // small letters and 0-9 with one space between the words; letters that Arabic writes in several ways in one of them
+    private static String plain(String text) {
+        StringBuilder sb = new StringBuilder(" ");
+        for (char c : Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD).toCharArray()) {
+            if (Character.getType(c) == Character.NON_SPACING_MARK) continue;
+            if (Character.isDigit(c)) sb.append(Character.digit(c, 10));
+            else if (Character.isLetter(c)) sb.append(c == 'ة' ? 'ه' : c == 'ى' ? 'ي' : c);
+            else if (sb.charAt(sb.length() - 1) != ' ') sb.append(' ');
+        }
+        return sb.append(' ').toString();
     }
 }

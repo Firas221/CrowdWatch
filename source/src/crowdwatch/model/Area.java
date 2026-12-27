@@ -44,6 +44,8 @@ public class Area {
     public String danger;
     // true if that is dangerous for whoever goes there (an alarm, smoke), not only a way that is blocked
     public boolean keepOut;
+    // true if a person has said so; an alarm alone may be false
+    public boolean confirmed;
     // number of the open automatic crowd incident for this area, 0 if none
     public int autoIncident;
     // time of the latest count from an automatic source (sensor, simulation, import); null if none yet

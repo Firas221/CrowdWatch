@@ -98,7 +98,7 @@ SEEDS = [
      "the evacuation plan leads people through the fire"),
     ("S43", "crowdwatch/core/Proposals.java", "boolean more = m.dangers.alarm(a, kind);", "boolean more = false;",
      "a fire alarm does not make a place dangerous"),
-    ("S44", "crowdwatch/core/Dispatch.java", "return both || i.priority != Priority.CRITICAL ? unsafe(i.area) : null;", "return null;",
+    ("S44", "crowdwatch/core/Dispatch.java", "return certain || i.priority != Priority.CRITICAL ? unsafe(i.area) : null;", "return null;",
      "whoever asks for water in the burning area gets a scout"),
     ("S45", "crowdwatch/core/Dispatch.java", "        return held == null\n                ? taskText(i, u)", "        return held == null || true\n                ? taskText(i, u)",
      "a scout told to stop before the fire is reminded of the way in"),
@@ -241,6 +241,12 @@ SEEDS = [
                 || text.length() > 1 && Character.isUpperCase(text.charAt(0)) && Character.isUpperCase(text.charAt(1));
 """, "        return kind == MessageKind.HOLD || text.startsWith(kind.name().replace('_', ' '));\n",
      "\"CANCELLED\" stands in front of \"STOP: do not go there\""),
+    ("S111", "crowdwatch/core/Dispatch.java", "boolean certain = i.area.keepOut && (i.area.evacuating || i.area.confirmed);", "boolean certain = i.area.keepOut && i.area.evacuating;",
+     "units are sent into a place that an officer has marked as dangerous"),
+    ("S112", "crowdwatch/core/Evacuation.java", "m.dispatch.goOnInto(m.dangers.safeIfOver(over))", "m.dispatch.goOnInto(over)",
+     "the question before the end of an evacuation says that units go in, and they do not"),
+    ("S113", "crowdwatch/core/LostPersons.java", "if (Character.isDigit(c)) sb.append(Character.digit(c, 10));", "if (Character.isDigit(c)) sb.append(c);",
+     "a child whose age is written in Arabic digits is not urgent"),
 ]
 
 def places():

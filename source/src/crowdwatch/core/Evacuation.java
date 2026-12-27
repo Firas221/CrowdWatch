@@ -418,7 +418,7 @@ final class Evacuation {
         Zone one = null;
         for (Zone z : zones) if (z.name.equalsIgnoreCase(zoneName)) one = z;
         LinkedList<Area> over = over(one);
-        return (m.dangers.ifOver(over) + " " + m.dispatch.goOnInto(over)).trim();
+        return (m.dangers.ifOver(over) + " " + m.dispatch.goOnInto(m.dangers.safeIfOver(over))).trim();
     }
 
     // marks exactly the areas of the zones being evacuated

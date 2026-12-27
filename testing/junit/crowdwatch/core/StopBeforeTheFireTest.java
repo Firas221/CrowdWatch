@@ -173,9 +173,14 @@ class StopBeforeTheFireTest {
         m.evacuate("GATE", "Ann");
         assertEquals("", m.ifEvacuationEnded("GATE"), "the fire is not there");
         m.block("BAR", null, "smoke", true, "Bob");
-        assertEquals(units, m.ifEvacuationEnded(null), "what a person has marked stays marked");
+        assertEquals("", m.ifEvacuationEnded(null), "what a person has marked as dangerous stays so, and they wait");
         m.endEvacuation("Ann");
         assertEquals("", m.ifEvacuationEnded(null));
+        assertEquals("BAR is not safe (smoke)", m.stopped(m.activeIncident("M1")));
+        assertFalse(told("M1").stream().anyMatch(t -> t.startsWith("GO ON: ")), told("M1").toString());
+        assertEquals(units, m.ifOpened("BAR"));
+        m.unblock("BAR", null, "Bob");
+        assertTrue(told("M1").stream().anyMatch(t -> t.startsWith("GO ON: ")), told("M1").toString());
     }
 
     // the fire zone is proposed while a smaller one is evacuated already: the dismissal lets M1 in, and did not say so

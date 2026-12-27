@@ -203,7 +203,7 @@ final class Dangers {
         passages = false;
         for (Area a : m.areaTree().inOrder()) {
             a.danger = null;
-            a.keepOut = false;
+            a.keepOut = a.confirmed = false;
         }
         for (Danger d : all) {
             passages |= d.passage();
@@ -211,6 +211,7 @@ final class Dangers {
             if (a == null) continue;
             a.danger = d.why();
             a.keepOut = d.dangerous();
+            a.confirmed = d.keepOut;
         }
         routing.forget();
     }

@@ -48,6 +48,8 @@ class SeveralAtOnceTest {
     private Set<String> tooFull, high;
     // "unit|area" -> the last word about the people who go into the area
     private Map<String, String> word;
+    // areas that a person has marked as dangerous
+    private Set<String> marked;
     private Map<String, UnitMessage> read;
 
     @ParameterizedTest
@@ -74,6 +76,7 @@ class SeveralAtOnceTest {
             high = new HashSet<>();
             word = new HashMap<>();
             read = new HashMap<>();
+            marked = new HashSet<>();
             for (Area a : m.areaTree().inOrder())
                 if (full(a) && !a.restricted) { // the sample data has already been counted
                     high.add(a.id);
@@ -141,7 +144,8 @@ class SeveralAtOnceTest {
         }
         if (dice < 63) {
             String zone = random.nextBoolean() ? a.sector : a.id, danger = random.nextInt(3) == 0 ? any().id : null;
-            m.evacuate(zone, "Ann", danger);
+            boolean known = danger != null && m.findArea(danger).keepOut; // then the alarm there is the reason, and ends with it
+            if (m.evacuate(zone, "Ann", danger).ok && danger != null && !known) marked.add(danger);
             return "evacuate " + zone + (danger == null ? "" : ", danger at " + danger);
         }
         if (dice < 72) {
@@ -156,6 +160,7 @@ class SeveralAtOnceTest {
             for (Graph.Edge e : g.neighbours(g.indexOf(a.id))) next.add(g.name(e.to));
             String to = next.isEmpty() || random.nextBoolean() ? null : next.get(random.nextInt(next.size()));
             boolean danger = random.nextBoolean();
+            if (to == null) if (danger) marked.add(a.id); else marked.remove(a.id);
             m.block(a.id, to, "x", danger, "Bob");
             return (danger ? "dangerous " : "blocked ") + a.id + (to == null ? "" : " - " + to);
         }
@@ -163,6 +168,7 @@ class SeveralAtOnceTest {
             if (m.dangers().isEmpty()) return "-";
             String[] d = m.dangers().get(random.nextInt(m.dangers().size()));
             String place = d[0] + (d[1].isEmpty() ? "" : " - " + d[1]) + " (" + d[2] + ")";
+            if (d[1].isEmpty()) marked.remove(d[0]);
             asked("open " + place, "From then on routes and units lead through " + place + " again. "
                     + (d[1].isEmpty() ? m.ifOpened(d[0]) : ""), () -> m.unblock(d[0], d[1], "Bob"));
             return "open " + d[0] + (d[1].isEmpty() ? "" : " - " + d[1]);
@@ -363,10 +369,11 @@ class SeveralAtOnceTest {
             assertNotNull(m.stopped(i), () -> wrong(when, i.unitId + " was told to stop before " + i.area.id
                     + " and may go on, but nobody has told it so"));
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
-        boolean urgent = i.priority == Priority.CRITICAL, both = i.area.evacuating && i.area.keepOut;
+        // an alarm alone may be false; where people are evacuated because of it, or a person has said so, it is certain
+        boolean urgent = i.priority == Priority.CRITICAL, certain = i.area.keepOut && i.area.evacuating || marked.contains(i.area.id);
         if (u == null) {
             if (!urgent || i.details.endsWith("check and report")) return;
-            if (both) {
+            if (certain) {
                 boolean said = false;
                 for (Alert a : m.alerts()) said |= i.toString().equals(a.ref) && a.text.toLowerCase().contains("nobody");
                 for (Alert a : m.alerts()) said |= i.toString().equals(a.ref) && a.kind == AlertKind.EVACUATION;
@@ -379,7 +386,7 @@ class SeveralAtOnceTest {
             return;
         }
         if (i.status != IncidentStatus.ASSIGNED || u.area == i.area || i.sentAnyway) return;
-        if (both && !i.toldToStop) fail(wrong(when, u.id + " walks into " + i.area.id + " (" + i.area.danger + ") for " + i));
+        if (certain && !i.toldToStop) fail(wrong(when, u.id + " walks into " + i.area.id + " (" + i.area.danger + ") for " + i));
         if (i.toldToStop) return;
         if (i.toldWay != null && i.toldWay.startsWith("[")) {
             String[] path = i.toldWay.replaceAll("^\\[|\\].*$", "").split(" -> ");

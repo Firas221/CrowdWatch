@@ -70,13 +70,13 @@ final class Dispatch {
     }
 
     /**
-     * Why the program sends nobody to an incident by itself, or null if it does. An area that is evacuated because of a
-     * danger in it is no place to send anybody; in the rest of the zone, and where there is only an alarm so far, only
-     * somebody in danger (CRITICAL) is worth it.
+     * Why the program sends nobody to an incident by itself, or null if it does. Where the danger is certain, because a
+     * person has said so or evacuates because of it, is no place to send anybody; in the rest of the zone, and where there is
+     * only an alarm so far, only somebody in danger (CRITICAL) is worth it.
      */
     static String heldBack(Incident i) {
-        boolean both = i.area.evacuating && i.area.keepOut;
-        return both || i.priority != Priority.CRITICAL ? unsafe(i.area) : null;
+        boolean certain = i.area.keepOut && (i.area.evacuating || i.area.confirmed);
+        return certain || i.priority != Priority.CRITICAL ? unsafe(i.area) : null;
     }
 
     /** @return why nobody is sent to an area, in words, or null if it is neither evacuated nor dangerous */
