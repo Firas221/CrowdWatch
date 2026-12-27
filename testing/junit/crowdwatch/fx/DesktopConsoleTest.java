@@ -292,13 +292,13 @@ class DesktopConsoleTest {
                 mouse.mouseRelease(MouseButton.PRIMARY);
                 return null;
             });
+            fx(() -> null); // the press has arrived: on a busy computer that takes a while, and the next one came too soon after it
             Thread.sleep(700);
             assertEquals(after, fx(() -> m().findIncident(id).priority));
         }
         fx(() -> m().resolve(id, "the unit is free for the next test"));
     }
 
-    // after every change the panel began at the top again, and the keyboard was nowhere
     // the panel lay over them; in a control room an incident is open most of the time
     @Test
     void anOpenIncidentDoesNotCoverSosAndEvacuate() throws Exception {
@@ -328,6 +328,7 @@ class DesktopConsoleTest {
         });
     }
 
+    // after every change the panel began at the top again, and the keyboard was nowhere
     @Test
     void anOpenIncidentStaysWhereItIsBeingRead() throws Exception {
         int id = report("MEDICAL", "GATE-B", "with a long history");
