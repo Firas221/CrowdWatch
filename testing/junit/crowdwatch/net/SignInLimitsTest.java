@@ -327,7 +327,7 @@ class SignInLimitsTest {
     // "--user omar off" while the server ran was ignored by it, and undone at its next save
     @Test
     void whatIsChangedOnTheCommandLineCountsForTheRunningServer() throws Exception {
-        acc.lookEvery = 0;
+        acc.saved.lookEvery = 0;
         String omar = login("omar", PW, DESK).token, ada = login("ada", PW, DESK).token;
         Accounts commandLine = new Accounts(dir.resolve("accounts.txt"));
         assertNull(commandLine.setActive("omar", false));
@@ -339,7 +339,7 @@ class SignInLimitsTest {
         assertFalse(new Accounts(dir.resolve("accounts.txt")).user("omar").active, "and it stays so");
 
         commandLine = new Accounts(dir.resolve("accounts.txt"));
-        acc.lookEvery = Long.MAX_VALUE; // the server saves before it looks again
+        acc.saved.lookEvery = Long.MAX_VALUE; // the server saves before it looks again
         assertNull(commandLine.setActive("nina", false));
         assertNull(acc.setUser("sam", Accounts.Role.OPERATOR, PW));
         Accounts both = new Accounts(dir.resolve("accounts.txt"));

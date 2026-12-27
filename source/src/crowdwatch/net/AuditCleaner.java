@@ -75,7 +75,7 @@ public final class AuditCleaner {
             if (!e.action.equals("password") || e.seal != null || out.contains(e.user)) continue;
             Matcher m = HIDDEN.matcher(e.summary);
             while (m.find())
-                if (m.group(1).equals("current") && acc.isPassword(e.user, m.group(2))) {
+                if (m.group(1).equals("current") && acc.passwords.isPassword(e.user, m.group(2))) {
                     out.addLast(e.user);
                     break;
                 }
