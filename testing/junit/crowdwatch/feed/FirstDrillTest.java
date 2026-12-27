@@ -137,7 +137,7 @@ class FirstDrillTest {
         at("07:20");
         acknowledge("A03");
         at("07:35");
-        assertTrue(told("A02", MessageKind.HOLD).startsWith("FLOW NORMAL into CHECKIN-1"));
+        assertTrue(told("A02", MessageKind.HOLD).startsWith("OPEN AGAIN: CHECKIN-1 is back to LOW"));
         at("08:15");
         onScene("A03");
         at("08:45");

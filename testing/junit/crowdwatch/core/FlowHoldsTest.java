@@ -66,7 +66,7 @@ class FlowHoldsTest {
         var in = m.findUnit(unit).inbox;
         for (int k = 0; k < in.size(); k++) {
             UnitMessage x = in.get(k);
-            if (x.kind == MessageKind.HOLD && x.text.matches("(?i).* into " + area + "\\b.*")) last = x.text;
+            if (x.kind == MessageKind.HOLD && x.text.matches("(?i)(.* into|OPEN AGAIN:|OPEN: .* from) " + area + "\\b.*")) last = x.text;
         }
         return last;
     }
@@ -95,7 +95,7 @@ class FlowHoldsTest {
         assertTrue(m.findArea("BAR").flowHeld);
         assertFalse(signs().contains("Please wait"), "whoever has to leave could take it for themselves");
         count("BAR", 20);
-        assertEquals("FLOW NORMAL into BAR: it is back to LOW. Let people through as usual.", word("W", "BAR"));
+        assertEquals("OPEN AGAIN: BAR is back to LOW. Let people through as usual.", word("W", "BAR"));
         count("BAR", 95);
         assertTrue(holds("M", "BAR") && holds("W", "BAR"), "and an area that fills up now is protected as well");
         m.endEvacuation("Ann");
@@ -108,7 +108,7 @@ class FlowHoldsTest {
         count("MID", 85);
         assertTrue(holds("S", "MID") && holds("B", "MID") && holds("E", "MID"));
         m.evacuate("Show", "Ann");
-        assertEquals("HOLD FLOW into MID is OVER: hold nobody back, let people through to leave.", word("S", "MID"));
+        assertEquals("OPEN: hold nobody back from MID any more, let people through to leave.", word("S", "MID"));
         assertTrue(holds("B", "MID") && holds("E", "MID"), "nobody else has to go there now");
         assertEquals("People who have to leave are let into MID by S, everybody else is held back by E, B", alert(AlertKind.FLOW));
         assertTrue(m.findArea("MID").flowHeld);
@@ -132,7 +132,10 @@ class FlowHoldsTest {
         count("STAGE", 0);
         assertTrue(word("M", "STAGE").startsWith("LET NOBODY INTO STAGE"), "an empty zone is still a zone");
         m.endEvacuation("Ann");
-        assertEquals("FLOW NORMAL into STAGE: it is back to LOW. Let people through as usual.", word("M", "STAGE"));
+        assertEquals("OPEN AGAIN: STAGE is back to LOW. Let people through as usual.", word("M", "STAGE"));
+        String shown = m.findUnit("M").inbox.last().toString();
+        assertTrue(shown.endsWith("  OPEN AGAIN: STAGE is back to LOW. Let people through as usual."), shown);
+        assertFalse(shown.contains("HOLD"), "\"HOLD\" in front of it would say the opposite: " + shown);
     }
 
     @Test
@@ -162,7 +165,7 @@ class FlowHoldsTest {
     void anAlarmNextDoorHoldsNobodyBackWhoFlees() {
         count("MID", 85);
         m.alarm("BAR", "Fire");
-        assertEquals("HOLD FLOW into MID is OVER: hold nobody back, let people through to leave.", word("B", "MID"));
+        assertEquals("OPEN: hold nobody back from MID any more, let people through to leave.", word("B", "MID"));
         assertTrue(holds("S", "MID") && holds("E", "MID"));
         m.decideProposal(false, "Ann", null);
         assertTrue(holds("B", "MID"), "a false alarm: " + word("B", "MID"));
@@ -265,7 +268,7 @@ class FlowHoldsTest {
         m.moveUnit("W", "WEST", null);
         time = time.plusMinutes(10);
         m.tick();
-        assertEquals("FLOW NORMAL into BAR: it is back to LOW. Let people through as usual.", word("W", "BAR"));
+        assertEquals("OPEN AGAIN: BAR is back to LOW. Let people through as usual.", word("W", "BAR"));
         assertEquals("", word("M", "BAR"), "that one has heard it before");
     }
 
@@ -275,7 +278,7 @@ class FlowHoldsTest {
         m.block("MID", null, "smoke", true, "Bob");
         String hold = word("W", "BAR"), stop = word("E", "MID"), let = word("M", "BAR");
         assertTrue(hold.startsWith("HOLD FLOW into BAR (") && stop.startsWith("LET NOBODY INTO MID "), hold + stop);
-        assertEquals("HOLD FLOW into BAR is OVER: hold nobody back, let people through to leave.", let);
+        assertEquals("OPEN: hold nobody back from BAR any more, let people through to leave.", let);
         m = restarted(dir);
         assertEquals(hold, word("W", "BAR"));
         assertEquals(stop, word("E", "MID"));

@@ -719,6 +719,10 @@ class OpenConsoleTest(ConsoleCase):
         self.assertFalse(self.d.find_element(By.ID, "evac").is_displayed())
         self.d.execute_script("document.querySelector('[data-act=read]').click()")
         self.wait.until(lambda d: not d.find_element(By.ID, "news").is_displayed(), "read is read")
+        # "HOLD" stood in front of the order to let people through again
+        shown = lambda kind, text: self.d.execute_script("const e = document.createElement('div'); e.innerHTML = line({ time: '2026-12-27T14:07:30', kind: arguments[0], text: arguments[1] }); return e.innerText", kind, text)
+        self.assertEqual("14:07 OPEN AGAIN: GATE-B is back to LOW. Let people through as usual.", shown("HOLD", "OPEN AGAIN: GATE-B is back to LOW. Let people through as usual."))
+        self.assertEqual("14:07 BROADCAST Gate B is closed", shown("BROADCAST", "Gate B is closed"))
         # a lookout for all units, a task for the nearest
         sent("order", "/api/incidents", {"category": "LOST_PERSON", "area": "GATE-C", "details": "boy, 6, red shirt", "contact": "his mother"}, None, "boy, 6, red shirt")
         case = max(i["id"] for i in self.api("/api/incidents"))

@@ -432,7 +432,7 @@ class NobodyIntoDangerTest {
         assertEquals(1, m.pendingAnnouncements().length);
         m.alarm("BAR", "Fire"); // next to it: whoever comes from there flees
         assertFalse(m.findArea("STAGE").flowHeld);
-        assertTrue(told("S1", "HOLD FLOW into STAGE is OVER: hold nobody back, let people through to leave."));
+        assertTrue(told("S1", "OPEN: hold nobody back from STAGE any more, let people through to leave."));
         assertEquals(0, m.pendingAnnouncements().length, "\"Please wait here\" is not shown any more");
         m.updateOccupancy("HALL", 80, Source.STAFF);
         assertTrue(told("M1", "HOLD FLOW into HALL"), "nobody has to go from the GATE towards the fire");

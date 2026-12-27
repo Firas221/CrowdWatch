@@ -1644,7 +1644,7 @@ public class TestRunner {
                                 ? "approved and sent to PA"
                                 : "not sent: " + sent.message)
                         + ", "
-                        + (flag && !hf.findArea("GATE-A").flowHeld && told(hf, "FLOW NORMAL into GATE-A") == held
+                        + (flag && !hf.findArea("GATE-A").flowHeld && told(hf, "OPEN AGAIN: GATE-A") == held
                                 ? "flow normal"
                                 : "still held"));
 

@@ -288,14 +288,15 @@ class SeveralAtOnceTest {
         for (int k = from; k < size; k++) {
             UnitMessage x = u.inbox.get(k);
             if (x.kind != MessageKind.HOLD) continue;
-            String area = x.text.replaceFirst("(?i)^.*? into (\\S+).*$", "$1").replaceFirst(":$", "");
+            String area = x.text.replaceFirst("(?i)^(?:OPEN AGAIN:|OPEN: .*? from|.*? into) (\\S+).*$", "$1");
+            assertNotNull(m.findArea(area), x.text);
             word.put(
                     u.id + "|" + area,
                     x.text.startsWith("HOLD FLOW into " + area + " (")
                             ? "HOLD"
-                            : x.text.contains("let people through to leave")
+                            : x.text.startsWith("OPEN: ")
                                     ? "LET"
-                                    : x.text.startsWith("LET NOBODY INTO") ? "STOP" : "NORMAL");
+                                    : x.text.startsWith("OPEN AGAIN: ") ? "NORMAL" : x.text.startsWith("LET NOBODY INTO") ? "STOP" : "?");
         }
         if (size > 0) read.put(u.id, u.inbox.last());
     }

@@ -159,8 +159,8 @@ function draw() {
   attention();
 }
 document.addEventListener('cwlang', () => { if (latest) cwDraw(draw); keep(); });   // another language: at once, not with the next answer
-// a message; many begin with what they are, then it is not said twice
-const line = m => '<div class="' + m.kind + '"><b>' + m.time.substring(11, 16) + (m.text.startsWith(m.kind.replace('_', ' ')) ? '' : ' ' + T(m.kind))
+// a message; many begin with what they are, then it is not said twice. "HOLD" in front of "OPEN AGAIN" would say the opposite
+const line = m => '<div class="' + m.kind + '"><b>' + m.time.substring(11, 16) + (m.kind === 'HOLD' || m.text.startsWith(m.kind.replace('_', ' ')) ? '' : ' ' + T(m.kind))
   + '</b> <span class="srv" dir="auto">' + esc(m.text) + '</span></div>';
 
 // as long as the evacuation lasts, with what this unit has to do in it

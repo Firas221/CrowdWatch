@@ -133,7 +133,7 @@ Evacuation proposal for In dismissed. Routes lead through BAR again: mark it as 
 Evacuation proposal for SHOP dismissed by Olga
 Evacuation proposal for SHOP dismissed.
 Evacuation proposal for SHOP withdrawn: it is MODERATE now
-FLOW NORMAL into HALL: it is back to MODERATE. Let people through as usual.
+OPEN AGAIN: HALL is back to MODERATE. Let people through as usual.
 FOUND I1003 at C: stay with the person and bring them to C. Check who they are with the reporter, then resolve.
 FOUND at C by G2 after 30 min; bring to A
 FROM CONTROL (Olga): Gate C closed
@@ -159,7 +159,7 @@ HALL sensor count looks wrong: count jumped from 10 to 60 in 10 s. No free unit 
 HALL sensor count looks wrong: count jumped from 10 to 60 in 10 s. Send staff to count.
 HEAT Heat index 30 C (30 C, 40 % humidity): CAUTION - outdoor areas ENT, YARD - fatigue possible with long waits: keep water available
 HOLD FLOW into C (Cafe, 75% HIGH): slow people going from A towards C - queue them or offer another way. You will be told when it is normal again.
-HOLD FLOW into C is OVER: hold nobody back, let people through to leave.
+OPEN: hold nobody back from C any more, let people through to leave.
 Hall rising 41 people/min - CRITICAL expected in about 2 min
 Handed over (I1001)
 Handover report not written: /data/reports: Permission denied

@@ -409,8 +409,10 @@ class FailoverTest {
         db.save(m);
         assertEquals("streamed", s.step());
         api.stop();
-        assertTrue(s.watch(), "it took over in the end");
-        assertEquals(3, times.get());
+        Thread follows = follow(s);
+        follows.join(30_000);
+        s.stop();
+        assertEquals(3, times.get(), "it took over at the third try: " + log);
         assertEquals("nadia of the main server\n", Files.readString(data.resolve("accounts.txt")));
         Database there = new Database(data.resolve("airport").toString());
         CrowdMonitor next = new CrowdMonitor(WallTime::now);

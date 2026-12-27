@@ -186,14 +186,16 @@ final class FlowHolds {
         return begin.size();
     }
 
+    // the first word says what to do: a radio or a small screen may bring no more than that. "HOLD FLOW into X is over" and
+    // "HOLD: flow normal into X" were read as the opposite
     private static String words(Order order, Area from, Area a) {
         return switch (order) {
             case HOLD -> "HOLD FLOW into " + a.id + " (" + a.name + ", " + a.percent() + "% " + a.level + "): slow people going from "
                     + from.id + " towards " + a.id
                     + " - queue them or offer another way. You will be told when it is normal again.";
-            case LET -> "HOLD FLOW into " + a.id + " is OVER: hold nobody back, let people through to leave.";
+            case LET -> "OPEN: hold nobody back from " + a.id + " any more, let people through to leave.";
             case STOP -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
-            case NORMAL -> "FLOW NORMAL into " + a.id + ": it is back to " + a.level + ". Let people through as usual.";
+            case NORMAL -> "OPEN AGAIN: " + a.id + " is back to " + a.level + ". Let people through as usual.";
         };
     }
 

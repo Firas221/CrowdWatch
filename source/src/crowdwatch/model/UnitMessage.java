@@ -33,9 +33,10 @@ public class UnitMessage {
         this.sign = sign;
     }
 
-    /** @return time, kind and text on one line */
+    /** @return time, kind and text on one line; without the kind if the text says it, as "HOLD" in front of "OPEN" is wrong */
     @Override
     public String toString() {
-        return time.format(HistoryEntry.FORMAT) + "  " + kind + "  " + text;
+        String said = kind == MessageKind.HOLD || text.startsWith(kind.name().replace('_', ' ')) ? "" : kind + "  ";
+        return time.format(HistoryEntry.FORMAT) + "  " + said + text;
     }
 }
