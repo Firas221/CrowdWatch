@@ -39,8 +39,9 @@ import crowdwatch.util.Log;
  * only what a scout device needs (GET /api/unit and POST /api/ack, /api/onscene, /api/resolve,
  * /api/sos). Missing or wrong key: 401; scout key on a control function: 403. The pages / and
  * /scout are open (they hold no data; their scripts send the key). Requests without the control
- * key are limited per address ({@link RateLimiter}); too many get 429. A server with neither users nor a
- * control key listens to its own computer only, unless it was opened on purpose ({@link #openToAll}).
+ * key are limited per address ({@link RateLimiter}), or per browser if a right key was used in it before
+ * ({@link Passes}); too many get 429. A server with neither users nor a control key listens to its own computer
+ * only, unless it was opened on purpose ({@link #openToAll}).
  */
 public final class ApiServer {
     private final CrowdMonitor m;
@@ -49,6 +50,7 @@ public final class ApiServer {
     // optional key for scout devices, null if none
     private final String scoutKey;
     private final RateLimiter limiter;
+    private volatile Passes passes = new Passes(null);
     private final ReplyCache cache = new ReplyCache();
     // personal logins, device codes and the audit log; null = keys only (as in earlier versions)
     private volatile Accounts accounts;
@@ -215,6 +217,13 @@ public final class ApiServer {
     /** Gives the server the venue's database, for reports, replay and data-protection requests. */
     public void setDatabase(crowdwatch.db.Database db) {
         database = db;
+        if (db != null)
+            try {
+                passes = new Passes(db.passKey());
+            } catch (RuntimeException e) {
+                // without the data key the passes of this run are good until it ends; saving says what is wrong with the key
+                Log.warn("browser passes are not kept after a restart: " + e.getMessage());
+            }
         follow();
     }
 
@@ -462,6 +471,7 @@ public final class ApiServer {
         boolean control; // the caller holds the control key, or the server is open
         boolean open; // there are neither users nor a control key
         Accounts.Who who;
+        String pass; // the number of the browser's pass, or null (see Passes)
         String once; // the change this one makes, if it may be sent again (Repeats); null when it is answered
 
         Call(HttpExchange ex, AVLTree<String, String> q) {
@@ -480,6 +490,11 @@ public final class ApiServer {
         String address() {
             String direct = ex.getRemoteAddress().getAddress().getHostAddress();
             return behindProxy(direct, ex.getRequestHeaders().get("X-Forwarded-For"));
+        }
+
+        /** @return whose requests this one is counted with: a browser with a pass counts for itself, not for its address */
+        String countedWith() {
+            return pass != null ? pass : address();
         }
     }
 
@@ -538,7 +553,12 @@ public final class ApiServer {
             if (c == null || refusedBeforeSignIn(c)) return;
             c.who = c.control ? SignIn.SYSTEM : signIn.identify(c.acc, ex, c.given);
             // a wrong key counts like ten requests, so nobody can try many
-            if (c.who == null && c.given != null && !c.given.isBlank()) limiter.charge(c.address(), WRONG_KEY_COST);
+            if (c.who == null && c.given != null && !c.given.isBlank()) limiter.charge(c.countedWith(), WRONG_KEY_COST);
+            if (c.who != null && !c.control && c.pass == null)
+                ex.getResponseHeaders()
+                        .add("Set-Cookie", Passes.COOKIE + "=" + passes.issue() + "; Path=/; Max-Age=" + Passes.DAYS * 86400
+                                + "; HttpOnly; SameSite=Strict"
+                                + (ex instanceof com.sun.net.httpserver.HttpsExchange ? "; Secure" : ""));
             extras.requests.incrementAndGet();
             if (refusedAccess(c) || sentBefore(c) || servedOutsideMonitor(c)) return;
             answerFromMonitor(c);
@@ -640,12 +660,13 @@ public final class ApiServer {
         c.acc = accounts;
         c.open = apiKey == null && (c.acc == null || !c.acc.hasUsers());
         c.control = c.open || (apiKey != null && sameKey(apiKey, c.given));
+        c.pass = passes.number(SignIn.cookie(ex, Passes.COOKIE));
         return c;
     }
 
     /** Rate limit, the standby's own endpoints, and changes while this server is paused. */
     private boolean refusedBeforeSignIn(Call c) throws IOException {
-        if (!c.control && limiter.tooMany(c.address())) {
+        if (!c.control && limiter.tooMany(c.countedWith())) {
             send(c.ex, 429, JSON, err("too many requests, slow down"));
             return true;
         }

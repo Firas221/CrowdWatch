@@ -440,6 +440,64 @@ class SignInLimitsTest {
         }
     }
 
+    // one stranger behind the same router who tried keys used up the limit of the address, and every scout's SOS was refused
+    @Test
+    void aStrangerDoesNotUseUpTheLimitOfThePhonesBehindTheSameRouter() throws Exception {
+        ApiServer api = new ApiServer(venue(), "a-long-control-key", "scouts-key", 1); // so slow that nothing comes back during the test
+        int port = api.start(0);
+        try {
+            HttpResponse<String> first = ask(null, port, "GET", "/api/unit?id=A03", "scouts-key");
+            String cookie = first.headers().firstValue("Set-Cookie").orElse("");
+            assertTrue(cookie.matches("cw_pass=[0-9a-f]{96}; Path=/; Max-Age=7776000; HttpOnly; SameSite=Strict"), cookie);
+            String phone = cookie.replaceFirst(";.*", "");
+            assertTrue(ask(phone, port, "GET", "/api/unit?id=A03", "scouts-key").headers().firstValue("Set-Cookie").isEmpty(), "one is enough");
+            assertTrue(wrongKeysRefused(null, port) > 10);
+            assertEquals(429, ask(null, port, "POST", "/api/sos?area=GATE-A", "scouts-key").statusCode(),
+                    "nor does the right one get through, so nobody learns that it is right");
+            assertEquals(429, ask("cw_pass=" + "0".repeat(96), port, "POST", "/api/sos?area=GATE-A", "scouts-key").statusCode(), "an invented pass");
+            assertEquals(200, ask("other=1; " + phone, port, "POST", "/api/sos?area=GATE-B", "scouts-key").statusCode());
+            // a pass opens nothing, and nobody can try keys with one
+            HttpResponse<String> no = ask(phone, port, "GET", "/api/overview", "guess");
+            assertEquals(401, no.statusCode());
+            assertTrue(no.headers().firstValue("Set-Cookie").isEmpty());
+            assertTrue(wrongKeysRefused(phone, port) > 10);
+        } finally {
+            api.stop();
+        }
+    }
+
+    private static int wrongKeysRefused(String cookie, int port) throws Exception {
+        int refused = 0;
+        for (int k = 0; k < 15; k++) if (ask(cookie, port, "GET", "/api/overview", "guess-" + k).statusCode() == 429) refused++;
+        return refused;
+    }
+
+    private static HttpResponse<String> ask(String cookie, int port, String method, String path, String key) throws Exception {
+        HttpRequest.Builder r = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                .header("X-Api-Key", key)
+                .method(method, HttpRequest.BodyPublishers.noBody());
+        if (cookie != null) r.header("Cookie", cookie);
+        return HTTP.send(r.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
+
+    @Test
+    void aPassIsGoodOnlyWithTheRightSignature() {
+        byte[] key = new byte[32];
+        Passes main = new Passes(key), standby = new Passes(key.clone()), other = new Passes(null);
+        String pass = main.issue(), number = main.number(pass);
+        assertEquals(pass.substring(0, 32), number);
+        assertEquals(number, standby.number(pass), "after a restart, or on the standby");
+        assertNull(other.number(pass), "another venue's");
+        assertNotEquals(pass, main.issue());
+        for (int k = 0; k < pass.length(); k++) {
+            char c = pass.charAt(k) == '0' ? '1' : '0';
+            assertNull(main.number(pass.substring(0, k) + c + pass.substring(k + 1)), "changed at " + k);
+        }
+        for (String s : new String[] {null, "", "x", number, pass + "0", pass.toUpperCase(java.util.Locale.ROOT), " " + pass}) assertNull(main.number(s));
+    }
+
     @Test
     void theAnswersOverHttpSayWhatToDo() throws Exception {
         ApiServer api = new ApiServer(venue(), null, null, 0);

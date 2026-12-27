@@ -135,6 +135,14 @@ class StopBeforeTheFireTest {
         assertEquals("M1", m.findIncident(m.activeIncident("M1").id).unitId);
         assertFalse(m.acknowledge("M1", stop).ok);
         assertTrue(m.acknowledge("M1").ok);
+        // and another unit: what one has understood says nothing about the next
+        String his = m.orderSign(m.activeIncident("M1"));
+        m.resolve(m.activeIncident("P1").id, ""); // it had looked what the alarm is about
+        m.findUnit("P1").area = m.findUnit("M1").area;
+        m.findUnit("P1").skills.addLast("first-aid");
+        Result r = m.reassign(m.activeIncident("M1").id, "P1", "");
+        assertTrue(r.ok, r.message);
+        assertNotEquals(his, m.orderSign(m.activeIncident("P1")));
     }
 
     @Test

@@ -108,6 +108,39 @@ class HttpGatewayTest {
         m.standBy("test over");
     }
 
+    // the answer to a text message can come minutes later, when the unit has been told to stop meanwhile
+    @Test
+    void anAcknowledgementThroughAGatewaySaysWhichOrderItIsFor() {
+        CrowdMonitor m = venue();
+        m.addChannel(channel(3000));
+        m.reportIncident("MEDICAL", "GATE-B", "a man, 40", "", null);
+        String unit = m.findIncident(1001).unitId;
+        assertTrue(m.awaitListeners(5000));
+        String task = sign(unit, "TASK I1001 ");
+        assertEquals(m.orderSign(m.findIncident(1001)), task);
+        m.alarm("GATE-B", "Fire");
+        m.evacuate("GATE-B", "Ann");
+        assertTrue(m.awaitListeners(5000));
+        assertFalse(m.acknowledge(unit, task).ok, "that was the task");
+        assertNull(m.findIncident(1001).acknowledged);
+        assertTrue(m.acknowledge(unit, sign(unit, "STOP before GATE-B")).ok);
+        assertEquals("", sign(unit, "EVACUATION of GATE-B"), "nobody has to acknowledge that");
+        // a gateway that is connected now gets what holds, with its sign
+        m.decideStopped(1001, true);
+        got.clear();
+        m.addChannel(channel(3000));
+        assertTrue(m.awaitListeners(5000));
+        assertTrue(m.acknowledge(unit, sign(unit, "TASK I1001 ")).ok);
+        m.standBy("test over");
+    }
+
+    private String sign(String unit, String begin) {
+        for (String g : got)
+            if (g.contains("\"unit\":\"" + unit + "\"") && g.contains("\"text\":\"" + begin))
+                return g.replaceAll("(?s).*\"sign\":\"([^\"]*)\".*", "$1");
+        throw new AssertionError(unit + " was not told: " + begin + " in " + got);
+    }
+
     @Test
     void messagesArriveAsJsonAndARefusalIsReported() {
         CrowdMonitor m = venue();

@@ -31,6 +31,7 @@ import javafx.stage.Stage;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -96,6 +97,15 @@ class DesktopConsoleTest {
     @AfterAll
     static void stop() {
         if (stage != null) Platform.runLater(stage::hide);
+    }
+
+    /** Every test begins with free units, whatever the one before it has left: the check of an alarm keeps one busy. */
+    @BeforeEach
+    void freeUnits() throws Exception {
+        fx(() -> {
+            for (Incident i : m().openIncidentsByPriority()) m().resolve(i.id, "");
+            return null;
+        });
     }
 
     private static CrowdMonitor m() {
@@ -860,6 +870,40 @@ class DesktopConsoleTest {
         waitFor(() -> m().evacuationZone() == null, "it has ended");
         assertNull(m().evacuationZone());
         assertTrue(texts().contains("No evacuation in progress. The plan appears here when one starts."));
+    }
+
+    /** The operator reads the task out by radio. While they press the button the unit is told to stop: nobody has read that out. */
+    @Test
+    void acknowledgedByRadioCountsForTheOrderThatStoodThere() throws Exception {
+        int id = report("MEDICAL", "GATE-C", "a man, 40");
+        fx(() -> {
+            m().findUnit(m().findIncident(id).unitId).area = m().findArea("CURB-1");
+            return null;
+        });
+        try {
+            search("I" + id); // opens its details panel
+            waitForButton("Acknowledged by radio", () -> "");
+            refreshNow();
+            fx(() -> { // all before the window can be drawn anew
+                Button old = findButton(root(), "Acknowledged by radio");
+                m().alarm("GATE-C", "Fire");
+                m().evacuate("GATE-C", "Test Officer");
+                old.fire();
+                return null;
+            });
+            assertNotNull(fx(() -> m().stopped(m().findIncident(id))));
+            assertNull(fx(() -> m().findIncident(id).acknowledged), "STOP has not been read out yet");
+            waitFor(() -> labelTexts().stream().anyMatch(t -> t.contains("NOT ACKNOWLEDGED: there is a newer order.")), "it says so");
+            refreshNow();
+            press("Acknowledged by radio");
+            assertNotNull(fx(() -> m().findIncident(id).acknowledged), "now it has");
+        } finally {
+            fx(() -> {
+                m().endEvacuation("Test Officer");
+                while (m().proposal() != null) m().decideProposal(false, "Test Officer", m().proposal()[0]);
+                return m().resolve(id, "");
+            });
+        }
     }
 
     /** A fire breaks out where a unit is going: it waits before the area, and this console asks whether it goes in. */

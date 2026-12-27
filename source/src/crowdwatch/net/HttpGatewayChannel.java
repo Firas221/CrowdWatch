@@ -71,7 +71,8 @@ public class HttpGatewayChannel implements UnitChannel {
                 .put("kind", message.kind.name())
                 .put("incident", message.incidentId)
                 .put("time", message.time.toString())
-                .put("text", message.text));
+                .put("text", message.text)
+                .put("sign", message.sign));
     }
 
     /** Posts an approved public message with unit "PUBLIC" and kind "ANNOUNCE", for screens and the PA. */

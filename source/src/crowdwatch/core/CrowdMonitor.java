@@ -1215,7 +1215,7 @@ public final class CrowdMonitor {
      * could not be delivered yet, this one takes its place.
      */
     void notifyUnit(Unit u, MessageKind kind, Incident i, String text, String about) {
-        UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text);
+        UnitMessage msg = new UnitMessage(now(), kind, i == null ? 0 : i.id, text, i == null ? "" : orderSign(i));
         u.inbox.add(msg);
         phones.sent(u, msg);
         delivery.send(u, msg, about);
@@ -1599,10 +1599,10 @@ public final class CrowdMonitor {
         }
     }
 
-    /** @return a sign of what the unit of an incident was told last about it: another one after every other order */
+    /** @return a sign of what the unit of an incident was told last about it: another one after every other order and for every unit */
     public String orderSign(Incident i) {
         try (Hold lockHeld = read()) {
-            return Integer.toHexString((i.id + " " + dispatch.stopped(i) + " " + i.toldWay).hashCode());
+            return Integer.toHexString((i.id + " " + i.unitId + " " + dispatch.stopped(i) + " " + i.toldWay).hashCode());
         }
     }
 

@@ -165,8 +165,16 @@ SEEDS = [
      "a press that arrives late says that STOP was read"),
     ("S77", "crowdwatch/core/SavedState.java", """            for (String[] w : m.rules.holds.saved()) out.addLast(new Object[] {"told " + w[0], w[1], null});\n""", "",
      "after a restart whoever was away goes on holding people back"),
-    ("S78", "crowdwatch/net/Witness.java", "        server.setExecutor(workers);\n", "",
-     "half a request from anybody to the witness holds up the servers"),
+    ("S78", "crowdwatch/net/SmallServer.java", "(open > MAX_OPEN || clients.getFirst().late())", "(open > 2 * MAX_OPEN)",
+     "whoever sends half a request to the witness stays connected for ever"),
+    ("S79", "crowdwatch/net/SmallServer.java", "        if (n < to) return null;\n", "        to = Math.min(n, to);\n",
+     "a request that arrives in two parts is answered after the first"),
+    ("S80", "crowdwatch/net/HttpGatewayChannel.java", "                .put(\"sign\", message.sign));\n", "                .put(\"sign\", \"\"));\n",
+     "an acknowledgement through a gateway cannot say which order it is for"),
+    ("S81", "crowdwatch/fx/IncidentDrawer.java", "m().acknowledge(x.unitId, read)", "m().acknowledge(x.unitId)",
+     "acknowledged by radio counts for a newer order that nobody has read out"),
+    ("S82", "crowdwatch/net/ApiServer.java", "            return pass != null ? pass : address();\n", "            return address();\n",
+     "a stranger who tries keys silences every scout behind the same router"),
 ]
 
 def places():

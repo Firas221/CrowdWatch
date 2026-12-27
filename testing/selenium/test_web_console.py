@@ -7,7 +7,7 @@ Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the br
 BROWSER=webkit runs them in WebKitGTK instead, the engine of Safari and of every iPhone (packages webkit2gtk-driver and
 xvfb; run under xvfb-run). It cannot be cut off from the network, so the tests that need that are left out.
 """
-import base64, glob, hashlib, hmac, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, time, unittest
+import base64, glob, hashlib, hmac, http.client, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zlib
 import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
 from selenium.common.exceptions import ElementClickInterceptedException, StaleElementReferenceException, WebDriverException
@@ -41,7 +41,7 @@ def authenticator(secret, ahead=0):
 class Server:
     """A CrowdWatch server from a throwaway copy of program/."""
 
-    def __init__(self, *users):
+    def __init__(self, *users, scout_key=None):
         self.dir = tempfile.mkdtemp(prefix="cw-selenium-")
         shutil.copytree(os.path.join(ROOT, "program"), self.dir, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("crowdwatch-data", "build"))
@@ -51,8 +51,8 @@ class Server:
         port = free_port()
         self.base = f"http://127.0.0.1:{port}"
         self.log = open(os.path.join(self.dir, "server.log"), "w")
-        self.process = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(port)],
-                                        cwd=self.dir, stdout=self.log, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen(["java", "-jar", "CrowdWatch.jar", "--server", "airport", str(port)], cwd=self.dir,
+                                        env=dict(os.environ, CROWDWATCH_SCOUT_KEY=scout_key or ""), stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(120):
             try: urllib.request.urlopen(self.base + "/health", timeout=1); return
             except urllib.error.HTTPError: return    # it answers
@@ -66,11 +66,11 @@ class Server:
 
 class ConsoleCase(unittest.TestCase):
     """One server and one browser for the tests of a class."""
-    USERS = ()
+    USERS, SCOUT_KEY = (), None
 
     @classmethod
     def setUpClass(cls):
-        cls.server = Server(*cls.USERS)
+        cls.server = Server(*cls.USERS, scout_key=cls.SCOUT_KEY)
         cls.addClassCleanup(cls.server.stop)
         cls.base = cls.server.base
         cls.d = cls.webkit() if WEBKIT else cls.chrome()
@@ -1290,6 +1290,31 @@ class OpenConsoleTest(ConsoleCase):
         self.assertTrue(mine()["acknowledged"])
         self.assertNoScriptErrors("/api/ack")
 
+    @only_chrome
+    def test_57_a_photo_gets_through_a_slow_connection(self):
+        """The server cuts a request off after 5 seconds. A photo that took longer was tried again for ever, always in the same size."""
+        size, block = (1600, 1200), 10
+        rows = []
+        for y in range(size[1] // block):    # coloured squares by chance: as large as a real photo when it is packed
+            line = b"".join(os.urandom(3) * block for x in range(size[0] // block))
+            rows += [b"\0" + line] * block
+        chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+        picture = os.path.join(self.server.dir, "photo.png")
+        with open(picture, "wb") as f:
+            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", *size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+        unit = self.api("/api/units")[1]
+        self.scout(unit)
+        self.d.find_element(By.ID, "mtext").send_keys("smoke near the stairs")
+        self.d.find_element(By.ID, "mphoto").send_keys(picture)
+        self.addCleanup(self.offline, False)
+        self.d.set_network_conditions(offline=False, latency=20, download_throughput=2_000_000, upload_throughput=30_000)
+        self.click("[data-act=send]")
+        mine = lambda: [m for m in self.api("/api/messages?unit=" + unit["id"]) if m["text"].startswith("smoke near the stairs")]
+        self.wait.until(lambda d: "NOT SENT YET: Message" in d.find_element(By.ID, "wait").text, "it is too large at first")
+        WebDriverWait(self.d, 50).until(lambda d: mine())
+        self.assertEqual([True], [m["photo"] for m in mine()])
+        self.wait.until(lambda d: d.find_element(By.ID, "wait").text == "")
+
     def test_51_the_control_room_decides_whether_a_unit_goes_in(self):
         """A unit stood before the fire and waited for a decision that no console asked for."""
         number, unit = self.fire_on_the_way("GATE-B")
@@ -1487,6 +1512,7 @@ class OpenConsoleTest(ConsoleCase):
 class PersonalLoginsTest(ConsoleCase):
     """A server with users: an officer (needs an authenticator app) and an operator."""
     USERS = (("omar", "OFFICER", "Seven-green-lamps-9"), ("olga", "OPERATOR", "Quiet-river-stones-4"))
+    SCOUT_KEY = "the-scouts-of-the-airport"
     secret = None
 
     def log_in(self, name, password):
@@ -1567,6 +1593,34 @@ class PersonalLoginsTest(ConsoleCase):
         self.assertNotIn("SOS", self.d.title)
         refused = self.d.execute_async_script("const done = arguments[1]; fetch('/api/watch', {headers: {Authorization: 'Bearer ' + arguments[0]}}).then(r => done(r.status))", token)
         self.assertEqual(401, refused, "the old session has ended")
+
+    def test_5_a_stranger_who_tries_keys_silences_nobody(self):
+        """Behind the same router all share one limit. One who tried keys used it up, and a scout's SOS got "too many requests"."""
+        self.d.get(self.base + "/scout")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "uid"))).send_keys("A03")
+        self.d.find_element(By.ID, "key").send_keys(self.SCOUT_KEY)
+        self.click("[data-act=start]")
+        shown = lambda id: self.d.find_element(By.ID, id).text
+        self.wait.until(lambda d: "A03" in shown("who"))
+        until, said = time.time() + 14, []
+        def stranger(n):
+            c = http.client.HTTPConnection(self.base.split("//")[1], timeout=10)
+            while time.time() < until:
+                c.request("GET", "/api/overview", headers={"X-Api-Key": f"guess-{n}-{len(said)}"})
+                r = c.getresponse(); r.read(); said.append(r.status)
+                time.sleep(0.02)
+            c.close()
+        them = [threading.Thread(target=stranger, args=(n,)) for n in range(4)]
+        for t in them: t.start()
+        self.wait.until(lambda d: said and said[-1] == 429)
+        time.sleep(3.5)   # the page has asked again meanwhile
+        self.click("#sos")
+        self.click("#askYes")
+        self.wait.until(lambda d: "assigned to" in shown("out") or "NO UNIT" in shown("out"))
+        self.assertLess(time.time(), until, "while it went on")
+        self.assertEqual("", shown("wait") + shown("net"))
+        for t in them: t.join()
+        self.assertGreater(said.count(429), 100)
 
     def assertNoScriptErrorsExceptRefusals(self):
         errors = [e["message"] for e in self.d.get_log("browser") if e["level"] == "SEVERE" and "/api/login" not in e["message"]]

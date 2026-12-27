@@ -551,6 +551,11 @@ public class Database {
         return cipher().derive("crowdwatch audit chain");
     }
 
+    /** @return the key for the passes of browsers that have been here before ({@code net.Passes}), made from the data key */
+    public byte[] passKey() {
+        return cipher().derive("crowdwatch browser passes");
+    }
+
     /** @return the linked audit entries, oldest first (rows written before entries were linked are left out) */
     public LinkedList<crowdwatch.net.Accounts.Entry> auditChain() throws SQLException {
         LinkedList<crowdwatch.net.Accounts.Entry> out = new LinkedList<>();

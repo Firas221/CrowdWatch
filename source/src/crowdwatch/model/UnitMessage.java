@@ -16,13 +16,21 @@ public class UnitMessage {
     // text to show on the device or read out on the radio
     // changed only when a person's data is erased from it
     public String text;
+    /** What an acknowledgement has to name to count for this order and no newer one, or "" if it needs none. */
+    public final String sign;
+
+    /** Creates a message that nobody has to acknowledge. */
+    public UnitMessage(LocalDateTime time, MessageKind kind, int incidentId, String text) {
+        this(time, kind, incidentId, text, "");
+    }
 
     /** Creates a message. */
-    public UnitMessage(LocalDateTime time, MessageKind kind, int incidentId, String text) {
+    public UnitMessage(LocalDateTime time, MessageKind kind, int incidentId, String text, String sign) {
         this.time = time;
         this.kind = kind;
         this.incidentId = incidentId;
         this.text = text;
+        this.sign = sign;
     }
 
     /** @return time, kind and text on one line */

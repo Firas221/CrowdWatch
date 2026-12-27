@@ -1,18 +1,12 @@
 package crowdwatch.net;
 
+import crowdwatch.ds.AVLTree;
 import crowdwatch.util.Json;
 import crowdwatch.util.SafeFile;
-import com.sun.net.httpserver.HttpExchange;
-import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
-import java.io.OutputStream;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import crowdwatch.ds.AVLTree;
+import java.util.Locale;
 
 /**
  * The witness: a small third program that decides which server is in charge of a venue, so a
@@ -27,12 +21,6 @@ import crowdwatch.ds.AVLTree;
 public final class Witness {
     /** Longest lease a server may ask for. */
     public static final long MAX_LEASE_MILLIS = 5 * 60_000L;
-
-    /**
-     * How many requests are answered at the same time. With one, half a request from anybody in the network held up all the
-     * others for 5 seconds, and a server that cannot renew its lease has to stop taking changes.
-     */
-    private static final int THREADS = 256;
 
     /**
      * A venue's lease. How long it still runs is measured with the timer of the running program: setting the computer's
@@ -56,18 +44,17 @@ public final class Witness {
         }
     }
 
-    private final byte[] key;
+    private final String key;
     private final Path file;
     private final AVLTree<String, Lease> leases = new AVLTree<>();
-    private HttpServer server;
-    private ExecutorService workers;
+    private SmallServer server;
 
     /**
      * @param key  the standby key of the venues it decides for
      * @param file where the leases are kept
      */
     public Witness(String key, Path file) throws IOException {
-        this.key = key.getBytes(StandardCharsets.UTF_8);
+        this.key = key;
         this.file = file;
         if (Files.exists(file))
             for (String line : Files.readAllLines(file)) {
@@ -82,65 +69,46 @@ public final class Witness {
 
     /** @return the port it listens on (0 picks a free one) */
     public synchronized int start(int port) throws IOException {
-        HttpDefaults.apply();
-        server = HttpServer.create(new InetSocketAddress(port), 64);
-        workers = Executors.newFixedThreadPool(THREADS, r -> {
-            Thread t = new Thread(r, "witness");
-            t.setDaemon(true);
-            return t;
-        });
-        server.setExecutor(workers);
-        server.createContext("/", this::handle);
-        server.start();
-        return server.getAddress().getPort();
+        server = new SmallServer("witness", port, this::answer);
+        return server.port();
     }
 
     /** Stops listening. It does not hold the lock meanwhile: whoever is just being answered may need it. */
     public void stop() {
-        HttpServer was;
-        ExecutorService with;
+        SmallServer was;
         synchronized (this) {
             was = server;
-            with = workers;
             server = null;
         }
-        if (was == null) return;
-        was.stop(0);
-        with.shutdownNow();
+        if (was != null) was.stop();
     }
 
-    private void handle(HttpExchange ex) throws IOException {
-        String endpoint = ex.getRequestMethod() + " " + ex.getRequestURI().getPath();
-        if (endpoint.equals("GET /health")) {
-            send(ex, 200, "{\"status\":\"ok\",\"role\":\"witness\"}");
-            return;
-        }
-        if (!endpoint.equals("POST /witness/lease")) {
-            send(ex, 404, "{\"ok\":false,\"message\":\"not found\"}");
-            return;
-        }
-        String given = ex.getRequestHeaders().getFirst(Standby.HEADER);
-        if (!ApiServer.sameKey(new String(key, StandardCharsets.UTF_8), given)) {
-            send(ex, 401, "{\"ok\":false,\"message\":\"missing or wrong standby key\"}");
-            return;
-        }
-        AVLTree<String, String> q =
-                ApiServer.params(new String(ex.getRequestBody().readNBytes(4096), StandardCharsets.UTF_8));
-        String venue = q.search("venue"), holder = q.search("holder");
+    private SmallServer.Reply answer(SmallServer.Request r) throws IOException {
+        String endpoint = r.method() + " " + r.path();
+        if (endpoint.equals("GET /health")) return new SmallServer.Reply(200, "{\"status\":\"ok\",\"role\":\"witness\"}");
+        if (!endpoint.equals("POST /witness/lease")) return no(404, "not found");
+        if (!ApiServer.sameKey(key, r.headers().search(Standby.HEADER.toLowerCase(Locale.ROOT))))
+            return no(401, "missing or wrong standby key");
+        String venue, holder;
         long term, millis;
+        AVLTree<String, String> q;
         try {
+            q = ApiServer.params(r.content());
+            venue = q.search("venue");
+            holder = q.search("holder");
             term = Long.parseLong(q.search("term"));
             millis = Math.min(MAX_LEASE_MILLIS, Long.parseLong(q.search("millis")));
         } catch (RuntimeException e) {
-            send(ex, 400, "{\"ok\":false,\"message\":\"venue, holder, term and millis are needed\"}");
-            return;
+            return no(400, "venue, holder, term and millis are needed");
         }
-        if (venue == null || holder == null || venue.contains("|") || holder.contains("|")) {
-            send(ex, 400, "{\"ok\":false,\"message\":\"venue, holder, term and millis are needed\"}");
-            return;
-        }
-        String[] r = decide(venue, holder, term, millis, "1".equals(q.search("release")));
-        send(ex, Integer.parseInt(r[0]), r[1]);
+        if (venue == null || holder == null || venue.contains("|") || holder.contains("|"))
+            return no(400, "venue, holder, term and millis are needed");
+        String[] d = decide(venue, holder, term, millis, "1".equals(q.search("release")));
+        return new SmallServer.Reply(Integer.parseInt(d[0]), d[1]);
+    }
+
+    private static SmallServer.Reply no(int status, String why) {
+        return new SmallServer.Reply(status, ApiServer.answer(false, why));
     }
 
     /**
@@ -197,15 +165,5 @@ public final class Witness {
                     .append('\n');
         }
         SafeFile.write(file, sb.toString());
-    }
-
-    private static void send(HttpExchange ex, int code, String body) throws IOException {
-        byte[] b = body.getBytes(StandardCharsets.UTF_8);
-        ex.getResponseHeaders().set("Content-Type", "application/json");
-        ex.sendResponseHeaders(code, b.length);
-        try (OutputStream o = ex.getResponseBody()) {
-            o.write(b);
-        }
-        ex.close();
     }
 }

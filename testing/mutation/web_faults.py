@@ -58,6 +58,7 @@ FAULTS = [
     ("W38", 55, CONSOLE, "    S.seen = S.ov.dangerState || '';\n", "    S.seen = '';\n", "a second fire ends with the first, unseen"),
     ("W39", 55, SRC + "web/classic.js", "cwSure(b,question,got&&got.s.dangerState)", "cwSure(b,question,'')", "so it does in the simple console"),
     ("W40", 56, SCOUT, ", read: task ? task.sign : ''", "", "a press that arrives late says that STOP was read"),
+    ("W41", 57, SCOUT, "if (o.data.photo && took > 3000 && performance.now() - okAt < 9000)", "if (false)", "a photo over a slow connection is tried for ever"),
 ]
 
 

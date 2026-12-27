@@ -375,8 +375,16 @@ async function sendLane(n) {
   busy[n] = true;
   try {
     for (let o; (o = waiting.find(x => lane(x) === n));) {
-      const reply = outOfDate(o) ? { over: true } : await sendOne(o);
-      if (!reply) { waiting.forEach(x => { if (lane(x) === n) x.tried = true; }); keep(); break; }
+      const began = performance.now(), reply = outOfDate(o) ? { over: true } : await sendOne(o), took = performance.now() - began;
+      if (!reply) {
+        // the server gives a request 5 seconds. If the others get their answers but the photo does not, the connection is too slow
+        // for it: a smaller picture gets through
+        if (o.data.photo && took > 3000 && performance.now() - okAt < 9000)
+          o.data.photo = await shrink(o.data.photo, long => Math.max(320, long / 2)).catch(() => o.data.photo);
+        waiting.forEach(x => { if (lane(x) === n) x.tried = true; });
+        keep();
+        break;
+      }
       waiting = waiting.filter(x => x !== o);
       if (n === 0) { if (reply.ok) sosSent = performance.now(); else sosRefused = performance.now(); }
       keep();
@@ -395,7 +403,7 @@ async function sendOne(o) {
   body.set('once', o.once);
   if (key) body.set('key', key);
   try {
-    const reply = await cwFetch(o.path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }, o.data.photo ? 40 : 10);
+    const reply = await cwFetch(o.path, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }, o.data.photo ? 12 : 10);
     if (reply.status >= 500 || reply.status === 429) return null;
     return await reply.json().catch(() => ({ message: 'HTTP ' + reply.status }));
   } catch (e) { return null; }
@@ -446,23 +454,24 @@ async function sendMessage() {
   const text = $('mtext').value.trim(), photo = $('mphoto').files[0], data = { unit, text, from: 'unit' };
   if (!text && !photo) { say('Write a message or add a photo.'); return; }
   if (task) data.incident = task.id;
-  try { if (photo) data.photo = await shrink(photo); } catch (e) { say('The photo could not be read.', false); return; }
+  try { if (photo) data.photo = await shrink(URL.createObjectURL(photo), () => 1600); } catch (e) { say('The photo could not be read.', false); return; }
   $('mtext').value = '';
   $('mphoto').value = '';
   post('/api/message', data, 'Message');
 }
-function shrink(file) {
+// a photo as a picture that is small enough; most: how long its longer side may be, from how long it is
+function shrink(source, most) {
   return new Promise((done, failed) => {
     const image = new Image();
     image.onload = () => {
-      const scale = Math.min(1, 1600 / Math.max(image.width, image.height)), canvas = document.createElement('canvas');
+      const long = Math.max(image.width, image.height), scale = Math.min(1, most(long) / long), canvas = document.createElement('canvas');
       canvas.width = Math.round(image.width * scale);
       canvas.height = Math.round(image.height * scale);
       canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
       done(canvas.toDataURL('image/jpeg', 0.8));
     };
     image.onerror = failed;
-    image.src = URL.createObjectURL(file);
+    image.src = source;
   });
 }
 function changeUnit() {

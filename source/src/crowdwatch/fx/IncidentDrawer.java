@@ -207,18 +207,27 @@ final class IncidentDrawer {
         if (i.open())
             actions.getChildren()
                     .addAll(
-                            FxApp.button("Acknowledged by radio", "btn", e -> {
-                                Incident x = m().findIncident(id);
-                                app.act(
-                                        x == null || x.unitId == null
-                                                ? Result.fail("No unit assigned.")
-                                                : m().acknowledge(x.unitId));
-                            }),
+                            acknowledged(i),
                             FxApp.button("On scene", "btn", e -> app.act(m().confirmOnScene(id))),
                             FxApp.button("Reassign...", "btn", e -> reassignDialog(id)),
                             FxApp.button("Escalate", "btn", e -> app.act(m().escalate(id))),
                             FxApp.button("Resolve...", "btn-primary", e -> resolveDialog(id)));
         return actions;
+    }
+
+    /**
+     * The unit has said by radio that it has understood. That counts for the order that stands here: it may have been told to
+     * stop since, and nobody has read that out yet.
+     */
+    private Button acknowledged(Incident i) {
+        int id = i.id;
+        String read = m().orderSign(i);
+        Button b = FxApp.button("Acknowledged by radio", "btn", e -> {
+            Incident x = m().findIncident(id);
+            app.act(x == null || x.unitId == null ? Result.fail("No unit assigned.") : m().acknowledge(x.unitId, read));
+        });
+        b.getStyleClass().add("order-" + read); // another order looks different, so the button is not kept (see Redraw.put)
+        return b;
     }
 
     /** Dialog to hand an incident to another unit: the free ones with the skill, nearest first. */
