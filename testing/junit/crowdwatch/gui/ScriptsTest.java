@@ -87,9 +87,11 @@ class ScriptsTest {
             assertTrue(log().contains("Drill script started: Drill first-drill.drill (9 events)"), log());
             assertTrue(log().contains("/scout") || log().contains("not connected to a network"), "the address for the phones: " + log());
         } finally {
-            server.descendants().forEach(ProcessHandle::destroyForcibly);
-            server.destroyForcibly();
-            server.waitFor(20, TimeUnit.SECONDS);
+            // Windows deletes no file that a program still has open: the folder of this test goes when both have ended
+            List<ProcessHandle> all = new ArrayList<>(server.descendants().toList());
+            all.add(server.toHandle());
+            for (ProcessHandle p : all) p.destroyForcibly();
+            for (ProcessHandle p : all) p.onExit().get(20, TimeUnit.SECONDS);
         }
     }
 
