@@ -28,7 +28,7 @@ final class UnitReports {
         if (CrowdMonitor.tooLong("Message", text, 300) != null) return CrowdMonitor.tooLong("Message", text, 300);
         String who = by == null || by.isBlank() ? "control" : by.trim();
         m.records.addMessage(m.now(), u.id, false, who, incident, text.trim(), null);
-        m.notifyUnit(
+        m.delivery.tell(
                 u,
                 MessageKind.MESSAGE,
                 incident > 0 ? m.findIncident(incident) : null,
@@ -71,7 +71,7 @@ final class UnitReports {
         u.area = a;
         m.onTheWay.at(u, a);
         u.history.addLast(new HistoryEntry(m.now(), "Reported its position: " + from + " -> " + a.id));
-        m.tellEvacuation(u); // in a zone it has other orders than outside
+        m.evacuation.tell(u); // in a zone it has other orders than outside
         m.devicePoll(u.id);
         m.changed();
         return Result.ok(u.id + " is now at " + a.id + ".");
@@ -115,7 +115,7 @@ final class UnitReports {
         if (status == UnitStatus.BUSY) return Result.fail("A unit becomes BUSY only through an assignment.");
         u.status = status;
         u.history.addLast(new HistoryEntry(m.now(), "Status " + status));
-        m.tellEvacuation(u);
+        m.evacuation.tell(u);
         String extra = status == UnitStatus.AVAILABLE ? m.dispatchWaiting() : "";
         m.changed();
         return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
@@ -137,7 +137,7 @@ final class UnitReports {
         m.onTheWay.ended(u);
         u.history.addLast(new HistoryEntry(
                 m.now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
-        m.tellEvacuation(u);
+        m.evacuation.tell(u);
         m.changed();
         return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id
                 + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
@@ -147,7 +147,7 @@ final class UnitReports {
     Result acknowledge(String unitId, String read) {
         Unit u = m.findUnit(unitId);
         if (u == null) return Result.fail("No unit " + unitId + ".");
-        m.contact(u);
+        m.phones.contact(u);
         Incident i = m.activeIncident(u.id);
         if (i == null) {
             m.changed();
@@ -160,5 +160,22 @@ final class UnitReports {
         i.history.addLast(new HistoryEntry(m.now(), u.id + " acknowledged the task"));
         m.changed();
         return Result.ok(u.id + " acknowledged " + i + ".");
+    }
+
+    /** Adds a unit; whatever waits for one like it is dispatched to it at once ({@link CrowdMonitor#addUnit}). */
+    Result add(String id, String name, String areaId, String... skills) {
+        if (id == null || id.isBlank() || name == null || name.isBlank())
+            return Result.fail("Unit ID and name are required.");
+        if (CrowdMonitor.tooLong("Unit ID", id, 20) != null) return CrowdMonitor.tooLong("Unit ID", id, 20);
+        if (m.findUnit(id) != null) return Result.fail("Unit " + CrowdMonitor.norm(id) + " already exists.");
+        Area a = m.findArea(areaId);
+        if (a == null) return Result.fail("Unknown area: " + areaId);
+        Unit u = new Unit(CrowdMonitor.norm(id), name.trim(), a);
+        for (String s : skills) if (s != null && !s.isBlank()) u.skills.addLast(s.trim());
+        u.history.addLast(new HistoryEntry(m.now(), "Unit created at " + a.id));
+        m.units.insert(u.id, u);
+        String extra = m.dispatchWaiting();
+        m.changed();
+        return Result.ok("Unit " + u.id + " added at " + a.name + "." + extra);
     }
 }

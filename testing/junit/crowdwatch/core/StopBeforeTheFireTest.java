@@ -572,9 +572,9 @@ class StopBeforeTheFireTest {
         m.updateOccupancy("STAGE", 95, Source.STAFF);
         for (String u : new String[] {"M1", "P1", "S1"})
             for (String t : told(u)) assertFalse(t.startsWith("REINFORCE"), u + ": " + t);
-        assertTrue(m.leaving(m.findArea("STAGE")));
+        assertTrue(m.dangers.leaving(m.findArea("STAGE")));
         m.decideProposal(false, "Ann", null);
-        assertFalse(m.leaving(m.findArea("STAGE")), "no fire: the rules look after the crowd there again");
+        assertFalse(m.dangers.leaving(m.findArea("STAGE")), "no fire: the rules look after the crowd there again");
     }
 
     @Test

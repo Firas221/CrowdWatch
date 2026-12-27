@@ -4,6 +4,7 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Enums.UnitStatus;
+import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
 import crowdwatch.util.WallTime;
@@ -211,5 +212,27 @@ final class Phones {
                 "phones",
                 "Phone silent for more than " + LONG_SILENT_MINUTES + " min: " + AutoRules.join(now)
                         + ". Orders reach them only if you call them by radio");
+    }
+
+    /**
+     * A person on the unit answered (acknowledge, on scene, SOS). An UNREACHABLE unit becomes
+     * AVAILABLE again and can take waiting incidents.
+     */
+    void contact(Unit u) {
+        u.lastContact = m.now();
+        if (u.status == UnitStatus.UNREACHABLE) {
+            u.status = UnitStatus.AVAILABLE;
+            u.history.addLast(new HistoryEntry(m.now(), "Answered again: AVAILABLE"));
+            m.alert(AlertKind.SYSTEM, u.id, u.id + " is reachable again");
+            m.dispatchWaiting();
+        }
+    }
+
+    /** A phone asked for its tasks, so it is there. */
+    void polled(String unitId) {
+        Unit u = m.findUnit(unitId);
+        if (u == null) return;
+        u.lastContact = m.now();
+        seen(u);
     }
 }

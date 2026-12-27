@@ -148,7 +148,7 @@ final class FlowHolds {
      * </ul>
      */
     private Order order(Area from, Area a) {
-        boolean leave = from.evacuating || from.keepOut || m.rules.proposals.alarmIn(from) || m.leads(from, a);
+        boolean leave = from.evacuating || from.keepOut || m.rules.proposals.alarmIn(from) || m.evacuation.leads(from, a);
         if (a.keepOut || a.evacuating && !leave) return Order.STOP;
         return !a.tooFull ? Order.NORMAL : leave ? Order.LET : Order.HOLD;
     }
@@ -168,7 +168,7 @@ final class FlowHolds {
             if (now == Order.HOLD) begin.addLast(u.id);
             if (now == Order.LET) let.addLast(u.id);
             if (now == Order.STOP) stop.addLast(u.id);
-            m.notifyUnit(u, MessageKind.HOLD, null, words(now, u.area, a), a.id);
+            m.delivery.tell(u, MessageKind.HOLD, null, words(now, u.area, a), a.id);
             remember(u, a, now);
         }
         a.flowHeld = !hold.isEmpty() || next.isEmpty() && heldFromSomewhere(a);
@@ -226,7 +226,7 @@ final class FlowHolds {
      *     Whoever has to leave could take the message for themselves, so none is shown while a part of the same site is evacuated
      */
     private boolean nobodyWaits(Area a) {
-        if (m.leaving(a)) return true;
+        if (m.dangers.leaving(a)) return true;
         for (Area n : neighbours(a)) if (n.keepOut) return true;
         return false;
     }

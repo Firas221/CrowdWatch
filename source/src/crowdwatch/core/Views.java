@@ -218,4 +218,11 @@ final class Views {
     private static boolean safe(Area a) {
         return a != null && !a.evacuating && a.danger == null;
     }
+
+    /** @return open automatic incidents that no officer has reviewed yet, oldest first */
+    Incident[] awaitingReview() {
+        LinkedList<Incident> out = new LinkedList<>();
+        for (Incident i : m.incidents.inOrder()) if (i.automatic && i.reviewedBy == null && i.open()) out.addLast(i);
+        return out.toArray(new Incident[0]);
+    }
 }

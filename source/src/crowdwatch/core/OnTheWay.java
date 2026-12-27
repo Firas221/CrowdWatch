@@ -130,7 +130,7 @@ final class OnTheWay {
         trips.delete(u.id);
         if (t == null) return;
         u.area = m.findArea(t.places[turn(t, m.distancesFrom(to.id))]);
-        m.tellEvacuation(u); // until now it had the order for the place it was going to
+        m.evacuation.tell(u); // until now it had the order for the place it was going to
     }
 
     // why a unit is not to go on, or null
@@ -157,7 +157,7 @@ final class OnTheWay {
             u.area = m.findArea(t.places[at(t)]);
             u.stagedFor = u.reinforcing = u.home = null;
             trips.delete(u.id);
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.CANCELLED,
                     null,

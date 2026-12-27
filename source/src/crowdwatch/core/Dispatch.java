@@ -295,7 +295,7 @@ final class Dispatch {
         i.sentAnyway = false;
         tellTask(i, u, "");
         i.history.addLast(new HistoryEntry(
-                m.now(), "Task sent to " + u.id + "'s device" + (m.hasChannels() ? " and radio" : "")));
+                m.now(), "Task sent to " + u.id + "'s device" + (m.delivery.hasChannels() ? " and radio" : "")));
         String call = m.phones.call(u);
         if (call.isEmpty()) return "";
         // somebody in danger does not wait until the call was answered: one who hears goes as well
@@ -311,7 +311,7 @@ final class Dispatch {
         i.toldToStop = false;
         i.toldWay = way(u.area, i.area);
         toAcknowledge(i);
-        m.notifyUnit(u, i.category == m.sosCategory() ? MessageKind.SOS : MessageKind.TASK, i, first + taskText(i, u));
+        m.delivery.tell(u, i.category == m.sos ? MessageKind.SOS : MessageKind.TASK, i, first + taskText(i, u));
     }
 
     private void toAcknowledge(Incident i) {
@@ -330,7 +330,7 @@ final class Dispatch {
         Unit b = unitFor(i, i.category.skill, u, hears);
         if (b == null) b = unitFor(i, null, u, hears);
         if (b == null) return null;
-        m.notifyUnit(
+        m.delivery.tell(
                 b,
                 MessageKind.BACKUP,
                 i,
@@ -346,7 +346,7 @@ final class Dispatch {
      * route from where the unit is, and details.
      */
     String taskText(Incident i, Unit u) {
-        return (i.category == m.sosCategory() ? "SOS " : "TASK ") + i + " " + i.priority + ": " + i.category.label
+        return (i.category == m.sos ? "SOS " : "TASK ") + i + " " + i.priority + ": " + i.category.label
                 + " at " + i.area.id + " (" + i.area.name + "). Route: " + way(u.area, i.area) + "."
                 + warning(i.area)
                 + (i.area.danger != null || m.dangers.none() ? "" : " Keep away from " + m.dangers.list() + ".")
@@ -432,7 +432,7 @@ final class Dispatch {
                     u.id + " cannot get to " + i + " (" + i.category.label + ") at " + i.area.id + " any more: "
                             + now.replaceFirst(": ask the control room$", "")
                             + ". Send somebody from another side, or tell the emergency services");
-        m.notifyUnit(
+        m.delivery.tell(
                 u,
                 MessageKind.TASK,
                 i,
@@ -445,7 +445,7 @@ final class Dispatch {
         if (i.toldToStop) return;
         i.toldToStop = true;
         toAcknowledge(i); // that the task was acknowledged before says nothing about this
-        m.notifyUnit(u, MessageKind.TASK, i, order(i, u));
+        m.delivery.tell(u, MessageKind.TASK, i, order(i, u));
         i.history.addLast(new HistoryEntry(m.now(), u.id + " told to stop before " + i.area.id + ": " + held));
         String call = m.phones.call(u);
         boolean toDecide = undecided(i);
@@ -525,7 +525,7 @@ final class Dispatch {
         queue(i.priority).enqueue(i);
         i.toldNobody = true; // it decided so
         i.history.addLast(new HistoryEntry(m.now(), u.id + " called back by the control room"));
-        m.tellEvacuation(u);
+        m.evacuation.tell(u);
         return Result.ok(u.id + " called back. NOBODY IS SENT: " + held + ". " + instead(i) + "." + dispatchWaiting());
     }
 
@@ -539,7 +539,7 @@ final class Dispatch {
         Unit u = m.findUnit(i.unitId);
         if (u != null) {
             u.status = UnitStatus.AVAILABLE;
-            if (u.offAfterTask && !m.affected(u.area)) { // the shift ended during the task; nobody goes in an evacuation
+            if (u.offAfterTask && !m.evacuation.affects(u.area)) { // the shift ended during the task; nobody goes in an evacuation
                 u.offAfterTask = false;
                 u.shiftOff = true;
                 u.status = UnitStatus.OFF_DUTY;
@@ -547,7 +547,7 @@ final class Dispatch {
             }
             u.history.addLast(new HistoryEntry(m.now(), why + " (" + i + ")"));
             boolean done = why.equals("Resolved");
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     done ? MessageKind.RELEASED : MessageKind.CANCELLED,
                     i,
@@ -580,7 +580,7 @@ final class Dispatch {
         i.history.addLast(new HistoryEntry(m.now(), i.unitId + " on scene"));
         if (i.acknowledged == null) i.acknowledged = m.now();
         Unit su = m.findUnit(i.unitId);
-        if (su != null) m.contact(su);
+        if (su != null) m.phones.contact(su);
         arrive(i);
         return Result.ok(i.unitId + " is on scene at " + i + ".");
     }
@@ -606,7 +606,7 @@ final class Dispatch {
                         + (i.category.personalData ? "; personal data erased" : "")));
         arrive(i);
         Unit free = release(i, "Resolved");
-        if (free != null) m.tellEvacuation(free);
+        if (free != null) m.evacuation.tell(free);
         String extra = dispatchWaiting();
         return Result.ok(i + " resolved after " + i.minutesOpen(m.now()) + " min."
                 + (i.category.personalData ? " Personal data erased." : "") + extra);
@@ -674,7 +674,7 @@ final class Dispatch {
         m.alert(AlertKind.ESCALATED, i.toString(), i + " escalated to " + to + (why == null ? "" : " (" + why + ")"));
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
         if (u != null)
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.TASK,
                     i,
@@ -733,5 +733,43 @@ final class Dispatch {
             }
         }
         return sb.toString();
+    }
+
+    /** Records a new incident and dispatches it straight away ({@link CrowdMonitor#reportIncident}). */
+    Result report(String categoryCode, String areaId, String details, String contact, String language) {
+        Category c = m.findCategory(categoryCode);
+        if (c == null) return Result.fail("Unknown incident category: " + categoryCode);
+        Area a = m.findArea(areaId);
+        if (a == null) return Result.fail("The location is required.");
+        if (c.personalData && (details == null || details.isBlank()))
+            return Result.fail(c.label + " needs a description.");
+        Result tooLong = CrowdMonitor.tooLong("Details", details, 400);
+        if (tooLong == null) tooLong = CrowdMonitor.tooLong("Contact", contact, 120);
+        if (tooLong == null) tooLong = CrowdMonitor.tooLong("Language", language, 40);
+        if (tooLong != null) return tooLong;
+        String lang = language == null || language.isBlank() ? null : language.trim();
+        Incident i = create(c, a, details, contact, lang);
+        String outcome = dispatchNew(i);
+        outcome += m.rules.onReported(i);
+        m.changed();
+        return Result.ok(i + " recorded" + outcome);
+    }
+
+    /** Tells the control room of a visitor's report that was not made an incident by itself. */
+    void show(Area a, String kind, String details, String contact) {
+        int open = 0;
+        for (Incident i : m.incidents.inOrder()) if (i.area == a && i.status != IncidentStatus.RESOLVED) open++;
+        m.alert(
+                AlertKind.VISITOR,
+                a.id,
+                "VISITOR REPORT at " + a.id + " (" + kind + "), no unit sent because many reports are coming in; "
+                        + open + " incident(s) open there. Report it as an incident if it is another case: " + details
+                        + (contact == null || contact.isEmpty() ? "" : " - contact " + contact));
+        m.changed();
+    }
+
+    /** @return a sign of what the unit of an incident was told last about it */
+    String sign(Incident i) {
+        return Integer.toHexString((i.id + " " + i.unitId + " " + stopped(i) + " " + i.toldWay).hashCode());
     }
 }

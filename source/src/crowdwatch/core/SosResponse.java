@@ -22,15 +22,15 @@ final class SosResponse {
         if (fromUnit != null && !fromUnit.isBlank()) {
             reporter = m.findUnit(fromUnit);
             if (reporter == null) return Result.fail("No unit " + fromUnit + ".");
-            m.contact(reporter);
+            m.phones.contact(reporter);
         }
         Area a = (areaId == null || areaId.isBlank()) && reporter != null ? reporter.area : m.findArea(areaId);
         if (a == null) return Result.fail("The SOS location is required.");
         if (CrowdMonitor.tooLong("SOS text", text, 300) != null) return CrowdMonitor.tooLong("SOS text", text, 300);
         String what = "SOS" + (reporter != null ? " from unit " + reporter.id : "")
                 + (text == null || text.isBlank() ? "" : ": " + text.trim());
-        Incident i = m.create(m.sosCategory(), a, what, "", null);
-        Unit u = m.unitFor(i, null, reporter);
+        Incident i = m.dispatch.create(m.sos, a, what, "", null);
+        Unit u = m.dispatch.unitFor(i, null, reporter);
         String how = "", held = u == null ? Dispatch.heldBack(i) : null;
         Unit nearer = held != null ? null : preempt(a, reporter, i, u);
         if (nearer != null) {
@@ -39,7 +39,7 @@ final class SosResponse {
         }
         String outcome;
         if (u != null) {
-            String call = m.assignQuietly(i, u);
+            String call = m.dispatch.assign(i, u, false);
             outcome = "assigned to " + u.id + how + (call.isEmpty() ? "" : ". " + call);
         } else {
             m.queue(Priority.CRITICAL).enqueue(i);
@@ -73,7 +73,7 @@ final class SosResponse {
             if (d > minutes) continue;
             UnitMessage last = o.inbox.last();
             if (last != null && last.incidentId == i.id && last.kind == MessageKind.BACKUP) continue; // it is on its way
-            m.notifyUnit(
+            m.delivery.tell(
                     o,
                     MessageKind.SOS_NEARBY,
                     i,
@@ -114,7 +114,7 @@ final class SosResponse {
             }
         }
         if (best == null) return null;
-        m.release(bestTask, "Pulled away for SOS " + sosIncident);
+        m.dispatch.release(bestTask, "Pulled away for SOS " + sosIncident);
         bestTask.unitId = null;
         bestTask.onScene = null;
         bestTask.status = IncidentStatus.WAITING;

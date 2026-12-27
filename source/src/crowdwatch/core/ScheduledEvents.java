@@ -74,7 +74,7 @@ final class ScheduledEvents {
         applyOffsets(zone, " event thresholds");
         int placed = 0;
         for (Area a : zone) {
-            if (a.restricted || a.danger != null || m.leaving(a) || staffing.hasUnit(a)) continue;
+            if (a.restricted || a.danger != null || m.dangers.leaving(a) || staffing.hasUnit(a)) continue;
             // a unit already standing in the zone covers its own area: it is not moved
             Unit u = staffing.freeUnitFor(a, zone);
             if (u == null) break;
@@ -104,7 +104,7 @@ final class ScheduledEvents {
             boolean covered = false;
             for (Event e : events()) covered |= running[e.index] != null && m.zoneAreas(e.zone).contains(a);
             a.thresholdOffset = covered ? m.venue().eventOffset : 0;
-            m.applyLevel(a, levelNow(a), a.source == null ? Source.OFFICIAL : a.source, a.id + what);
+            m.occupancy.apply(a, levelNow(a), a.source == null ? Source.OFFICIAL : a.source, a.id + what);
         }
     }
 

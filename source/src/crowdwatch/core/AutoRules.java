@@ -151,10 +151,10 @@ public final class AutoRules {
     /** Asks the nearest free unit to count an area by eye (automation only). @return text for the alert */
     private String askToCount(Area a, String why) {
         if (!auto()) return " Send staff to count.";
-        if (m.leaving(a)) return " Nobody is sent there to count now: check the cameras.";
-        Unit u = m.bestUnit(a, null, null, null);
+        if (m.dangers.leaving(a)) return " Nobody is sent there to count now: check the cameras.";
+        Unit u = m.dispatch.bestUnit(a, null, null, null);
         if (u == null) return " No free unit to count it: check the cameras.";
-        m.notifyUnit(
+        m.delivery.tell(
                 u,
                 MessageKind.CHECK,
                 null,
@@ -223,7 +223,7 @@ public final class AutoRules {
     /** First follow-up: reminds the unit that it is not on scene yet. */
     private void remindNotArrived(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
         i.followUps = 1;
-        m.notifyUnit(
+        m.delivery.tell(
                 u,
                 MessageKind.REMINDER,
                 i,
@@ -243,8 +243,8 @@ public final class AutoRules {
     private void sendBackup(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
         i.followUps = 2;
         if (i.priority != Priority.CRITICAL)
-            m.raise(i, Priority.values()[i.priority.ordinal() - 1], u.id + " still not on scene");
-        Unit b = m.backup(i, u, "has not arrived");
+            m.dispatch.raise(i, Priority.values()[i.priority.ordinal() - 1], u.id + " still not on scene");
+        Unit b = m.dispatch.backup(i, u, "has not arrived", false);
         String extra = b != null ? "; " + b.id + " sent as backup" : "; no unit free for backup";
         i.history.addLast(new HistoryEntry(t, u.id + " still not on scene: escalated" + extra));
         m.alert(
@@ -282,10 +282,10 @@ public final class AutoRules {
             if (WallTime.between(i.reported, t).toMinutes() < v().maxWaitMinutes) continue;
             if (Dispatch.heldBack(i) != null) continue; // it waits because nobody is sent there
             i.waitHandled = true;
-            Unit u = m.unitFor(i, null, null);
+            Unit u = m.dispatch.unitFor(i, null, null);
             if (u != null && i.category.skill != null && !i.category.skill.isBlank()) {
                 m.queue(i.priority).remove(i);
-                m.assign(i, u);
+                m.dispatch.assign(i, u, true);
                 i.history.addLast(new HistoryEntry(
                         t,
                         "Waited " + v().maxWaitMinutes + " min with no unit with '" + i.category.skill + "' free: "
@@ -298,7 +298,7 @@ public final class AutoRules {
                 done.append("STANDIN ").append(i).append(' ');
             } else {
                 if (i.priority != Priority.CRITICAL)
-                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], "waited " + v().maxWaitMinutes + " min");
+                    m.dispatch.raise(i, Priority.values()[i.priority.ordinal() - 1], "waited " + v().maxWaitMinutes + " min");
                 m.alert(
                         AlertKind.NO_UNIT,
                         i.toString(),
@@ -315,7 +315,7 @@ public final class AutoRules {
     String onLevel(Area a, CrowdLevel before, CrowdLevel level) {
         if (v() == null) return "";
         String flow = holds.onLevel(a, before, level);
-        if (level == CrowdLevel.CRITICAL && before != level) m.tooFull(); // perhaps people are led there
+        if (level == CrowdLevel.CRITICAL && before != level) m.evacuation.tellTooFull(); // perhaps people are led there
         return level.compareTo(before) > 0 ? flow + staffing.reinforce(a) : flow;
     }
 
@@ -350,8 +350,8 @@ public final class AutoRules {
     }
 
     private String leave(String zone) {
-        return "Attention please. For your safety, please leave " + zone + " calmly by the nearest exit (" + m.exits() + ")."
-                + m.keepAway() + " Follow staff directions. Do not use lifts.";
+        return "Attention please. For your safety, please leave " + zone + " calmly by the nearest exit (" + m.evacuation.exitList() + ")."
+                + m.dangers.keepAway() + " Follow staff directions. Do not use lifts.";
     }
 
     /** The plan was worked out again: if people have to use other exits or keep away from more places, they are told again. */

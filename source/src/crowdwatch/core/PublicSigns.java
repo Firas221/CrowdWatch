@@ -102,7 +102,7 @@ final class PublicSigns {
 
     /** Hands a public message to every channel (radio gateway, console relay) on the event thread. */
     private void send(String text) {
-        m.announceToChannels(text);
+        m.delivery.announce(text);
     }
 
     /** @return drafts waiting for a decision, oldest first */

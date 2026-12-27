@@ -84,7 +84,7 @@ class SosAndCountsTest {
         Result r = m.sos(" ", "A1", "  help ");
         assertEquals("I1001 SOS at HALL: assigned to B1. 1 nearby unit(s) alerted.", r.message);
         Incident i = m.findIncident(1001);
-        assertSame(m.sosCategory(), i.category);
+        assertSame(m.sos, i.category);
         assertEquals(Priority.CRITICAL, i.priority);
         assertEquals("SOS from unit A1: help", i.details);
         assertEquals("B1", i.unitId);

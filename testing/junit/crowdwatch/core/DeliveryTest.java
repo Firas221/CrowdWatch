@@ -356,7 +356,7 @@ class DeliveryTest {
         Thread.sleep(300); // long enough for more, if the others were not kept free
         assertEquals(2, r.underWay.get(), "of four lines, news take half");
         c.findUnit("M9").inbox.clear();
-        c.notifyUnit(c.findUnit("M9"), MessageKind.SOS, null, "SOS at HALL");
+        c.delivery.tell(c.findUnit("M9"), MessageKind.SOS, null, "SOS at HALL");
         waitFor(() -> r.got.contains("M9 SOS"), "lines are kept free for an SOS: " + r.got);
         release.countDown();
         assertTrue(c.awaitListeners(5000));
@@ -385,7 +385,7 @@ class DeliveryTest {
         });
         for (int k = 10; k < 50; k++)
             for (String u : new String[] {"M1", "M2", "M3"})
-                c.notifyUnit(c.findUnit(u), k % 3 == 0 ? MessageKind.TASK : MessageKind.RELEASED, null, " " + k);
+                c.delivery.tell(c.findUnit(u), k % 3 == 0 ? MessageKind.TASK : MessageKind.RELEASED, null, " " + k);
         assertTrue(c.awaitListeners(10000));
         for (String u : new String[] {"M1", "M2", "M3"}) {
             List<String> own = texts.stream().filter(t -> t.startsWith(u)).toList();
@@ -500,8 +500,8 @@ class DeliveryTest {
         CountDownLatch release = new CountDownLatch(1);
         r.hangs.put("*", release);
         c.addChannel(r);
-        c.notifyUnit(c.findUnit("M1"), MessageKind.SOS, null, "SOS");
-        c.notifyUnit(c.findUnit("M2"), MessageKind.TASK, null, "TASK");
+        c.delivery.tell(c.findUnit("M1"), MessageKind.SOS, null, "SOS");
+        c.delivery.tell(c.findUnit("M2"), MessageKind.TASK, null, "TASK");
         c.tick();
         assertEquals("", lastText(c), "not at once");
         Thread.sleep(200);

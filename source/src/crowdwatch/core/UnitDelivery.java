@@ -71,8 +71,8 @@ final class UnitDelivery {
             if (i.status != IncidentStatus.ASSIGNED || i.acknowledged != null) continue;
             Unit u = m.findUnit(i.unitId);
             if (u == null) continue;
-            MessageKind kind = i.category == m.sosCategory() ? MessageKind.SOS : MessageKind.TASK;
-            o.post(u, new UnitMessage(m.now(), kind, i.id, m.order(i, u), m.orderSign(i)), i.toString());
+            MessageKind kind = i.category == m.sos ? MessageKind.SOS : MessageKind.TASK;
+            o.post(u, new UnitMessage(m.now(), kind, i.id, m.dispatch.order(i, u), m.orderSign(i)), i.toString());
         }
         for (Unit u : m.unitTree().inOrder()) {
             String order = m.evacuationOrder(u);
@@ -111,5 +111,25 @@ final class UnitDelivery {
         long end = System.nanoTime() + millis * 1_000_000;
         for (Outbox o : outboxes) if (!o.awaitIdle((end - System.nanoTime()) / 1_000_000)) return false;
         return true;
+    }
+
+    /**
+     * Sends a message to a unit: stores it in the unit's inbox (shown on its device) and queues it
+     * for every delivery channel. Channels have their own threads, outside the lock; a failure
+     * raises a DELIVERY alert.
+     */
+    void tell(Unit u, MessageKind kind, Incident i, String text) {
+        tell(u, kind, i, text, i == null ? "" : i.toString());
+    }
+
+    /**
+     * Sends a message to a unit. {@code about} is what it concerns: if an earlier order of the same kind about the same
+     * could not be delivered yet, this one takes its place.
+     */
+    void tell(Unit u, MessageKind kind, Incident i, String text, String about) {
+        UnitMessage msg = new UnitMessage(m.now(), kind, i == null ? 0 : i.id, text, i == null ? "" : m.orderSign(i));
+        u.inbox.add(msg);
+        m.phones.sent(u, msg);
+        send(u, msg, about);
     }
 }

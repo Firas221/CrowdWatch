@@ -28,7 +28,7 @@ final class LostPersons {
         i.searchMinutes = m.venue().lostRadius;
         String extra = "";
         if (vulnerable(i.details) && i.priority != Priority.CRITICAL) {
-            m.raise(i, Priority.CRITICAL, "child or vulnerable person");
+            m.dispatch.raise(i, Priority.CRITICAL, "child or vulnerable person");
             extra = " Raised to CRITICAL (child or vulnerable person).";
         }
         int n = lookout(i, "LOOKOUT");
@@ -55,7 +55,7 @@ final class LostPersons {
             if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId)) continue;
             boolean atExit = m.venue().exits.contains(u.area.id);
             boolean inSearch = search.contains(u.area.id);
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.LOOKOUT,
                     i,
@@ -90,7 +90,7 @@ final class LostPersons {
             if (before == null || before.equals(now)) continue;
             for (Unit u : m.unitTree().inOrder())
                 if (u.status != UnitStatus.OFF_DUTY)
-                    m.notifyUnit(
+                    m.delivery.tell(
                             u,
                             MessageKind.LOOKOUT,
                             i,
@@ -156,7 +156,7 @@ final class LostPersons {
             if (i.lostSteps == 0 && min >= AutoRules.LOST_ESCALATE_MINUTES) {
                 i.lostSteps = 1;
                 if (i.priority != Priority.CRITICAL)
-                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
+                    m.dispatch.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
                 m.alert(
                         AlertKind.LOST,
                         i.toString(),
@@ -191,10 +191,10 @@ final class LostPersons {
         if (i.unitId == null) {
             Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
                     ? finder
-                    : m.unitFor(i, null, null);
+                    : m.dispatch.unitFor(i, null, null);
             if (u != null) {
                 if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
-                m.assign(i, u);
+                m.dispatch.assign(i, u, true);
                 escort = u;
             }
         }
@@ -205,7 +205,7 @@ final class LostPersons {
     private void tellCaseUnits(Incident i, Area a, String meet, Unit escort) {
         Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
         if (onCase != null && onCase != escort)
-            m.notifyUnit(
+            m.delivery.tell(
                     onCase,
                     MessageKind.TASK,
                     i,
@@ -213,7 +213,7 @@ final class LostPersons {
                             + " to reunite the person with the reporter, then resolve.");
         if (escort == null) return;
         CrowdMonitor.Route r = m.route(a.id, meet, false, false);
-        m.notifyUnit(
+        m.delivery.tell(
                 escort,
                 MessageKind.TASK,
                 i,
@@ -243,7 +243,7 @@ final class LostPersons {
                         + meet));
         for (Unit u : m.unitTree().inOrder())
             if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
-                m.notifyUnit(
+                m.delivery.tell(
                         u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
         Unit escort = escortFor(i, a, finder);
         tellCaseUnits(i, a, meet, escort);
@@ -274,11 +274,11 @@ final class LostPersons {
         if (c == null) return Result.fail("This venue has no lost-person category.");
         if (CrowdMonitor.tooLong("Details", details, 380) != null) return CrowdMonitor.tooLong("Details", details, 380);
         if (CrowdMonitor.tooLong("Contact", contact, 120) != null) return CrowdMonitor.tooLong("Contact", contact, 120);
-        Incident i = m.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
+        Incident i = m.dispatch.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
         i.foundAt = m.now();
         i.foundWhere = a.id;
         i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String outcome = m.dispatchNew(i);
+        String outcome = m.dispatch.dispatchNew(i);
         StringBuilder open = new StringBuilder();
         for (Incident o : cases())
             if (o != i && o.foundAt == null)

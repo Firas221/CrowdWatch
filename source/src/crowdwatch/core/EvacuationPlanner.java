@@ -254,7 +254,7 @@ final class EvacuationPlanner {
                 double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
                 if (score < bestScore) {
                     bestScore = score;
-                    best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.walkMinutes(path)), "0", ""};
+                    best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.routing.walkMinutes(path)), "0", ""};
                 }
             }
         }

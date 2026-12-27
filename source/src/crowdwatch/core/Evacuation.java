@@ -96,7 +96,7 @@ final class Evacuation {
         zones.addLast(new Zone(name, by, m.now()));
         buildPlan();
         // whoever is on the way into the zone is called back first, so that the order of the evacuation is the last one
-        m.incidentsAgain();
+        m.dispatch.lookAgain();
         int told = tellUnits();
         String around = m.dangers.none() ? "" : " Every way out leads around " + m.dangers.list() + ".";
         // whoever hears of a fire by radio and starts the evacuation at once has not told the program where it burns
@@ -302,7 +302,7 @@ final class Evacuation {
         String text = order(u);
         if (text.equals(orders.search(u.id))) return false;
         orders.insert(u.id, text);
-        m.notifyUnit(u, MessageKind.EVACUATE, null, text);
+        m.delivery.tell(u, MessageKind.EVACUATE, null, text);
         return true;
     }
 
@@ -365,7 +365,7 @@ final class Evacuation {
             m.delivery.dropFailed(MessageKind.EVACUATE);
             for (Unit u : m.unitTree().inOrder())
                 if (u.status != UnitStatus.OFF_DUTY)
-                    m.notifyUnit(
+                    m.delivery.tell(
                             u,
                             MessageKind.BROADCAST,
                             null,
@@ -376,7 +376,7 @@ final class Evacuation {
             buildPlan();
             for (Unit u : m.unitTree().inOrder())
                 if (u.status != UnitStatus.OFF_DUTY)
-                    m.notifyUnit(
+                    m.delivery.tell(
                             u,
                             MessageKind.EVACUATE,
                             null,
@@ -389,7 +389,7 @@ final class Evacuation {
                 ended,
                 "Evacuation of " + ended + " ended by " + officer
                         + (zones.isEmpty() ? "" : "; the evacuation of " + zone() + " goes on"));
-        m.incidentsAgain(); // whoever was told to stop before the zone goes on
+        m.dispatch.lookAgain(); // whoever was told to stop before the zone goes on
         m.rules.lost.lookAgain();
         m.rules.flowAgain(); // where it is still too full people are held back again
         String next = m.dispatchWaiting(); // what had to wait because nobody was sent into the zone
@@ -417,7 +417,7 @@ final class Evacuation {
         Zone one = null;
         for (Zone z : zones) if (z.name.equalsIgnoreCase(zoneName)) one = z;
         LinkedList<Area> over = over(one);
-        return (m.dangers.ifOver(over) + " " + m.goOnInto(over)).trim();
+        return (m.dangers.ifOver(over) + " " + m.dispatch.goOnInto(over)).trim();
     }
 
     // marks exactly the areas of the zones being evacuated
@@ -519,5 +519,15 @@ final class Evacuation {
     String exitFor(Area a) {
         String[] row = planFor(a.id);
         return row == null || row[1].equals("-") ? null : row[1];
+    }
+
+    /** @return the zones being evacuated, in the order they were added: {zone, ordered by, since} */
+    LinkedList<String[]> zoneRows() {
+        LinkedList<String[]> out = new LinkedList<>();
+        for (Evacuation.Zone z : zones())
+            out.addLast(new String[] {
+                z.name(), z.by(), z.started() == null ? null : z.started().format(HistoryEntry.FORMAT)
+            });
+        return out;
     }
 }

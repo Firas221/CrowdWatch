@@ -123,4 +123,12 @@ final class Storage {
                 ? "backup failed: " + backup.why
                 : copy.why != null ? "backup not copied to the second folder: " + copy.why : null;
     }
+
+    /** Some stored texts could not be decrypted. */
+    void unreadable(int texts) {
+        m.alert(
+                AlertKind.SYSTEM,
+                "storage",
+                texts + " stored text(s) could not be read back and are shown as unreadable; everything else was loaded");
+    }
 }

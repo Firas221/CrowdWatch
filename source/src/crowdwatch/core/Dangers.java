@@ -325,4 +325,21 @@ final class Dangers {
                         f[4].isEmpty() ? null : f[4],
                         since));
     }
+
+    /**
+     * @return true if the rules send nobody to an area for a crowd that is expected there, and ask nobody to wait in front of
+     *     it: a part of the same site is evacuated, or it is dangerous, or it may be evacuated any moment because of an alarm.
+     *     People are held back from an area that is too full all the same ({@link FlowHolds})
+     */
+    boolean leaving(Area a) {
+        return a.keepOut || m.evacuation.affects(a) || m.rules.proposals.alarmIn(a);
+    }
+
+    /** @return " Keep away from ..." with the names of the areas with a danger, for the public, or "" */
+    String keepAway() {
+        StringBuilder sb = new StringBuilder();
+        for (Area a : m.areas.inOrder())
+            if (a.danger != null && !a.restricted) sb.append(sb.length() == 0 ? "" : ", ").append(a.name);
+        return sb.length() == 0 ? "" : " Keep away from " + sb + ".";
+    }
 }

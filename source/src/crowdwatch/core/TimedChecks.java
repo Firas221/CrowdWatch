@@ -1,5 +1,6 @@
 package crowdwatch.core;
 
+import java.time.Duration;
 import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
@@ -69,7 +70,7 @@ final class TimedChecks {
     private void remindUnacknowledged(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
         i.reminders = 1;
         i.notified = t;
-        m.notifyUnit(u, MessageKind.REMINDER, i, "REMINDER - not acknowledged: " + m.order(i, u));
+        m.delivery.tell(u, MessageKind.REMINDER, i, "REMINDER - not acknowledged: " + m.dispatch.order(i, u));
         i.history.addLast(new HistoryEntry(
                 t, "No acknowledgement from " + u.id + " after " + m.venue().ackMinutes + " min: reminder sent"));
         m.alert(
@@ -82,21 +83,21 @@ final class TimedChecks {
     /** Second miss: the unit is UNREACHABLE and the task goes to the next best unit, or back to its queue. */
     private void markUnreachable(Incident i, Unit u, LocalDateTime t, StringBuilder done) {
         boolean stopped = m.stopped(i) != null;
-        m.release(i, "No answer");
+        m.dispatch.release(i, "No answer");
         u.status = UnitStatus.UNREACHABLE;
         u.history.addLast(new HistoryEntry(t, "Marked UNREACHABLE: did not acknowledge " + i));
         i.unitId = null;
         i.onScene = null;
         i.status = IncidentStatus.WAITING;
         String how = i.reminders == 0 ? " and its phone is silent" : " twice";
-        Unit next = m.unitFor(i, i.category.skill, u);
+        Unit next = m.dispatch.unitFor(i, i.category.skill, u);
         i.history.addLast(new HistoryEntry(
                 t,
                 u.id + " did not answer" + how + ": marked UNREACHABLE, "
                         + (next == null ? "the task waits again" : "task reassigned")));
         String where, held = Dispatch.heldBack(i);
         if (next != null) {
-            String call = m.assign(i, next);
+            String call = m.dispatch.assign(i, next, true);
             where = "reassigned to " + next.id + (call.isEmpty() ? "" : ". " + call);
         } else {
             m.queue(i.priority).enqueue(i);
@@ -130,5 +131,18 @@ final class TimedChecks {
         }
         archive.trim();
         if (moved > 0) done.append("ARCHIVED ").append(moved).append(' ');
+    }
+
+    /** The computer was asleep, or the program stood still for another reason ({@link CrowdMonitor#slept}). */
+    void slept(long seconds) {
+        m.phones.comeBack();
+        LocalDateTime from = WallTime.plus(m.now(), Duration.ofSeconds(-seconds));
+        long min = Math.round(seconds / 60.0);
+        m.alert(
+                AlertKind.DELIVERY,
+                "server",
+                "THE SERVER'S COMPUTER SLEPT for " + min + " min, since " + from.format(HistoryEntry.FORMAT)
+                        + " (or its clock was put forward): no SOS and no alarm came in, and nobody was warned. Ask your units "
+                        + "whether they need help, and switch off that this computer falls asleep");
     }
 }

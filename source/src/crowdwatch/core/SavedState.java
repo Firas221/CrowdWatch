@@ -5,6 +5,7 @@ import crowdwatch.model.Alert;
 import crowdwatch.model.Area;
 import crowdwatch.model.Enums.CrowdLevel;
 import crowdwatch.model.Enums.MessageKind;
+import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
 import java.time.LocalDateTime;
@@ -49,7 +50,7 @@ public final class SavedState {
     /** Sets automatic dispatch as it was saved, without raising an alert. */
     public void automation(boolean on) {
         try (var lockHeld = m.write()) {
-            m.setAutomationQuietly(on);
+            m.automation = on;
         }
     }
 
@@ -207,7 +208,7 @@ public final class SavedState {
                 CrowdLevel level = m.rules.events.levelNow(a);
                 LocalDateTime counted = a.updated;
                 if (a.source != null && level != a.level)
-                    m.applyLevel(a, level, a.source, a.id + " with the changed venue file");
+                    m.occupancy.apply(a, level, a.source, a.id + " with the changed venue file");
                 a.updated = counted;
             }
             m.changed();
@@ -231,7 +232,7 @@ public final class SavedState {
      */
     public void orders() {
         try (var lockHeld = m.write()) {
-            m.toldSoFar();
+            toldSoFar();
             for (Unit u : m.unitTree().inOrder()) {
                 String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one
                 if (order != null) u.inbox.add(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order));
@@ -257,5 +258,12 @@ public final class SavedState {
             if (zone != null) evacuation.restore(zone, by, started);
             m.changed();
         }
+    }
+
+    /** After a restart: what units and the control room were told before, as far as it can be worked out. */
+    private void toldSoFar() {
+        for (Incident i : m.incidents.inOrder()) m.dispatch.toldSoFar(i);
+        m.rules.lost.toldSoFar();
+        m.rules.holds.toldSoFar();
     }
 }

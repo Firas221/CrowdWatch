@@ -224,8 +224,8 @@ class PhonesTest {
         awake = new String[] {"C"}; // the others fall asleep this very moment: nobody can know that yet
         assertEquals(0, m.silentPhones());
         m.reportIncident("INFO", "P0", "a question", "", null);
-        for (String u : new String[] {"A", "B", "C"}) m.notifyUnit(m.findUnit(u), MessageKind.MOVE, null, "MOVE TO P2");
-        m.notifyUnit(m.findUnit("A"), MessageKind.RELEASED, null, "closed");
+        for (String u : new String[] {"A", "B", "C"}) m.delivery.tell(m.findUnit(u), MessageKind.MOVE, null, "MOVE TO P2");
+        m.delivery.tell(m.findUnit("A"), MessageKind.RELEASED, null, "closed");
         seconds(15);
         assertEquals(0, count(AlertKind.DELIVERY), "a phone on a bad connection gets some seconds");
         seconds(15);

@@ -135,7 +135,7 @@ final class Staffing {
             if (u.status != UnitStatus.AVAILABLE || u.reinforcing != null || u.stagedFor != null || u.area == a)
                 continue;
             if (u.area.evacuating) continue;
-            if (m.affected(u.area) && m.venue().exits.contains(u.area.id)) continue; // it keeps the exit clear
+            if (m.evacuation.affects(u.area) && m.venue().exits.contains(u.area.id)) continue; // it keeps the exit clear
             boolean skilled = reinforcer(u);
             if (!skilled && !critical) continue;
             if (!skilled && u.has("first-aid")) continue; // medical units stay free for injuries
@@ -161,7 +161,7 @@ final class Staffing {
     // tells the unit to go, and moves it there; it remembers its own post to return to
     private void sendReinforcement(Unit best, Area a) {
         CrowdMonitor.Route r = m.route(best.area.id, a.id, false, true);
-        m.notifyUnit(
+        m.delivery.tell(
                 best,
                 MessageKind.MOVE,
                 null,
@@ -194,7 +194,7 @@ final class Staffing {
             u.home = null;
             if (u.status != UnitStatus.AVAILABLE) continue;
             Area back = home == null ? null : m.findArea(home);
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.MOVE,
                     null,
@@ -226,7 +226,7 @@ final class Staffing {
                     && u.stagedAt != null
                     && WallTime.between(u.stagedAt, t).toMinutes() >= AutoRules.STAGE_MINUTES) u.stagedFor = null;
         for (Area a : m.areaTree().inOrder()) {
-            if (a.restricted || a.level == CrowdLevel.CRITICAL || a.danger != null || m.leaving(a)) continue;
+            if (a.restricted || a.level == CrowdLevel.CRITICAL || a.danger != null || m.dangers.leaving(a)) continue;
             int eta = m.minutesToCritical(a);
             if (eta <= 0 || eta > horizon) continue;
             if (hasUnit(a)) continue;
@@ -288,7 +288,7 @@ final class Staffing {
 
     /** Moves a unit to an area and tells its device; it counts as being there from now on. */
     void stage(Unit u, Area a, String text) {
-        m.notifyUnit(u, MessageKind.MOVE, null, text);
+        m.delivery.tell(u, MessageKind.MOVE, null, text);
         u.history.addLast(new HistoryEntry(m.now(), "Sent ahead " + u.area.id + " -> " + a.id + " (automatic)"));
         m.onTheWay.sent(u, a);
         u.area = a;
@@ -311,7 +311,7 @@ final class Staffing {
             for (Area a : m.areaTree().inOrder())
                 if (a.sector.equals(s)
                         && !a.restricted
-                        && !m.leaving(a)
+                        && !m.dangers.leaving(a)
                         && a.danger == null
                         && (target == null || a.percent() > target.percent())) target = a;
             if (target == null) continue;
