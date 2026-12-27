@@ -237,6 +237,10 @@ SEEDS = [
      "after a full disk nothing more is written to the audit log"),
     ("S109", "crowdwatch/net/ApiServer.java", "    static void send(HttpExchange ex, int code, String type, String body) throws IOException {\n        answerAllTheSame();\n", "    static void send(HttpExchange ex, int code, String type, String body) throws IOException {\n",
      "whoever asks while the disk is full never gets an answer"),
+    ("S110", "crowdwatch/model/UnitMessage.java", """        return kind == MessageKind.EVACUATE
+                || text.length() > 1 && Character.isUpperCase(text.charAt(0)) && Character.isUpperCase(text.charAt(1));
+""", "        return kind == MessageKind.HOLD || text.startsWith(kind.name().replace('_', ' '));\n",
+     "\"CANCELLED\" stands in front of \"STOP: do not go there\""),
 ]
 
 def places():

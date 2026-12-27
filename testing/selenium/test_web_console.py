@@ -1292,8 +1292,60 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/stopped", {"id": number, "decision": "go"})
         self.wait.until(lambda d: "-> GATE-B]" in task())
         self.assertEqual("تحذير، حريق في GATE-B: لا تعرّض نفسك للخطر.", self.css("#task .halt")[0].text)
+        self.assertEqual("ادخل: GATE-B\nقررت غرفة التحكم أن تدخل.", self.css("#task .go")[0].text)
         self.d.execute_script("cwLang.set('en')")
         self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task())
+        self.assertEqual("GO IN: GATE-B\nThe control room has decided that you go in.", self.css("#task .go")[0].text)
+
+    def test_59_who_waited_before_a_fire_reads_that_they_may_go_in(self):
+        """The yellow STOP went away and the phone rang, but the words "GO ON" stood nowhere: a guess, in front of a fire."""
+        self.phone()
+        number, unit = self.fire_on_the_way("GATE-B")
+        self.scout([u for u in self.api("/api/units") if u["id"] == unit][0])
+        task = lambda: self.d.find_element(By.ID, "task").text
+        self.wait.until(lambda d: "STOP before GATE-B" in task())
+        self.tap("#ack")
+        self.wait.until(lambda d: "(acknowledged)" in task())
+        self.assertEqual([], self.css("#task .go"))
+        self.api("/api/evacuate/end", {"officer": "Khalid"})
+        self.wait.until(lambda d: self.css("#task .go") and self.in_sight("#task .go"), "without scrolling")
+        self.assertEqual("GO ON: GATE-B\nThe STOP is over: you may go in now.", self.css("#task .go")[0].text)
+        self.assertEqual([], self.css("#task .halt"))
+        self.tap("#ack")
+        self.wait.until(lambda d: "(acknowledged)" in task())
+        self.assertEqual([], self.css("#task .go"), "read")
+
+    def test_60_what_is_over_is_said_and_what_was_said_before_is_no_news(self):
+        """The phone rang and showed nothing: the child had been found, or was to be brought to another place than the one that was
+        being evacuated now. And whoever moved in an evacuation read the order for the place they had come from."""
+        self.phone()
+        news = lambda: self.d.find_element(By.ID, "news").text
+        self.assertTrue(self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-A", "details": "boy, 6, red shirt", "contact": "his mother"})["ok"])
+        case = max(i["id"] for i in self.api("/api/incidents"))
+        on_it = self.api(f"/api/incident?id={case}")["unit"]
+        unit = [u for u in self.api("/api/units") if u["status"] == "AVAILABLE" and u["id"] != on_it][0]
+        self.scout(unit)
+        self.wait.until(lambda d: f"LOOKOUT I{case}: boy, 6, red shirt" in news())
+        self.assertTrue(self.api("/api/found", {"id": case, "area": "GATE-A", "by": "a visitor"})["ok"])
+        self.wait.until(lambda d: f"STAND DOWN lookout I{case}: found at GATE-A. Thank you." in news())
+        self.assertNotIn("LOOKOUT", news(), "neither the search, nor as the first word of its end")
+        # the place where the child is brought to
+        self.assertTrue(self.api("/api/evacuate", {"zone": "T1 Landside", "officer": "Khalid"})["ok"])
+        self.wait.until(lambda d: f"NEW MEETING POINT for I{case}: " in news() and "NOT ARRIVALS-1. Bring the person there." in news())
+        # an order for the place where the unit was before
+        self.api("/api/position", {"unit": unit["id"], "area": "CHECKIN-1"})
+        self.wait.until(lambda d: "guide everyone from CHECKIN-1" in d.find_element(By.ID, "evac").text)
+        self.api("/api/position", {"unit": unit["id"], "area": "SEC-1"})
+        self.wait.until(lambda d: "guide everyone from SEC-1" in d.find_element(By.ID, "evac").text)
+        self.assertNotIn("EVACUAT", news())
+        self.assertIn("guide everyone from CHECKIN-1", self.d.find_element(By.ID, "msgs").text, "it is still under Messages")
+        shown = lambda kind, text: self.d.execute_script("""const m = { time: '2026-12-27T14:07:30', kind: arguments[0], incident: 0, text: arguments[1] };
+            const e = document.createElement('div'); e.innerHTML = line(m); return isElsewhere(m, now) ? '' : e.innerText""", kind, text)
+        for kind, text in (("EVACUATE", "Evacuation of B ended by Ann, but the evacuation of A GOES ON."), ("CANCELLED", "STOP: do not go to GATE-B any more, it burns there. Wait for your next task."),
+                           ("TASK", "ANOTHER WAY to I1001 at BAR: [GATE -> BAR]."), ("MOVE", "STAND DOWN reinforcement at HALL: it has been calm for 10 min. Stay where you are.")):
+            self.assertEqual("14:07 " + text, shown(kind, text))
+        self.assertEqual("14:07 MESSAGE CALL ME", shown("MESSAGE", "CALL ME"))
+        self.assertNoScriptErrors()
 
     def test_56_an_old_press_does_not_say_that_stop_was_read(self):
         """A scout acknowledged the task where there is no network. The press arrived after a fire had broken out: it counted for

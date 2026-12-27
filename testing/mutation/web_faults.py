@@ -60,9 +60,13 @@ FAULTS = [
     ("W40", 56, SCOUT, ", read: task ? task.sign : ''", "", "a press that arrives late says that STOP was read"),
     ("W41", 57, SCOUT, "if (o.data.photo && took > 3000 && performance.now() - okAt < 9000)", "if (false)", "a photo over a slow connection is tried for ever"),
     ("W42", 33, SCOUT, "const call = u.call ?", "const call = false ?", "whoever called for help does not see whether somebody comes"),
-    ("W43", 34, SCOUT, "(m.kind === 'HOLD' || m.text.startsWith(", "(m.text.startsWith(", "\"HOLD\" stands in front of the order to let people through again"),
+    ("W43", 34, SCOUT, "const saysItself = m => m.kind === 'EVACUATE' || !/^(MESSAGE|BROADCAST)$/.test(m.kind) && /^[A-Z]{2}/.test(m.text);",
+     "const saysItself = m => m.text.startsWith(m.kind.replace('_', ' '));", "\"HOLD\" stands in front of the order to let people through again"),
     ("W44", 58, CONSOLE, "    if (head && !$('blade').hidden) $('blade').style.top = Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px';\n", "",
      "an open incident covers SOS and Evacuate"),
+    ("W45", 59, SCOUT, "call + stop + goOn(u, t) + warning", "call + stop + warning", "whoever waited before a fire is not told that they may go in now"),
+    ("W46", 60, SCOUT, "m.kind === 'LOOKOUT' && /^LOOKOUT/.test(m.text) && !u", "m.kind === 'LOOKOUT' && !u", "a new meeting point is heard, but not shown"),
+    ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]
 
 

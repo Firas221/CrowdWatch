@@ -159,8 +159,10 @@ function draw() {
   attention();
 }
 document.addEventListener('cwlang', () => { if (latest) cwDraw(draw); keep(); });   // another language: at once, not with the next answer
-// a message; many begin with what they are, then it is not said twice. "HOLD" in front of "OPEN AGAIN" would say the opposite
-const line = m => '<div class="' + m.kind + '"><b>' + m.time.substring(11, 16) + (m.kind === 'HOLD' || m.text.startsWith(m.kind.replace('_', ' ')) ? '' : ' ' + T(m.kind))
+// a message. Its kind stands in front only where the text does not say itself what to do: "HOLD" before "OPEN AGAIN", "LOOKOUT" before
+// "STAND DOWN" or "CANCELLED" before "STOP: do not go there" would say the opposite (the same rule as in UnitMessage)
+const saysItself = m => m.kind === 'EVACUATE' || !/^(MESSAGE|BROADCAST)$/.test(m.kind) && /^[A-Z]{2}/.test(m.text);
+const line = m => '<div class="' + m.kind + '"><b>' + m.time.substring(11, 16) + (saysItself(m) ? '' : ' ' + T(m.kind))
   + '</b> <span class="srv" dir="auto">' + esc(m.text) + '</span></div>';
 
 // as long as the evacuation lasts, with what this unit has to do in it
@@ -191,11 +193,19 @@ function drawTask(u) {
   const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
     + T('Do not go in. Tell the control room what you see: it decides whether you go in.') + '</div>' : '';
   const warning = t.warning && !t.stop ? '<div class="halt srv" dir="auto">' + esc(t.warning) + '</div>' : '';
-  cwPut(box, call + stop + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
+  cwPut(box, call + stop + goOn(u, t) + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
     + '<br>' + T('Where') + ': <b>' + esc(t.area) + '</b> ' + esc(t.areaName)
     + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')
     + '<br>' + T('Status:') + ' ' + T(t.status) + (t.acknowledged ? ' ' + T('(acknowledged)') : ' - <b>' + T('PLEASE ACKNOWLEDGE') + '</b>'));
+}
+// whoever was told to stop before a danger reads that they may go in now, until they have acknowledged it
+function goOn(u, t) {
+  const said = t.stop || t.acknowledged ? null : u.messages.find(m => m.incident === t.id && /^(GO |STOP |TASK I|SOS I)/.test(m.text));
+  if (!said || !said.text.startsWith('GO ')) return '';
+  const sentIn = said.text.startsWith('GO IN');
+  return '<div class="go"><b>' + T(sentIn ? 'GO IN:' : 'GO ON:') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>'
+    + T(sentIn ? 'The control room has decided that you go in.' : 'The STOP is over: you may go in now.') + '</div>';
 }
 // without a task: why none will come, if none will
 function standBy(u) {
@@ -246,12 +256,13 @@ function drawNews(u) {
   cwPut($('news'), unread.length ? unread.slice(0, 3).map(line).join('') + (more > 0 ? '<div>and ' + more + ' more under Messages</div>' : '')
     + '<button data-act="read">Seen</button>' : '');
 }
-// what the task's own box says as well. That the way, the priority or the meeting point has changed is news
+// what the page says in another place, and what is over. That the way, the priority or the meeting point has changed is news, and
+// that somebody has been found
 const IN_BOX = /^((GO ON: |GO IN: |REMINDER - not acknowledged: )?(TASK|SOS) I\d|(REMINDER - not acknowledged: )?STOP before )/;
 function isElsewhere(m, u) {
   return /^(TASK|REMINDER|SOS)$/.test(m.kind) && IN_BOX.test(m.text)           // the task has its own box
-    || m.kind === 'EVACUATE' && (!u.order || m.text === u.order)               // and so has an evacuation, as long as it lasts
-    || m.kind === 'LOOKOUT' && !u.lookouts.some(l => l.id === m.incident)      // found meanwhile
+    || m.kind === 'EVACUATE' && (!u.order || !/ GOES ON\.$/.test(m.text))      // and so has what to do in an evacuation: now, not before
+    || m.kind === 'LOOKOUT' && /^LOOKOUT/.test(m.text) && !u.lookouts.some(l => l.id === m.incident)      // found meanwhile
     || closedHere.has(m.incident);
 }
 function read() {

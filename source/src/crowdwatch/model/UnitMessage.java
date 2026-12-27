@@ -33,10 +33,17 @@ public class UnitMessage {
         this.sign = sign;
     }
 
-    /** @return time, kind and text on one line; without the kind if the text says it, as "HOLD" in front of "OPEN" is wrong */
+    /** @return time, kind and text on one line; without the kind where the text says itself what to do */
     @Override
     public String toString() {
-        String said = kind == MessageKind.HOLD || text.startsWith(kind.name().replace('_', ' ')) ? "" : kind + "  ";
-        return time.format(HistoryEntry.FORMAT) + "  " + said + text;
+        return time.format(HistoryEntry.FORMAT) + "  " + (saysItself() ? "" : kind + "  ") + text;
+    }
+
+    // orders begin in capitals. "HOLD" in front of "OPEN AGAIN", "LOOKOUT" in front of "STAND DOWN" or "CANCELLED" in front of "STOP:
+    // do not go there" would say the opposite (the scouts' page has the same rule)
+    private boolean saysItself() {
+        if (kind == MessageKind.MESSAGE || kind == MessageKind.BROADCAST) return false;
+        return kind == MessageKind.EVACUATE
+                || text.length() > 1 && Character.isUpperCase(text.charAt(0)) && Character.isUpperCase(text.charAt(1));
     }
 }

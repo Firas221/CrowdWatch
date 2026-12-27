@@ -191,6 +191,8 @@
     'The server is not answering: an SOS would not be shown here.': 'الخادم لا يستجيب: لن تظهر أي استغاثة هنا.', 'This console was signed out. It does not show or sound an SOS any more.': 'سُجّل الخروج من هذه الوحدة. لم تعد الاستغاثات تظهر أو تُسمع هنا.',
     'EVACUATION PROPOSED': 'إخلاء مقترح',
     // a unit that was told to stop before a fire
+    'GO ON:': 'تابع:', 'The STOP is over: you may go in now.': 'انتهى أمر التوقف: يمكنك الدخول الآن.',
+    'GO IN:': 'ادخل:', 'The control room has decided that you go in.': 'قررت غرفة التحكم أن تدخل.',
     'STOP before': 'توقف قبل', 'Do not go in. Tell the control room what you see: it decides whether you go in.': 'لا تدخل. أخبر غرفة التحكم بما تراه: هي تقرر هل تدخل.',
     'Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide.': 'قد يكون هناك شخص في خطر. اسأل الوحدة عما تراه، واسأل خدمات الطوارئ؛ ثم قرر.',
     'It goes in as soon as it reads this, although nobody is sent there otherwise.': 'ستدخل فور قراءة هذا، مع أنه لا يُرسل أحد إلى هناك عادةً.', 'Send it in': 'أرسلها إلى الداخل', 'Call it back': 'استدعها للعودة',
