@@ -37,6 +37,13 @@ public final class SavedState {
         alerts.restore(a);
     }
 
+    /** Puts back who still waits for the help they called for; the units are loaded already, nothing is sent yet. */
+    public void call(Incident i) {
+        try (var lockHeld = m.write()) {
+            m.sosResponse.restore(i);
+        }
+    }
+
     /** Restores the gate counts after loading from the database. */
     public void gateCounts(long baseline, long in, long out, boolean counting) {
         try (var lockHeld = m.write()) {

@@ -67,7 +67,7 @@ public final class CrowdMonitor extends VenueState {
     final Phones phones = new Phones(this);
     final OnTheWay onTheWay = new OnTheWay(this);
     // answers SOS calls
-    private final SosResponse sosResponse = new SosResponse(this);
+    final SosResponse sosResponse = new SosResponse(this);
     // the evacuation in progress, if any, and its plan
     final Evacuation evacuation = new Evacuation(this, linkInfo, exitFlow);
     // builds areas, links and categories from a venue profile, checking the names it uses
@@ -698,6 +698,13 @@ public final class CrowdMonitor extends VenueState {
     public String warning(Area a) {
         try (Hold lockHeld = read()) {
             return dispatch.warning(a).trim();
+        }
+    }
+
+    /** @return what a unit that called for help itself has to know: whether somebody comes; or null if it did not call */
+    public String helpFor(Unit u) {
+        try (Hold lockHeld = read()) {
+            return sosResponse.comes(u);
         }
     }
 

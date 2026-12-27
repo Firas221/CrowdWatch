@@ -247,13 +247,14 @@ final class ApiViews {
     String units() {
         Json j = new Json().array();
         for (Unit u : m.unitsSorted()) {
-            Incident t = m.activeIncident(u.id);
+            Incident t = m.activeIncident(u.id), call = u.call();
             j.object()
                     .put("id", u.id)
                     .put("name", u.name)
                     .put("area", u.area.id)
                     .put("sector", u.area.sector)
                     .put("status", u.status.name())
+                    .put("call", call == null ? 0 : call.id)
                     .put("skills", u.skillList())
                     .put("online", online(u))
                     .put("silent", m.phoneSilent(u))
@@ -379,15 +380,17 @@ final class ApiViews {
 
     // overview: units per status and devices online
     private void unitCounts(Json j) {
-        int online = 0;
+        int online = 0, free = 0;
         int[] us = new int[4];
         for (Unit u : m.unitTree().inOrder()) {
             us[u.status.ordinal()]++;
+            if (u.free()) free++;
             if (online(u)) online++;
         }
         j.object("units")
                 .put("total", m.unitTree().size())
-                .put("AVAILABLE", us[0])
+                .put("AVAILABLE", free)
+                .put("calledForHelp", us[0] - free)
                 .put("BUSY", us[1])
                 .put("OFF_DUTY", us[2])
                 .put("UNREACHABLE", us[3])
@@ -632,6 +635,7 @@ final class ApiViews {
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
                 .put("order", m.evacuationOrder(u))
+                .put("call", m.helpFor(u))
                 .raw("dangers", dangers(false))
                 .put("standby", server.standbyPeer())
                 .end()

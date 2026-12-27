@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * Whoever calls for help is never sent to themselves. The control room read "assigned to A" or "A sent as backup", believed
- * that somebody was on the way to A, and nobody was.
+ * Whoever calls for help is never sent to themselves: the control room read "assigned to A" or "A sent as backup", believed
+ * that somebody was on the way to A, and nobody was. And until that SOS is closed the program gives them nothing else to do.
  */
 class OwnSosTest {
     static final String VENUE = """
@@ -103,6 +103,7 @@ class OwnSosTest {
         assertEquals(IncidentStatus.WAITING, i.status, "the control room must see that nobody goes");
         assertNull(i.unitId);
         assertTrue(m.choices(i).isEmpty(), "nobody to choose");
+        assertTrue(m.summary().contains("; 1 CALLED FOR HELP)"), m.summary());
         m.setUnitStatus("B", UnitStatus.AVAILABLE);
         minutes(1);
         assertEquals("B", i.unitId, "the first who is there");
@@ -132,8 +133,88 @@ class OwnSosTest {
         db.close();
         minutes(2);
         assertNull(m.findIncident(id).unitId);
+        assertEquals(id, m.findUnit("A").call().id);
         m.setUnitStatus("B", UnitStatus.AVAILABLE);
         assertEquals("B", m.findIncident(id).unitId);
+        m.resolve(id, "over");
+        assertTrue(m.findUnit("A").free());
+    }
+
+    @Test
+    void whoeverCalledForHelpGetsNothingElseToDo() {
+        m.addUnit("C", "Cora", "GATE", "first-aid");
+        Incident sos = sosFromA();
+        m.setUnitStatus("C", UnitStatus.OFF_DUTY); // only A is left, and stands there
+        m.reportIncident("MED", "HALL", "fainted", "", null);
+        Incident med = m.findIncident(m.nextIncidentId() - 1);
+        assertEquals(IncidentStatus.WAITING, med.status, "A cannot do that now");
+        assertTrue(m.choices(med).isEmpty());
+        minutes(1);
+        m.findIncident(sos.id).acknowledged = time; // B is there, so that nothing else happens to that SOS
+        assertEquals(0, orders("A"));
+        assertNull(med.unitId);
+        m.setUnitStatus("C", UnitStatus.AVAILABLE);
+        assertEquals("C", med.unitId, "somebody who is free gets it at once");
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        Incident info = m.findIncident(m.nextIncidentId() - 1);
+        assertNull(info.unitId);
+        m.resolve(sos.id, "the man is gone");
+        assertNotNull(info.unitId, "with the SOS closed there are two again who can go");
+        assertNull(m.findUnit("A").call());
+    }
+
+    @Test
+    void theirPhoneSaysWhetherSomebodyComes() {
+        Unit a = m.findUnit("A");
+        assertNull(m.helpFor(a));
+        Incident i = sosFromA();
+        String end = ". You get no other task until this SOS is closed.";
+        assertEquals("You called for help (" + i + "): B was told to come and has not answered yet" + end, m.helpFor(a));
+        m.acknowledge("B");
+        assertEquals("You called for help (" + i + "): B is on the way" + end, m.helpFor(a));
+        m.evacuate("HALL", "Khalid", "HALL"); // it burns there: B is stopped before it
+        assertEquals(
+                "You called for help (" + i + "): B had to stop before the danger, the control room decides" + end, m.helpFor(a));
+        m.decideStopped(i.id, true);
+        m.confirmOnScene(i.id);
+        assertEquals("You called for help (" + i + "): B is there" + end, m.helpFor(a));
+        assertNull(m.helpFor(m.findUnit("B")));
+        m.resolve(i.id, "over");
+        assertNull(m.helpFor(a));
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        i = sosFromA();
+        assertEquals("You called for help (" + i + "): nobody is on the way yet, the control room sees it" + end, m.helpFor(a));
+    }
+
+    @Test
+    void twoCallsAreOverWhenBothAreClosed() {
+        Incident first = sosFromA(), second = sosFromA();
+        m.resolve(second.id, "sent twice");
+        assertSame(first, m.findUnit("A").call());
+        assertFalse(m.findUnit("A").free());
+        m.resolve(first.id, "over");
+        assertTrue(m.findUnit("A").free());
+    }
+
+    @Test
+    void whoeverCalledForHelpIsNotTakenAwayFromATaskOrSentAsReinforcement() {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        Incident info = m.findIncident(m.nextIncidentId() - 1);
+        assertEquals("A", info.unitId);
+        Incident sos = sosFromA();
+        String told = m.alerts().getFirst().text;
+        assertTrue(told.endsWith(". A HAS " + info + " (Question at HALL): does somebody else have to do it?"), told);
+        m.sos("SIDE", null, "somebody else shouts"); // A has a LOW task, and would have been pulled away
+        assertEquals("A", info.unitId);
+        assertNull(m.findIncident(m.nextIncidentId() - 1).unitId);
+        assertNull(sos.unitId);
+        m.resolve(info.id, "told"); // the task is over, the danger is not
+        m.updateOccupancy("SIDE", 199, crowdwatch.model.Enums.Source.STAFF);
+        minutes(2);
+        assertEquals("HALL", m.findUnit("A").area.id, "not sent to the crowd");
+        assertNull(m.findUnit("A").reinforcing);
+        assertEquals(1, orders("A"), "only the question from before");
     }
 
     @Test

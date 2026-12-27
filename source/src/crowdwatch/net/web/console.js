@@ -452,9 +452,13 @@
     return '<div class="donut-wrap"><div class="donut" style="background:conic-gradient(' + stops.join(',') + ')"><div class="donut-hole"><b>' + total + '</b><span class="sub">' + label + '</span></div></div>'
       + '<div class="donut-legend">' + parts.map(function (p) { return '<span><span class="ld" style="background:' + cssVar(p[2]) + '"></span>' + p[0] + ' <b>' + p[1] + '</b></span>'; }).join('') + '</div></div>';
   }
+  function unitDonut(u) {
+    return donut([['Available', u.AVAILABLE, 'LOW'], ['Busy', u.BUSY, 'NORMAL'], ['Unreachable', u.UNREACHABLE, 'CRITICAL'], ['Off duty', u.OFF_DUTY, 'GRAY']]
+      .concat(u.calledForHelp ? [['Called for help', u.calledForHelp, 'CRITICAL']] : []), u.total, 'units');
+  }
   function donuts() {
-    var o = S.ov, u = o.units, i = o.incidents;
-    return '<h2>Units</h2>' + donut([['Available', u.AVAILABLE, 'LOW'], ['Busy', u.BUSY, 'NORMAL'], ['Unreachable', u.UNREACHABLE, 'CRITICAL'], ['Off duty', u.OFF_DUTY, 'GRAY']], u.total, 'units')
+    var i = S.ov.incidents;
+    return '<h2>Units</h2>' + unitDonut(S.ov.units)
       + '<h2>Open incidents</h2>' + donut([['Critical', i.CRITICAL, 'CRITICAL'], ['High', i.HIGH, 'HIGH'], ['Normal', i.NORMAL, 'NORMAL'], ['Low', i.LOW, 'MODERATE']], i.open, 'open');
   }
 
@@ -551,9 +555,9 @@
   function vUnits() {
     var o = S.ov;
     var cards = S.units.map(function (u) {
-      var k = USTAT[u.status] || 'GRAY';
+      var k = u.call ? 'CRITICAL' : USTAT[u.status] || 'GRAY';
       return '<section class="card unit"><div class="unit-head"><span class="u-av" style="background:linear-gradient(135deg,' + cssVar(k === 'GRAY' ? 'sub' : k) + ',' + cssVar(k === 'GRAY' ? 'sub' : k) + 'AA)">' + esc(u.id) + '</span>'
-        + '<span class="u-name"><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.area) + ' - ' + esc(u.sector) + '</span></span>' + pill(k, u.status.replace('_', ' ')) + '</div>'
+        + '<span class="u-name"><b>' + esc(u.name) + '</b><span class="sub">' + esc(u.area) + ' - ' + esc(u.sector) + '</span></span>' + pill(k, u.call ? 'CALLED FOR HELP' : u.status.replace('_', ' ')) + '</div>'
         + '<div class="sub" style="display:flex;align-items:center;gap:6px"><span class="sdot" style="background:' + cssVar(u.online ? 'LOW' : u.silent ? 'CRITICAL' : 'GRAY') + '"></span>'
         + (u.silent ? '<b style="color:' + cssVar('CRITICAL-t') + '">' + (u.silentMinutes < 0 ? 'No phone connected - call by radio' : 'Phone silent for ' + u.silentMinutes + ' min - call by radio') + '</b>'
           : 'Device ' + (u.online ? 'online' : 'offline') + (u.lastContact ? ' - last contact ' + esc(u.lastContact) : ' - never connected')) + '</div>'
@@ -561,11 +565,13 @@
         + (u.battery >= 0 ? '<div class="sub" style="' + (u.battery <= 15 ? 'color:' + cssVar('CRITICAL-t') + ';font-weight:700' : '') + '">Phone battery ' + u.battery + '%</div>' : '')
         + '<div><button class="btn sm" data-act="umsg" data-arg="' + esc(u.id) + '">Messages</button></div>'
         + (u.reinforcing ? '<div>' + pill('HIGH', 'REINFORCING ' + u.reinforcing) + (u.home ? ' <span class="sub">returns to ' + esc(u.home) + '</span>' : '') + '</div>' : '')
+        + (u.call ? '<button class="task" data-act="inc" data-arg="' + u.call + '" style="cursor:pointer;text-align:left;color:inherit"><span><b>I' + u.call + '</b> SOS</span>'
+          + '<span class="sub" style="color:' + cssVar('CRITICAL-t') + '">Called for help: gets no other task until this SOS is closed</span></button>' : '')
         + (u.task ? '<button class="task" data-act="inc" data-arg="' + u.task.id + '" style="cursor:pointer;text-align:left;color:inherit"><span>' + pill(PRI[u.task.priority], u.task.priority) + ' <b>I' + u.task.id + '</b> ' + esc(u.task.label) + ' at ' + esc(u.task.area) + '</span>'
-          + '<span class="sub" style="color:' + (/reminder|silent|decide/.test(u.task.device) ? cssVar('CRITICAL-t') : '') + '">' + esc(u.task.device) + '</span></button>' : '<div class="task"><span class="sub">No task - ready to be sent</span></div>')
+          + '<span class="sub" style="color:' + (/reminder|silent|decide/.test(u.task.device) ? cssVar('CRITICAL-t') : '') + '">' + esc(u.task.device) + '</span></button>' : u.call ? '' : '<div class="task"><span class="sub">No task - ready to be sent</span></div>')
         + '</section>';
     }).join('');
-    return '<div class="row"><section class="card narrow">' + donut([['Available', o.units.AVAILABLE, 'LOW'], ['Busy', o.units.BUSY, 'NORMAL'], ['Unreachable', o.units.UNREACHABLE, 'CRITICAL'], ['Off duty', o.units.OFF_DUTY, 'GRAY']], o.units.total, 'units') + '</section>'
+    return '<div class="row"><section class="card narrow">' + unitDonut(o.units) + '</section>'
       + '<section class="card wide"><h2>Scout devices</h2><div class="sub">Scouts open <b>/scout</b> on their issued phone with the scout key. Tasks arrive there and on the radio gateway; a task that is not acknowledged within the set minutes is sent again and then raised as an alert.</div>'
       + '<div style="display:flex;gap:18px;flex-wrap:wrap"><div><div class="kpi-value">' + o.units.online + '<span class="sub"> / ' + o.units.total + '</span></div><div class="sub">devices online</div></div>'
       + '<div><div class="kpi-value">' + o.incidents.unacknowledged + '</div><div class="sub">tasks not yet acknowledged</div></div></div></section></div>'

@@ -217,8 +217,10 @@ SEEDS = [
      "an SOS waits for the day's backup"),
     ("S100", "crowdwatch/net/StandbyCopy.java", "            databaseInPlace = true;\n", "",
      "a takeover that was interrupted throws the new database out again"),
-    ("S101", "crowdwatch/core/Dispatch.java", "Predicate<Unit> not = u -> u == exclude || SosResponse.calledBy(i, u);", "Predicate<Unit> not = u -> u == exclude;",
-     "whoever called for help is sent to themselves"),
+    ("S101", "crowdwatch/model/Unit.java", "return status == UnitStatus.AVAILABLE && call() == null;", "return status == UnitStatus.AVAILABLE;",
+     "whoever called for help is sent to themselves, or gets something else to do"),
+    ("S102", "crowdwatch/db/Loader.java", "            m.saved().call(i);\n", "",
+     "after a restart whoever called for help is sent to themselves"),
 ]
 
 def places():

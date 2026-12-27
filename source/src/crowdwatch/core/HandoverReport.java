@@ -189,6 +189,7 @@ final class HandoverReport {
                     .append(u.area.id)
                     .append(u.shift != null ? "  shift " + u.shift : "")
                     .append(task != null ? "  on " + task : "")
+                    .append(u.call() != null ? "  CALLED FOR HELP: " + u.call() : "")
                     .append('\n');
         }
     }

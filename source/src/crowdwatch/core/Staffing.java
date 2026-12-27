@@ -132,7 +132,7 @@ final class Staffing {
         Unit best = null;
         long bestScore = Long.MAX_VALUE;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE || u.reinforcing != null || u.stagedFor != null || u.area == a)
+            if (!u.free() || u.reinforcing != null || u.stagedFor != null || u.area == a)
                 continue;
             if (u.area.evacuating) continue;
             if (m.evacuation.affects(u.area) && m.venue().exits.contains(u.area.id)) continue; // it keeps the exit clear
@@ -186,7 +186,8 @@ final class Staffing {
                     || a.level.compareTo(CrowdMonitor.ALERT_LEVEL) < 0
                             && a.belowHighSince != null
                             && WallTime.between(a.belowHighSince, t).toMinutes() >= m.venue().reinforceHold;
-            if (!calm || u.status == UnitStatus.BUSY) continue; // a unit busy with a task is released when it is free
+            // a unit busy with a task is released when it is free, and one that called for help when that is over
+            if (!calm || u.status == UnitStatus.BUSY || u.call() != null) continue;
             Area post = u.home == null ? null : m.findArea(u.home);
             if (u.area.evacuating || post != null && (post.evacuating || post.danger != null)) continue; // not now
             String home = u.home;
@@ -267,7 +268,7 @@ final class Staffing {
         Unit best = null;
         int bestD = Graph.INF;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE || u.stagedFor != null || u.reinforcing != null) continue;
+            if (!u.free() || u.stagedFor != null || u.reinforcing != null) continue;
             if (u.area.evacuating || keep != null && keep.contains(u.area)) continue;
             if (!u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
             int d = p.distanceTo(u.area.id);
@@ -282,7 +283,7 @@ final class Staffing {
     /** @return free units standing in a sector */
     private int freeIn(String sector) {
         int n = 0;
-        for (Unit u : m.unitTree().inOrder()) if (u.status == UnitStatus.AVAILABLE && u.area.sector.equals(sector)) n++;
+        for (Unit u : m.unitTree().inOrder()) if (u.free() && u.area.sector.equals(sector)) n++;
         return n;
     }
 
@@ -319,7 +320,7 @@ final class Staffing {
             Unit best = null;
             int bestD = Graph.INF;
             for (Unit u : m.unitTree().inOrder()) {
-                if (u.status != UnitStatus.AVAILABLE
+                if (!u.free()
                         || u.stagedFor != null
                         || u.reinforcing != null
                         || freeIn(u.area.sector) < 2) continue;

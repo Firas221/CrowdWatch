@@ -681,6 +681,17 @@ class OpenConsoleTest(ConsoleCase):
         self.tap("#askYes")
         self.wait.until(lambda d: len(self.calls()) == 3)
         self.assertEqual("TRAIN", max(self.calls(), key=lambda i: i["id"])["area"])
+        # both sides know that somebody waits for help: they get nothing else to do until every SOS of theirs is closed
+        self.wait.until(lambda d: "You called for help (I" in d.find_element(By.ID, "task").text)
+        self.assertIn("You get no other task until this SOS is closed", self.d.find_element(By.ID, "task").text)
+        self.assertGreater([u for u in self.api("/api/units") if u["id"] == unit["id"]][0]["call"], 0)
+        self.sign_in()
+        self.open_view("Units and scouts")
+        card = lambda: [c.text for c in self.css(".card.unit") if unit["name"] in c.text][0]
+        self.wait.until(lambda d: "CALLED FOR HELP" in card())
+        self.assertNotIn("ready to be sent", card())
+        for call in self.calls(): self.assertTrue(self.api("/api/resolve", {"id": call["id"], "note": "over"})["ok"])
+        self.wait.until(lambda d: "CALLED FOR HELP" not in card())
 
     def test_34_whatever_the_control_room_sends_is_heard_and_on_the_screen(self):
         """Nothing was on the screen without scrolling; messages and the end of an evacuation made no sound; and when a lost

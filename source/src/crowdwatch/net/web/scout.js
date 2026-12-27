@@ -183,13 +183,15 @@ function drawTask(u) {
   box.className = t ? t.priority + (t.acknowledged ? '' : ' new') + (t.stop ? ' stop' : '') : 'none';
   $('ack').classList.toggle('due', !!t && !t.acknowledged);
   show('foundTask', u.lostTask);
-  if (!t) { cwPut(box, standBy(u)); return; }
+  // whoever called for help sees whether somebody comes
+  const call = u.call ? '<div class="call srv" dir="auto">' + esc(u.call) + '</div>' : '';
+  if (!t) { cwPut(box, call || standBy(u)); return; }
   const typed = /^Automatic: /.test(t.details) ? 'srv' : 'no-i18n';
   // before a fire: no way in, but why not, and who decides
   const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
     + T('Do not go in. Tell the control room what you see: it decides whether you go in.') + '</div>' : '';
   const warning = t.warning && !t.stop ? '<div class="halt srv" dir="auto">' + esc(t.warning) + '</div>' : '';
-  cwPut(box, stop + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
+  cwPut(box, call + stop + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
     + '<br>' + T('Where') + ': <b>' + esc(t.area) + '</b> ' + esc(t.areaName)
     + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')

@@ -31,6 +31,8 @@ final class UnitsScreen {
             String device,
             boolean online) {}
 
+    private static final String CALLED = "CALLED FOR HELP";
+
     private final FlowPane unitCards = new FlowPane(12, 12);
     private final ComboBox<String> moveTo = new ComboBox<>();
     private final TextArea unitHistory = new TextArea();
@@ -117,7 +119,7 @@ final class UnitsScreen {
                                     u.status(),
                                     u.status().equals("AVAILABLE")
                                             ? "LOW"
-                                            : u.status().equals("UNREACHABLE")
+                                            : u.status().equals("UNREACHABLE") || u.status().equals(CALLED)
                                                     ? "CRITICAL"
                                                     : u.status().equals("OFF_DUTY") ? "GRAY" : "NORMAL")),
                     sub("At " + u.area()),
@@ -154,11 +156,13 @@ final class UnitsScreen {
         java.time.LocalDateTime now = m().now();
         for (int k = 0; k < us.length; k++) {
             Unit u = us[k];
-            Incident t = m().activeIncident(u.id);
+            Incident t = m().activeIncident(u.id), call = u.call();
             boolean online = u.phoneSeen != null
                     && WallTime.between(u.phoneSeen, now).getSeconds() < ConsoleRelay.DEVICE_ONLINE_SECONDS;
             String task =
                     t == null ? "No task" : t + " " + t.category.label + " at " + t.area.id + " - " + m().device(t);
+            if (call != null)
+                task = call + " SOS: gets no other task until it is closed" + (t == null ? "" : "\n" + task);
             if (u.reinforcing != null)
                 task = "REINFORCING " + u.reinforcing + (u.home != null ? " (returns to " + u.home + ")" : "")
                         + (t == null ? "" : " - " + task);
@@ -166,7 +170,7 @@ final class UnitsScreen {
                     u.id,
                     u.name,
                     u.area.id,
-                    u.status.name(),
+                    call == null ? u.status.name() : CALLED,
                     task,
                     u.skillList(),
                     online

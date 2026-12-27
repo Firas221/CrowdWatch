@@ -54,6 +54,7 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 #task{padding:14px;background:#26394d;font-size:1.1rem;line-height:1.4}
 #task.CRITICAL{background:#8b1a1a}#task.HIGH{background:#9a5a00}#task.none{color:#c8d6e5}#task button{background:#2e7d32}
 #task .halt{margin:0 0 10px;padding:10px;border-radius:8px;background:#ffd54f;color:#000;font-weight:700}#task .halt b{font-size:1.5rem}
+#task .call{margin:0 0 10px;padding:10px;border-radius:8px;background:#fff;color:#000;font-weight:700}#task.none .call{margin:0}
 #map svg{display:block;direction:ltr;width:100%%;height:auto;max-height:45vh;border-radius:10px;background:#0b1322}#map{margin:0 0 8px}
 #look>div{background:#4a2a6b}.found{background:#7c3aed;font-weight:700}
 .row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.row button{padding:8px 2px;font-size:min(1em,4.1vw)}

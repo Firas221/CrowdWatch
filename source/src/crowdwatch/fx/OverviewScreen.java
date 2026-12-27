@@ -208,7 +208,7 @@ final class OverviewScreen {
             if (i.priority == Priority.CRITICAL) critical++;
         }
         for (Unit u : m().unitTree().inOrder()) {
-            if (u.status == UnitStatus.AVAILABLE) avail++;
+            if (u.free()) avail++;
             if (u.status != UnitStatus.OFF_DUTY) onDuty++;
         }
         setKpi(

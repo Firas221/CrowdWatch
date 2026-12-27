@@ -436,6 +436,8 @@ SOS for A05 not delivered via Radio gateway (no complete answer within 5 s): rea
 SOS for M1: delivered via radio after all, up to 0 s late
 SOS from unit A1 at Hall: assigned to B1; 0 nearby unit(s) alerted
 SOS from unit A1: help at Hall: assigned to B1; 1 nearby unit(s) alerted
+SOS from unit A1: help at Hall: assigned to B1; 0 nearby unit(s) alerted. A1 HAS I1003 (Medical emergency at Gate): does somebody else have to do it?
+SOS from unit A1 at Hall: NO UNIT AVAILABLE - waiting in the CRITICAL queue; 0 nearby unit(s) alerted. A1 HAS I1003 (Directions / information at Gate): does somebody else have to do it?
 SOS: Smoke - check and report at Shop: assigned to M1; 0 nearby unit(s) alerted
 SOS: the first at Hall: assigned to M1; 0 nearby unit(s) alerted
 STAND DOWN from I1001: Called back by the control room. Wait for your next task.
@@ -559,6 +561,11 @@ Waited 10 min with no unit with 'first-aid' free: G1 sent as a stand-in
 Weather out of range: temperature -40..60 C, humidity 0..100 %.
 Weather recorded. Heat index -48 C (-40 C, 0 % humidity): NONE.
 Where was the person found? Choose an area.
+You called for help (I1004): nobody is on the way yet, the control room sees it. You get no other task until this SOS is closed.
+You called for help (I1004): A01 was told to come and has not answered yet. You get no other task until this SOS is closed.
+You called for help (I1004): A01 is on the way. You get no other task until this SOS is closed.
+You called for help (I1004): A01 had to stop before the danger, the control room decides. You get no other task until this SOS is closed.
+You called for help (I1004): A01 is there. You get no other task until this SOS is closed.
 Your shift (06:00-14:00) has started. You are on duty at HALL.
 Your shift (06:00-14:00) is over. Thank you - you are signed off.
 Your shift (08:00-16:00) is over: finish your current task, then you will be signed off.

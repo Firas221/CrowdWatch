@@ -590,6 +590,23 @@ class DesktopConsoleTest {
     }
 
     @Test
+    void theCardOfAUnitThatCalledForHelpSaysSo() throws Exception {
+        String id = fx(() -> {
+            for (crowdwatch.model.Unit u : m().unitsSorted()) if (u.free()) return u.id;
+            return null;
+        });
+        assertNotNull(id, "a free unit");
+        assertTrue(fx(() -> m().sos(null, id, "help")).ok);
+        int sos = newest().id;
+        nav("Units and scouts");
+        assertTrue(texts().contains("CALLED FOR HELP"), texts().toString());
+        assertTrue(texts().contains("I" + sos + " SOS: gets no other task until it is closed"), texts().toString());
+        assertTrue(fx(() -> m().resolve(sos, "over")).ok);
+        nav("Units and scouts");
+        assertFalse(texts().contains("CALLED FOR HELP"));
+    }
+
+    @Test
     void aUnitFoundBySearchCanBeTakenOffDutyMovedAndAdded() throws Exception {
         String id = fx(() -> {
             for (crowdwatch.model.Unit u : m().unitsSorted())

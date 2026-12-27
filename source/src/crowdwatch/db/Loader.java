@@ -184,6 +184,7 @@ final class Loader {
             Incident i = incident(rs, m, texts);
             m.incidentTree().insert(i.id, i);
             if (i.status == IncidentStatus.WAITING) m.queue(i.priority).enqueue(i);
+            m.saved().call(i);
         });
     }
 

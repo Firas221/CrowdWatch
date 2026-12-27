@@ -29,6 +29,7 @@ final class SosResponse {
         if (CrowdMonitor.tooLong("SOS text", text, 300) != null) return CrowdMonitor.tooLong("SOS text", text, 300);
         String what = (reporter != null ? FROM + reporter.id : "SOS") + (text == null || text.isBlank() ? "" : ": " + text.trim());
         Incident i = m.dispatch.create(m.sos, a, what, "", null);
+        if (reporter != null) reporter.called(i);
         Unit u = m.dispatch.unitFor(i, null, reporter);
         String how = "", held = u == null ? Dispatch.heldBack(i) : null;
         Unit nearer = held != null ? null : preempt(a, reporter, i, u);
@@ -51,10 +52,15 @@ final class SosResponse {
         }
         // where nobody is sent only those are told who stand there already
         int nearby = alertNearby(a, i, what, u, reporter, held != null ? 0 : CrowdMonitor.SOS_NEARBY_MINUTES);
+        Incident left = reporter == null ? null : m.activeIncident(reporter.id);
         m.alert(
                 AlertKind.SOS,
                 i.toString(),
-                what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted");
+                what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted"
+                        + (left == null
+                                ? ""
+                                : ". " + reporter.id + " HAS " + left + " (" + left.category.label + " at " + left.area.id
+                                        + "): does somebody else have to do it?"));
         m.changed();
         return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted.");
     }
@@ -62,13 +68,30 @@ final class SosResponse {
     private static final String FROM = "SOS from unit ";
 
     /**
-     * @return true if this unit called for help itself. It is never sent to its own SOS: the control room would read that
-     *         somebody is on the way, and nobody would come
+     * After a restart: whoever called for help still waits for it, so that they get nothing else to do and are not sent to
+     * their own SOS. The control room would read that somebody is on the way, and nobody would come.
      */
-    static boolean calledBy(Incident i, Unit u) {
-        if (!i.category.code.equals(CrowdMonitor.SOS_CODE)) return false;
-        String by = FROM + u.id;
-        return i.details.equals(by) || i.details.startsWith(by + ":");
+    void restore(Incident i) {
+        if (!i.open() || !i.category.code.equals(CrowdMonitor.SOS_CODE) || !i.details.startsWith(FROM)) return;
+        int end = i.details.indexOf(':');
+        Unit u = m.findUnit(i.details.substring(FROM.length(), end < 0 ? i.details.length() : end));
+        if (u != null) u.called(i);
+    }
+
+    /** @return what a unit that called for help itself has to know: whether somebody comes; or null if it did not call */
+    String comes(Unit u) {
+        Incident i = u.call();
+        if (i == null) return null;
+        String who = i.unitId;
+        return "You called for help (" + i + "): "
+                + (who == null
+                        ? "nobody is on the way yet, the control room sees it"
+                        : i.status == IncidentStatus.ON_SCENE
+                                ? who + " is there"
+                                : m.dispatch.stopped(i) != null
+                                        ? who + " had to stop before the danger, the control room decides"
+                                        : who + (i.acknowledged != null ? " is on the way" : " was told to come and has not answered yet"))
+                + ". You get no other task until this SOS is closed.";
     }
 
     /** So many minutes are worth more than a task that can wait. */
@@ -111,7 +134,7 @@ final class SosResponse {
         Incident bestTask = null;
         int bestD = free == null ? Graph.INF : m.onTheWay.minutes(free, p) + m.phones.delay(free) - SOONER + 1;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u == exclude || u.status != UnitStatus.BUSY) continue;
+            if (u == exclude || u.status != UnitStatus.BUSY || u.call() != null) continue;
             Incident task = m.activeIncident(u.id);
             if (task == null || task.priority.compareTo(Priority.NORMAL) < 0) continue;
             if (free != null && task.status == IncidentStatus.ON_SCENE) continue; // somebody has its attention

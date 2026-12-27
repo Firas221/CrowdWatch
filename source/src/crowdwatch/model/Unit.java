@@ -46,6 +46,8 @@ public class Unit {
     public LocalDateTime stagedAt;
     // crowded area this unit was sent to as reinforcement, and the area it came from (it returns there), or null
     public String reinforcing, home;
+    // the SOS it sent itself that were open when the last one was sent
+    private LinkedList<Incident> calls = new LinkedList<>();
 
     /** Creates an available unit at a starting area. */
     public Unit(String id, String name, Area area) {
@@ -64,6 +66,28 @@ public class Unit {
         if (skill == null || skill.isBlank()) return true;
         for (String s : skills) if (s.equalsIgnoreCase(skill.trim())) return true;
         return false;
+    }
+
+    /** Remembers that the unit called for help itself, with this SOS. */
+    public void called(Incident sos) {
+        LinkedList<Incident> open = new LinkedList<>();
+        for (Incident i : calls) if (i.open()) open.addLast(i);
+        open.addLast(sos);
+        calls = open;
+    }
+
+    /** @return the open SOS that the unit sent itself, or null */
+    public Incident call() {
+        for (Incident i : calls) if (i.open()) return i;
+        return null;
+    }
+
+    /**
+     * @return true if the program may give the unit something to do: it is AVAILABLE, and it has not called for help itself.
+     *         Whoever did is in danger, or beside somebody who is, until that SOS is closed
+     */
+    public boolean free() {
+        return status == UnitStatus.AVAILABLE && call() == null;
     }
 
     /** @return what the rules must still know about this unit after a restart, in one text, or null if nothing */

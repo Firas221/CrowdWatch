@@ -66,7 +66,8 @@
     'reviewed by': 'روجع بواسطة', 'awaiting an officer': 'بانتظار ضابط', 'sent, not yet acknowledged': 'أُرسل ولم يُؤكَّد بعد',
     'acknowledged': 'تم التأكيد', 'on scene': 'في الموقع', 'not acknowledged - reminder sent': 'لم يُؤكَّد - أُرسل تذكير',
     // units
-    'Unit and device': 'الوحدة والجهاز', 'Skills:': 'المهارات:', 'No task - ready to be sent': 'لا مهمة - جاهز للإرسال',
+    'Unit and device': 'الوحدة والجهاز', 'Skills:': 'المهارات:', 'No task - ready to be sent': 'لا مهمة - جاهز للإرسال', 'CALLED FOR HELP': 'طلبت النجدة', 'Called for help': 'طلبت النجدة',
+    'Called for help: gets no other task until this SOS is closed': 'طلبت النجدة: لا تُسند إليها مهمة أخرى حتى تُغلق هذه الاستغاثة',
     '- never connected': '- لم يتصل أبداً', '- last contact': '- آخر اتصال', 'Device': 'الجهاز', 'Scout devices': 'أجهزة الكشافة',
     'Scouts open': 'يفتح الكشافة', 'tasks not yet acknowledged': 'مهام لم تُؤكَّد بعد',
     // lost persons

@@ -82,8 +82,9 @@ final class Views {
     String summary() {
         int avail = 0, busy = 0, off = 0, open = 0, done = 0, people = 0, cap = 0, hot = 0;
         long total = 0;
-        int unreachable = 0;
+        int unreachable = 0, called = 0;
         for (Unit u : units.inOrder()) {
+            if (u.call() != null) called++;
             if (u.status == UnitStatus.AVAILABLE) avail++;
             else if (u.status == UnitStatus.BUSY) busy++;
             else if (u.status == UnitStatus.UNREACHABLE) unreachable++;
@@ -112,7 +113,8 @@ final class Views {
                 + (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "%)\n"
                 + "Areas at HIGH or CRITICAL: " + hot + " of " + areas.size() + "\n"
                 + "Units: " + units.size() + " (" + avail + " available, " + busy + " busy, " + off + " off duty"
-                + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "") + ")\n"
+                + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "")
+                + (called > 0 ? "; " + called + " CALLED FOR HELP" : "") + ")\n"
                 + "Incidents: " + open + " open, " + done + " resolved"
                 + (done > 0 ? ", average " + total / done + " min to resolve" : "")
                 + (archive.count() > 0 ? ", " + archive.count() + " archived" : "") + "\n"
