@@ -169,40 +169,53 @@ class FirstDrillTest {
             assertTrue(told(u[0], MessageKind.EVACUATE).contains("guide everyone from " + u[1] + " via "), told(u[0], MessageKind.EVACUATE));
         assertTrue(told("A03", MessageKind.EVACUATE).contains("do not enter the zone"), told("A03", MessageKind.EVACUATE));
         assertTrue(told("A04", MessageKind.TASK).startsWith("STOP before BAGGAGE-1"));
-        int alarm = m.activeIncident("A04").id;
         at("12:20");
         acknowledge("A04");
-        at("13:00");
-        assertNotNull(m.stopped(m.findIncident(alarm)), "the control room is asked");
-        ok(m.decideStopped(alarm, false));
-        assertEquals("no task", task("A04"));
 
-        at("13:30");
+        at("13:05"); // somebody is still in there: nobody is sent, a person calls the fire brigade
+        Incident inside = m.findIncident(m.nextIncidentId() - 1);
+        assertEquals("MEDICAL at BAGGAGE-1", inside.category.code + " at " + inside.area.id);
+        assertNull(inside.unitId);
+        assertTrue(m.nobodySent(inside).contains("TELL THE EMERGENCY SERVICES"), m.nobodySent(inside));
+        at("14:00");
+        ok(m.resolve(inside.id, "the fire brigade has brought him out"));
+
+        at("14:15");
         phonesOff.add("A01");
-        at("14:10");
+        at("14:55");
         ok(m.sos(null, "A02", "test"));
         assertTrue(alert(AlertKind.SOS).contains("CALL A01 BY RADIO NOW"), alert(AlertKind.SOS));
-        at("14:40");
+        at("15:25");
         phonesOff.remove("A01");
-        at("15:00");
+        at("15:40");
         assertEquals("SOS at SEC-1", task("A01"));
         acknowledge("A01");
-        at("15:10");
+        at("15:45");
         onScene("A01");
-        at("15:30");
+        at("16:00");
         resolved("A01");
 
-        at("16:00");
+        at("16:30");
         assertEquals(1, m.pendingAnnouncements().length, "a message for the public waits for a decision");
         assertTrue(m.pendingAnnouncements()[0].text.contains("nearest exit (CURB-1, CURB-2, TRAIN)"));
         ok(m.endEvacuation("Khalid"));
-        assertEquals("SOS at BAGGAGE-1", task("A04"), "now somebody can go and look what was on fire");
-        at("16:20");
+        assertEquals("SOS at BAGGAGE-1", task("A04"));
+        assertTrue(told("A04", MessageKind.SOS).startsWith("GO ON: "), "now it can go and look: " + told("A04", MessageKind.SOS));
+        at("16:45");
         acknowledge("A04");
-        at("16:40");
-        onScene("A04");
         at("17:00");
+        onScene("A04");
+        at("17:20");
         resolved("A04");
+        at("17:45"); // a visitor asks for "Other help" on the help page
+        ok(m.reportIncident("INFO", "GATE-A", "[visitor report] My mother cannot walk so far", "", null));
+        assertEquals("INFO at GATE-A", task("A03"));
+        at("18:05");
+        acknowledge("A03");
+        at("18:20");
+        onScene("A03");
+        at("19:00");
+        resolved("A03");
 
         at("20:05");
         for (Incident i : m.incidentTree().inOrder()) assertFalse(i.open(), i + " is still open");
@@ -214,6 +227,7 @@ class FirstDrillTest {
             assertNotEquals(AlertKind.NO_UNIT, a.kind, "with four phones there is somebody for everything: " + a.text);
             assertNotEquals(AlertKind.NO_ACK, a.kind, a.text);
         }
+        assertFalse(m.officerOverdue(), "whoever decides about the evacuation is on watch");
     }
 
     @Test
