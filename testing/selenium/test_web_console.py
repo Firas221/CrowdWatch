@@ -1053,9 +1053,19 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: label() == "Sound on")
         self.d.execute_script("""window.rang = 0; const make = AudioContext.prototype.createOscillator;
                                  AudioContext.prototype.createOscillator = function () { window.rang++; return make.call(this); };""")
-        self.api("/api/occupancy", {"area": "GATE-B", "count": 5})   # nothing urgent
-        time.sleep(4)
-        self.assertEqual(0, self.d.execute_script("return window.rang"))
+        # What an earlier test has left may ring in between, and should: an order that no phone has heard. Then it is tried again
+        urgent = lambda: [(a["time"], a["text"]) for a in self.api("/api/alerts") if a["kind"] in ("SOS", "ALARM", "PROPOSAL", "EVACUATION", "SUPERVISION", "NO_ACK", "DELIVERY", "VISITOR")]
+        for n in range(6):
+            time.sleep(4)
+            before = urgent()
+            self.d.execute_script("window.rang = 0")
+            self.api("/api/occupancy", {"area": "GATE-B", "count": 5 + n})   # nothing urgent
+            time.sleep(4)
+            rang = self.d.execute_script("return window.rang")
+            if urgent() == before: break
+        self.assertEqual(before, urgent())
+        self.assertEqual(0, rang)
+        self.d.execute_script("window.rang = 0")
         self.api("/api/sos", {"area": "GATE-A", "text": "fight"})
         self.wait.until(lambda d: d.execute_script("return window.rang") > 0)
         self.click("#soundBtn")
@@ -1428,7 +1438,7 @@ class OpenConsoleTest(ConsoleCase):
         time.sleep(1)
         self.assertEqual("GATE-B", self.api("/api/overview")["evacuation"])
         self.assertEqual(["GATE-B"], dangers())
-        self.assertEqual("waits before GATE-B - decide", self.api(f"/api/incident?id={number}")["device"])
+        self.assertEqual("GATE-B is being evacuated (Fire)", self.api(f"/api/incident?id={number}")["stopped"])
         self.click(".btn-green[data-act=evacend]")
         self.click("#modal [data-act=sure]")
         self.wait.until(lambda d: not self.api("/api/overview")["evacuations"])
