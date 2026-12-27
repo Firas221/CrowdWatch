@@ -656,8 +656,10 @@ public class Database {
 
     /** Closes this database (if open) so its folder can be moved, leaving other databases open. */
     public void close() {
-        schemaReady = false;
-        shutdown("jdbc:derby:" + folder.getPath());
+        backups.whileNoneIsMade(() -> {
+            schemaReady = false;
+            shutdown("jdbc:derby:" + folder.getPath());
+        });
     }
 
     /** @return this database's folder */

@@ -61,8 +61,12 @@ final class Backups {
         LocalDate today = LocalDate.now();
         Thread t = making;
         boolean copies = Database.backupCopyFolder() != null;
-        if (t != null && t.isAlive() || !backup.due(today) && !(copies && copy.due(today))) return;
-        t = new Thread(() -> afterSave(m), "backup");
+        if (closing || t != null && t.isAlive() || !backup.due(today) && !(copies && copy.due(today))) return;
+        t = new Thread(
+                () -> {
+                    if (!closing) afterSave(m);
+                },
+                "backup");
         t.setDaemon(true);
         making = t;
         t.start();
@@ -70,6 +74,25 @@ final class Backups {
 
     // makes the day's backup while the saves go on
     private volatile Thread making;
+    // true while the database is being closed
+    private volatile boolean closing;
+
+    /**
+     * Closes the database when no backup is being made any more, and lets none begin meanwhile: it would open the database
+     * again. A server that has stepped down could then not move the folder, on Windows, when it has to take over once more.
+     */
+    void whileNoneIsMade(Runnable close) {
+        closing = true;
+        try {
+            Thread t = making;
+            if (t != null && t != Thread.currentThread()) t.join(java.util.concurrent.TimeUnit.MINUTES.toMillis(2));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } finally {
+            close.run();
+            closing = false;
+        }
+    }
 
     /** After a save: makes today's backup unless it is there, and copies it to the second folder. Never stops the save. */
     synchronized void afterSave(CrowdMonitor m) {

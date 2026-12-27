@@ -247,6 +247,32 @@ class AutosaveTest {
         waitFor(() -> Files.exists(day.resolve(Restore.KEY_CHECK_FILE)), "the backup is made all the same");
     }
 
+    // it was made on a thread of its own, and could open the database again after it was closed: a server that had stepped
+    // down could not move the folder any more
+    @Test
+    void aBackupThatHasJustBegunDoesNotOpenAClosedDatabaseAgain() throws Exception {
+        saver = new Autosave(m, () -> db, 3600, 0, failures::add).start();
+        java.util.concurrent.CountDownLatch held = new java.util.concurrent.CountDownLatch(1);
+        Thread slow = new Thread(() -> {
+            synchronized (db.backups) { // the backup has begun, and does not get on
+                held.countDown();
+                try {
+                    Thread.sleep(700);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        });
+        slow.start();
+        held.await();
+        assertTrue(saver.saved(30_000));
+        saver.stop(10);
+        db.close();
+        slow.join();
+        Thread.sleep(300);
+        assertFalse(Files.exists(db.folder().toPath().resolve("db.lck")), "closed, and it stays closed");
+    }
+
     @Test
     void inADrillNobodyWaits() {
         saver = new Autosave(m, () -> null, 3600, 1, failures::add).start();
