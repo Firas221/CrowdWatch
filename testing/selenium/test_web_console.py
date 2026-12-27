@@ -690,11 +690,12 @@ class OpenConsoleTest(ConsoleCase):
         self.assertGreater([u for u in self.api("/api/units") if u["id"] == unit["id"]][0]["call"], 0)
         self.sign_in()
         self.open_view("Units and scouts")
-        card = lambda: [c.text for c in self.css(".card.unit") if unit["name"] in c.text][0]
+        # not there at once; by its number, because WebKit leaves out a name that is cut off
+        card = lambda: next((c.text for c in self.css(".card.unit") if c.text.startswith(unit["id"])), "")
         self.wait.until(lambda d: "CALLED FOR HELP" in card())
-        self.assertNotIn("ready to be sent", card())
+        self.wait.until(lambda d: card() and "ready to be sent" not in card())
         for call in self.calls(): self.assertTrue(self.api("/api/resolve", {"id": call["id"], "note": "over"})["ok"])
-        self.wait.until(lambda d: "CALLED FOR HELP" not in card())
+        self.wait.until(lambda d: card() and "CALLED FOR HELP" not in card())
         self.d.get(self.base + "/scout")   # the phone knows its unit, and says it: it may have been closed by mistake
         self.wait.until(lambda d: "is closed. If you still need help, press SOS again." in d.find_element(By.ID, "msgs").text)
 
