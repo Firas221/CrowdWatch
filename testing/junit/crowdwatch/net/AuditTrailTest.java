@@ -110,15 +110,15 @@ class AuditTrailTest {
             Accounts first = App.openAccounts(db, code);
             for (int k = 0; k < 3; k++) first.record(AT, "olga", "OPERATOR", "resolve", "in both " + k, true);
             Accounts filesOnly = new Accounts(null);
-            filesOnly.continueChain(db.auditKey(), 2, db.auditHead()[1]);
+            filesOnly.continueChain(db.audit().key(), 2, db.audit().head()[1]);
             filesOnly.addSink(Accounts.dailyFile(App.auditFolder(code)));
             for (int k = 0; k < 4; k++) filesOnly.record(AT.plusDays(k / 2), "olga", "OPERATOR", "resolve", "file only " + k, true);
 
             Accounts next = App.openAccounts(db, code);
             next.record(AT.plusDays(3), "olga", "OPERATOR", "resolve", "after the start", true);
-            assertEquals(8, db.auditChain().size());
+            assertEquals(8, db.audit().chain().size());
             assertEquals("Audit log intact: 16 linked entries checked.", next.checkAudit().toString());
-            assertEquals("file only 3", db.auditChain().get(6).summary);
+            assertEquals("file only 3", db.audit().chain().get(6).summary);
         } finally {
             db.close();
         }

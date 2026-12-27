@@ -191,7 +191,7 @@ class ApiExtrasTest {
         int id = archived("Fainted, Sami Haddad");
         String r = body(call("POST /api/privacy/erase", OLGA, "ids", " " + id + ", "));
         assertTrue(r.contains("Personal data erased from 1 incident(s)"), r);
-        assertTrue(db.searchArchive("Haddad").isEmpty());
+        assertTrue(db.archive().search("Haddad").isEmpty());
     }
 
     @Test

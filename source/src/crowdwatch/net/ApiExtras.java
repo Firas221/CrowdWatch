@@ -237,7 +237,7 @@ final class ApiExtras {
         Database db = server.database();
         if (db != null)
             try {
-                for (Object[] r : db.incidentTimes(start, end)) incidents.addLast(r);
+                for (Object[] r : db.archive().incidentTimes(start, end)) incidents.addLast(r);
             } catch (java.sql.SQLException e) {
                 Log.error("a report could not read the archive", e);
                 missing.addLast("The archive could not be read (" + Database.explain(e) + "): closed incidents are missing");
@@ -273,7 +273,7 @@ final class ApiExtras {
             try {
                 LocalDateTime dbTo =
                         firstInMemory == null ? to : (firstInMemory.isBefore(to) ? firstInMemory.minusSeconds(1) : to);
-                for (Records.Frame f : db.frames(from, dbTo)) out.addLast(f);
+                for (Records.Frame f : db.archive().frames(from, dbTo)) out.addLast(f);
             } catch (java.sql.SQLException e) {
                 Log.error("the counts of earlier minutes could not be read", e);
                 missing.addLast("The database could not be read (" + Database.explain(e) + "): the counts before "

@@ -189,13 +189,13 @@ class DatabaseTest {
             time = time.plusMinutes(1);
         }
         db.save(m);
-        LinkedList<Records.Frame> frames = db.frames(time.minusMinutes(10), time);
+        LinkedList<Records.Frame> frames = db.archive().frames(time.minusMinutes(10), time);
         assertEquals(3, frames.size());
         Records.Frame last = frames.get(2);
         assertEquals(LocalDateTime.of(2026, 12, 16, 10, 2), last.minute);
         int hall = java.util.Arrays.asList(last.ids).indexOf("HALL");
         assertEquals(70, last.occupancy[hall]);
-        assertTrue(db.frames(time.plusHours(1), time.plusHours(2)).isEmpty());
+        assertTrue(db.archive().frames(time.plusHours(1), time.plusHours(2)).isEmpty());
     }
 
     /** A medical incident, resolved and moved to the archive table. */
@@ -217,7 +217,7 @@ class DatabaseTest {
     @Test
     void archivedIncidentsKeepTheirTimesForTheReport() throws Exception {
         int id = archived("Boy, 6", "+966 500 000 001");
-        LinkedList<Object[]> rows = db.incidentTimes(time.minusHours(1), time);
+        LinkedList<Object[]> rows = db.archive().incidentTimes(time.minusHours(1), time);
         assertEquals(1, rows.size());
         assertEquals(id, rows.get(0)[0]);
         assertEquals("MED", rows.get(0)[1]);
@@ -228,33 +228,33 @@ class DatabaseTest {
     @Test
     void aDataProtectionSearchFindsArchivedDetailsOrContactsInAnyCase() throws Exception {
         int id = archived("Boy, 6, red shirt", "+966 500 000 001");
-        assertEquals(id, db.searchArchive("RED SHIRT").get(0)[0]);
-        assertEquals(1, db.searchArchive("500 000").size());
-        assertTrue(db.searchArchive("blue coat").isEmpty());
+        assertEquals(id, db.archive().search("RED SHIRT").get(0)[0]);
+        assertEquals(1, db.archive().search("500 000").size());
+        assertTrue(db.archive().search("blue coat").isEmpty());
     }
 
     @Test
     void erasingAnArchivedIncidentRemovesItsPersonalData() throws Exception {
         int id = archived("Boy, 6, red shirt", "+966 500 000 001");
         PersonalText person = new PersonalText(id, PersonalText.ERASED);
-        db.addArchived(id, person);
-        assertTrue(db.eraseArchived(id, person));
-        assertTrue(db.searchArchive("red shirt").isEmpty());
-        assertTrue(db.searchArchive("500 000").isEmpty());
-        assertEquals(1, db.incidentTimes(time.minusHours(1), time).size(), "the times stay for the report");
+        db.archive().addTexts(id, person);
+        assertTrue(db.archive().erase(id, person));
+        assertTrue(db.archive().search("red shirt").isEmpty());
+        assertTrue(db.archive().search("500 000").isEmpty());
+        assertEquals(1, db.archive().incidentTimes(time.minusHours(1), time).size(), "the times stay for the report");
     }
 
     @Test
     void aPersonalCategoryReachesTheArchiveAlreadyErased() throws Exception {
         archived("LOST", "Boy, 6, red shirt", "+966 500 000 001");
-        assertTrue(db.searchArchive("red shirt").isEmpty());
-        assertEquals("[erased on resolve]", db.searchArchive("erased").get(0)[4]);
+        assertTrue(db.archive().search("red shirt").isEmpty());
+        assertEquals("[erased on resolve]", db.archive().search("erased").get(0)[4]);
     }
 
     @Test
     void erasingAnUnknownIncidentChangesNothing() throws Exception {
         archived("Boy, 6", "");
-        assertFalse(db.eraseArchived(424242, new PersonalText(424242, PersonalText.ERASED)));
+        assertFalse(db.archive().erase(424242, new PersonalText(424242, PersonalText.ERASED)));
     }
 
     // a standby that takes over, or a restart in the middle of a fire, must know what was going on
@@ -407,7 +407,7 @@ class DatabaseTest {
     /** A save holds the database lock for its whole write; audit rows (every change request) must not wait for it. */
     @Test
     void anAuditRowDoesNotWaitForASaveInProgress() throws Exception {
-        crowdwatch.net.Accounts.Sink sink = db.auditSink();
+        crowdwatch.net.Accounts.Sink sink = db.audit().sink();
         sink.write(entry(1, "first")); // makes the tables
         Thread writer = new Thread(() -> sink.write(entry(2, "during save")));
         synchronized (db) { // what save(m) holds while it writes
@@ -415,14 +415,14 @@ class DatabaseTest {
             writer.join(10_000);
             assertFalse(writer.isAlive(), "the audit row waited for the save");
         }
-        String[] rows = db.readAudit(10);
+        String[] rows = db.audit().read(10);
         assertEquals(2, rows.length);
     }
 
     /** The very first audit row may create the tables, so it does wait for a save rather than race it. */
     @Test
     void theFirstAuditRowWaitsForASaveInProgress() throws Exception {
-        crowdwatch.net.Accounts.Sink sink = db.auditSink();
+        crowdwatch.net.Accounts.Sink sink = db.audit().sink();
         Thread writer = new Thread(() -> sink.write(entry(1, "first")));
         synchronized (db) {
             writer.start();
@@ -431,6 +431,6 @@ class DatabaseTest {
         }
         writer.join(10_000);
         assertFalse(writer.isAlive());
-        assertEquals(1, db.readAudit(10).length);
+        assertEquals(1, db.audit().read(10).length);
     }
 }

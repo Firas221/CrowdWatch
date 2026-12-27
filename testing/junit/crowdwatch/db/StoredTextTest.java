@@ -82,7 +82,7 @@ class StoredTextTest {
         time = time.plusMinutes(31);
         again.tick();
         db.save(again);
-        assertEquals(details, db.searchArchive(words.substring(0, 4)).get(0)[4]);
+        assertEquals(details, db.archive().search(words.substring(0, 4)).get(0)[4]);
     }
 
     // names in a venue file have no limit
@@ -120,7 +120,7 @@ class StoredTextTest {
         CrowdMonitor again = restarted();
         Incident i = again.findIncident(m.nextIncidentId() - 1);
         assertEquals("readable", i.details);
-        assertEquals(Database.UNREADABLE, i.contact);
+        assertEquals(StoredTexts.UNREADABLE, i.contact);
         assertTrue(again.alerts().getFirst().text.startsWith("1 stored text(s) could not be read"));
     }
 
@@ -164,7 +164,7 @@ class StoredTextTest {
         CrowdMonitor again = restarted();
         db.save(again);
         assertTrue(column("history_archive").get(0).startsWith("enc1:"));
-        assertEquals("Resolved after 5 min: Sami Haddad", db.searchArchivedLines("haddad").get(0)[2]);
+        assertEquals("Resolved after 5 min: Sami Haddad", db.archive().searchLines("haddad").get(0)[2]);
     }
 
     @Test
@@ -175,12 +175,12 @@ class StoredTextTest {
         time = time.plusMinutes(31);
         m.tick();
         db.save(m);
-        assertEquals(1, db.searchArchivedLines("Omar Haddad").size());
+        assertEquals(1, db.archive().searchLines("Omar Haddad").size());
         time = time.plusDays(31);
         db.save(m);
-        assertTrue(db.searchArchive("Haddad").isEmpty());
-        assertTrue(db.searchArchivedLines("Haddad").isEmpty());
-        assertEquals(1, db.searchArchivedLines("Resolved after 0 min: (note erased)").size(), "the rest stays");
+        assertTrue(db.archive().search("Haddad").isEmpty());
+        assertTrue(db.archive().searchLines("Haddad").isEmpty());
+        assertEquals(1, db.archive().searchLines("Resolved after 0 min: (note erased)").size(), "the rest stays");
     }
 
     @Test
@@ -195,7 +195,7 @@ class StoredTextTest {
                 m.tick();
             }
             db.save(m);
-            LinkedList<Records.Frame> f = db.frames(time.minusHours(1), time.plusHours(1));
+            LinkedList<Records.Frame> f = db.archive().frames(time.minusHours(1), time.plusHours(1));
             assertEquals(2, f.size());
             assertEquals(60, WallTime.between(f.get(0).minute, f.get(1).minute).toMinutes(), "an hour apart, in order");
         } finally {

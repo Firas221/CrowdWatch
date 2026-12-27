@@ -2409,12 +2409,12 @@ public class TestRunner {
         if (Database.driverAvailable()) {
             deleteTree(new java.io.File("build/test-db/audit"));
             Database adbx = new Database("build/test-db/audit/airport");
-            crowdwatch.net.Accounts.Sink sink = adbx.auditSink();
+            crowdwatch.net.Accounts.Sink sink = adbx.audit().sink();
             crowdwatch.net.Accounts acc2 = new crowdwatch.net.Accounts(null);
             acc2.addSink(sink);
             acc2.record(lt, "sara", "OFFICER", "evacuate", "zone=GATE-B -> Evacuation started", true);
             acc2.record(lt.plusMinutes(1), "omar", "OPERATOR", "evacuate", "zone=GATE-B -> needs OFFICER", false);
-            String[] auditBack = adbx.readAudit(10);
+            String[] auditBack = adbx.audit().read(10);
             check(
                     "Audit log in the venue's database (table AUDIT): rows are written at once and read back newest first",
                     "2 rows, newest omar REFUSED, then sara OK",
@@ -4141,10 +4141,10 @@ public class TestRunner {
             deleteTree(new java.io.File("build/test-db/chain2"));
             Database ch = new Database("build/test-db/chain/airport");
             java.nio.file.Path chFiles = java.nio.file.Path.of("build/test-db/chain/audit");
-            byte[] chKey = ch.auditKey();
+            byte[] chKey = ch.audit().key();
             crowdwatch.net.Accounts chAcc = new crowdwatch.net.Accounts(null);
             chAcc.continueChain(chKey, -1, null);
-            chAcc.addSink(ch.auditSink());
+            chAcc.addSink(ch.audit().sink());
             chAcc.addSink(crowdwatch.net.Accounts.dailyFile(chFiles));
             LocalDateTime chT = LocalDateTime.of(2026, 12, 1, 9, 0);
             for (int k = 0; k < 6; k++)
@@ -4189,7 +4189,7 @@ public class TestRunner {
             try (java.sql.Connection chC = java.sql.DriverManager.getConnection(chUrl);
                     java.sql.PreparedStatement chPs = chC.prepareStatement(
                             "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq, prev_hash, hash) VALUES (?,?,?,?,?,?,?,?,?)")) {
-                crowdwatch.net.Accounts.Entry e3 = ch.auditChain().get(3);
+                crowdwatch.net.Accounts.Entry e3 = ch.audit().chain().get(3);
                 String forged = crowdwatch.net.AuditChain.hash(
                         null,
                         e3.hash,
@@ -4238,29 +4238,29 @@ public class TestRunner {
             chFiles = java.nio.file.Path.of("build/test-db/chain2/audit");
             Database rsDb = new Database("build/test-db/chain2/airport");
             crowdwatch.net.Accounts rsA = new crowdwatch.net.Accounts(null);
-            rsA.continueChain(rsDb.auditKey(), -1, null);
-            rsA.addSink(rsDb.auditSink());
+            rsA.continueChain(rsDb.audit().key(), -1, null);
+            rsA.addSink(rsDb.audit().sink());
             rsA.addSink(crowdwatch.net.Accounts.dailyFile(chFiles));
             rsA.record(chT, "sara", "OFFICER", "login", "signed in", true);
             rsA.record(chT.plusMinutes(1), "sara", "OFFICER", "evacuate", "zone=GATE-B -> done", true);
-            String[] rsHead = rsDb.auditHead();
+            String[] rsHead = rsDb.audit().head();
             crowdwatch.net.Accounts rsB = new crowdwatch.net.Accounts(null);
-            rsB.continueChain(rsDb.auditKey(), Long.parseLong(rsHead[0]), rsHead[1]);
-            rsB.addSink(rsDb.auditSink());
+            rsB.continueChain(rsDb.audit().key(), Long.parseLong(rsHead[0]), rsHead[1]);
+            rsB.addSink(rsDb.audit().sink());
             rsB.record(chT.plusMinutes(2), "omar", "OPERATOR", "resolve", "incident 7 -> resolved", true);
             java.nio.file.Files.writeString(
                     chFiles.resolve("audit-2026-11-30.log"),
                     "2026-11-30T08:00  sara (OFFICER)  login  OK  signed in" + System.lineSeparator());
             crowdwatch.net.AuditChain.Result rsR =
-                    crowdwatch.gui.App.checkAudit(rsDb, chFiles, rsDb.auditKey(), rsB.chainHead());
+                    crowdwatch.gui.App.checkAudit(rsDb, chFiles, rsDb.audit().key(), rsB.chainHead());
             crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> rsFilesOnly =
                     crowdwatch.net.AuditChain.readFiles(chFiles);
-            rsFilesOnly.addLast(rsDb.auditChain().getLast());
+            rsFilesOnly.addLast(rsDb.audit().chain().getLast());
             crowdwatch.net.Accounts.Entry rsLate = new crowdwatch.net.Accounts.Entry(
                     4, chT.plusMinutes(4), "omar", "OPERATOR", "resolve", "x", true, null, "0");
             rsFilesOnly.addLast(rsLate);
             crowdwatch.net.AuditChain.Result rsNoDb =
-                    crowdwatch.net.AuditChain.check(rsDb.auditKey(), null, rsFilesOnly, -1);
+                    crowdwatch.net.AuditChain.check(rsDb.audit().key(), null, rsFilesOnly, -1);
             check(
                     "After a restart (or on the server that takes over) numbering goes on from the newest kept entry; daily files missing entries written while another server was in charge are fine; lines written before entries were linked are skipped; without a database a gap counts",
                     "restart: entry 2 after 1, intact, files only: entries 3 to 3 missing",

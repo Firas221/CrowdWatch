@@ -52,7 +52,7 @@ final class PrivacyApi {
         LinkedList<Object[]> lines = new LinkedList<>();
         if (db != null)
             try {
-                for (Object[] r : db.searchArchive(find))
+                for (Object[] r : db.archive().search(find))
                     hit(
                             j,
                             found,
@@ -63,7 +63,7 @@ final class PrivacyApi {
                             (String) r[4],
                             (String) r[5],
                             "archive");
-                lines = db.searchArchivedLines(find);
+                lines = db.archive().searchLines(find);
             } catch (SQLException e) {
                 Log.error("a personal-data search could not read the archive", e);
                 incomplete = "the archive could not be searched: " + Database.explain(e);
@@ -156,13 +156,13 @@ final class PrivacyApi {
             PersonalText person = m.personalTexts(id);
             LinkedList<String> photos = new LinkedList<>();
             boolean known = false;
-            if (db != null) attempt("the archive", () -> db.addArchived(id, person));
+            if (db != null) attempt("the archive", () -> db.archive().addTexts(id, person));
             try (var lockHeld = m.write()) {
                 for (Records.Message x : m.records.messages(null, id)) if (x.photo != null) photos.addLast(x.photo);
                 known = m.erasePersonal(id, by, person);
             }
             boolean[] archived = {false};
-            if (db != null) attempt("the archive", () -> archived[0] = db.eraseArchived(id, person));
+            if (db != null) attempt("the archive", () -> archived[0] = db.archive().erase(id, person));
             for (String p : photos) attempt("a photo", () -> Files.deleteIfExists(server.photoFolder().resolve(p)));
             files(person);
             if (known || archived[0]) incidents++;
@@ -170,7 +170,7 @@ final class PrivacyApi {
 
         void text(String text) {
             texts += m.eraseText(text, by);
-            if (db != null) attempt("the archive", () -> texts += db.eraseText(text));
+            if (db != null) attempt("the archive", () -> texts += db.archive().eraseText(text));
             files(new PersonalText(0, PersonalText.ERASED).add(text));
         }
 

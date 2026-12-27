@@ -869,14 +869,14 @@ public class App {
     public static crowdwatch.net.Accounts openAccounts(Database db, String code) throws java.io.IOException {
         crowdwatch.net.Accounts a = new crowdwatch.net.Accounts(ACCOUNTS_FILE);
         Path folder = auditFolder(code);
-        byte[] key = db == null ? null : db.auditKey();
+        byte[] key = db == null ? null : db.audit().key();
         int cleaned = cleanOldAudit(a, db, folder, key);
         long seq = -1;
         String hash = null;
         crowdwatch.ds.LinkedList<crowdwatch.net.Accounts.Entry> missing = new crowdwatch.ds.LinkedList<>();
         if (db != null) {
             try {
-                String[] h = db.auditHead();
+                String[] h = db.audit().head();
                 if (h != null) {
                     seq = Long.parseLong(h[0]);
                     hash = h[1];
@@ -892,7 +892,7 @@ public class App {
             hash = newest.hash;
         }
         a.continueChain(key, seq, hash);
-        if (db != null) a.addSink(db.auditSink(), missing);
+        if (db != null) a.addSink(db.audit().sink(), missing);
         a.addSink(crowdwatch.net.Accounts.dailyFile(folder));
         a.auditCheck(() -> checkAudit(db, folder, key, a.chainHead()));
         if (cleaned > 0)
@@ -917,9 +917,9 @@ public class App {
         try {
             crowdwatch.ds.LinkedList<String> exposed = new crowdwatch.ds.LinkedList<>();
             int inDatabase = 0;
-            if (db != null && db.auditToClean()) {
-                exposed = crowdwatch.net.AuditCleaner.exposed(db.auditChain(), a);
-                inDatabase = db.cleanAudit(e -> crowdwatch.net.AuditCleaner.clean(key, e));
+            if (db != null && db.audit().toClean()) {
+                exposed = crowdwatch.net.AuditCleaner.exposed(db.audit().chain(), a);
+                inDatabase = db.audit().clean(e -> crowdwatch.net.AuditCleaner.clean(key, e));
             } else if (db == null)
                 exposed = crowdwatch.net.AuditCleaner.exposed(crowdwatch.net.AuditChain.readFiles(folder), a);
             int inFiles = crowdwatch.net.AuditCleaner.files(folder, key);
@@ -947,7 +947,7 @@ public class App {
     public static crowdwatch.net.AuditChain.Result checkAudit(Database db, Path folder, byte[] key, long head) {
         try {
             return crowdwatch.net.AuditChain.check(
-                    key, db == null ? null : db.auditChain(), crowdwatch.net.AuditChain.readFiles(folder), head);
+                    key, db == null ? null : db.audit().chain(), crowdwatch.net.AuditChain.readFiles(folder), head);
         } catch (java.sql.SQLException | java.io.IOException e) {
             crowdwatch.net.AuditChain.Result r = new crowdwatch.net.AuditChain.Result();
             r.problems.addLast("the audit log cannot be read: " + e.getMessage());
@@ -965,7 +965,7 @@ public class App {
         Database db = hasDatabase(p.code) ? openDatabase(p.code) : null;
         crowdwatch.net.AuditChain.Result r;
         try {
-            r = checkAudit(db, auditFolder(p.code), db == null ? null : db.auditKey(), -1);
+            r = checkAudit(db, auditFolder(p.code), db == null ? null : db.audit().key(), -1);
         } finally {
             if (db != null) Database.shutdown();
         }

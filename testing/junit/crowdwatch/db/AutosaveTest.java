@@ -234,6 +234,19 @@ class AutosaveTest {
         waitFor(saver::upToDate, "a save on demand");
     }
 
+    // the first save of a day made the day's backup, which takes seconds after months of use, and an SOS waited for it
+    @Test
+    void theDaysBackupHoldsUpNobody() throws Exception {
+        saver = new Autosave(m, () -> db, 3600, 0, failures::add).start();
+        synchronized (db.backups) { // a backup that takes long
+            assertTrue(saver.saved(30_000));
+            m.updateOccupancy("HALL", 12, Source.STAFF);
+            assertTrue(saver.saved(5_000), "saves go on meanwhile");
+        }
+        Path day = dir.resolve("backups/stored").resolve(java.time.LocalDate.now().toString());
+        waitFor(() -> Files.exists(day.resolve(Restore.KEY_CHECK_FILE)), "the backup is made all the same");
+    }
+
     @Test
     void inADrillNobodyWaits() {
         saver = new Autosave(m, () -> null, 3600, 1, failures::add).start();

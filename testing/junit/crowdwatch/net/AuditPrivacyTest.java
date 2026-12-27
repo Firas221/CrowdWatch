@@ -46,8 +46,8 @@ class AuditPrivacyTest {
         db = new Database(dir.resolve("airport").toString());
         acc = new Accounts(dir.resolve("accounts.txt"));
         acc.setUser("boss", Accounts.Role.ADMIN, PW);
-        acc.continueChain(db.auditKey(), -1, null);
-        acc.addSink(db.auditSink());
+        acc.continueChain(db.audit().key(), -1, null);
+        acc.addSink(db.audit().sink());
         acc.addSink(Accounts.dailyFile(dir.resolve("audit")));
         api = new ApiServer(m, null, null, 0);
         api.setAccounts(acc);
@@ -258,20 +258,20 @@ class AuditPrivacyTest {
             acc.record(e.at, e.user, e.role, e.action, e.summary, e.ok);
         }
         assertTrue(wholeLog().contains(PW));
-        byte[] key = db.auditKey();
-        assertFalse(db.auditToClean(), "a new database holds nothing of an earlier version");
+        byte[] key = db.audit().key();
+        assertFalse(db.audit().toClean(), "a new database holds nothing of an earlier version");
         try (var c = java.sql.DriverManager.getConnection("jdbc:derby:" + dir.resolve("airport"));
                 var st = c.createStatement()) {
             st.executeUpdate("DELETE FROM done_once"); // as in a database made by an earlier version
         }
-        assertTrue(db.auditToClean());
-        assertEquals(1, db.cleanAudit(e -> AuditCleaner.clean(key, e)));
-        assertFalse(db.auditToClean());
+        assertTrue(db.audit().toClean());
+        assertEquals(1, db.audit().clean(e -> AuditCleaner.clean(key, e)));
+        assertFalse(db.audit().toClean());
         assertEquals(1, AuditCleaner.files(dir.resolve("audit"), key));
         assertEquals(0, AuditCleaner.files(dir.resolve("audit"), key));
         assertFalse(wholeLog().contains(PW), wholeLog());
         AuditChain.Result r =
-                AuditChain.check(key, db.auditChain(), AuditChain.readFiles(dir.resolve("audit")), acc.chainHead());
+                AuditChain.check(key, db.audit().chain(), AuditChain.readFiles(dir.resolve("audit")), acc.chainHead());
         assertTrue(r.intact(), r.toString());
         assertNotNull(AuditChain.newest(dir.resolve("audit")));
         assertEquals(acc.chainHead(), AuditChain.newest(dir.resolve("audit")).seq);
@@ -280,7 +280,7 @@ class AuditPrivacyTest {
     // the log in the database and in the daily files
     private String wholeLog() throws Exception {
         StringBuilder sb = new StringBuilder();
-        for (String l : db.readAudit(1000)) sb.append(l).append('\n');
+        for (String l : db.audit().read(1000)) sb.append(l).append('\n');
         try (var files = Files.list(dir.resolve("audit"))) {
             for (Path p : (Iterable<Path>) files::iterator) sb.append(Files.readString(p));
         }

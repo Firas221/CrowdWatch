@@ -110,7 +110,7 @@ final class AccountDialogs {
         Database d = app.database();
         if (d != null)
             try {
-                lines = d.readAudit(300);
+                lines = d.audit().read(300);
             } catch (Exception ignored) {
                 // the database could not be read: fall back to the entries held in memory below
             }
