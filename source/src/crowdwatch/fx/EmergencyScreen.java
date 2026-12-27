@@ -1,5 +1,7 @@
 package crowdwatch.fx;
 
+import static crowdwatch.fx.Widgets.*;
+
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.ds.Graph;
@@ -22,7 +24,7 @@ import javafx.scene.layout.*;
  */
 final class EmergencyScreen {
     private final FxApp app;
-    private final ComboBox<String> sosArea, zonePick = FxApp.chooser("Choose the zone");
+    private final ComboBox<String> sosArea, zonePick = chooser("Choose the zone");
     private final TextField sosText = new TextField();
     private final VBox planBox = new VBox();
     private final VBox proposalBox = new VBox(8), lostBox = new VBox(10), signsBox = new VBox(8);
@@ -66,16 +68,16 @@ final class EmergencyScreen {
     /** The SOS form: area and details. */
     private VBox sosCard() {
         sosText.setPromptText("What is happening (e.g. fight, one person injured)");
-        Button sos = FxApp.button("Send SOS", "btn-danger", e -> sosFromCard());
+        Button sos = button("Send SOS", "btn-danger", e -> sosFromCard());
         sos.setMaxWidth(Double.MAX_VALUE);
         Label sosHelp = new Label(
                 "Sends the nearest available unit, alerts every unit within 5 minutes as backup, and takes a unit from a low-priority task if none is free.");
         sosHelp.setWrapText(true);
         sosHelp.getStyleClass().add("sub");
-        GridPane sf = FxApp.grid();
+        GridPane sf = grid();
         sf.addRow(0, new Label("Area"), sosArea);
         sf.addRow(1, new Label("Details"), sosText);
-        VBox sosCard = FxApp.card("SOS - person in danger", sosHelp, sf, sos);
+        VBox sosCard = card("SOS - person in danger", sosHelp, sf, sos);
         sosCard.setPrefWidth(380);
         sosCard.setMinWidth(SOS_WIDTH);
         return sosCard;
@@ -87,7 +89,7 @@ final class EmergencyScreen {
                 "Each public area is sent to the nearest exit outside the zone, avoiding crowded areas. Units in the zone are told where to guide people; every other unit is told to keep the exits clear.");
         evHelp.setWrapText(true);
         evHelp.getStyleClass().add("sub");
-        start = FxApp.button("Evacuate zone", "btn-danger", e -> {
+        start = button("Evacuate zone", "btn-danger", e -> {
             String zone = zonePick.getValue();
             String question = m().evacuationZone() == null
                     ? "Evacuate " + zone + "?"
@@ -99,29 +101,29 @@ final class EmergencyScreen {
             app.act(r);
             if (r.ok) zonePick.setValue(null);
         });
-        Button end = FxApp.button(
+        Button end = button(
                 "End evacuation", "btn", e -> endEvacuation(null));
         TextField bc = new TextField();
         bc.setPromptText("Message to every unit on duty");
         HBox.setHgrow(bc, javafx.scene.layout.Priority.ALWAYS);
-        Button send = FxApp.button(
+        Button send = button(
                 "Send to all units",
                 "btn-primary",
                 e -> app.act(app.asOfficer(() -> m().broadcast(bc.getText(), app.officer()))));
-        Button preview = FxApp.button("Preview on map", "btn", e -> {
+        Button preview = button("Preview on map", "btn", e -> {
             addedZone = m().evacuationZone() == null ? null : zonePick.getValue();
             app.refresh();
         });
         for (Button b : List.of(start, preview)) b.disableProperty().bind(zonePick.valueProperty().isNull());
-        VBox evCard = FxApp.card(
+        VBox evCard = card(
                 "Evacuation",
                 evHelp,
-                FxApp.flow(new Label("Zone"), zonePick, start, end, preview),
+                flow(new Label("Zone"), zonePick, start, end, preview),
                 evacState,
                 zonesBox,
                 evacMapBox,
                 planBox,
-                FxApp.sectionLabel("Message to all units"),
+                sectionLabel("Message to all units"),
                 new HBox(8, bc, send));
         HBox.setHgrow(evCard, javafx.scene.layout.Priority.ALWAYS);
         return evCard;
@@ -136,7 +138,7 @@ final class EmergencyScreen {
         ComboBox<String> lostArea = app.areaChooser("Where?");
         TextField lostContact = new TextField();
         lostContact.setPromptText("Reporter contact");
-        Button lookout = FxApp.button("Send lookout", "btn-primary", e -> {
+        Button lookout = button("Send lookout", "btn-primary", e -> {
             String code = null;
             try (var lockHeld = m().write()) {
                 for (Category c : m().categoryTree().inOrder())
@@ -157,7 +159,7 @@ final class EmergencyScreen {
             app.act(r);
             if (r.ok) empty(lostArea, lostDesc, lostContact);
         });
-        Button foundSomeone = FxApp.button("Found someone alone...", "btn", e -> {
+        Button foundSomeone = button("Found someone alone...", "btn", e -> {
             String area = lostArea.getValue();
             if (area == null || lostDesc.getText().isBlank()) {
                 app.say("Choose where and describe the person found (use the fields above).");
@@ -167,13 +169,13 @@ final class EmergencyScreen {
             app.act(r);
             if (r.ok) empty(lostArea, lostDesc, lostContact);
         });
-        VBox lostCard = FxApp.card(
+        VBox lostCard = card(
                 "Lost persons",
-                FxApp.sub(
+                sub(
                         "A lookout goes to every unit; units at exits check people leaving; the search widens with time; escalation at 15 and 30 min."),
-                FxApp.flow(lostArea, lostContact),
+                flow(lostArea, lostContact),
                 lostDesc,
-                FxApp.flow(lookout, foundSomeone),
+                flow(lookout, foundSomeone),
                 lostBox);
         HBox.setHgrow(lostCard, javafx.scene.layout.Priority.ALWAYS);
         return lostCard;
@@ -184,24 +186,24 @@ final class EmergencyScreen {
         TextField own = new TextField();
         own.setPromptText("Your own message for screens and the PA");
         HBox.setHgrow(own, javafx.scene.layout.Priority.ALWAYS);
-        Button ownSend = FxApp.button("Send", "btn-primary", e -> {
+        Button ownSend = button("Send", "btn-primary", e -> {
             app.act(app.asOfficer(() -> m().announce(own.getText(), app.officer())));
             own.clear();
         });
         ComboBox<String> alarmArea = app.areaChooser("Alarm at");
-        Button alarm = FxApp.button("Fire alarm", "btn-danger", e -> {
+        Button alarm = button("Fire alarm", "btn-danger", e -> {
             if (!app.confirm("Raise a fire alarm at " + alarmArea.getValue() + "?")) return;
             app.act(m().alarm(alarmArea.getValue(), "Fire alarm"));
             alarmArea.setValue(null);
         });
         alarm.disableProperty().bind(alarmArea.valueProperty().isNull());
-        VBox signsCard = FxApp.card(
+        VBox signsCard = card(
                 "Public screens and PA",
-                FxApp.sub("Drafted by the system; nothing reaches the public until an officer approves it."),
+                sub("Drafted by the system; nothing reaches the public until an officer approves it."),
                 signsBox,
                 new HBox(8, own, ownSend),
-                FxApp.sectionLabel("Alarm input"),
-                FxApp.flow(alarmArea, alarm));
+                sectionLabel("Alarm input"),
+                flow(alarmArea, alarm));
         signsCard.setPrefWidth(460);
         signsCard.setMinWidth(380);
         return signsCard;
@@ -247,7 +249,7 @@ final class EmergencyScreen {
         Dialog<ButtonType> d = new Dialog<>();
         d.setTitle("Evacuation");
         d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
-        VBox box = new VBox(10, FxApp.wrap(question));
+        VBox box = new VBox(10, wrap(question));
         if (!m().knowsDanger()) box.getChildren().addAll(new Label("Where is the danger?"), where);
         d.getDialogPane().setContent(box);
         return d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK ? where : null;
@@ -255,7 +257,7 @@ final class EmergencyScreen {
 
     /** Places nobody is led through: the list, and marking one or opening it again. */
     private VBox blockedCard() {
-        ComboBox<String> where = app.areaChooser("Which place?"), passage = FxApp.chooser(WHOLE);
+        ComboBox<String> where = app.areaChooser("Which place?"), passage = chooser(WHOLE);
         passage.setOnShowing(e -> {
             passage.getItems().setAll(WHOLE);
             try (var lockHeld = m().read()) {
@@ -269,7 +271,7 @@ final class EmergencyScreen {
         why.setPromptText("What is wrong (e.g. door jammed, lift broken)");
         CheckBox danger = new CheckBox("Dangerous (smoke, collapse): send nobody there");
         danger.setMinWidth(Region.USE_PREF_SIZE);
-        Button mark = FxApp.button("Mark this place", "btn-primary", e -> {
+        Button mark = button("Mark this place", "btn-primary", e -> {
             String to = WHOLE.equals(passage.getValue()) ? null : passage.getValue();
             Result r = m().block(where.getValue(), to, why.getText(), danger.isSelected(), app.officer());
             app.act(r);
@@ -279,10 +281,10 @@ final class EmergencyScreen {
         });
         mark.disableProperty().bind(where.valueProperty().isNull());
         why.setPrefColumnCount(22);
-        FlowPane form = FxApp.flow(where, new Label("Only the passage to"), passage, why, danger, mark);
-        return FxApp.card(
+        FlowPane form = flow(where, new Label("Only the passage to"), passage, why, danger, mark);
+        return card(
                 "Blocked and dangerous places",
-                FxApp.wrap(
+                wrap(
                         "Evacuation plans, public routes and the ways of the units lead around these places. The place of an alarm is one of them at once, until an officer dismisses the alarm or ends the evacuation. For a fire raise the alarm below: it also sends a unit to check and proposes the evacuation."),
                 blockedBox,
                 form);
@@ -298,7 +300,7 @@ final class EmergencyScreen {
     private void refreshBlocked() {
         List<Node> rows = new ArrayList<>();
         if (m().evacuationZone() != null && !m().knowsDanger()) {
-            Label t = FxApp.wrap("NOT KNOWN:  nobody has said where the danger is. The ways out may lead through it.");
+            Label t = wrap("NOT KNOWN:  nobody has said where the danger is. The ways out may lead through it.");
             t.setStyle("-fx-font-weight: bold; -fx-text-fill: #C24E00;");
             rows.add(t);
         }
@@ -306,8 +308,8 @@ final class EmergencyScreen {
             Label t = new Label((d[3].equals("danger") ? "NOT SAFE:  " : "BLOCKED:  ") + dangerName(d) + "  -  "
                     + (d[4].isEmpty() ? "alarm" : "marked by " + d[4]) + " at " + d[5]);
             t.setStyle("-fx-font-weight: bold;");
-            Button open = FxApp.button("Open it again", "btn", e -> openAgain(d[0], d[1]));
-            rows.add(FxApp.flow(t, open));
+            Button open = button("Open it again", "btn", e -> openAgain(d[0], d[1]));
+            rows.add(flow(t, open));
         }
         Redraw.put(blockedBox, rows.toArray(new Node[0]));
     }
@@ -330,12 +332,12 @@ final class EmergencyScreen {
         ComboBox<String> where = app.areaChooser("Choose the place");
         TextField what = new TextField();
         what.setPromptText("optional");
-        FxApp.needs(d, send, where);
+        needs(d, send, where);
         d.getDialogPane().lookupButton(send).getStyleClass().add("btn-danger");
-        GridPane g = FxApp.grid();
+        GridPane g = grid();
         g.addRow(0, new Label("Where"), where);
         g.addRow(1, new Label("What is happening"), what);
-        Label means = FxApp.wrap(SOS_MEANS);
+        Label means = wrap(SOS_MEANS);
         means.setPrefWidth(420);
         d.getDialogPane().setContent(new VBox(10, means, g));
         d.getDialogPane().getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
@@ -381,7 +383,7 @@ final class EmergencyScreen {
                 each.add(new HBox(
                         10,
                         new Label(z[0] + "  -  ordered by " + z[1] + " at " + z[2]),
-                        FxApp.button(
+                        button(
                                 "End " + z[0] + " only",
                                 "btn",
                                 e -> endEvacuation(z[0]))));
@@ -391,7 +393,7 @@ final class EmergencyScreen {
                         ? "No evacuation in progress. The plan appears here when one starts."
                         : "EVACUATION of " + zone + " in progress. Plan sent to every unit:");
         evacState.setStyle(zone == null ? "" : "-fx-font-weight: bold; -fx-text-fill: #C24E00");
-        for (String line : m().evacuationPlan()) planBox.getChildren().add(FxApp.wrap(line));
+        for (String line : m().evacuationPlan()) planBox.getChildren().add(wrap(line));
         // the plan on the drawing: the live one, or a preview for the chosen zone
         String pz = zone != null ? addedZone : zonePick.getValue();
         LinkedList<String[]> rows = zone != null || pz != null ? m().evacuationRows(pz) : null;
@@ -423,11 +425,11 @@ final class EmergencyScreen {
             HBox row = new HBox(
                     10,
                     t,
-                    FxApp.button(
+                    button(
                             m().evacuationZone() == null ? "Start evacuation" : "Extend the evacuation",
                             "btn-danger",
                             e -> app.act(app.asOfficer(() -> m().decideProposal(true, app.officer(), p[0])))),
-                    FxApp.button(
+                    button(
                             "Dismiss",
                             "btn",
                             e -> dismiss(p[0])));
@@ -460,7 +462,7 @@ final class EmergencyScreen {
     private void refreshLostCases() {
         lostBox.getChildren().clear();
         for (Incident i : m().lostCases()) lostBox.getChildren().add(lostCaseTile(i));
-        if (lostBox.getChildren().isEmpty()) lostBox.getChildren().add(FxApp.sub("No open lost-person cases."));
+        if (lostBox.getChildren().isEmpty()) lostBox.getChildren().add(sub("No open lost-person cases."));
     }
 
     /** A lost-person case: missing or found, where to search or bring them, and its commands. */
@@ -471,19 +473,19 @@ final class EmergencyScreen {
                         : "MISSING " + i.minutesOpen(m().now()) + " min")
                 + "  -  last seen " + i.area.id);
         head.setStyle("-fx-font-weight: bold;");
-        Label d = FxApp.wrap(i.details);
-        Label s = FxApp.sub(
+        Label d = wrap(i.details);
+        Label s = sub(
                 i.foundAt != null
                         ? "Bring to " + m().meetingFor(i.area.id) + ", check identity, then resolve."
                         : "Search: " + String.join(", ", m().searchAreas(i).toArray(new String[0]))
                                 + "   Meeting point: " + m().meetingFor(i.area.id) + "   On the case: "
                                 + (i.unitId == null ? "waiting" : i.unitId));
         int id = i.id;
-        FlowPane acts = FxApp.flow(FxApp.button("Open", "btn", e -> app.openIncident(id)));
+        FlowPane acts = flow(button("Open", "btn", e -> app.openIncident(id)));
         if (i.foundAt == null) {
             // the tile is made anew every minute, the choice stays
             ComboBox<String> where = foundWhere.computeIfAbsent(id, k -> app.areaChooser("Found where?"));
-            Button found = FxApp.button(
+            Button found = button(
                     "Mark found", "btn-primary", e -> app.act(m().found(id, where.getValue(), app.officer())));
             found.disableProperty().bind(where.valueProperty().isNull());
             acts.getChildren().addAll(where, found);
@@ -499,19 +501,19 @@ final class EmergencyScreen {
         signsBox.getChildren().clear();
         for (crowdwatch.core.AutoRules.Announcement a : m().pendingAnnouncements()) {
             int id = a.id;
-            Label t = FxApp.wrap("#" + a.id + "  " + a.text);
+            Label t = wrap("#" + a.id + "  " + a.text);
             HBox row = new HBox(
                     8,
-                    FxApp.button(
+                    button(
                             "Approve and send",
                             "btn-primary",
                             e -> app.act(app.asOfficer(() -> m().decideAnnouncement(id, true, app.officer())))),
-                    FxApp.button(
+                    button(
                             "Reject",
                             "btn",
                             e -> app.act(app.asOfficer(() -> m().decideAnnouncement(id, false, app.officer())))));
             signsBox.getChildren().add(new VBox(4, t, row));
         }
-        if (signsBox.getChildren().isEmpty()) signsBox.getChildren().add(FxApp.sub("No drafts waiting."));
+        if (signsBox.getChildren().isEmpty()) signsBox.getChildren().add(sub("No drafts waiting."));
     }
 }

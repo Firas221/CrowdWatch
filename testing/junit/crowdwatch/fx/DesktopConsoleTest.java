@@ -795,7 +795,7 @@ class DesktopConsoleTest {
         String row = fx(() -> {
             for (Node n : stage.getScene().getRoot().lookupAll(".table-view"))
                 for (Object r : ((TableView<?>) n).getItems())
-                    if (r instanceof FxApp.AreaRow a && a.id().equals("GATE-B")) return a.toString();
+                    if (r instanceof AreasScreen.AreaRow a && a.id().equals("GATE-B")) return a.toString();
             return "no row";
         });
         assertTrue(row.contains("777"), row);

@@ -1,5 +1,7 @@
 package crowdwatch.fx;
 
+import static crowdwatch.fx.Widgets.*;
+
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.scene.control.*;
@@ -45,7 +47,7 @@ final class AccountDialogs {
         pw.setPromptText("empty keeps the current password");
         CheckBox active = new CheckBox("Can sign in");
         active.setSelected(true);
-        GridPane g = FxApp.grid();
+        GridPane g = grid();
         g.addRow(0, new Label("User name"), name);
         g.addRow(1, new Label("Role"), role);
         g.addRow(2, new Label("Password"), pw);

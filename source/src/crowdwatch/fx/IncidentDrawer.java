@@ -1,5 +1,7 @@
 package crowdwatch.fx;
 
+import static crowdwatch.fx.Widgets.*;
+
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.model.*;
@@ -45,7 +47,7 @@ final class IncidentDrawer {
         if (selected == null || !pane.isVisible()) return;
         try (var lockHeld = m().write()) {
             Incident i = m().findIncident(selected);
-            Button close = FxApp.button("Close", "btn", e -> {
+            Button close = button("Close", "btn", e -> {
                 pane.setVisible(false);
                 selected = null;
             });
@@ -59,10 +61,10 @@ final class IncidentDrawer {
             GridPane facts = facts(i);
             VBox hist = timeline(i);
             FlowPane actions = actions(i);
-            VBox inner = new VBox(12, tags, facts, actions, FxApp.sectionLabel("Timeline"), hist);
+            VBox inner = new VBox(12, tags, facts, actions, sectionLabel("Timeline"), hist);
             if (m().stopped(i) != null) inner.getChildren().add(0, decision(i));
             if (m().nobodySent(i) != null)
-                inner.getChildren().add(0, toDecide("NOBODY IS SENT to " + i.area.id, FxApp.wrap(m().nobodySent(i) + ".")));
+                inner.getChildren().add(0, toDecide("NOBODY IS SENT to " + i.area.id, wrap(m().nobodySent(i) + ".")));
             inner.setPadding(new Insets(16, 18, 18, 18));
             ScrollPane sp = new ScrollPane(inner);
             sp.setFitToWidth(true);
@@ -97,7 +99,7 @@ final class IncidentDrawer {
         close.setText("x");
         Region gap = new Region();
         HBox.setHgrow(gap, javafx.scene.layout.Priority.ALWAYS);
-        Color pc = Vivid.color(FxApp.priorityClass(i.priority));
+        Color pc = Vivid.color(priorityClass(i.priority));
         VBox headBox = new VBox(4, new HBox(8, kicker, gap, close), head, state);
         headBox.setStyle("-fx-background-color: linear-gradient(to bottom right, " + Vivid.hex(pc) + ", "
                 + Vivid.rgba(pc, 0.6) + "); -fx-padding: 16 18 16 18; -fx-background-radius: 0;");
@@ -109,11 +111,11 @@ final class IncidentDrawer {
         FlowPane tags = new FlowPane(
                 6,
                 6,
-                FxApp.pill(i.priority.name(), FxApp.priorityClass(i.priority)),
-                FxApp.pill(i.status.name(), "GRAY"));
+                pill(i.priority.name(), priorityClass(i.priority)),
+                pill(i.status.name(), "GRAY"));
         if (i.automatic)
             tags.getChildren()
-                    .add(FxApp.pill(
+                    .add(pill(
                             i.reviewedBy == null
                                     ? "AUTOMATIC - needs review"
                                     : "AUTOMATIC - reviewed by " + i.reviewedBy,
@@ -123,22 +125,22 @@ final class IncidentDrawer {
 
     /** Area, unit, time reported, device, details, and the unit's route there. */
     private GridPane facts(Incident i) {
-        GridPane facts = FxApp.grid();
+        GridPane facts = grid();
         ColumnConstraints keys = new ColumnConstraints(76);
         ColumnConstraints vals = new ColumnConstraints();
         vals.setHgrow(javafx.scene.layout.Priority.ALWAYS);
         facts.getColumnConstraints().addAll(keys, vals);
-        facts.addRow(0, FxApp.sub("Area"), new Label(i.area.id + " - " + i.area.name));
-        facts.addRow(1, FxApp.sub("Unit"), new Label(i.unitId == null ? "none yet (waiting in queue)" : i.unitId));
-        facts.addRow(2, FxApp.sub("Reported"), new Label(i.reported.format(HistoryEntry.FORMAT)));
-        facts.addRow(3, FxApp.sub("Device"), new Label(m().device(i)));
-        facts.addRow(4, FxApp.sub("Details"), FxApp.wrap(i.details.isEmpty() ? "-" : i.details));
+        facts.addRow(0, sub("Area"), new Label(i.area.id + " - " + i.area.name));
+        facts.addRow(1, sub("Unit"), new Label(i.unitId == null ? "none yet (waiting in queue)" : i.unitId));
+        facts.addRow(2, sub("Reported"), new Label(i.reported.format(HistoryEntry.FORMAT)));
+        facts.addRow(3, sub("Device"), new Label(m().device(i)));
+        facts.addRow(4, sub("Details"), wrap(i.details.isEmpty() ? "-" : i.details));
         if (i.unitId != null) {
             Unit u = m().findUnit(i.unitId);
             facts.addRow(
                     5,
-                    FxApp.sub("Route"),
-                    FxApp.wrap(u == null ? "-" : u.area == i.area ? "the unit is there" : m().way(u.area, i.area)));
+                    sub("Route"),
+                    wrap(u == null ? "-" : u.area == i.area ? "the unit is there" : m().way(u.area, i.area)));
         }
         return facts;
     }
@@ -147,17 +149,17 @@ final class IncidentDrawer {
     private VBox decision(Incident i) {
         int id = i.id;
         String unit = i.unitId, area = i.area.id, why = m().stopped(i);
-        Button in = FxApp.button("Send " + unit + " in", "btn-danger", e -> {
+        Button in = button("Send " + unit + " in", "btn-danger", e -> {
             if (app.confirm("Send " + unit + " into " + area + "?\n" + why
                     + ". It goes in as soon as it reads this, although nobody is sent there otherwise."))
                 app.act(m().ifStill(why, () -> m().stopped(i), () -> m().decideStopped(id, true)));
         });
-        Button back = FxApp.button("Call " + unit + " back", "btn", e -> app.act(m().decideStopped(id, false)));
+        Button back = button("Call " + unit + " back", "btn", e -> app.act(m().decideStopped(id, false)));
         return toDecide(
                 unit + " waits before " + area,
-                FxApp.wrap(why + "."),
-                FxApp.wrap("Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide."),
-                FxApp.flow(in, back));
+                wrap(why + "."),
+                wrap("Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide."),
+                flow(in, back));
     }
 
     private static VBox toDecide(String title, Node... rest) {
@@ -182,7 +184,7 @@ final class IncidentDrawer {
             dot.setTranslateX(-7);
             Label t = new Label(h.time.format(HistoryEntry.FORMAT));
             t.getStyleClass().add("sub");
-            HBox item = new HBox(6, dot, new VBox(1, t, FxApp.wrap(h.text)));
+            HBox item = new HBox(6, dot, new VBox(1, t, wrap(h.text)));
             item.setPadding(new Insets(0, 0, 10, 0));
             hist.getChildren().add(item);
         }
@@ -196,11 +198,11 @@ final class IncidentDrawer {
         if (i.automatic && i.reviewedBy == null && i.open())
             actions.getChildren()
                     .addAll(
-                            FxApp.button(
+                            button(
                                     "Confirm dispatch",
                                     "btn-primary",
                                     e -> app.act(app.asOfficer(() -> m().review(id, app.officer(), true, "")))),
-                            FxApp.button(
+                            button(
                                     "False alarm",
                                     "btn",
                                     e -> app.act(app.asOfficer(() -> m().review(id, app.officer(), false, "")))));
@@ -208,10 +210,10 @@ final class IncidentDrawer {
             actions.getChildren()
                     .addAll(
                             acknowledged(i),
-                            FxApp.button("On scene", "btn", e -> app.act(m().confirmOnScene(id))),
-                            FxApp.button("Reassign...", "btn", e -> reassignDialog(id)),
-                            FxApp.button("Escalate", "btn", e -> app.act(m().escalate(id))),
-                            FxApp.button("Resolve...", "btn-primary", e -> resolveDialog(id)));
+                            button("On scene", "btn", e -> app.act(m().confirmOnScene(id))),
+                            button("Reassign...", "btn", e -> reassignDialog(id)),
+                            button("Escalate", "btn", e -> app.act(m().escalate(id))),
+                            button("Resolve...", "btn-primary", e -> resolveDialog(id)));
         return actions;
     }
 
@@ -222,7 +224,7 @@ final class IncidentDrawer {
     private Button acknowledged(Incident i) {
         int id = i.id;
         String read = m().orderSign(i);
-        Button b = FxApp.button("Acknowledged by radio", "btn", e -> {
+        Button b = button("Acknowledged by radio", "btn", e -> {
             Incident x = m().findIncident(id);
             app.act(x == null || x.unitId == null ? Result.fail("No unit assigned.") : m().acknowledge(x.unitId, read));
         });
@@ -232,7 +234,7 @@ final class IncidentDrawer {
 
     /** Dialog to hand an incident to another unit: the free ones with the skill, nearest first. */
     private void reassignDialog(int id) {
-        ComboBox<String> unit = FxApp.chooser("Choose a unit");
+        ComboBox<String> unit = chooser("Choose a unit");
         try (var lockHeld = m().read()) {
             Incident i = m().findIncident(id);
             if (i != null)
@@ -250,7 +252,7 @@ final class IncidentDrawer {
         d.setHeaderText("Unit to take over");
         d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
         d.getDialogPane().setContent(unit);
-        FxApp.needs(d, ButtonType.OK, unit);
+        needs(d, ButtonType.OK, unit);
         if (d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK)
             app.act(m().reassign(id, unit.getValue().split(" - ")[0], "reassigned from the console"));
     }
