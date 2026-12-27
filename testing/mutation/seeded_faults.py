@@ -221,6 +221,10 @@ SEEDS = [
      "whoever called for help is sent to themselves, or gets something else to do"),
     ("S102", "crowdwatch/db/Loader.java", "            m.saved().call(i);\n", "",
      "after a restart whoever called for help is sent to themselves"),
+    ("S103", "crowdwatch/core/Evacuation.java", "if (a == null || !a.evacuating) outside.addLast(e);", "outside.addLast(e);",
+     "the loudspeakers name an exit that staff lead people away from"),
+    ("S104", "crowdwatch/feed/DrillScript.java", "m.drillMessage(\"[DRILL] \" + args).message;", "m.broadcast(\"[DRILL] \" + args, \"drill\").message;",
+     "the drill script is the officer on watch"),
 ]
 
 def places():

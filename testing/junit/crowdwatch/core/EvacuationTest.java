@@ -311,6 +311,20 @@ class EvacuationTest {
         assertEquals("A (zone) -> E2 via [A -> B -> E2] (6 min)", line("A"));
     }
 
+    // staff led people around it, while the loudspeakers named it as the nearest exit
+    @Test
+    void anExitThatIsEvacuatedItselfIsNamedToNobody() {
+        m = load(VENUE + "signs: on\nzone: East side | E1 C D\nunit: U4 | Four | B\n");
+        m.evacuate("East side", "Ann");
+        assertEquals("E2", row(m.evacuationRows("East side"), "C")[1], "where staff lead them");
+        assertTrue(m.pendingAnnouncements()[0].text.contains("by the nearest exit (E2)."), m.pendingAnnouncements()[0].text);
+        assertTrue(lastMessage("U4").text.contains("keep exits E2 clear"), lastMessage("U4").text);
+        m.evacuate("E2", "Ann"); // now both are in a zone, and people are led to them all the same
+        assertTrue(lastMessage("U4").text.contains("keep exits E1, E2 clear"), lastMessage("U4").text);
+        m.block("E1", null, "flooded", false, "Ann");
+        assertTrue(lastMessage("U4").text.contains("keep exits E2 clear"), "never where it is dangerous: " + lastMessage("U4").text);
+    }
+
     @Test
     void whenEveryExitIsInTheZoneTheyAreUsedAsALastResort() {
         m.evacuate("Z1", "Ann");

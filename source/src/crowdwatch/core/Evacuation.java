@@ -504,15 +504,19 @@ final class Evacuation {
         return null;
     }
 
-    /** @return the venue's exits separated by commas, without those nobody may be led to (unless there are no others) */
+    /**
+     * @return the exits people are led to, separated by commas. As in the plan none where nobody may go, and one that is
+     *         evacuated itself only if there are no others
+     */
     String exitList() {
-        StringBuilder open = new StringBuilder(), all = new StringBuilder();
+        LinkedList<String> outside = new LinkedList<>(), open = new LinkedList<>();
         for (String e : m.venue().exits) {
             Area a = m.findArea(e);
-            all.append(all.length() == 0 ? "" : ", ").append(e);
-            if (a == null || a.danger == null) open.append(open.length() == 0 ? "" : ", ").append(e);
+            if (a != null && a.danger != null) continue;
+            open.addLast(e);
+            if (a == null || !a.evacuating) outside.addLast(e);
         }
-        return open.length() == 0 ? all.toString() : open.toString();
+        return AutoRules.join(!outside.isEmpty() ? outside : !open.isEmpty() ? open : m.venue().exits);
     }
 
     /** @return the exit the people of an area are led to, or null if none is known */
