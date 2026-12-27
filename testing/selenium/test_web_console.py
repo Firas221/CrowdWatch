@@ -140,6 +140,12 @@ class ConsoleCase(unittest.TestCase):
             except (WebDriverException, IndexError): return False
         self.wait.until(attempt, what)
 
+    def text(self, selector):
+        """What stands there now: read again if the page was drawn anew between finding the place and reading it."""
+        read = []
+        self.steadily(lambda: read.append(self.css(selector)[0].text), "to read " + selector)
+        return read[-1]
+
     def click(self, selector):
         def once():
             if WEBKIT: return self.press(selector, 0.05)    # its driver clicks no rows of tables: with the mouse, as a person does
@@ -379,7 +385,7 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/alarm", {"area": "GATE-A", "text": "E " + evil})
         self.sign_in()
         shown = 0
-        for b in [x.get_attribute("data-arg") for x in self.css("#nav [data-arg]")]:
+        for b in self.d.execute_script("return [...document.querySelectorAll('#nav [data-arg]')].map(x => x.dataset.arg)"):
             self.click(f"#nav [data-arg='{b}']")
             time.sleep(0.4)
             shown += "onerror" in self.body()
@@ -626,7 +632,7 @@ class OpenConsoleTest(ConsoleCase):
         self.report("MEDICAL", "GATE-B", "to be opened with the keyboard")
         self.click("#nav [data-arg=incidents]")
         self.wait.until(lambda d: self.css("main tr[data-act=inc]"))
-        row = self.css("main tr[data-act=inc]")[0].get_attribute("data-arg")
+        row = self.d.execute_script("return document.querySelector('main tr[data-act=inc]').dataset.arg")
         self.d.execute_script("document.querySelector(`main tr[data-arg='${arguments[0]}']`).focus()", row)
         self.drawn_anew()
         self.assertEqual(["inc", row], on(), "a row of the table")
@@ -842,12 +848,12 @@ class OpenConsoleTest(ConsoleCase):
         self.d.find_element(By.ID, "officer").send_keys("Khalid")
         self.click("[data-act=evacuate]")
         self.assertEqual("Choose what is to be evacuated.", self.d.find_element(By.ID, "msg").text, "no zone is filled in by itself")
-        self.assertEqual("Evacuate", self.css("[data-act=evacuate]")[0].text)
+        self.assertEqual("Evacuate", self.text("[data-act=evacuate]"))
         zone = "GATE-A"
         self.steadily(lambda: Select(self.d.find_element(By.ID, "zone")).select_by_value(zone), "to choose")
         time.sleep(0.6)
         self.click("[data-act=evacuate]")
-        self.assertEqual("Press again: evacuate " + zone, self.css("[data-act=evacuate]")[0].text)
+        self.assertEqual("Press again: evacuate " + zone, self.text("[data-act=evacuate]"))
         self.assertIsNone(running())
         time.sleep(0.6)    # at once it would be a double click
         self.click("[data-act=evacuate]")
@@ -1177,12 +1183,11 @@ class OpenConsoleTest(ConsoleCase):
         self.assertIn("NO WAY OUT for 2 area(s)", r["message"])
         self.open_view("SOS and evacuation")
         self.wait.until(lambda d: len(self.css("tr.stuck")) == 2)
-        first = self.css("main .tbl-wrap tbody tr")[0]
-        self.assertIn("stuck", first.get_attribute("class"))
-        self.assertIn("NO WAY OUT that avoids DUTYFREE-1 (Fire); through staff-only areas: [GATE-A -> APRON", first.text)
+        self.assertIn("NO WAY OUT that avoids DUTYFREE-1 (Fire); through staff-only areas: [GATE-A -> APRON", self.text("main .tbl-wrap tbody tr:first-child"))
+        self.assertTrue(self.css("main .tbl-wrap tbody tr:first-child.stuck"))
         self.in_arabic()
         self.wait.until(lambda d: "لا مخرج" in self.css("tr.stuck")[0].text)
-        self.assertNotIn("لا خطر", self.css("tr.stuck")[0].text)
+        self.assertNotIn("لا خطر", self.text("tr.stuck"))
 
     def test_45_nobody_is_sent_into_the_fire_unless_a_person_chooses_who(self):
         """Somebody asked for water in the burning area, and a scout was sent there."""
@@ -1198,12 +1203,11 @@ class OpenConsoleTest(ConsoleCase):
         number = max(i["id"] for i in self.api("/api/incidents") if i["category"] == "INFO")
         self.open_incident(number)
         self.wait.until(lambda d: len(self.css("#bUnit option")) > 2)
-        self.assertEqual("Choose a unit", self.css("#bUnit option")[0].text)
+        self.assertEqual("Choose a unit", self.text("#bUnit option"))
         self.click("form[data-form=reassign] button")
         time.sleep(0.5)
         self.assertIsNone(self.api(f"/api/incident?id={number}")["unit"], "nobody was chosen")
-        nearest = self.css("#bUnit option")[1]
-        unit, words = nearest.get_attribute("value"), nearest.get_attribute("textContent")
+        unit, words = self.d.execute_script("const o = document.querySelectorAll('#bUnit option')[1]; return [o.value, o.textContent]")
         self.assertRegex(words, r"^A0\d - .+ \([A-Z0-9-]+, \d+ min\)$")
         self.steadily(lambda: Select(self.d.find_element(By.ID, "bUnit")).select_by_value(unit), "to choose the unit")
         time.sleep(0.6)
@@ -1269,7 +1273,7 @@ class OpenConsoleTest(ConsoleCase):
         self.d.get(self.base + "/help?area=PASS-1")
         told = "This area is being evacuated: please leave it now towards Terminal 1 Kerbside and follow the staff. Do not use lifts."
         self.assertTrue(self.in_sight(".leave"))
-        self.assertEqual(told, self.css(".leave")[0].text)
+        self.assertEqual(told, self.text(".leave"))
         self.tap("[data-kind=help]")
         self.d.find_element(By.ID, "details").send_keys("Where is the exit?")
         self.d.execute_script("document.getElementById('send').scrollIntoView({block: 'center'})")
@@ -1330,11 +1334,11 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: "توقف قبل GATE-B" in task() and "لا تدخل." in task())
         self.api("/api/stopped", {"id": number, "decision": "go"})
         self.wait.until(lambda d: "-> GATE-B]" in task())
-        self.assertEqual("تحذير، حريق في GATE-B: لا تعرّض نفسك للخطر.", self.css("#task .halt")[0].text)
-        self.assertEqual("ادخل: GATE-B\nقررت غرفة التحكم أن تدخل.", self.css("#task .go")[0].text)
+        self.assertEqual("تحذير، حريق في GATE-B: لا تعرّض نفسك للخطر.", self.text("#task .halt"))
+        self.assertEqual("ادخل: GATE-B\nقررت غرفة التحكم أن تدخل.", self.text("#task .go"))
         self.d.execute_script("cwLang.set('en')")
         self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task())
-        self.assertEqual("GO IN: GATE-B\nThe control room has decided that you go in.", self.css("#task .go")[0].text)
+        self.assertEqual("GO IN: GATE-B\nThe control room has decided that you go in.", self.text("#task .go"))
 
     def test_59_who_waited_before_a_fire_reads_that_they_may_go_in(self):
         """The yellow STOP went away and the phone rang, but the words "GO ON" stood nowhere: a guess, in front of a fire."""
@@ -1348,7 +1352,7 @@ class OpenConsoleTest(ConsoleCase):
         self.assertEqual([], self.css("#task .go"))
         self.api("/api/evacuate/end", {"officer": "Khalid"})
         self.wait.until(lambda d: self.css("#task .go") and self.in_sight("#task .go"), "without scrolling")
-        self.assertEqual("GO ON: GATE-B\nThe STOP is over: you may go in now.", self.css("#task .go")[0].text)
+        self.assertEqual("GO ON: GATE-B\nThe STOP is over: you may go in now.", self.text("#task .go"))
         self.assertEqual([], self.css("#task .halt"))
         self.tap("#ack")
         self.wait.until(lambda d: "(acknowledged)" in task())
@@ -1360,7 +1364,7 @@ class OpenConsoleTest(ConsoleCase):
         self.api("/api/position", {"unit": unit, "area": "GATE-B"})
         self.assertTrue(self.api("/api/evacuate", {"zone": "Rail station", "officer": "Khalid"})["ok"])    # then the program looks again at everybody
         self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task() and "you are there" in task())
-        self.assertEqual("GO ON: GATE-B\nWARNING, Fire at GATE-B: do not put yourself at risk.", self.css("#task .halt")[0].text)
+        self.assertEqual("GO ON: GATE-B\nWARNING, Fire at GATE-B: do not put yourself at risk.", self.text("#task .halt"))
         self.assertEqual([], self.css("#task .go"))
         self.assertNotIn("you may go in now", task())
 
@@ -1505,10 +1509,10 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: self.css(chip) and self.css(chip)[0].text == f"I{number} at GATE-B: nobody is sent - decide")
         self.click(chip)
         self.wait.until(lambda d: self.css(".decide") and "NOBODY IS SENT to GATE-B" in self.css(".decide")[0].text)
-        self.assertIn("TELL THE EMERGENCY SERVICES: this person may not get out alone.", self.css(".decide")[0].text)
+        self.assertIn("TELL THE EMERGENCY SERVICES: this person may not get out alone.", self.text(".decide"))
         self.in_arabic()
         self.wait.until(lambda d: "أبلغ خدمات الطوارئ: قد لا يستطيع هذا الشخص الخروج وحده" in self.css(".decide")[0].text)
-        self.assertEqual(f"I{number} في GATE-B: لا يُرسل أحد - قرّر", self.css(chip)[0].text)
+        self.assertEqual(f"I{number} في GATE-B: لا يُرسل أحد - قرّر", self.text(chip))
         self.d.execute_script("cwLang.set('en')")
         self.assertNoScriptErrors()
         self.api("/api/evacuate/end", {"officer": "Khalid"})
@@ -1559,7 +1563,7 @@ class OpenConsoleTest(ConsoleCase):
         self.d.find_element(By.ID, "officer").send_keys("Khalid")
         self.click("[data-act=evacuate-end]")
         self.wait.until(lambda d: d.find_element(By.ID, "msg").text == means)
-        self.assertEqual("Press again if the danger is over", self.css("[data-act=evacuate-end]")[0].text)
+        self.assertEqual("Press again if the danger is over", self.text("[data-act=evacuate-end]"))
         self.assertTrue(self.in_sight("#msg"), "the button is far down the page")
         self.assertEqual("GATE-B", self.api("/api/overview")["evacuation"])
         # the web console in a dialog
