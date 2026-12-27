@@ -27,8 +27,7 @@ final class SosResponse {
         Area a = (areaId == null || areaId.isBlank()) && reporter != null ? reporter.area : m.findArea(areaId);
         if (a == null) return Result.fail("The SOS location is required.");
         if (CrowdMonitor.tooLong("SOS text", text, 300) != null) return CrowdMonitor.tooLong("SOS text", text, 300);
-        String what = "SOS" + (reporter != null ? " from unit " + reporter.id : "")
-                + (text == null || text.isBlank() ? "" : ": " + text.trim());
+        String what = (reporter != null ? FROM + reporter.id : "SOS") + (text == null || text.isBlank() ? "" : ": " + text.trim());
         Incident i = m.dispatch.create(m.sos, a, what, "", null);
         Unit u = m.dispatch.unitFor(i, null, reporter);
         String how = "", held = u == null ? Dispatch.heldBack(i) : null;
@@ -58,6 +57,18 @@ final class SosResponse {
                 what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted");
         m.changed();
         return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted.");
+    }
+
+    private static final String FROM = "SOS from unit ";
+
+    /**
+     * @return true if this unit called for help itself. It is never sent to its own SOS: the control room would read that
+     *         somebody is on the way, and nobody would come
+     */
+    static boolean calledBy(Incident i, Unit u) {
+        if (!i.category.code.equals(CrowdMonitor.SOS_CODE)) return false;
+        String by = FROM + u.id;
+        return i.details.equals(by) || i.details.startsWith(by + ":");
     }
 
     /** So many minutes are worth more than a task that can wait. */

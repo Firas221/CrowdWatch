@@ -14,6 +14,7 @@ import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
+import java.util.function.Predicate;
 
 /**
  * An incident's life from report to close: its number, the nearest suitable unit or a place in its priority
@@ -96,7 +97,8 @@ final class Dispatch {
 
     /**
      * The unit to send to an incident, or null if none is suitable or nobody is sent there ({@link #heldBack}). Somebody in
-     * danger in a burning area can still get a unit that stands there already.
+     * danger in a burning area can still get a unit that stands there already. Whoever called for help is not sent to
+     * themselves ({@link SosResponse#calledBy}).
      *
      * @param skill   the skill it needs, or null for any unit
      * @param exclude a unit that is not chosen, or null
@@ -108,10 +110,11 @@ final class Dispatch {
     // hears: only one that hears its phone
     private Unit unitFor(Incident i, String skill, Unit exclude, boolean hears) {
         boolean critical = i.priority == Priority.CRITICAL;
-        if (heldBack(i) == null) return bestUnit(i.area, skill, i.language, exclude, critical, hears);
+        Predicate<Unit> not = u -> u == exclude || SosResponse.calledBy(i, u);
+        if (heldBack(i) == null) return bestUnit(i.area, skill, i.language, not, critical, hears);
         if (critical)
             for (Unit u : m.unitTree().inOrder())
-                if (u != exclude
+                if (!not.test(u)
                         && u.status == UnitStatus.AVAILABLE
                         && u.area == i.area
                         && u.has(skill)
@@ -127,17 +130,17 @@ final class Dispatch {
      * @return the unit, or null if none is suitable
      */
     Unit bestUnit(Area area, String skill, String language, Unit exclude) {
-        return bestUnit(area, skill, language, exclude, false, false);
+        return bestUnit(area, skill, language, u -> u == exclude, false, false);
     }
 
-    // urgent: also a unit that guides people out of a zone; hears: only one that hears its phone
+    // not: who is not chosen; urgent: also a unit that guides people out of a zone; hears: only one that hears its phone
     private Unit bestUnit(
-            Area area, String skill, String language, Unit exclude, boolean urgent, boolean hears) {
+            Area area, String skill, String language, Predicate<Unit> not, boolean urgent, boolean hears) {
         Graph.Paths p = m.distancesFrom(area.id);
         Unit best = null;
         long bestScore = Long.MAX_VALUE;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u == exclude || u.status != UnitStatus.AVAILABLE || !u.has(skill)) continue;
+            if (not.test(u) || u.status != UnitStatus.AVAILABLE || !u.has(skill)) continue;
             if (u.area.evacuating && !urgent || hears && m.phones.silent(u)) continue;
             int d = m.onTheWay.minutes(u, p);
             if (d >= Graph.INF) continue;
@@ -156,7 +159,7 @@ final class Dispatch {
         Graph.Paths p = m.distancesFrom(i.area.id);
         LinkedList<CrowdMonitor.Choice> free = new LinkedList<>();
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE || !u.has(i.category.skill)) continue;
+            if (u.status != UnitStatus.AVAILABLE || !u.has(i.category.skill) || SosResponse.calledBy(i, u)) continue;
             int d = m.onTheWay.minutes(u, p);
             free.addLast(new CrowdMonitor.Choice(u, d >= Graph.INF ? -1 : d));
         }

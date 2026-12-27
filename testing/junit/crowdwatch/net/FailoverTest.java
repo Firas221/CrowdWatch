@@ -607,8 +607,7 @@ class FailoverTest {
             assertTrue(change().startsWith("200"), "it stays so: " + log);
             Thread.sleep(25);
         }
-        Alert a = m.alerts().getFirst();
-        assertTrue(a.text.startsWith("Omar decided to go on although neither"), a.text);
+        assertEquals(1, told("Omar decided to go on although neither"));
         assertTrue(another(), "meanwhile the standby was given the venue");
         shut = false;
         for (int k = 0; k < 200 && !api.steppedDown(); k++) Thread.sleep(20);
