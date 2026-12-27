@@ -238,7 +238,8 @@ final class Evacuation {
             Incident task = u.status == UnitStatus.BUSY ? m.activeIncident(u.id) : null;
             // one with a task elsewhere is leaving, unless it was told to stop
             if (task != null && task.area != a && m.stopped(task) == null) continue;
-            if ((task != null || u.status == UnitStatus.AVAILABLE) && m.onTheWay.where(u) == a) return false;
+            // and whoever called for help guides nobody
+            if ((task != null || u.free()) && m.onTheWay.where(u) == a) return false;
         }
         return true;
     }

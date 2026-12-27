@@ -186,6 +186,19 @@ class OwnSosTest {
         assertEquals("You called for help (" + i + "): nobody is on the way yet, the control room sees it" + end, m.helpFor(a));
     }
 
+    @Test
+    void whoeverCalledForHelpGuidesNobodyOut() {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        m.updateOccupancy("HALL", 50, crowdwatch.model.Enums.Source.STAFF);
+        assertEquals(1, m.unitsAt("HALL"));
+        sosFromA();
+        assertEquals(0, m.unitsAt("HALL"), "nobody who can do anything");
+        m.evacuate("HALL", "Khalid");
+        String nobody = "";
+        for (var a : m.alerts()) if (a.text.startsWith("NO UNIT IN ")) nobody = a.text;
+        assertTrue(nobody.startsWith("NO UNIT IN HALL (50 people) to guide them out"), "the control room has to send somebody: " + nobody);
+    }
+
     // somebody does not answer, and then calls for help: perhaps for the same reason
     @Test
     void whoeverDidNotAnswerBeforeDoesNotGetThatTaskWithTheirCallForHelp() {

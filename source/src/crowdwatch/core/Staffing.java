@@ -51,11 +51,11 @@ final class Staffing {
                 : a.level == CrowdLevel.HIGH ? m.venue().reinforceHigh : 0;
     }
 
-    /** @return units on duty at the area, sent there, or busy with a task there */
+    /** @return units on duty at the area, sent there, or busy with a task there, without those who called for help themselves */
     int unitsAt(Area a) {
         int n = 0;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY) continue;
+            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY || u.call() != null) continue;
             Incident task = u.status == UnitStatus.BUSY ? m.activeIncident(u.id) : null;
             if (task != null) {
                 if (task.area == a) n++;
