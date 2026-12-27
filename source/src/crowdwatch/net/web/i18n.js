@@ -198,6 +198,7 @@
     'Report it as an incident': 'تسجيله كبلاغ', 'VISITOR': 'زائر',
     'In an emergency call the venue\'s staff or the emergency number. Your details are only used to help you and are deleted after 30 days.': 'في حالة الطوارئ اتصل بموظفي الموقع أو برقم الطوارئ. تُستخدم بياناتك لمساعدتك فقط وتُحذف بعد 30 يوماً.',
     'Need help? / تحتاج مساعدة؟': 'تحتاج مساعدة؟', 'Phone battery': 'بطارية الهاتف', 'DRILL': 'تمرين',
+    '- training server: nothing here is real, nothing is saved, the real venue is not affected.': '- خادم للتدريب: لا شيء هنا حقيقي، ولا يُحفظ شيء، ولا يتأثر الموقع الحقيقي.',
  'automatic incident(s) await your review.': 'بلاغات تلقائية بانتظار مراجعتك.',
     'An officer must check in now.': 'يجب أن يؤكد ضابط حضوره الآن.', 'automatic incident(s) await review.': 'بلاغات تلقائية بانتظار المراجعة.', 'you are there': 'أنت هناك', 'ask the control room': 'اسأل غرفة التحكم', '(acknowledged)': '(تم التأكيد)',
     // units, lost persons, emergency

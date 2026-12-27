@@ -299,6 +299,35 @@ class DesktopConsoleTest {
     }
 
     // after every change the panel began at the top again, and the keyboard was nowhere
+    // the panel lay over them; in a control room an incident is open most of the time
+    @Test
+    void anOpenIncidentDoesNotCoverSosAndEvacuate() throws Exception {
+        int id = report("MEDICAL", "GATE-B", "fainted");
+        nav("Overview");
+        fx(() -> {
+            app.openIncident(id);
+            return null;
+        });
+        for (double width : new double[] {1360, 1024}) {
+            fx(() -> {
+                stage.setWidth(width);
+                return null;
+            });
+            for (String name : new String[] {"Report incident", "Evacuate", "SOS"})
+                waitFor(
+                        () -> {
+                            Node drawer = root().lookup(".drawer"), b = findButton(root(), name);
+                            javafx.geometry.Bounds mine = b.localToScene(b.getLayoutBounds()), its = drawer.localToScene(drawer.getLayoutBounds());
+                            return drawer.isVisible() && its.getHeight() > 200 && mine.getWidth() > 30 && !mine.intersects(its);
+                        },
+                        name + " beside the open incident in a window of " + width);
+        }
+        fx(() -> {
+            stage.setWidth(1360);
+            return null;
+        });
+    }
+
     @Test
     void anOpenIncidentStaysWhereItIsBeingRead() throws Exception {
         int id = report("MEDICAL", "GATE-B", "with a long history");

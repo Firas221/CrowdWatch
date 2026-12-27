@@ -229,6 +229,10 @@ SEEDS = [
      "            reporter.called(i); // before it counts as reachable again, or it would get the task it did not answer\n            m.phones.contact(reporter);\n",
      "            m.phones.contact(reporter);\n            reporter.called(i);\n",
      "whoever did not answer before gets that task together with their call for help"),
+    ("S106", "crowdwatch/fx/FxApp.java", "shell.setCenter(new VBox(pageHeader(), under));", "shell.setCenter(new StackPane(new VBox(pageHeader(), page), drawer.pane));",
+     "an open incident covers SOS and Evacuate in the desktop console"),
+    ("S107", "crowdwatch/db/Backups.java", "            if (t != null && t != Thread.currentThread()) t.join(java.util.concurrent.TimeUnit.MINUTES.toMillis(2));\n", "            Thread.sleep(0);\n",
+     "a backup that has just begun opens the closed database again"),
 ]
 
 def places():

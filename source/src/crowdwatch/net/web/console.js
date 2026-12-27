@@ -530,13 +530,15 @@
     cwPut(bl, '<div class="blade-head" style="background:linear-gradient(135deg,' + c1 + ',' + c1 + '99)"><button class="x" data-act="unsel" aria-label="Close">x</button>'
       + '<span style="font-size:12px;font-weight:700;opacity:.9">I' + d.id + ' - ' + esc(d.priority) + (d.automatic ? ' - AUTOMATIC' : '') + '</span><h2>' + esc(d.label) + ' at ' + esc(d.area) + '</h2>'
       + '<span style="font-size:13px">' + esc(d.status.replace('_', ' ')) + (d.unit ? ' - ' + esc(d.unit) + ': ' + esc(d.device) : ' - ' + esc(d.device)) + '</span></div>'
-      + '<div class="blade-body"><dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
-      + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
-      + (d.lost ? '<dt>Lost person</dt><dd>' + (d.foundWhere ? '<b>FOUND at ' + esc(d.foundWhere) + '</b> by ' + esc(d.foundBy) : '<b>MISSING</b> - search ' + esc(d.search.join(', '))) + '</dd><dt>Meeting point</dt><dd>' + esc(d.meeting) + '</dd>' : '')
-      + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
+      // first what somebody has to decide, then everything about it
+      + '<div class="blade-body">'
       + (d.stopped ? '<div class="decide"><b>' + esc(d.unit) + ' waits before ' + esc(d.area) + '</b><span class="srv">' + esc(d.stopped) + '</span><span>Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide.</span>'
         + '<div class="blade-actions"><button class="btn-sos" data-act="goin" data-arg="' + d.id + '">Send ' + esc(d.unit) + ' in</button><button class="btn" data-act="callback" data-arg="' + d.id + '">Call ' + esc(d.unit) + ' back</button></div></div>' : '')
       + (d.nobody ? '<div class="decide"><b>NOBODY IS SENT to ' + esc(d.area) + '</b><span class="srv">' + esc(d.nobody) + '</span></div>' : '')
+      + '<dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
+      + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
+      + (d.lost ? '<dt>Lost person</dt><dd>' + (d.foundWhere ? '<b>FOUND at ' + esc(d.foundWhere) + '</b> by ' + esc(d.foundBy) : '<b>MISSING</b> - search ' + esc(d.search.join(', '))) + '</dd><dt>Meeting point</dt><dd>' + esc(d.meeting) + '</dd>' : '')
+      + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
       + (acts ? '<div class="blade-actions">' + acts + '</div>' : '')
       + (d.open ? '<form class="form" data-form="reassign"><div class="inline"><label>Send another unit<select id="bUnit" data-keep required>' + (units.length ? '<option value="">Choose a unit</option>' + units.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.id + ' - ' + u.name + ' (' + u.area + ', ' + (u.min < 0 ? 'no way there' : u.min + ' min') + ')') + '</option>'; }).join('') : '<option value="">no unit available</option>') + '</select></label>'
         + '<label>Reason<input id="bReason" data-keep placeholder="optional"></label></div><button class="btn"' + (units.length ? '' : ' disabled') + '>Reassign</button></form>'
@@ -544,7 +546,15 @@
       + messagesBlock(S.msgs['i' + d.id] || [], d.unit ? '<form class="form" data-form="imsg"><label>Message to ' + esc(d.unit) + '<input id="bMsg" data-keep maxlength="300" placeholder="e.g. Bring the child to ARRIVALS-1"></label><button class="btn">Send</button></form>' : '')
       + '<h2>Timeline</h2><div class="timeline">' + d.history.map(function (h) { return '<div class="tl"><div class="t">' + esc(h.t) + '</div><span class="srv" dir="auto">' + esc(h.text) + '</span></div>'; }).join('') + '</div></div>', S.sel);
     if (opened) bl.querySelector('.x').focus({ preventScroll: true });   // the keyboard goes with it, and back to the row when it closes
+    placeBlade();
   }
+  // an incident is open most of the time in a control room: it begins below "Report incident", "Evacuate" and "SOS"
+  function placeBlade() {
+    var head = document.querySelector('.page-head');
+    if (head && !$('blade').hidden) $('blade').style.top = Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px';
+  }
+  addEventListener('scroll', placeBlade, { passive: true });
+  addEventListener('resize', placeBlade);
   function select(id) {
     if (S.sel == null) $('blade').back = cwControl(document.activeElement);
     S.sel = id; S.detail = null;
@@ -1338,7 +1348,7 @@
     soundLabel();
   };
   $('bellBtn').onclick = function () { go('alerts'); };
-  new ResizeObserver(function (e) { document.documentElement.style.setProperty('--topH', e[0].target.offsetHeight + 'px'); }).observe(document.querySelector('.top'));
+  new ResizeObserver(function (e) { document.documentElement.style.setProperty('--topH', e[0].target.offsetHeight + 'px'); placeBlade(); }).observe(document.querySelector('.top'));
   $('officerBtn').onclick = function () { act('/api/checkin', {}); };
   $('logoutBtn').onclick = function () { logout(); };
 

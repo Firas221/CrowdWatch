@@ -306,21 +306,22 @@ public final class FxApp extends Application {
         page.viewportBoundsProperty().addListener((o, was, is) -> {
             if (Math.abs(is.getWidth() - drawnFor) > 24) scheduleRefresh();
         });
-        VBox.setVgrow(page, javafx.scene.layout.Priority.ALWAYS);
-        shell.setCenter(new VBox(pageHeader(), page)); // SOS stays in sight, however far the page is scrolled
+        // SOS stays in sight, however far the page is scrolled; and an open incident lies over the page, not over the buttons
+        StackPane under = new StackPane(page, drawer.pane);
+        VBox.setVgrow(under, javafx.scene.layout.Priority.ALWAYS);
+        shell.setCenter(new VBox(pageHeader(), under));
         drawer.pane.getStyleClass().add("drawer");
         drawer.pane.setPrefWidth(420);
         drawer.pane.setMaxWidth(420);
         drawer.pane.setVisible(false);
         StackPane.setAlignment(drawer.pane, Pos.CENTER_RIGHT);
-        StackPane.setMargin(drawer.pane, new Insets(52, 0, 0, 0));
         toasts.setAlignment(Pos.BOTTOM_CENTER);
         toasts.setFillWidth(false); // each as wide as its text
         toasts.setMaxSize(Region.USE_PREF_SIZE, Region.USE_PREF_SIZE);
         toasts.setMouseTransparent(true); // what is behind a message can still be pressed
         StackPane.setAlignment(toasts, Pos.BOTTOM_CENTER);
         StackPane.setMargin(toasts, new Insets(0, 0, 24, 0));
-        root.getChildren().setAll(shell, drawer.pane, toasts);
+        root.getChildren().setAll(shell, toasts);
         if (!root.getStyleClass().contains("dark"))
             root.getStyleClass().add("dark"); // the control-room look is dark by default
         Vivid.startPulse();

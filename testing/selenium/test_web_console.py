@@ -1343,6 +1343,29 @@ class OpenConsoleTest(ConsoleCase):
         self.assertEqual([True], [m["photo"] for m in mine()])
         self.wait.until(lambda d: d.find_element(By.ID, "wait").text == "")
 
+    def test_58_an_open_incident_covers_neither_sos_nor_evacuate(self):
+        """Its panel lay over "Report incident", "Evacuate" and "SOS", and in a control room an incident is open most of the time."""
+        number = self.report("MEDICAL", "GATE-C", "fainted")
+        self.sign_in()
+        window = self.d.get_window_size()
+        self.addCleanup(self.d.set_window_size, window["width"], window["height"])
+        self.open_view("Incidents")
+        self.click(f"#main [data-act=inc][data-arg='{number}']")
+        self.wait.until(lambda d: f"I{number} - " in d.find_element(By.ID, "blade").text)
+        for width in (1440, 1024):
+            self.d.set_window_size(width, 900)
+            for far in (0, 1):
+                self.d.execute_script("scrollTo(0, document.body.scrollHeight * arguments[0])", far)
+                for button in ("[data-act=report]", "[data-arg=emergency]", "[data-act=sos]"):
+                    self.wait.until(lambda d: self.d.execute_script("""
+                        const b = document.querySelector('.page-head ' + arguments[0]), r = b.getBoundingClientRect();
+                        return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));""", button), f"{button}, {width} wide, scrolled by {far}")
+            self.assertGreater(self.d.execute_script("const r = document.getElementById('blade').getBoundingClientRect(); return innerHeight - r.top"), 400, "and there is room enough for the incident")
+        self.click(".page-head [data-act=sos]")
+        self.wait.until(lambda d: "SOS" in d.find_element(By.ID, "modal").text)
+        self.click("#modal [data-act=close]")
+        self.assertNoScriptErrors()
+
     def test_51_the_control_room_decides_whether_a_unit_goes_in(self):
         """A unit stood before the fire and waited for a decision that no console asked for."""
         number, unit = self.fire_on_the_way("GATE-B")

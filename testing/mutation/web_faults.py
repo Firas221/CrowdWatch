@@ -59,6 +59,10 @@ FAULTS = [
     ("W39", 55, SRC + "web/classic.js", "cwSure(b,question,got&&got.s.dangerState)", "cwSure(b,question,'')", "so it does in the simple console"),
     ("W40", 56, SCOUT, ", read: task ? task.sign : ''", "", "a press that arrives late says that STOP was read"),
     ("W41", 57, SCOUT, "if (o.data.photo && took > 3000 && performance.now() - okAt < 9000)", "if (false)", "a photo over a slow connection is tried for ever"),
+    ("W42", 33, SCOUT, "const call = u.call ?", "const call = false ?", "whoever called for help does not see whether somebody comes"),
+    ("W43", 34, SCOUT, "(m.kind === 'HOLD' || m.text.startsWith(", "(m.text.startsWith(", "\"HOLD\" stands in front of the order to let people through again"),
+    ("W44", 58, CONSOLE, "    if (head && !$('blade').hidden) $('blade').style.top = Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px';\n", "",
+     "an open incident covers SOS and Evacuate"),
 ]
 
 
