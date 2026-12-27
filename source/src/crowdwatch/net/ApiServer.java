@@ -1283,9 +1283,19 @@ public final class ApiServer {
     }
 
     /**
+     * Before an answer is sent: Java closes the connection of a thread that was interrupted, and whoever asked never gets an
+     * answer. Derby does that to whoever reads in it when it closes itself after an error (see {@link AuditTrail}). Nobody
+     * else interrupts these threads.
+     */
+    static void answerAllTheSame() {
+        Thread.interrupted();
+    }
+
+    /**
      * Sends the response. A 303 redirect has no body. CORS is open so other web pages can call the API.
      */
     private static void sendBytes(HttpExchange ex, int code, String type, byte[] b) throws IOException {
+        answerAllTheSame();
         if (ex instanceof com.sun.net.httpserver.HttpsExchange)
             ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");
         ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
@@ -1299,6 +1309,7 @@ public final class ApiServer {
     }
 
     static void send(HttpExchange ex, int code, String type, String body) throws IOException {
+        answerAllTheSame();
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         if (ex instanceof com.sun.net.httpserver.HttpsExchange)
             ex.getResponseHeaders().set("Strict-Transport-Security", "max-age=31536000");

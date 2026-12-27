@@ -604,6 +604,7 @@ final class StandbyLink {
             ex.getResponseHeaders().set("Content-Type", "application/zip");
             ex.getResponseHeaders().set(Standby.TERM_HEADER, Long.toString(term));
             ex.getResponseHeaders().set(Standby.CHANGES_HEADER, Long.toString(at));
+            ApiServer.answerAllTheSame();
             ex.sendResponseHeaders(200, 0);
             OutputStream o = ex.getResponseBody();
             try {

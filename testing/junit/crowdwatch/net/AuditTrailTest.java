@@ -29,12 +29,13 @@ class AuditTrailTest {
     /** Keeps entries, or refuses them as a full disk does. */
     private static final class Disk implements Accounts.Sink {
         final List<Entry> kept = Collections.synchronizedList(new ArrayList<>());
-        volatile boolean full;
+        volatile boolean full, interrupts;
         volatile int tries;
 
         @Override
         public void write(Entry e) {
             tries++;
+            if (interrupts) Thread.currentThread().interrupt();
             if (full) throw new IllegalStateException(new java.io.IOException("No space left on device"));
             kept.add(e);
         }
@@ -73,6 +74,25 @@ class AuditTrailTest {
         assertEquals("The audit log is complete again: 3 entries were added late", told.get(1));
         record(t, 1);
         assertEquals("0 1 2 3 4 5", bad.numbers());
+    }
+
+    // Derby interrupts whoever is in it when it closes itself after an error such as a full disk. The thread that tries again
+    // ended with that: nothing more was written until the server was started again. And whoever answers a phone lost its connection
+    @Test
+    void aDatabaseThatInterruptsWhoeverIsInItStopsNobody() throws Exception {
+        AuditTrail t = new AuditTrail(50, told::add);
+        Disk db = new Disk();
+        t.addSink(db, new LinkedList<>());
+        t.addSink(Accounts.dailyFile(dir), new LinkedList<>());
+        db.full = db.interrupts = true;
+        record(t, 2);
+        assertFalse(Thread.interrupted(), "whoever did something goes on as always");
+        assertEquals(2, Files.readAllLines(dir.resolve("audit-2026-12-16.log")).size(), "the daily file has it at once");
+        for (int k = 0; k < 100 && db.tries < 4; k++) Thread.sleep(20);
+        db.full = false;
+        for (int k = 0; k < 100 && told.size() < 2; k++) Thread.sleep(20);
+        assertEquals("0 1", db.numbers());
+        assertEquals("The audit log is complete again: 2 entries were added late", told.get(1));
     }
 
     @Test

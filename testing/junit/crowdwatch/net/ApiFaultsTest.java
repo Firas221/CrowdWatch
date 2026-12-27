@@ -34,7 +34,7 @@ class ApiFaultsTest {
 
     @TempDir Path dir;
     LocalDateTime time = LocalDateTime.of(2026, 12, 16, 10, 0);
-    volatile boolean broken;
+    volatile boolean broken, interrupts;
     CrowdMonitor m;
     ApiServer api;
     int port;
@@ -44,6 +44,7 @@ class ApiFaultsTest {
     void start() throws Exception {
         m = new CrowdMonitor(() -> {
             if (broken) throw new IllegalStateException("a mistake in the program");
+            if (interrupts) Thread.currentThread().interrupt();
             return time;
         });
         m.setAutomation(false);
@@ -90,6 +91,24 @@ class ApiFaultsTest {
     }
 
     // ------------------------------------------------------------------ mistakes
+
+    // Derby interrupts whoever is in it when a database is closed, as after a save that failed. Java closes the connection of an
+    // interrupted thread, so an SOS that came while the disk was full was sometimes never answered
+    @Test
+    void aRequestThatTheDatabaseInterruptedIsAnsweredAllTheSame() throws Exception {
+        Accounts a = new Accounts(dir.resolve("accounts.txt"));
+        a.addSink(entry -> Thread.currentThread().interrupt()); // the line for the audit log is written meanwhile
+        api.setAccounts(a);
+        for (int k = 0; k < 5; k++) {
+            HttpResponse<String> r = post("/api/sos?area=GATE-A&text=help");
+            assertEquals(200, r.statusCode());
+            assertTrue(r.body().contains("SOS at GATE-A"), r.body());
+        }
+        assertEquals(200, get("/api/overview").statusCode(), "nor does a later request on the same thread suffer from it");
+        interrupts = true; // now while something is read
+        for (int k = 0; k < 5; k++) assertEquals(200, get("/api/overview?n=" + k).statusCode());
+        interrupts = false;
+    }
 
     // it said: Cannot invoke "String.trim()" because "in" is null
     @Test

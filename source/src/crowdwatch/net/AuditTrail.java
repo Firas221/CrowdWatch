@@ -108,7 +108,7 @@ final class AuditTrail {
     private void write(Kept k) {
         while (!k.waiting.isEmpty()) {
             try {
-                k.to.write(k.waiting.getFirst());
+                hand(k.waiting.getFirst(), k.to);
             } catch (RuntimeException x) {
                 if (!k.failing) failed(k, x);
                 return;
@@ -123,6 +123,19 @@ final class AuditTrail {
                         : "The audit log can be written again, but it has a gap: " + k.lost + " entries could not be kept");
         k.failing = false;
         k.late = k.lost = 0;
+    }
+
+    /**
+     * Derby interrupts whoever is in it when it closes itself after an error, such as a full disk. That is not meant for the
+     * thread itself: it would end its next pause or wait, and close the connection of the phone it is about to answer. Nobody
+     * else interrupts whoever writes here.
+     */
+    private static void hand(Entry e, Sink to) {
+        try {
+            to.write(e);
+        } finally {
+            Thread.interrupted();
+        }
     }
 
     private void failed(Kept k, RuntimeException x) {
