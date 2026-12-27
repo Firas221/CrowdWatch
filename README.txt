@@ -104,13 +104,17 @@ Data:      what people type about incidents, histories, alerts and messages are 
            each daily backup holds the database and the users file. If saving or a backup fails, every console says so; a failed
            backup is tried again every hour (-Dcrowdwatch.backupRetryMinutes=N).
            A database opened by this version (2.5) cannot be opened by an older one: keep a backup before you update.
-           Saved 2 seconds after each change and every 60 seconds: a crash loses at most the last few seconds.
-           -Dcrowdwatch.saveAfterChange=SECONDS changes the 2 seconds (0: off); -Dcrowdwatch.autosave=SECONDS the 60.
+           A phone or a browser reads "OK" when its change is saved, and when a connected standby has it as well: nothing that
+           was answered is lost if the computer is cut off. Counts of sensors are saved within 2 seconds, everything at least
+           every 60 (-Dcrowdwatch.saveAfterChange=SECONDS, -Dcrowdwatch.autosave=SECONDS).
 Restore:   stop the server, then program/restore.bat airport (or ./restore.sh airport) lists the backup days;
            add a day (restore.sh airport 2026-12-01) to restore it; the data from before is kept in crowdwatch-data/restore.
 Audit:     java -jar CrowdWatch.jar --check-audit airport (in program) checks that no audit entry was changed,
            deleted or added; officers can also press Check audit log in the web console.
 Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/airport-fire.drill -> training server, nothing saved
+           The first drill with four phones, minute by minute: docs/CrowdWatch_Drill-Plan.pdf (with examples/first-drill.venue)
+Safety:    docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf - 21 rules of the program to say yes or no to. No safety officer
+           and no fire brigade has checked them yet: do that before you rely on CrowdWatch at a real event
 Service:   fill in program/service.conf (ROLE=server, standby or witness); install-service-windows.bat (as administrator),
            sudo ./install-service-linux.sh or sudo ./install-service-mac.sh -> starts with the computer; logs in
            crowdwatch-data/logs (30 days). On Linux and macOS the service runs as the user who ran sudo,

@@ -1,11 +1,11 @@
 # Review notes
 
-Two passes are described here: the strict review of rounds 11 and 12 first, then the one of round 9.
+Two passes are described here: the strict review of rounds 11 to 14 first, then the one of round 9.
 
 **Who wrote this:** the AI assistant that has worked on CrowdWatch. **It is not a human teammate's review** and does not
 replace one: `REVIEW-GUIDE.md` is still for the teammate.
 
-# Rounds 11 and 12: attacking the running program, and following a fire through it
+# Rounds 11 to 14: attacking the running program, and living through a bad day with it
 
 The pass of round 9 read the code. This one ran the program and tried to break it, because reading had missed too much. The
 faults, and what the program does now, are listed in `CODE-QUALITY.md`. Here is how they were provoked, so that somebody
@@ -57,6 +57,10 @@ else can do it again, and which test keeps each of them away.
 | Printed the QR codes on the server's own computer; opened the desktop console at 1366 x 768 and 150 %; read the guide as somebody who sets up the server on a laptop | codes for `localhost`; a red button that said "..."; not a word about sleep or the Windows firewall | `ApiExtrasTest`, `OwnAddressTest`, `DesktopConsoleTest`, `KeepAwakeTest`, `WatchdogTest`, `ScriptsTest` |
 | Put the Arabic console next to the English one and listed what was the same | two thirds of the alerts in English | Selenium tests 14 to 17 |
 | Planted the faults again, one by one | that the scripts which do so had been broken | their own control run |
+| Killed the server in the instant after it had answered "OK", alone and with a standby, and with 90 days of data in the database | the SOS or the evacuation was gone every time (6 of 6, and 30 of 30 at the standby) | `SavedBeforeOkTest`, `LauncherTest`, `FailoverTest` |
+| Let a standby follow a main server with 90 days of data, with a full disk, with another key, with little memory; interrupted it in the middle of a takeover | 976 GB copied in a day; out of memory; nobody at the main server heard that it could not take over, or that it was gone | `FailoverTest`, `FoldersTest` |
+| Sent 1,600 requests while the disk was full | 2 got no answer at all: Derby interrupts whoever is in it when it closes itself, and Java then closes the connection; the audit log could stay closed until the next start. Afterwards none of 3,600 | `ApiFaultsTest`, `AuditTrailTest` |
+| Played the first drill of `docs/CrowdWatch_Drill-Plan` in real time, with four phone pages and a console, and read everything that each of them showed | whoever had pressed SOS was sent to their own SOS, and got the next task; "HOLD FLOW NORMAL" for "let people through again"; a message for the public that named an exit which staff led people away from; a script that counted as the officer on watch | `OwnSosTest`, `FirstDrillTest`, `FlowHoldsTest`, `EvacuationTest`, `FeedsTest`, Selenium tests 33 and 34 |
 
 ## Noted, not changed
 
@@ -65,7 +69,8 @@ else can do it again, and which test keeps each of them away.
 | 700 connections that each send half a request keep out whoever connects anew, up to 6 seconds, until the server closes them; phones and consoles that are already connected go on | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
 | Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
 | The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
-| `App` and `Database` write many class names in full | A matter of style in a change that was already large. |
+| Photos from the phones are not copied to the standby | They are files beside the database. After a takeover the orders and the messages are there, the pictures are not. |
+| `App` writes many class names in full | A matter of style in a change that was already large. |
 
 ## Decisions a person should confirm
 
@@ -97,6 +102,13 @@ else can do it again, and which test keeps each of them away.
     venue makes the answer invalid, also one far away: better one press more than an evacuation that ends too early.
 12. **Only a task and STOP have to be acknowledged.** An order for an evacuation, "hold flow" and "another way" sound once. The
     control room sees which phones are silent, but not who has read those orders.
+13. **Whoever called for help with their own phone gets nothing else to do** from the program until that SOS is closed. If they
+    pressed it by mistake, somebody has to close it before they are sent anywhere again.
+14. An answer waits at most **1.5 seconds** for the disk and **1 second** for the standby. Then it goes out although the change
+    is not safe yet, and every console says that nothing is saved. Would the control room rather wait longer?
+
+The questions for the safety officer are on a sheet of their own, in simple words and with boxes to tick:
+`docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf` (and `.docx`).
 
 # Round 9: reading the code for faults
 
@@ -123,7 +135,7 @@ the program stops.
 | 5 | `Staffing.sendReinforcement`, `AutoRules.sendBackup`, `LostPersons` | A unit's order shows its route as `via [SIDE -> HALL] (3 min)`, with list brackets. | The same form is used in the evacuation plan and is documented there. Changing it would change every saved message and the old-vs-new comparisons. Worth a decision by the team. |
 | 6 | `CrowdMonitor.tick` | The minute's automation looks at every incident still in memory, and resolved ones stay for a day. It took 0.3 ms with 5,000 and 3.6 ms with 20,000, faster than linear growth above 5,000. | Within the 10 ms limit even at 20,000, about four times a very busy day. `OperationLimitsTest` checks both numbers on every build, so a regression shows. |
 | 7 | `fx/FxApp.switchVenue` | Stopping the autosave waits up to 30 s for a save already running, on the screen's thread. | A save normally takes well under a second. Starting a switch mid-save is rare, and waiting is safer than saving into the wrong folder. |
-| 8 | `fx/FxApp.exit` | `autosave.stopNow()` interrupts a save that is running. Derby rolls that save back. | The console offers to save before it quits, and with saves 2 s after each change, at most those 2 s depend on it. |
+| 8 | `fx/FxApp.exit` | `autosave.stopNow()` interrupts a save that is running. Derby rolls that save back. | The console offers to save before it quits, and since round 14 what is done at the desktop is saved at once. |
 
 ## Checked and found sound
 

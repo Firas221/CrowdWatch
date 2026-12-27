@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 1281 ms, longest sensor wait during the save 35 ms
+    alerts kept 1000, save took 2028 ms, longest sensor wait during the save 28 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, a sensor waits for a small part of the save at most
   Actual:   alerts kept 1000, a sensor waits for a small part of the save at most
@@ -360,7 +360,7 @@ TC-53  Unit that does not acknowledge: reminder at 2 min, task reassigned at 4 m
   Result:   PASS
 
   Trace - A03 device inbox:
-    [01/12 09:00  TASK  TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:02  REMINDER  REMINDER - not acknowledged: TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:04  CANCELLED  STAND DOWN from I1001: No answer. Wait for your next task.]
+    [01/12 09:00  TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:02  REMINDER - not acknowledged: TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:04  CANCELLED  STAND DOWN from I1001: No answer. Wait for your next task.]
 TC-54  A task acknowledged on the device gets no reminders
   Expected: no action, I1001 acknowledged
   Actual:   no action, I1001 acknowledged
@@ -498,7 +498,7 @@ TC-75  The web console page and its files are served without a key; the old dash
   Result:   PASS
 
   Trace - GET /api/overview:
-    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0,"silent":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"evacuations":[],"ifEnded":"","dangers":[],"dangerState":"644eb89","archived":0,"proposals":[],"proposal":null,"notSaved":null,"noBackup":null,"paused":null,"mayGoOn":false,"standby":null,"layout":"3d56ccb18c77ccad","signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
+    {"venue":"Sample International Airport","code":"airport","now":"09:00","people":4235,"capacity":15220,"areas":16,"levels":{"LOW":14,"MODERATE":1,"HIGH":1,"CRITICAL":0},"incidents":{"open":1,"CRITICAL":0,"HIGH":0,"NORMAL":1,"LOW":0,"waiting":0,"unacknowledged":1},"units":{"total":8,"AVAILABLE":7,"calledForHelp":0,"BUSY":1,"OFF_DUTY":0,"UNREACHABLE":0,"online":0,"silent":0},"review":0,"automation":false,"autoRule":"CROWD at HIGH or TREND","officer":"Officer Test","officerStatus":"Officer Test, checked in 0 min ago","overdue":false,"evacuation":null,"evacuations":[],"ifEnded":"","dangers":[],"dangerState":"644eb89","archived":0,"proposals":[],"proposal":null,"notSaved":null,"noBackup":null,"paused":null,"mayGoOn":false,"standby":null,"layout":"3d56ccb18c77ccad","signs":0,"stale":0,"lost":0,"events":[],"countCheck":null,"drill":false,"heat":null,"sites":false}
 TC-76  GET /api/overview, /api/units and /api/venue give the console everything in three replies; the data still needs the key
   Expected: no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
   Actual:   no key 401; overview people, levels, incidents, units, officer; units with task and device; venue thresholds, categories, sectors
@@ -879,7 +879,7 @@ TC-142  Standby copies: off until a standby key is set; then only the standby ke
   Actual:   off 404, no key 401, wrong key 401, control key 401
   Result:   PASS
 
-TC-143  Standby: copies the venue while the main server answers (its health shows the copy, and warns when copies stop); takes over after 2 missed checks with the incident, personal details and logins; its own old files are kept aside
+TC-143  Standby: copies the venue while the main server answers (its health shows the copy, and warns when the standby stops calling); takes over after 2 missed checks with the incident, personal details and logins; its own old files are kept aside
   Expected: copied, health shows the copy, warns after 2 min, no temporary files left, missed 1 of 2, took over, incident with details and contact, sara can sign in, old accounts kept aside
   Actual:   copied, health shows the copy, warns after 2 min, no temporary files left, missed 1 of 2, took over, incident with details and contact, sara can sign in, old accounts kept aside
   Result:   PASS
@@ -1081,7 +1081,7 @@ TC-177  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    251329
+    196890
 TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1093,7 +1093,7 @@ TC-179  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    31584
+    22261
 TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count

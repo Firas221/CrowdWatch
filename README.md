@@ -19,6 +19,8 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Switching back | set `CROWDWATCH_PEER` on the main server to the standby's address; `program/handover.bat http://<server-in-charge>:8080` moves the venue back |
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
+| The first drill with four phones | the plan, minute by minute: `docs/CrowdWatch_Drill-Plan.pdf` (or `.docx`), played on `examples/first-drill.venue` |
+| Before a real event | give the safety officer `docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf` (or `.docx`): 21 rules of the program to say yes or no to. No safety officer and no fire brigade has checked them yet |
 | Run as a service | fill in `program/service.conf` (`ROLE` is `server`, `standby` or `witness`), then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh`; on Linux and macOS the service runs as the user who ran `sudo`, who must own the `program` folder |
 | Deploying at a venue | follow the step-by-step checklist in section 16 of the guide (`docs/CrowdWatch_Design-and-Integration-Guide.pdf`) |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |
@@ -48,7 +50,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 - Automation: automatic dispatch, officer supervision, task acknowledgement, SOS, evacuation proposals and plans that can grow and end zone by zone, reinforcement of crowded areas, sensor checks, lost persons, shifts and handover reports, public messages that need officer approval, and a count check against the gates.
 - Venue layouts: a drawing, area positions or outlines, exit flows, corridor capacities, lifts and fire zones. All sample venues include one; the Umrah layout is a schematic of the real mosques with estimated figures, not official data.
 - Apache Derby persistence with archive tables and daily backups.
-- A standby server on a second computer receives each change as it happens (and a full copy every 30 seconds) and takes over when the main server stops answering and the witness agrees. The two never take changes at the same time, and the failure of the witness alone does not stop the venue. A server that is not in charge runs no feeds, automatic checks or outgoing messages.
+- A standby server on a second computer receives each change before whoever made it reads "OK" (and a full copy every 6 hours) and takes over when the main server stops answering and the witness agrees. The two never take changes at the same time, and the failure of the witness alone does not stop the venue. A server that is not in charge runs no feeds, automatic checks or outgoing messages.
 
 ## Folders
 
@@ -56,8 +58,8 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 |---|---|
 | `source/` | Java source (`source/src/crowdwatch/...`), the test program (`source/tests`) and the Derby libraries |
 | `program/` | Ready-to-run `CrowdWatch.jar`, `CrowdWatch-tests.jar`, run scripts and JavaFX for Windows, Linux and macOS |
-| `docs/` | Design and Integration Guide (PDF and Word) and the class diagram |
-| `examples/` | Template venue file explaining every line, its drawing, and a CSV of sample counts |
+| `docs/` | Design and Integration Guide, the drill plan and the questions for the safety officer (each as PDF and Word), and the class diagram |
+| `examples/` | Template venue file explaining every line, its drawing, a CSV of sample counts, and two drills |
 | `test-evidence/` | Test output, stress-test tools and results, web console load test |
 | `screenshots/` | Screenshots of the consoles |
 

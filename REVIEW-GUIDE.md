@@ -21,12 +21,12 @@ lost. Everything specific to a venue (areas, links, exits, categories, units, ru
 | 1 | `examples/template.venue` | Every venue option, with comments. The rest of the code reads these. |
 | 2 | `model/` (`Area`, `Unit`, `Incident`, `Alert`) | Plain data with public fields; no logic to speak of. |
 | 3 | `ds/` (`AVLTree`, `Graph`, `Queue`, `LinkedList`, `MinHeap`) | Own data structures (a course requirement), used everywhere instead of `java.util`. |
-| 4 | `core/CrowdMonitor` class comment, then its public methods | The single entry point and the lock (see "hardest parts" 1 below). |
+| 4 | `core/CrowdMonitor` class comment, then its public methods | The single entry point and the lock (see "hardest parts" 1 below). What it holds is in `core/VenueState`. |
 | 5 | `core/Dispatch`, `core/Occupancy` | The main rules: an incident's life, and what a count sets off. |
 | 6 | `core/AutoRules` class comment | A map of the automatic rules and which class holds each. |
 | 7 | `net/ApiServer` (routes at the top), `net/Accounts`, `net/SignInGuard` class comments | The HTTP API, roles, sessions, audit log, and how guessing is slowed down without locking anybody out. |
-| 8 | `db/Database` class comment, `db/Journal` | Saving, and what the standby follows. |
-| 9 | `net/Standby`, `net/Failover`, `net/Witness` class comments | Taking over safely. |
+| 8 | `db/Database`, `db/Autosave` class comments, `db/Snapshot`, `db/Loader`, `db/Journal` | Saving before an answer goes out, loading, and what the standby follows. |
+| 9 | `net/Standby`, `net/StandbyCopy`, `net/Failover`, `net/Witness` class comments | Taking over safely. |
 | 10 | `core/Outbox`, `core/Evacuation`, `core/Proposals`, `util/WallTime` class comments | Orders that must arrive, evacuations that grow, and time when the clocks change. |
 | 11 | `core/Dangers`, `core/FlowHolds`, `core/OnTheWay`, `core/Phones` class comments, `core/Dispatch.heldBack` and `lookAgain` | Fire and blocked doors, people who are held back or let through, units that are stopped, and phones that do not hear. **Look at these first if you have only an hour:** they decide who is sent into a danger, and no person has checked them yet. |
 
@@ -52,7 +52,7 @@ review finds them unclear, that is useful feedback. They are also the places mos
 
 ### 1. One lock, one entry point (`core/CrowdMonitor`)
 
-**What a reader sees:** a 1,850-line class where almost every public method is three lines: take the lock,
+**What a reader sees:** a 1,470-line class where almost every public method is three lines: take the lock,
 call a part (`dispatch`, `occupancy`, `evacuation`, `rules`...), return. It looks like needless indirection.
 
 **Why it is so:** one action touches several parts. A count can raise a level, start an automatic
@@ -66,9 +66,10 @@ try-with-resources guard, and PMD flags it). Each listener runs on an `EventDisp
 *outside* the lock, and orders to units go out through `Outbox`, so neither a slow SMS gateway nor a listener
 that hangs holds up the sensors or an SOS.
 
-`db/Database` has two more locks of its own: the object itself (held by a save for its whole write) and
-`auditLock` (held while one audit row is written). They are separate so a change, which writes an
-audit row, never waits for a save. Where both are needed the order is always the database first.
+`db/Database` has two more locks of its own: the object itself (held by a save for its whole write) and that
+of its `AuditTable` (held while one audit row is written). They are separate so a change, which writes an
+audit row, never waits for a save. Where both are needed the order is always the database first. A third one,
+`COPYING`, lets one copy of a database be made at a time: Derby hangs if a database is closed while it is copied.
 
 **Tests:** every test in `testing/junit/crowdwatch/core/` goes through this entry point.
 
@@ -87,7 +88,9 @@ moment it was asked for, less a margin, on the timer of the running program (nob
 A timer that stops the server would be too late whenever a request hangs. The standby can vouch for the main
 server when the witness is silent: with each question for changes it promises not to take over for a while
 (`promise` in `StandbyLink`, `promisedUntil` in `Standby`). A standby refuses to start without a witness; an
-error answer from the main server still counts as alive.
+error answer from the main server still counts as alive. It makes everything ready (`StandbyCopy.prepare`) *before* it asks the
+witness: once the venue is granted the main server has to stop, so a disk that is too full must show earlier. What keeps a standby
+from taking over, and that one is gone, is an alert at the main server (`Presence`, `StandbyLink.watchStandby`).
 
 **Look for:** the class comments first; they hold the whole design. Then `Failover.renew` and `StandbyLink.over`.
 
@@ -133,12 +136,16 @@ entries small that the standby follows through the `Journal`, one per committed 
 * **Can two different rows share a fingerprint?** In theory yes: FNV-1a gives 64 bits, so the chance is
   about one in 10^19 per changed row. If it happened, that one change would wait for the next full
   save. A full save runs after every start and after any failed save (`forgetSaved`).
-* **How much is lost in a crash?** On a server without a standby, the last 2 seconds or so: `db/Autosave`
-  saves 2 s after a change or an alert (as well as every 60 s). `LauncherTest` and the integration test
-  `aChangeSurvivesTheProcessBeingKilledSecondsLater` kill the process with SIGKILL 5 s after a change and
-  find it after the restart. With a standby, each change is copied as it happens.
+* **How much is lost in a crash?** Nothing that was answered. `ApiServer.keep` holds every answer back until a save that
+  began after the change has ended (`Autosave.saved`), and until the standby has it (`StandbyLink.awaitStandby`), but no
+  longer than 1.5 s and 1 s: if the disk hangs, people still get their answer, and every console says NOT SAVED. Counts of
+  sensors do not wait; the last 2 seconds of them can be lost. `LauncherTest` kills the process with SIGKILL as soon as the
+  answer is there, and finds the change after the restart.
+* **Is that not slow?** One save serves everybody who is waiting: 300 SOS from 50 phones at once took half a second.
+* **What if the answer itself is lost?** The phone sends it again. The mark of a change is saved with it (`core/MadeBefore`), so
+  that it also counts once after a restart or a takeover.
 
-**Tests:** `DatabaseTest`, the integration tests.
+**Tests:** `SavedBeforeOkTest`, `AutosaveTest`, `DatabaseTest`, `FailoverTest`, the integration tests.
 
 ### 5. The automatic rules (`core/AutoRules` and the classes it passes calls to)
 
