@@ -64,8 +64,10 @@ FAULTS = [
      "const saysItself = m => m.text.startsWith(m.kind.replace('_', ' '));", "\"HOLD\" stands in front of the order to let people through again"),
     ("W44", 58, CONSOLE, "    if (head && !$('blade').hidden) $('blade').style.top = Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px';\n", "",
      "an open incident covers SOS and Evacuate"),
-    ("W45", 59, SCOUT, "call + stop + goOn(u, t) + warning", "call + stop + warning", "whoever waited before a fire is not told that they may go in now"),
+    ("W45", 59, SCOUT, "call + stop + goes + warning", "call + stop + warning", "whoever waited before a fire is not told that they may go in now"),
     ("W46", 60, SCOUT, "m.kind === 'LOOKOUT' && /^LOOKOUT/.test(m.text) && !u", "m.kind === 'LOOKOUT' && !u", "a new meeting point is heard, but not shown"),
+    ("W49", 59, SCOUT, "sure = go === 'GO IN:' || go && !t.warning;", "sure = go;", "whoever is in the burning place reads that they may go in now"),
+    ("W50", 62, CONSOLE, "' + x.id, { headers: auth() }, 5)", "' + x.id, { headers: auth() }, 60)", "what a scout has written is kept back by a photo"),
     ("W48", 61, CONSOLE, "      if (l.map && l.image) loadMap(l);\n", "      if (l.map && l.image) return loadMap(l);\n", "a drawing that never arrives keeps the figures and every SOS back"),
     ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]

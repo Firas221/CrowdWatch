@@ -192,20 +192,21 @@ function drawTask(u) {
   // before a fire: no way in, but why not, and who decides
   const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
     + T('Do not go in. Tell the control room what you see: it decides whether you go in.') + '</div>' : '';
-  const warning = t.warning && !t.stop ? '<div class="halt srv" dir="auto">' + esc(t.warning) + '</div>' : '';
-  cwPut(box, call + stop + goOn(u, t) + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
+  // and then that they go on. "You may go in now" only where it is not dangerous any more: whoever is inside goes on with the task as well
+  const go = onward(u, t), title = go && '<b>' + T(go) + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>', sure = go === 'GO IN:' || go && !t.warning;
+  const goes = sure ? '<div class="go">' + title + T(go === 'GO IN:' ? 'The control room has decided that you go in.' : 'The STOP is over: you may go in now.') + '</div>' : '';
+  const warning = t.warning && !t.stop ? '<div class="halt">' + (sure ? '' : title) + '<span class="srv" dir="auto">' + esc(t.warning) + '</span></div>' : '';
+  cwPut(box, call + stop + goes + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
     + '<br>' + T('Where') + ': <b>' + esc(t.area) + '</b> ' + esc(t.areaName)
     + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')
     + '<br>' + T('Status:') + ' ' + T(t.status) + (t.acknowledged ? ' ' + T('(acknowledged)') : ' - <b>' + T('PLEASE ACKNOWLEDGE') + '</b>'));
 }
-// whoever was told to stop before a danger reads that they may go in now, until they have acknowledged it
-function goOn(u, t) {
+// what a unit was told after it had been told to stop before a danger, until it has acknowledged that: "GO ON:", "GO IN:" or ""
+function onward(u, t) {
   const said = t.stop || t.acknowledged ? null : u.messages.find(m => m.incident === t.id && /^(GO |STOP |TASK I|SOS I)/.test(m.text));
-  if (!said || !said.text.startsWith('GO ')) return '';
-  const sentIn = said.text.startsWith('GO IN');
-  return '<div class="go"><b>' + T(sentIn ? 'GO IN:' : 'GO ON:') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>'
-    + T(sentIn ? 'The control room has decided that you go in.' : 'The STOP is over: you may go in now.') + '</div>';
+  const go = said && /^GO (ON|IN):/.exec(said.text);
+  return go ? go[0] : '';
 }
 // without a task: why none will come, if none will
 function standBy(u) {

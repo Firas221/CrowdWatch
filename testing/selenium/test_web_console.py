@@ -30,6 +30,17 @@ def free_port():
         s.bind(("127.0.0.1", 0)); return s.getsockname()[1]
 
 
+def picture(width, height, block):
+    """A PNG file of coloured squares by chance: when it is packed, it is as large as a real photo."""
+    rows = []
+    for y in range(height // block):
+        line = b"".join(os.urandom(3) * block for x in range(width // block))
+        rows += [b"\0" + line] * block
+    chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+    head = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", head) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b"")
+
+
 def authenticator(secret, ahead=0):
     """The six digits an authenticator app shows for a key now, or `ahead` periods of 30 s later (RFC 6238)."""
     key = base64.b32decode(secret.replace(" ", ""))
@@ -1082,6 +1093,19 @@ class OpenConsoleTest(ConsoleCase):
         self.assertGreater(len(self.css(".venue-map rect")), 10, "the areas are there without the drawing")
         self.assertEqual([], self.css(".venue-map image"))
 
+    def test_62_a_photo_that_comes_late_appears_in_the_open_window(self):
+        """What a scout had written was kept back until the photo with it had arrived."""
+        unit, photo = self.api("/api/units")[0]["id"], base64.b64encode(picture(60, 40, 10)).decode()
+        self.assertTrue(self.api("/api/message", {"unit": unit, "from": "unit", "text": "this door does not open", "photo": "data:image/png;base64," + photo})["ok"])
+        self.sign_in()
+        self.open_view("Units and scouts")
+        self.d.execute_script("""const f = window.fetch; window.fetch = (path, how) => !path.startsWith('/api/photo') ? f(path, how)
+            : new Promise((come, not) => { const t = setTimeout(() => f(path, how).then(come, not), 7000); how.signal.addEventListener('abort', () => { clearTimeout(t); not(new Error('cut off')); }); });""")
+        self.click(f"[data-act=umsg][data-arg='{unit}']")
+        self.wait.until(lambda d: "this door does not open" in d.find_element(By.ID, "modal").text)
+        self.assertEqual([], self.css("#modal .msg-photo"), "the photo is still on its way")
+        self.wait.until(lambda d: d.execute_script("const i = document.querySelector('#modal .msg-photo'); return !!i && i.naturalWidth > 0"))
+
     def test_20_an_sos_is_heard_in_the_control_room(self):
         """Only the desktop console made a sound."""
         self.sign_in()
@@ -1329,6 +1353,16 @@ class OpenConsoleTest(ConsoleCase):
         self.tap("#ack")
         self.wait.until(lambda d: "(acknowledged)" in task())
         self.assertEqual([], self.css("#task .go"), "read")
+        # whoever says that they are inside goes on with the task, but nobody says that it is safe there
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.wait.until(lambda d: "STOP before GATE-B" in task())
+        self.api("/api/position", {"unit": unit, "area": "GATE-B"})
+        self.assertTrue(self.api("/api/evacuate", {"zone": "Rail station", "officer": "Khalid"})["ok"])    # then the program looks again at everybody
+        self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task() and "you are there" in task())
+        self.assertEqual("GO ON: GATE-B\nWARNING, Fire at GATE-B: do not put yourself at risk.", self.css("#task .halt")[0].text)
+        self.assertEqual([], self.css("#task .go"))
+        self.assertNotIn("you may go in now", task())
 
     def test_60_what_is_over_is_said_and_what_was_said_before_is_no_news(self):
         """The phone rang and showed nothing: the child had been found, or was to be brought to another place than the one that was
@@ -1391,19 +1425,12 @@ class OpenConsoleTest(ConsoleCase):
     @only_chrome
     def test_57_a_photo_gets_through_a_slow_connection(self):
         """The server cuts a request off after 5 seconds. A photo that took longer was tried again for ever, always in the same size."""
-        size, block = (1600, 1200), 10
-        rows = []
-        for y in range(size[1] // block):    # coloured squares by chance: as large as a real photo when it is packed
-            line = b"".join(os.urandom(3) * block for x in range(size[0] // block))
-            rows += [b"\0" + line] * block
-        chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        picture = os.path.join(self.server.dir, "photo.png")
-        with open(picture, "wb") as f:
-            f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", *size, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
+        photo = os.path.join(self.server.dir, "photo.png")
+        with open(photo, "wb") as f: f.write(picture(1600, 1200, 10))
         unit = self.api("/api/units")[1]
         self.scout(unit)
         self.d.find_element(By.ID, "mtext").send_keys("smoke near the stairs")
-        self.d.find_element(By.ID, "mphoto").send_keys(picture)
+        self.d.find_element(By.ID, "mphoto").send_keys(photo)
         self.addCleanup(self.offline, False)
         self.d.set_network_conditions(offline=False, latency=20, download_throughput=2_000_000, upload_throughput=30_000)
         self.click("[data-act=send]")

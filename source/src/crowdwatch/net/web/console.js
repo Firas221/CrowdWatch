@@ -914,9 +914,13 @@
   function photoImg(id) {
     if (S.photoUrl[id]) return '<img class="msg-photo" src="' + S.photoUrl[id] + '" alt="Photo from the unit">';
     S.photoUrl[id] = 'about:blank';
-    cwFetch('/api/photo?id=' + id, { headers: auth() }, 60).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) { S.photoUrl[id] = URL.createObjectURL(b); render(); } })
-      .catch(function () { delete S.photoUrl[id]; });   // again with the next look
-    return '<span class="sub">loading photo...</span>';
+    cwFetch('/api/photo?id=' + id, { headers: auth() }, 60).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) {
+      if (!b) return;
+      S.photoUrl[id] = URL.createObjectURL(b);
+      document.querySelectorAll('#modal [data-photo="' + id + '"]').forEach(function (e) { e.outerHTML = photoImg(id); });   // the open window
+      render();
+    }).catch(function () { delete S.photoUrl[id]; });   // again with the next look
+    return '<span class="sub" data-photo="' + id + '">loading photo...</span>';
   }
   function messagesBlock(list, form) {
     return '<h2>Messages</h2><div class="msgs">' + (list.length ? list.map(function (x) {
