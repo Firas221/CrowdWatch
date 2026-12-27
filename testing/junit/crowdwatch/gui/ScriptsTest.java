@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
@@ -62,6 +63,33 @@ class ScriptsTest {
         } finally {
             server.descendants().forEach(ProcessHandle::destroyForcibly);
             server.destroyForcibly();
+        }
+    }
+
+    // the commands of docs/CrowdWatch_Drill-Plan, word for word: set CROWDWATCH_OPEN=1, then run-drill with the two examples
+    @Test
+    void theDrillPlanStartsWithTheCommandsItGives() throws Exception {
+        Path program = programFolder(dir.resolve("CrowdWatch 2.5"));
+        Path examples = Files.createDirectories(program.resolveSibling("examples"));
+        for (String f : new String[] {"first-drill.venue", "first-drill.drill"})
+            Files.copy(PROGRAM.resolveSibling("examples").resolve(f), examples.resolve(f));
+        String up = WINDOWS ? "..\\examples\\" : "../examples/";
+        int port = freePort();
+        Process server = start(program, dir.resolve("server.log"), Map.of("CROWDWATCH_OPEN", "1"), "run-drill",
+                up + "first-drill.venue", "" + port, up + "first-drill.drill");
+        try {
+            long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+            while (!answers(port)) {
+                assertTrue(server.isAlive() && System.nanoTime() < end, () -> "the drill starts: " + log());
+                Thread.sleep(200);
+            }
+            assertTrue(log().contains("DRILL: a training server"), log());
+            assertTrue(log().contains("Drill script started: Drill first-drill.drill (9 events)"), log());
+            assertTrue(log().contains("/scout") || log().contains("not connected to a network"), "the address for the phones: " + log());
+        } finally {
+            server.descendants().forEach(ProcessHandle::destroyForcibly);
+            server.destroyForcibly();
+            server.waitFor(20, TimeUnit.SECONDS);
         }
     }
 
@@ -131,6 +159,11 @@ class ScriptsTest {
     }
 
     private static Process start(Path program, Path out, String script, String... args) throws Exception {
+        return start(program, out, Map.of(), script, args);
+    }
+
+    private static Process start(Path program, Path out, Map<String, String> settings, String script, String... args)
+            throws Exception {
         List<String> command =
                 new ArrayList<>(WINDOWS ? List.of("cmd", "/c", ".\\" + script + ".bat") : List.of("sh", script + ".sh"));
         command.addAll(List.of(args));
@@ -142,6 +175,7 @@ class ScriptsTest {
         pb.environment().merge(path, java, (old, mine) -> mine + File.pathSeparator + old);
         pb.environment().put("JAVA_HOME", System.getProperty("java.home"));
         pb.environment().keySet().removeIf(k -> k.startsWith("CROWDWATCH_"));
+        pb.environment().putAll(settings);
         return pb.start();
     }
 
