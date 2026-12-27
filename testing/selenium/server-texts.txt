@@ -300,7 +300,7 @@ No security officer has checked in; 1 automatic incident(s) await review. An off
 No sensor data from HALL for 30 min: the count (150) may be out of date. M1 asked to count.
 No suitable unit free: queued at CRITICAL
 No unit NOPE.
-No unit could be sent: first in the CRITICAL queue
+No unit could be sent: waiting in the CRITICAL queue
 No unit waits before the area of I1001.
 Nobody is sent: BAR is being evacuated (Fire)
 Not on scene yet for I1001 at ENT: tell the control room where you are, or press On scene when you arrive.

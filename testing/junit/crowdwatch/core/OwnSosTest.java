@@ -186,6 +186,25 @@ class OwnSosTest {
         assertEquals("You called for help (" + i + "): nobody is on the way yet, the control room sees it" + end, m.helpFor(a));
     }
 
+    // somebody does not answer, and then calls for help: perhaps for the same reason
+    @Test
+    void whoeverDidNotAnswerBeforeDoesNotGetThatTaskWithTheirCallForHelp() {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        m.reportIncident("MED", "HALL", "fainted", "", null);
+        Incident med = m.findIncident(m.nextIncidentId() - 1);
+        assertEquals("A", med.unitId);
+        minutes(5);
+        assertEquals(UnitStatus.UNREACHABLE, m.findUnit("A").status);
+        Incident sos = sosFromA();
+        assertEquals(UnitStatus.AVAILABLE, m.findUnit("A").status, "it is there again");
+        assertNull(med.unitId, "but has other worries");
+        assertNull(sos.unitId);
+        m.setUnitStatus("B", UnitStatus.AVAILABLE);
+        assertEquals("B", med.unitId, "the first who waited");
+        m.resolve(med.id, "well again");
+        assertEquals("B", sos.unitId);
+    }
+
     @Test
     void twoCallsAreOverWhenBothAreClosed() {
         Incident first = sosFromA(), second = sosFromA();

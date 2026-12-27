@@ -43,7 +43,7 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 #net{padding:8px 12px;border:2px solid #ffd54f;background:#000;color:#ffd54f;font-weight:700}
 #setup,#main{padding:14px}
 /* what is new comes first: that this unit must not go on, an evacuation, then a task nobody has acknowledged, then the news */
-#main{display:flex;flex-direction:column}#trouble{order:-5}#task.new{order:-2}#task.stop{order:-4}#evac{order:-3}#news{order:-1}
+#main{display:flex;flex-direction:column}#trouble{order:-5}#task.new{order:-2}#task.stop,#task.called{order:-4}#evac{order:-3}#news{order:-1}
 #trouble,#evac,#blocked,#news,#task,#look>div{margin:0 0 8px;padding:12px;border-radius:12px}
 #blocked{background:#7f1d1d;color:#fff}
 #trouble{background:#7f0000}

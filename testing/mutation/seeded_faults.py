@@ -225,6 +225,10 @@ SEEDS = [
      "the loudspeakers name an exit that staff lead people away from"),
     ("S104", "crowdwatch/feed/DrillScript.java", "m.drillMessage(\"[DRILL] \" + args).message;", "m.broadcast(\"[DRILL] \" + args, \"drill\").message;",
      "the drill script is the officer on watch"),
+    ("S105", "crowdwatch/core/SosResponse.java",
+     "            reporter.called(i); // before it counts as reachable again, or it would get the task it did not answer\n            m.phones.contact(reporter);\n",
+     "            m.phones.contact(reporter);\n            reporter.called(i);\n",
+     "whoever did not answer before gets that task together with their call for help"),
 ]
 
 def places():

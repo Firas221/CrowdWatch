@@ -180,10 +180,10 @@ function drawBlocked(u) {
 
 function drawTask(u) {
   const box = $('task'), t = u.task;
-  box.className = t ? t.priority + (t.acknowledged ? '' : ' new') + (t.stop ? ' stop' : '') : 'none';
+  box.className = (t ? t.priority + (t.acknowledged ? '' : ' new') + (t.stop ? ' stop' : '') : 'none') + (u.call ? ' called' : '');
   $('ack').classList.toggle('due', !!t && !t.acknowledged);
   show('foundTask', u.lostTask);
-  // whoever called for help sees whether somebody comes
+  // whoever called for help sees at the top whether somebody comes
   const call = u.call ? '<div class="call srv" dir="auto">' + esc(u.call) + '</div>' : '';
   if (!t) { cwPut(box, call || standBy(u)); return; }
   const typed = /^Automatic: /.test(t.details) ? 'srv' : 'no-i18n';

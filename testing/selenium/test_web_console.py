@@ -684,6 +684,9 @@ class OpenConsoleTest(ConsoleCase):
         # both sides know that somebody waits for help: they get nothing else to do until every SOS of theirs is closed
         self.wait.until(lambda d: "You called for help (I" in d.find_element(By.ID, "task").text)
         self.assertIn("You get no other task until this SOS is closed", self.d.find_element(By.ID, "task").text)
+        self.api("/api/message", {"unit": unit["id"], "text": "stay where you are"})
+        self.wait.until(lambda d: "stay where you are" in d.find_element(By.ID, "news").text)
+        self.assertTrue(self.d.execute_script("const top = id => document.getElementById(id).getBoundingClientRect().top; return top('task') < top('news')"), "who comes stands above everything else")
         self.assertGreater([u for u in self.api("/api/units") if u["id"] == unit["id"]][0]["call"], 0)
         self.sign_in()
         self.open_view("Units and scouts")

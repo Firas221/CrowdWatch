@@ -629,7 +629,7 @@ window.cwServer = {
     [/^Handed over \((I\d+)\)$/, 'سُلّم إلى وحدة أخرى ($1)'],
     [/^Pulled away for SOS (I\d+) \((I\d+)\)$/, 'سُحبت لاستغاثة $1 ($2)'],
     [/^(\S+) was pulled away for SOS (I\d+); waiting again$/, 'سُحبت $1 لاستغاثة $2؛ بالانتظار مجدداً'],
-    [/^No unit could be sent: first in the CRITICAL queue$/, 'تعذّر إرسال وحدة: الأول في الطابور الحرج'],
+    [/^No unit could be sent: waiting in the CRITICAL queue$/, 'تعذّر إرسال وحدة: بالانتظار في الطابور الحرج'],
     [/^No suitable unit free: queued at (\w+)$/, 'لا توجد وحدة مناسبة متاحة: في طابور %1'],
     [/^Escalated (\w+) -> (\w+): (.*)$/, 'رُفعت الأولوية من %1 إلى %2: %3'],
     [/^Escalated (\w+) -> (\w+)$/, 'رُفعت الأولوية من %1 إلى %2'],

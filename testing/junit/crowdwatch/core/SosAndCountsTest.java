@@ -181,7 +181,7 @@ class SosAndCountsTest {
     }
 
     @Test
-    void withNoUnitToSendTheSosWaitsFirstInTheCriticalQueue() {
+    void withNoUnitToSendTheSosWaitsInTheCriticalQueue() {
         CrowdMonitor x = load(VENUE.replace("unit: A1 | Alpha | HALL | crowd-control\n", "")
                 .replace("unit: C1 | Charlie | FAR | crowd-control\n", ""));
         x.reportIncident("MED", "GATE", "", "", null); // B1 busy on a HIGH task, but still told: it is close by
@@ -191,7 +191,7 @@ class SosAndCountsTest {
                 r.message);
         Incident i = x.findIncident(1002);
         assertEquals(1, x.queue(Priority.CRITICAL).size());
-        assertEquals("No unit could be sent: first in the CRITICAL queue", i.history.getLast().text);
+        assertEquals("No unit could be sent: waiting in the CRITICAL queue", i.history.getLast().text);
         assertTrue(r.ok);
     }
 

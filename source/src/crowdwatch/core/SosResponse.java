@@ -22,14 +22,16 @@ final class SosResponse {
         if (fromUnit != null && !fromUnit.isBlank()) {
             reporter = m.findUnit(fromUnit);
             if (reporter == null) return Result.fail("No unit " + fromUnit + ".");
-            m.phones.contact(reporter);
         }
         Area a = (areaId == null || areaId.isBlank()) && reporter != null ? reporter.area : m.findArea(areaId);
         if (a == null) return Result.fail("The SOS location is required.");
         if (CrowdMonitor.tooLong("SOS text", text, 300) != null) return CrowdMonitor.tooLong("SOS text", text, 300);
         String what = (reporter != null ? FROM + reporter.id : "SOS") + (text == null || text.isBlank() ? "" : ": " + text.trim());
         Incident i = m.dispatch.create(m.sos, a, what, "", null);
-        if (reporter != null) reporter.called(i);
+        if (reporter != null) {
+            reporter.called(i); // before it counts as reachable again, or it would get the task it did not answer
+            m.phones.contact(reporter);
+        }
         Unit u = m.dispatch.unitFor(i, null, reporter);
         String how = "", held = u == null ? Dispatch.heldBack(i) : null;
         Unit nearer = held != null ? null : preempt(a, reporter, i, u);
@@ -45,7 +47,7 @@ final class SosResponse {
             m.queue(Priority.CRITICAL).enqueue(i);
             i.toldNobody = held != null;
             i.history.addLast(new HistoryEntry(
-                    m.now(), held != null ? "Nobody is sent: " + held : "No unit could be sent: first in the CRITICAL queue"));
+                    m.now(), held != null ? "Nobody is sent: " + held : "No unit could be sent: waiting in the CRITICAL queue"));
             outcome = held != null
                     ? "NOBODY IS SENT, " + held + ". Tell the emergency services, or choose a unit yourself"
                     : "NO UNIT AVAILABLE - waiting in the CRITICAL queue";
