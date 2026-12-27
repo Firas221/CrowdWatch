@@ -58,15 +58,18 @@ final class OfficerActions {
         if (text == null || text.isBlank()) return Result.fail("Message text is required.");
         if (CrowdMonitor.tooLong("Message", text, 300) != null) return CrowdMonitor.tooLong("Message", text, 300);
         Result in = m.officerCheckIn(by);
-        if (!in.ok) return in;
+        return in.ok ? toAll(text, supervision.officer()) : in;
+    }
+
+    /** See {@link CrowdMonitor#drillMessage}. */
+    Result toAll(String text, String from) {
         int n = 0;
         for (Unit u : m.unitTree().inOrder())
             if (u.status != UnitStatus.OFF_DUTY) {
-                m.delivery.tell(
-                        u, MessageKind.BROADCAST, null, "FROM CONTROL (" + supervision.officer() + "): " + text.trim());
+                m.delivery.tell(u, MessageKind.BROADCAST, null, "FROM CONTROL (" + from + "): " + text.trim());
                 n++;
             }
-        m.alert(AlertKind.BROADCAST, "all", supervision.officer() + " to all units: " + text.trim());
+        m.alert(AlertKind.BROADCAST, "all", from + " to all units: " + text.trim());
         m.changed();
         return Result.ok("Message sent to " + n + " unit(s)." + m.phones.callAll());
     }

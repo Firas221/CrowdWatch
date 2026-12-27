@@ -1247,6 +1247,13 @@ public final class CrowdMonitor extends VenueState {
         }
     }
 
+    /** Sends a message of the drill script to every unit on duty. A script is no officer on watch, so it checks nobody in. */
+    public Result drillMessage(String text) {
+        try (Hold lockHeld = write()) {
+            return officerActions.toAll(text, "drill");
+        }
+    }
+
     /** @return the areas of a zone: the area with that ID, or every area of the sector with that name */
     public LinkedList<Area> zoneAreas(String zone) {
         try (Hold lockHeld = read()) {

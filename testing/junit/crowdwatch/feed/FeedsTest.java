@@ -297,6 +297,20 @@ class FeedsTest {
         assertEquals(44, m.findArea(area).occupancy);
     }
 
+    // "say" counted as the check-in of an officer called "drill": the exercise never missed an officer, and whoever had
+    // checked in was no longer the one on watch
+    @Test
+    void theScriptIsNotTheOfficerOnWatch() throws Exception {
+        CrowdMonitor m = monitor();
+        DrillScript d = DrillScript.parse("test", "00:00 say Exercise starts");
+        assertTrue(d.run(m, "say Exercise starts").startsWith("Message sent to "));
+        assertEquals("drill to all units: [DRILL] Exercise starts", m.alerts().getFirst().text);
+        assertTrue(m.officerOverdue(), "nobody has checked in yet");
+        m.officerCheckIn("Khalid");
+        d.run(m, "say The exercise ends in 2 minutes");
+        assertTrue(m.officerStatus().startsWith("Khalid, checked in"), m.officerStatus());
+    }
+
     @Test
     void aMistakeInADrillIsFoundBeforeItStarts() {
         for (String[] wrong : new String[][] {

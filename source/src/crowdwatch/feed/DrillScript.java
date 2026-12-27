@@ -145,7 +145,7 @@ public final class DrillScript implements CrowdFeed {
                 result = m.sos(b[0].toUpperCase(Locale.ROOT), null, "[DRILL] " + (b.length > 1 ? b[1] : "SOS")).message;
             }
             case "weather" -> result = m.weather(Double.parseDouble(a[0]), Double.parseDouble(a[1])).message;
-            case "say" -> result = m.broadcast("[DRILL] " + args, "drill").message;
+            case "say" -> result = m.drillMessage("[DRILL] " + args).message;
             default -> result = "unknown";
         }
         done++;
