@@ -505,6 +505,7 @@ class FailoverTest {
         assertEquals("copied", s.step());
         assertEquals("watching", s.step());
         assertTrue(Files.readString(s.journalFile()).isEmpty(), "the copy holds what the journal held");
+        assertTrue(Standby.COPY_SECONDS >= 3600, "in earnest, everything is copied every few hours");
     }
 
     // the failure of the small witness PC stopped the whole venue

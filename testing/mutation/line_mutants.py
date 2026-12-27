@@ -30,7 +30,7 @@ MUTANTS = [
      "personal data kept after a lost-person case is resolved"),
     ("M04", "crowdwatch/core/CrowdLevels.java", "        if (byDensity.compareTo(next) > 0) next = byDensity; // the more dangerous of the two",
      "density (people per m2) ignored when it is worse than the percentage"),
-    ("M05", "crowdwatch/core/CrowdMonitor.java", '            if (c.personalData && (details == null || details.isBlank()))\n                return Result.fail(c.label + " needs a description.");',
+    ("M05", "crowdwatch/core/Dispatch.java", '        if (c.personalData && (details == null || details.isBlank()))\n            return Result.fail(c.label + " needs a description.");',
      "lost-person report accepted with no description"),
     ("M06", "crowdwatch/core/VenueProfile.java", '        if (p.areas.isEmpty()) throw new IllegalArgumentException("A venue needs at least one area");',
      "a venue with no areas accepted"),
