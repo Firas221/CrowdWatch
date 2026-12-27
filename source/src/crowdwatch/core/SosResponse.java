@@ -75,9 +75,18 @@ final class SosResponse {
      */
     void restore(Incident i) {
         if (!i.open() || !i.category.code.equals(CrowdMonitor.SOS_CODE) || !i.details.startsWith(FROM)) return;
-        int end = i.details.indexOf(':');
+        int end = i.details.indexOf(": ");
         Unit u = m.findUnit(i.details.substring(FROM.length(), end < 0 ? i.details.length() : end));
         if (u != null) u.called(i);
+    }
+
+    /** An SOS was closed: whoever sent it with their own phone has to know that nobody comes any more. */
+    void closed(Incident i) {
+        if (!i.category.code.equals(CrowdMonitor.SOS_CODE)) return;
+        for (Unit u : m.unitTree().inOrder())
+            if (u.sent(i))
+                m.delivery.tell(
+                        u, MessageKind.MESSAGE, i, "Your SOS " + i + " is closed. If you still need help, press SOS again.");
     }
 
     /** @return what a unit that called for help itself has to know: whether somebody comes; or null if it did not call */

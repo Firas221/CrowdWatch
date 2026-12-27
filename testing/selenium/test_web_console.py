@@ -695,6 +695,8 @@ class OpenConsoleTest(ConsoleCase):
         self.assertNotIn("ready to be sent", card())
         for call in self.calls(): self.assertTrue(self.api("/api/resolve", {"id": call["id"], "note": "over"})["ok"])
         self.wait.until(lambda d: "CALLED FOR HELP" not in card())
+        self.d.get(self.base + "/scout")   # the phone knows its unit, and says it: it may have been closed by mistake
+        self.wait.until(lambda d: "is closed. If you still need help, press SOS again." in d.find_element(By.ID, "msgs").text)
 
     def test_34_whatever_the_control_room_sends_is_heard_and_on_the_screen(self):
         """Nothing was on the screen without scrolling; messages and the end of an evacuation made no sound; and when a lost

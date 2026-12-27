@@ -608,6 +608,7 @@ final class Dispatch {
         arrive(i);
         Unit free = release(i, "Resolved");
         if (free != null) m.evacuation.tell(free);
+        m.sosResponse.closed(i);
         String extra = dispatchWaiting();
         return Result.ok(i + " resolved after " + i.minutesOpen(m.now()) + " min."
                 + (i.category.personalData ? " Personal data erased." : "") + extra);

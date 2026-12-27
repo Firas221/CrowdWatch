@@ -192,6 +192,7 @@ window.cwServer = {
     [/^(\d+) nearby unit\(s\) alerted\.(.*)$/, 'نُبّهت $1 وحدات قريبة.%2'],
     [/^(\d+) nearby unit\(s\) alerted$/, 'نُبّهت $1 وحدات قريبة'],
     [/^You called for help \((I\d+)\): (.+)\. You get no other task until this SOS is closed\.$/, 'طلبت النجدة ($1): %2. لا تُسند إليك مهمة أخرى حتى تُغلق هذه الاستغاثة.'],
+    [/^Your SOS (I\d+) is closed\. If you still need help, press SOS again\.$/, 'أُغلقت استغاثتك $1. إن كنت ما زلت بحاجة إلى المساعدة فاضغط استغاثة مرة أخرى.'],
     [/^nobody is on the way yet, the control room sees it$/, 'لم ينطلق أحد إليك بعد، وغرفة التحكم ترى استغاثتك'],
     [/^(\S+) is there$/, 'وصلت $1 إلى المكان'],
     [/^(\S+) had to stop before the danger, the control room decides$/, 'توقفت $1 قبل الخطر، والقرار لغرفة التحكم'],

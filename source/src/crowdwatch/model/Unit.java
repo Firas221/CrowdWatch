@@ -76,6 +76,11 @@ public class Unit {
         calls = open;
     }
 
+    /** @return true if the unit sent this SOS itself */
+    public boolean sent(Incident sos) {
+        return calls.contains(sos);
+    }
+
     /** @return the open SOS that the unit sent itself, or null */
     public Incident call() {
         for (Incident i : calls) if (i.open()) return i;

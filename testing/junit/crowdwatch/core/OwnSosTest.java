@@ -122,15 +122,19 @@ class OwnSosTest {
         assertEquals(1, told, "and the control room hears it");
     }
 
-    @Test
-    void afterARestartItIsStillNotSentToTheCaller(@TempDir Path dir) throws Exception {
-        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
-        int id = sosFromA().id;
+    private void restart(Path dir) throws Exception {
         Database db = new Database(dir.resolve("hall").toString());
         db.save(m);
         m = new CrowdMonitor(() -> time);
         assertTrue(db.load(m));
         db.close();
+    }
+
+    @Test
+    void afterARestartItIsStillNotSentToTheCaller(@TempDir Path dir) throws Exception {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        int id = sosFromA().id;
+        restart(dir);
         minutes(2);
         assertNull(m.findIncident(id).unitId);
         assertEquals(id, m.findUnit("A").call().id);
@@ -138,6 +142,16 @@ class OwnSosTest {
         assertEquals("B", m.findIncident(id).unitId);
         m.resolve(id, "over");
         assertTrue(m.findUnit("A").free());
+    }
+
+    @Test
+    void afterARestartItIsKnownWhichOfTwoSimilarNamesCalled(@TempDir Path dir) throws Exception {
+        m.addUnit("A:1", "Another", "HALL"); // a venue file may name them so
+        m.sos(null, "A:1", "help: they are two");
+        int id = m.nextIncidentId() - 1;
+        restart(dir);
+        assertEquals(id, m.findUnit("A:1").call().id);
+        assertNull(m.findUnit("A").call());
     }
 
     @Test
@@ -181,6 +195,15 @@ class OwnSosTest {
         assertNull(m.helpFor(m.findUnit("B")));
         m.resolve(i.id, "over");
         assertNull(m.helpFor(a));
+        assertEquals(
+                "Your SOS " + i + " is closed. If you still need help, press SOS again.",
+                a.inbox.last().text,
+                "it may have been closed by mistake");
+        m.sos("SIDE", null, "somebody else shouts");
+        m.resolve(m.nextIncidentId() - 1, "over");
+        int told = 0;
+        for (int k = 0; k < a.inbox.size(); k++) if (a.inbox.get(k).text.startsWith("Your SOS ")) told++;
+        assertEquals(1, told, "the other one was not theirs");
         m.setUnitStatus("B", UnitStatus.OFF_DUTY);
         i = sosFromA();
         assertEquals("You called for help (" + i + "): nobody is on the way yet, the control room sees it" + end, m.helpFor(a));
