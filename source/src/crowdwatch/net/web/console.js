@@ -131,8 +131,9 @@
   }
 
   function poll() {
-    // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down
-    if (S.busy) { if (performance.now() - S.asked > 12000) offline(); return; }
+    // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down. Asked every 3
+    // seconds, so a server that hangs is seen within 12
+    if (S.busy) { if (performance.now() - S.asked > 9000) offline(); return; }
     S.busy = true; S.asked = performance.now();
     var look = function (path) { return api(path, null, 8); };
     Promise.all([look('/api/overview'), look('/api/areas'), look('/api/incidents'), look('/api/alerts'), look('/api/units'),
@@ -154,11 +155,15 @@
   // the venue drawing and where each area is on it (fetched once; the image needs the key, so it is loaded as a blob)
   function loadLayout() {
     return api('/api/layout').then(function (l) {
-      S.layout = l;
-      if (!l.map || !l.image) return;
-      var opt = { headers: auth() };
-      return fetch('/api/map', opt).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) S.mapUrl = URL.createObjectURL(b); });
+      S.layout = l; S.mapUrl = null;   // not the drawing of another venue under these areas
+      if (l.map && l.image) loadMap(l);
     });
+  }
+  // Nobody waits for the drawing: when its connection hung, the console showed nothing at all, no SOS either. The next look puts it
+  // on the page; one that does not come is asked for again
+  function loadMap(l) {
+    return cwFetch('/api/map', { headers: auth() }, 120).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b && S.layout === l) S.mapUrl = URL.createObjectURL(b); })
+      .catch(function () { setTimeout(function () { if (S.layout === l) loadMap(l); }, 30000); });
   }
   // the zone just decided on is no longer a preview; the choice box would otherwise keep showing it
   function showLivePlan() { S.zone = ''; S.preview = null; if ($('eZone')) $('eZone').value = ''; }
@@ -805,7 +810,7 @@
   }
   function handoverDialog() {
     var opt = { headers: auth() };
-    fetch('/api/handover', opt).then(function (r) { return r.text(); }).then(function (t) {
+    cwFetch('/api/handover', opt).then(function (r) { return r.text(); }).then(function (t) {
       modal('blue', 'Handover report', 'Current situation for the officer coming on watch',
         '<pre class="mono" style="white-space:pre-wrap;max-height:60vh;overflow:auto;margin:0">' + esc(t) + '</pre><div class="dialog-foot"><button class="btn" data-act="close">Close</button>'
         + '<a class="btn-primary" download="handover.txt" href="data:text/plain;charset=utf-8,' + encodeURIComponent(t) + '">Download</a></div>');
@@ -909,7 +914,8 @@
   function photoImg(id) {
     if (S.photoUrl[id]) return '<img class="msg-photo" src="' + S.photoUrl[id] + '" alt="Photo from the unit">';
     S.photoUrl[id] = 'about:blank';
-    fetch('/api/photo?id=' + id, { headers: auth() }).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) { S.photoUrl[id] = URL.createObjectURL(b); render(); } });
+    cwFetch('/api/photo?id=' + id, { headers: auth() }, 60).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) { S.photoUrl[id] = URL.createObjectURL(b); render(); } })
+      .catch(function () { delete S.photoUrl[id]; });   // again with the next look
     return '<span class="sub">loading photo...</span>';
   }
   function messagesBlock(list, form) {
@@ -923,7 +929,8 @@
       list = Array.isArray(list) ? list : [];
       // load the photos first, so the window shows them straight away
       return Promise.all(list.filter(function (x) { return x.photo && !S.photoUrl[x.id]; }).map(function (x) {
-        return fetch('/api/photo?id=' + x.id, { headers: auth() }).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) S.photoUrl[x.id] = URL.createObjectURL(b); });
+        return cwFetch('/api/photo?id=' + x.id, { headers: auth() }, 5).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b) S.photoUrl[x.id] = URL.createObjectURL(b); })
+          .catch(function () { });   // the texts are not kept back by a photo
       })).then(function () { return list; });
     }).then(function (list) {
       modal('blue', 'Messages with ' + id, 'Texts and photos between the unit and the control room',
@@ -960,14 +967,14 @@
   }
   function reportUrl(fmtName) { return '/api/report?from=' + encodeURIComponent($('rpFrom').value) + '&to=' + encodeURIComponent($('rpTo').value) + '&format=' + fmtName; }
   function download(url, name) {
-    return fetch(url, { headers: auth() }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function (b) {
+    return cwFetch(url, { headers: auth() }, 120).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); }).then(function (b) {
       var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove();
     }).catch(fail);
   }
   // opens a printable page; its Print button is wired from here, since the page itself may run no script
   function openPage(url) {
     var w = window.open('', '_blank');
-    return fetch(url, { headers: auth() }).then(function (r) { return r.text(); }).then(function (t) {
+    return cwFetch(url, { headers: auth() }, 120).then(function (r) { return r.text(); }).then(function (t) {
       var u = URL.createObjectURL(new Blob([t], { type: 'text/html' }));
       if (!w) { window.location = u; return; }
       w.location = u;
@@ -1320,7 +1327,7 @@
       case 'tssetup':
         api('/api/twostep/confirm', { code: v('tsSetCode') }).then(function (r) { toast(r.message, r.ok ? 'good' : 'bad'); if (r.ok) { closeModal(); welcome(); } }).catch(fail); break;
       case 'pwreset':
-        fetch('/api/password/reset', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: v('rsUser'), code: v('rsCode'), password: $('rsPass').value }).toString() })
+        cwFetch('/api/password/reset', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ user: v('rsUser'), code: v('rsCode'), password: $('rsPass').value }).toString() })
           .then(function (r) { return r.json(); }).then(function (r) { toast(r.message, r.ok ? 'good' : 'bad'); if (r.ok) closeModal(); }).catch(fail); break;
       case 'lostreport': act('/api/incidents', { category: lostCategory(), area: v('lArea'), details: v('lDetails'), contact: v('lContact') || null, language: v('lLang') || null },
         function () { empty('lArea', 'lDetails', 'lContact', 'lLang'); }); break;
@@ -1417,7 +1424,7 @@
   function unlock() {
     clearInterval(S.timer);
     if (!S.locked) return;
-    fetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.locked } }).catch(function () { });
+    cwFetch('/api/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + S.locked } }).catch(function () { });
     S.locked = ''; S.calls = 0;
     $('lgWatch').hidden = true;
     document.title = 'CrowdWatch console';
@@ -1438,7 +1445,7 @@
     (user ? $('lgUser') : $('lgOfficer')).focus();
   }
   function logout(msg) {
-    if (S.token) fetch('/api/logout', { method: 'POST', headers: auth() }).catch(function () { });
+    if (S.token) cwFetch('/api/logout', { method: 'POST', headers: auth() }).catch(function () { });
     unlock();
     S.key = ''; S.token = '';
     store.set('key', null); store.set('token', null); store.set('role', null);
@@ -1451,7 +1458,7 @@
     $('app').hidden = true; $('login').hidden = false;
     $('lgErr').textContent = msg;
     $('lgOfficer').value = S.officer;
-    fetch('/api/me').then(function (r) { return r.json(); }).then(function (me) { S.logins = !!me.logins; loginMode(S.logins); }).catch(function () { loginMode(false); });
+    cwFetch('/api/me', null, 8).then(function (r) { return r.json(); }).then(function (me) { S.logins = !!me.logins; loginMode(S.logins); }).catch(function () { loginMode(false); });
   }
   $('lgSwitch').addEventListener('click', function () { loginMode(!S.userMode); });
   $('lgForgot').addEventListener('click', function () {
@@ -1467,7 +1474,7 @@
     if (S.userMode) {
       var body = new URLSearchParams({ user: $('lgUser').value.trim(), password: $('lgPass').value });
       if (!$('lgCodeBox').hidden) body.append('code', $('lgCode').value.trim());
-      fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() }).then(function (r) { return r.json(); }).then(function (r) {
+      cwFetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() }, 20).then(function (r) { return r.json(); }).then(function (r) {
         if (r.needCode) { $('lgCodeBox').hidden = false; $('lgCode').value = ''; $('lgCode').focus(); }
         if (!r.ok) { $('lgErr').textContent = r.message; return; }
         $('lgPass').value = ''; $('lgCode').value = ''; $('lgCodeBox').hidden = true;

@@ -1067,6 +1067,21 @@ class OpenConsoleTest(ConsoleCase):
             os.kill(self.server.process.pid, signal.SIGCONT)
         self.wait.until(lambda d: live().startswith("LIVE") and "not answering" not in d.find_element(By.ID, "banners").text)
 
+    def test_61_a_drawing_that_never_arrives_keeps_nothing_back(self):
+        """The console waited for the venue's drawing without a limit. If just that connection hung, it showed no figures and no SOS."""
+        self.d.get(self.base + "/")
+        self.wait.until(EC.visibility_of_element_located((By.ID, "lgOfficer"))).send_keys("Khalid")
+        self.d.execute_script("""window.maps = 0; const f = window.fetch;
+                                 window.fetch = (path, how) => path === '/api/map' && ++window.maps ? new Promise(() => {}) : f(path, how);""")
+        self.d.find_element(By.ID, "lgSubmit").click()
+        self.wait.until(lambda d: self.d.execute_script("return window.maps") == 1)
+        self.wait.until(lambda d: "People on site" in self.body())
+        self.assertTrue(self.api("/api/sos", {"area": "GATE-C", "text": "a fight between two men"})["ok"])
+        self.wait.until(lambda d: "a fight between two men" in self.body())
+        self.assertTrue(self.d.find_element(By.ID, "liveText").text.startswith("LIVE"))
+        self.assertGreater(len(self.css(".venue-map rect")), 10, "the areas are there without the drawing")
+        self.assertEqual([], self.css(".venue-map image"))
+
     def test_20_an_sos_is_heard_in_the_control_room(self):
         """Only the desktop console made a sound."""
         self.sign_in()

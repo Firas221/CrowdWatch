@@ -66,6 +66,7 @@ FAULTS = [
      "an open incident covers SOS and Evacuate"),
     ("W45", 59, SCOUT, "call + stop + goOn(u, t) + warning", "call + stop + warning", "whoever waited before a fire is not told that they may go in now"),
     ("W46", 60, SCOUT, "m.kind === 'LOOKOUT' && /^LOOKOUT/.test(m.text) && !u", "m.kind === 'LOOKOUT' && !u", "a new meeting point is heard, but not shown"),
+    ("W48", 61, CONSOLE, "      if (l.map && l.image) loadMap(l);\n", "      if (l.map && l.image) return loadMap(l);\n", "a drawing that never arrives keeps the figures and every SOS back"),
     ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]
 
