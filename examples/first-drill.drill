@@ -1,0 +1,11 @@
+# A first drill of 20 minutes for four phones, played on first-drill.venue: a queue, a lost child, somebody who is unwell, a
+# fire alarm. The SOS and everything else is done by the people: docs/CrowdWatch_Drill-Plan.pdf says who does what, and when.
+# One event a line: MM:SS after the start, then the command (see the guide, Drills).
+00:10 say EXERCISE starts. This is only a drill.
+01:00 count CHECKIN-1 1200
+04:00 lost GATE-A Boy, about 7, red jacket, speaks English
+07:00 incident MEDICAL SEC-1 Elderly man feels faint
+07:30 count CHECKIN-1 600
+11:00 alarm BAGGAGE-1 smoke detector in the baggage hall
+18:00 say The exercise ends in 2 minutes. Finish what you are doing.
+20:00 say EXERCISE over. Thank you. Please come back to the control room.

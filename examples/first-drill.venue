@@ -1,0 +1,112 @@
+# A small venue for a first drill with four phones: the rooms of the sample airport, and one unit for each phone, so that
+# no order goes to a unit nobody plays. The plan for it, minute by minute, is docs/CrowdWatch_Drill-Plan.pdf.
+#   program/run-drill.bat ..\examples\first-drill.venue 8081 ..\examples\first-drill.drill     (Windows)
+#   program/run-drill.sh ../examples/first-drill.venue 8081 ../examples/first-drill.drill       (macOS, Linux)
+venue: First drill - Sample International Airport
+code: first-drill
+thresholds: 60 80 95
+
+# one unit for each phone; with more phones add lines, with fewer take some away
+unit: A01 | Scout 1 | CHECKIN-1 | Arabic, English, crowd-control
+unit: A02 | Scout 2 | SEC-1 | Arabic, English, security
+unit: A03 | Scout 3 | GATE-A | Arabic, English, first-aid, lost-person
+unit: A04 | Scout 4 | ARRIVALS-1 | Arabic, English, security, wheelchair
+
+# calm enough for a first time: only a crowd that is there sends somebody, nobody is moved about to fill gaps, and nobody
+# is asked to count because the script counts only now and then
+auto: CROWD HIGH
+cover: off
+preposition: off
+reinforce: 0 0
+stale: 120
+jump: 100
+supervision: 15
+ack: 2
+meeting: ARRIVALS-1
+exit: CURB-1 CURB-2 TRAIN
+
+category: LOST_PERSON | Lost or separated person | CRITICAL | lost-person | personal
+category: MEDICAL | Medical emergency | CRITICAL | first-aid
+category: SECURITY | Security concern / unattended bag | CRITICAL | security
+category: CROWD | Crowd build-up / queue control | HIGH | crowd-control
+category: PRM | Reduced-mobility assistance | NORMAL | wheelchair | personal
+category: INFO | Directions / information | LOW |
+
+area: CURB-1 | Terminal 1 Kerbside | Landside T1 | ENTRANCE | 900
+area: CHECKIN-1 | Terminal 1 Check-in Hall | Landside T1 | HALL | 1400
+area: SEC-1 | Terminal 1 Security Screening | Landside T1 | CHECKPOINT | 450
+area: PASS-1 | Terminal 1 Passport Control | Airside T1 | CHECKPOINT | 380
+area: DUTYFREE-1 | Terminal 1 Duty Free Plaza | Airside T1 | HALL | 1100
+area: GATE-A | Gates A1-A8 | Airside T1 | GATE | 1600
+area: GATE-B | Gates B1-B6 | Airside T1 | GATE | 1200
+area: BAGGAGE-1 | Terminal 1 Baggage Claim | Landside T1 | HALL | 1000
+area: ARRIVALS-1 | Terminal 1 Arrivals Hall | Landside T1 | HALL | 1300
+area: TRAIN | Airport Rail Station | Landside | TRANSIT | 1500
+area: CURB-2 | Terminal 2 Kerbside | Landside T2 | ENTRANCE | 800
+area: CHECKIN-2 | Terminal 2 Check-in Hall | Landside T2 | HALL | 1200
+area: SEC-2 | Terminal 2 Security Screening | Landside T2 | CHECKPOINT | 400
+area: GATE-C | Gates C1-C10 | Airside T2 | GATE | 1800
+area: APRON | Apron and Stand Area | Airside | RESTRICTED | 150 | restricted
+area: OPS | Operations Control Room | Landside | RESTRICTED | 40 | restricted
+
+link: CURB-1 CHECKIN-1 2
+link: CHECKIN-1 SEC-1 3 300
+link: SEC-1 PASS-1 2 250
+link: PASS-1 DUTYFREE-1 2 400
+link: DUTYFREE-1 GATE-A 4
+link: DUTYFREE-1 GATE-B 5
+link: GATE-A GATE-B 3
+link: GATE-B GATE-C 8 250
+link: ARRIVALS-1 BAGGAGE-1 2
+link: BAGGAGE-1 PASS-1 4 200
+link: ARRIVALS-1 CURB-1 2
+link: ARRIVALS-1 TRAIN 5 300
+link: TRAIN CURB-2 4
+link: CURB-2 CHECKIN-2 2
+link: CHECKIN-2 SEC-2 3
+link: SEC-2 GATE-C 4 250
+link: GATE-A APRON 3
+link: GATE-C APRON 3
+link: CHECKIN-1 OPS 3
+
+occupancy: CHECKIN-1 600
+occupancy: SEC-1 180
+occupancy: PASS-1 120
+occupancy: DUTYFREE-1 400
+occupancy: GATE-A 500
+occupancy: ARRIVALS-1 400
+occupancy: BAGGAGE-1 250
+occupancy: TRAIN 300
+
+# the drawing, where each area is on it, floor areas and ways out
+map: airport-map.png 1600 1000
+pos: APRON 40 20 1520 70
+pos: GATE-A 60 110 300 150
+pos: GATE-B 400 110 300 150
+pos: GATE-C 1100 110 440 150
+pos: DUTYFREE-1 150 300 330 100
+pos: PASS-1 150 420 300 90
+pos: SEC-1 80 540 160 100
+pos: OPS 250 560 90 70
+pos: BAGGAGE-1 360 540 200 110
+pos: CHECKIN-1 80 670 260 120
+pos: ARRIVALS-1 360 670 200 120
+pos: CURB-1 80 820 480 70
+pos: TRAIN 640 820 330 120
+pos: SEC-2 1150 420 200 100
+pos: CHECKIN-2 1100 560 300 120
+pos: CURB-2 1060 820 420 70
+size: CHECKIN-1 650
+size: SEC-1 200
+size: PASS-1 170
+size: GATE-A 750
+size: GATE-B 560
+size: CURB-1 420
+size: TRAIN 700
+exitflow: CURB-1 900
+exitflow: CURB-2 700
+exitflow: TRAIN 400
+zone: T1 Airside | PASS-1 DUTYFREE-1 GATE-A GATE-B
+zone: T1 Landside | CHECKIN-1 SEC-1 ARRIVALS-1 BAGGAGE-1
+zone: Terminal 2 | CURB-2 CHECKIN-2 SEC-2 GATE-C
+zone: Rail station | TRAIN
