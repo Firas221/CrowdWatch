@@ -48,7 +48,9 @@ else can do it again, and which test keeps each of them away.
 | Restarted the server in the middle of all that | every phone told of an "EVACUATION of null", also without one (since round 11); staff who did not hear any more that their order had changed | `SeveralAtOnceTest`, `DatabaseTest` |
 | Reported a second fire while the question "is the danger over?" was on the screen, and compared what it says with what then happens | the second fire ended with the first; the question before a dismissal did not say that a unit goes in; one that waits for ever; a question that went away after 3 seconds | `StopBeforeTheFireTest`, `BlockedPlacesApiTest`, Selenium test 55 |
 | Pressed Acknowledge on a phone without a network, and reported a fire before the network was back | the press counted for STOP, which nobody had read | `StopBeforeTheFireTest`, Selenium test 56 |
-| Sent the witness half a request every second, without a key | it answered nobody else, and a main server without a connected standby paused: no SOS any more | `FailoverTest` |
+| Sent the witness half a request every second, without a key; then 300 and 1,500 a second | it answered nobody else, and a main server without a connected standby paused: no SOS any more. The first repair held only against the first of the three | `SmallServerTest`, `FailoverTest` |
+| Tried keys from behind the same router as the scouts' phones | "too many requests" for every scout there, for an SOS as well | `SignInLimitsTest`, Selenium test P5 |
+| Sent a photo over a slow connection | cut off after 5 seconds, and tried again in the same size for ever | Selenium test 57 |
 | Let one phone fall asleep, or restarted the server and none came back, and sent an SOS | an SOS to a phone that nobody heard, noticed after 2 minutes; after a restart not at all | `PhonesTest`, `DatabaseTest`, Selenium test 49 |
 | Pressed only "Send SOS", on every page that has the button | help sent to the first area of the list | `DesktopConsoleTest`, Selenium test 46 |
 | Left the web console alone for 31 minutes, then sent an SOS | the sign-in page, and silence | `WatchTest`, personal logins test 4 |
