@@ -870,7 +870,7 @@ public final class CrowdMonitor extends VenueState {
         }
     }
 
-    /** @return units sorted by status, then sector, then ID (merge sort) */
+    /** @return units sorted by status, then sector, then ID (merge sort); whoever called for help first */
     public Unit[] unitsSorted() {
         try (Hold lockHeld = read()) {
             return views.unitsSorted();

@@ -219,6 +219,15 @@ class OwnSosTest {
     }
 
     @Test
+    void theyStandFirstInTheListsOfTheConsoles() {
+        m.addUnit("Z", "Zoe", "GATE");
+        m.sos(null, "Z", "help"); // B goes; A and Z are both AVAILABLE
+        assertEquals("Z", m.unitsSorted()[0].id);
+        m.resolve(m.nextIncidentId() - 1, "over");
+        assertEquals("A", m.unitsSorted()[0].id);
+    }
+
+    @Test
     void twoCallsAreOverWhenBothAreClosed() {
         Incident first = sosFromA(), second = sosFromA();
         m.resolve(second.id, "sent twice");

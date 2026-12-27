@@ -70,7 +70,8 @@ final class Views {
     Unit[] unitsSorted() {
         Unit[] a = units.inOrder().toArray(new Unit[0]);
         MergeSort.sort(a, (x, y) -> {
-            int c = x.status.compareTo(y.status);
+            int c = Boolean.compare(y.call() != null, x.call() != null);
+            if (c == 0) c = x.status.compareTo(y.status);
             if (c != 0) return c;
             c = x.area.sector.compareTo(y.area.sector);
             return c != 0 ? c : x.id.compareTo(y.id);
