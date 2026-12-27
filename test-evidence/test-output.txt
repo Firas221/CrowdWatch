@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 2028 ms, longest sensor wait during the save 28 ms
+    alerts kept 1000, save took 1264 ms, longest sensor wait during the save 30 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, a sensor waits for a small part of the save at most
   Actual:   alerts kept 1000, a sensor waits for a small part of the save at most
@@ -360,7 +360,7 @@ TC-53  Unit that does not acknowledge: reminder at 2 min, task reassigned at 4 m
   Result:   PASS
 
   Trace - A03 device inbox:
-    [01/12 09:00  TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:02  REMINDER - not acknowledged: TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:04  CANCELLED  STAND DOWN from I1001: No answer. Wait for your next task.]
+    [01/12 09:00  TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:02  REMINDER - not acknowledged: TASK I1001 CRITICAL: Medical emergency at GATE-A (Gates A1-A8). Route: [DUTYFREE-1 -> GATE-A] (4 min). Details: Collapsed passenger. Acknowledge on your device or by radio., 01/12 09:04  STAND DOWN from I1001: No answer. Wait for your next task.]
 TC-54  A task acknowledged on the device gets no reminders
   Expected: no action, I1001 acknowledged
   Actual:   no action, I1001 acknowledged
@@ -1081,7 +1081,7 @@ TC-177  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    196890
+    230055
 TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1093,7 +1093,7 @@ TC-179  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    22261
+    32125
 TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count

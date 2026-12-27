@@ -22,9 +22,8 @@ Four times this page said more than was true, and it is only fair to say so firs
 * After that it said **7**. Then the owner asked what would raise it, and two things on the list needed no other person: an "OK" that
   can be relied on, and four files that were too long. *Trying the first one* showed that an SOS which a phone had been told "OK" for
   was gone in every trial if the server was cut off the next moment, also with a standby; this page had put 2 seconds against it and
-  8.5 out of 10. And *playing the first drill in real time*, with four phone pages and a console, brought six more faults to light in
-  twenty minutes. The worst: whoever pressed SOS could be sent to their own SOS, and the control room read that somebody was on the
-  way. The honest rating was **6.5**. Round 14 fixes all of these, and what turned up while their repairs were looked at.
+  8.5 out of 10. And *playing the first drill in real time*, with four phone pages and a console, brought ten more faults to light. The
+  worst: whoever pressed SOS could be sent to their own SOS, and the control room read that somebody was on the way. The honest rating was **6.5**. Round 14 fixes all of these, and what turned up while their repairs were looked at.
 
 So there have been five closer looks, and each found faults that could cost lives in a program that had been called finished, with all
 of its tests passing. **Each round of repairs has also made a new fault.** Round 11 sent a false order to evacuate to every phone after
@@ -32,7 +31,7 @@ every restart, and round 12 took away the protection from a crush; only round 13
 that went away before anybody could read it, and its first repair of the witness held only against a small flood, not a real one: that
 showed when the owner asked for the same four repairs once more, and each was tried in every other way that came to mind. In round 14
 the day's backup, on a thread of its own so that no SOS waits for it, could open a database again that had just been closed; a test
-that failed now and then led to it.
+that failed now and then led to it. Another such test led to an old fault: one lost connection could keep the whole web console dark.
 **Expect a sixth look to find something too.** That is why the rating is not higher although every known fault is fixed.
 
 | | Before round 14 | Now | What keeps it from more |
@@ -89,6 +88,11 @@ a first drill was not only written but played: in real time, with four scouts' p
 | On the phones "let people through again" read **"HOLD FLOW NORMAL into CHECKIN-1"**: the word for the kind of message stood in front of the text | the first word says what to do: HOLD FLOW, LET NOBODY INTO, OPEN |
 | **An open incident covered "Report incident", "Evacuate" and "SOS"** in both consoles, and in a control room an incident is open most of the time | its panel begins below them; what somebody has to decide stands first in it |
 | The message for the public named every exit, also one inside the zone that staff led people away from | the exits the plan can use |
+| **Whoever waited before a fire was not told on the phone that they may go in now**: the yellow STOP went away and the phone rang, but "GO ON" stood nowhere, nor "GO IN" when the control room had decided so | a green box says it until it is acknowledged |
+| The phone rang and showed nothing when a lost person had been found, and when a found child was to be brought to another meeting point because the first one was being evacuated. Whoever moved in an evacuation read, as news, the order for the place they had left | what is new is shown, what was said before is not |
+| **"CANCELLED STOP: do not go to GATE-B any more"** could be read as: the stop is cancelled. "LOOKOUT" stood in front of "STAND DOWN" | an order stands alone (`UnitMessage.saysItself`, and the same rule on the scouts' page) |
+| **One lost connection could keep the whole web console dark**: it waited for the venue's drawing without a limit, and if just that request hung, it showed no figures and no SOS until the page was loaded again | nobody waits for the drawing, and it is asked for again; no request is without a limit |
+| A server that hangs was shown as OFFLINE after up to 15 seconds, not 12 | after 12 at most |
 | "say" in a drill script counted as the check-in of an officer called "drill": the exercise never missed an officer | somebody has to check in |
 | `CrowdMonitor`, `Database`, `FxApp` and `Accounts` had 1,300 to 2,200 lines | 667 to 1,475. Moved by a script and compared statement by statement, so that nothing got lost on the way |
 
@@ -286,7 +290,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 63 tests in Chrome on every push, 58 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 66 tests in Chrome on every push, 61 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -303,14 +307,14 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 28 of 28 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
 | The server killed right after its answer, alone and with a standby (`kill -9`) | everything that was answered is there: 24 of 24 (the version before: 0 of 24) |
-| The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played twice from beginning to end, and every line of it read; the second time everything went as the plan says |
-| JUnit, the 190-case suite included | **1,307 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played four times from beginning to end; in the end a script compared the 55 things that the plan promises with what the phones and the console showed: all 55 were there |
+| JUnit, the 190-case suite included | **1,309 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **95.0% of lines, 86.1% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 121 faults planted in the program on purpose, 97 of them faults of rounds 11 to 14 | all 121 noticed; four of them only after this check had shown that a test was too weak |
-| 44 faults planted in the web pages (`web_faults.py`) | all 44 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 63 of 63 |
-| The same in WebKit | 58 of 58; the other 5 need what only Chrome can be told to do, such as losing the network |
+| 122 faults planted in the program on purpose, 98 of them faults of rounds 11 to 14 | all 122 noticed; four of them only after this check had shown that a test was too weak |
+| 48 faults planted in the web pages (`web_faults.py`) | all 48 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 66 of 66 |
+| The same in WebKit | 61 of 61; the other 5 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
