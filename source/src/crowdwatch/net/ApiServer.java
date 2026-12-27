@@ -231,6 +231,42 @@ public final class ApiServer {
         return database;
     }
 
+    /** Tells the control room something about this server itself. */
+    void tellControlRoom(String what) {
+        m.systemAlert(what);
+    }
+
+    // saves for whoever waits for it; null if nothing does (some tests, and a server without a database)
+    private volatile crowdwatch.db.Autosave saver;
+
+    /** From now on a change is answered only when this has saved it (see {@link #keep}). */
+    public void setSaver(crowdwatch.db.Autosave saver) {
+        this.saver = saver;
+    }
+
+    /** Saves what is not saved yet, for the standby. @return true if everything is in the database */
+    boolean store(crowdwatch.db.Database db) throws java.sql.SQLException {
+        crowdwatch.db.Autosave s = saver;
+        if (s != null) return s.upToDate() || s.saved(30_000);
+        db.save(m);
+        return true;
+    }
+
+    /** The longest time an answer waits for the database, and after that for the standby, in milliseconds. */
+    static final long SAVE_WAIT = 1500, STANDBY_WAIT = 1000;
+
+    /**
+     * Whoever reads "OK" can rely on it, also if this server is cut off the next moment: a change is answered when it is in
+     * the database, and when the standby that follows this server has it as well. If that fails or takes too long the
+     * answer goes out all the same, because the change is in force and people act on it; the control room is told that
+     * nothing is saved. Counts from sensors do not wait: many come every second, and the next one replaces them.
+     */
+    private void keep(Call c) {
+        crowdwatch.db.Autosave s = saver;
+        if (s == null || c.control && (c.endpoint.equals("POST /api/occupancy") || c.endpoint.equals("POST /api/move"))) return;
+        if (s.saved(SAVE_WAIT)) link.awaitStandby(STANDBY_WAIT);
+    }
+
     /** Sets the data folder (crowdwatch-data): photos, the head office's sites.txt, saved venue edits. */
     public void setDataFolder(java.nio.file.Path folder) {
         dataFolder = folder;
@@ -594,10 +630,21 @@ public final class ApiServer {
         Repeats.Reply before = repeats.begin(id);
         if (before == null) {
             c.once = id;
-            return false;
+            if (!m.saved().wasMade(Repeats.mark(id))) return false;
+            byte[] b = answer(true, MADE_BEFORE).getBytes(StandardCharsets.UTF_8);
+            answered(c, 200, JSON, b);
+            before = new Repeats.Reply(200, JSON, b);
         }
         sendBytes(c.ex, before.code(), before.type(), before.body());
         return true;
+    }
+
+    // to a change that was saved just before the server was cut off, when it is sent again because its answer never came
+    static final String MADE_BEFORE = "Done already: it had arrived before the server was started again or another one took over.";
+
+    // a change was made: if only its answer gets lost, it is not made again, also not after a restart
+    private void made(Call c) {
+        if (c.once != null) m.saved().made(Repeats.mark(c.once));
     }
 
     // notes the answer to a change before it is sent: it may get lost on the way
@@ -814,7 +861,11 @@ public final class ApiServer {
             return true;
         }
         if (endpoint.equals("POST /api/public/report")) {
-            ApiExtras.Reply rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
+            ApiExtras.Reply rp;
+            try (var lockHeld = m.write()) {
+                rp = visitors.report(c.q, SignIn.cookie(ex, VisitorReports.COOKIE), c.address());
+                if (rp.code < 300) made(c);
+            }
             cache.clear();
             audit(
                     new Accounts.Who("visitor " + c.address(), null, null),
@@ -822,6 +873,7 @@ public final class ApiServer {
                     c.q,
                     rp.code < 300,
                     "visitor report");
+            if (rp.code < 300) keep(c);
             answered(c, rp.code, rp.type, rp.body);
             sendBytes(ex, rp.code, rp.type, rp.body);
             return true;
@@ -891,6 +943,7 @@ public final class ApiServer {
                 ex instanceof com.sun.net.httpserver.HttpsExchange,
                 c.address());
         if (c.post()) cache.clear();
+        if (c.post() && rp.code < 300) made(c);
         // a search for personal data is on record as well as a change
         if ((c.post() && !endpoint.equals("POST /api/password/reset")) || endpoint.startsWith("GET /api/privacy"))
             audit(c.who, endpoint, c.q, rp.code < 300, rp.message);
@@ -904,6 +957,7 @@ public final class ApiServer {
         if (rp.file != null)
             ex.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"" + rp.file + "\"");
         if (endpoint.equals("GET /api/photo")) ex.getResponseHeaders().set("Cache-Control", "private, max-age=600");
+        if (c.post() && rp.code < 300) keep(c);
         answered(c, rp.code, rp.type, rp.body);
         sendBytes(ex, rp.code, rp.type, rp.body);
     }
@@ -960,6 +1014,7 @@ public final class ApiServer {
         try (var lockHeld = reading ? m.read() : m.write()) {
             // asked again now that it is this change's turn: it may have waited while the time ran out
             a = c.post() && refusedWhilePaused(c) ? null : callMonitor(c);
+            if (a != null && a.result != null && a.result.ok) made(c); // in the same save as the change
         } finally {
             turns.release();
         }
@@ -984,6 +1039,7 @@ public final class ApiServer {
         }
         if (r == null && code == 200 && in(c.endpoint, CACHED)) cache.put(cacheKey(c), type, body, begun);
         if (r != null) audit(c.who, c.endpoint, c.q, r.ok, r.message);
+        if (r != null && r.ok) keep(c);
         if (r != null && code != 303) answered(c, code, type, body.getBytes(StandardCharsets.UTF_8));
         send(c.ex, code, type, body);
     }

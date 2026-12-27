@@ -196,6 +196,7 @@ I1002 Directions / information at DUTYFREE-1: NOBODY IS SENT, DUTYFREE-1 is bein
 I1007 Medical emergency at DUTYFREE-1: NOBODY IS SENT, DUTYFREE-1 is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself
 I1008 Security concern / unattended bag at BAR: NOBODY IS SENT, BAR is being evacuated (Fire). TELL THE EMERGENCY SERVICES. If one of your units must go, choose it yourself
 DUTYFREE-1 is being evacuated (Fire). TELL THE EMERGENCY SERVICES: this person may not get out alone. If one of your units must go, choose it yourself
+Done already: it had arrived before the server was started again or another one took over.
 nobody is sent - decide
 waits: nobody is sent there
 I1002 SOS at GATE-A: assigned to A08. 1 nearby unit(s) alerted.
@@ -274,7 +275,9 @@ NO CHANGES ARE TAKEN: handing over
 NO UNIT IN HALL (900 people), BAR (210 people), A (4 people), B (3 people), C (2 people) and 2 more area(s) to guide them out: send somebody by radio, or use the loudspeakers
 NO UNIT IN PASS-1 (210 people) to guide them out: send somebody by radio, or use the loudspeakers
 NO WAY OUT for GATE-A (900 people): NO WAY OUT that avoids DUTYFREE-1 - GATE-A (x) and DUTYFREE-1 (Fire); through staff-only areas: [GATE-A -> APRON -> GATE-C -> SEC-2 -> CHECKIN-2 -> CURB-2]. Decide now what the people there do, and tell the emergency services.
+NO STANDBY: the standby server does not call. If this server fails now, nobody takes over: check the standby's computer, its window and the network
 NO WAY OUT for LOFT (0 people): no route to an exit: send staff; ROOM (0 people): NO WAY OUT that avoids BAR (Fire); through staff-only areas: [ROOM -> BACK -> WEST]. Decide now what the people there do, and tell the emergency services.
+NO WITNESS: the witness does not answer. If this server fails now, the standby may not take over: check the witness's computer and the network
 NOT SAVED: Not saved since 10:20: the last save failed
 NOT SAVED: no save has finished for 5 min. Everything since 10:20 is only in memory and is lost if the server stops: check the server's disk and log now
 NOT SAVED: the data key cannot be read or made: /data/data.key. Everything since 10:00 is only in memory and is lost if the server stops: check the server's disk and log now
@@ -474,6 +477,10 @@ TASK I1003 NORMAL: Noise at FAR (Far). Route: [GATE -> FAR] (3 min). Acknowledge
 TASK I1003 NORMAL: Noise at FAR (Far). Route: you are there. Acknowledge on your device or by radio.
 TASK for M1 not delivered via radio (driver): reach the unit another way. It is tried again
 THE SERVER'S COMPUTER SLEPT for 35 min, since 16/12 02:02 (or its clock was put forward): no SOS and no alarm came in, and nobody was warned. Ask your units whether they need help, and switch off that this computer falls asleep
+THE STANDBY IS NOT READY: it could not take a copy: the copy is damaged: invalid distance too far back
+THE STANDBY IS NOT READY: it could not take a copy: the main server answered 503
+THE STANDBY IS NOT READY: it could not take a copy: the standby's data key is not the main server's: copy the main server's data.key to the standby, or set CROWDWATCH_DATA_KEY to the same key on both
+THE STANDBY IS NOT READY: its disk is too full to take over: it needs about 412 MB
 Task sent to A03's device and radio
 Task sent to A05's device
 Thank you. Staff have been told and are on their way. Please leave this area now and follow the staff. If you cannot leave, call the emergency number.
@@ -506,6 +513,8 @@ The sensor connection 'tcp 5020' could not be started (Address already in use): 
 The standby was not started with the same keys as this server (control key): after a takeover whoever uses them would be refused. Without users and a control key nobody could reach the standby from another computer. Start the standby again with the same keys as this server
 The standby was not started with the same keys as this server (control key, scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
 The standby was not started with the same keys as this server (scout key): after a takeover whoever uses them would be refused. Start the standby again with the same keys as this server
+The standby server follows this one again
+The standby server is ready again
 The standby was started with --open and without the control key: after a takeover anybody on the network could control it. Start the standby again with the same keys as this server
 The venue file cannot be used, so the layout from before stays in use: Line 5: expected 'keyword: value'
 The venue file cannot be used, so the layout from before stays in use: hall.venue is not saved as UTF-8: save it again with that encoding
@@ -517,6 +526,7 @@ The venue file is not the one the other server used, whose layout is in use now.
 The venue file was changed but cannot be used, so the layout from before stays in use: link: cannot link HALL and NOWHERE
 The venue file was changed, but the layout from before stays in use for now: I1001 is open at SHOP, which is not in the changed file. When that is over, start again
 The venue file was changed, but the layout from before stays in use for now: SHOP is being evacuated, which is not in the changed file. When that is over, start again
+The witness answers again
 This answer is NOT complete: the archive could not be searched: no connection
 This computer may fall asleep when nobody uses it: then no SOS comes in. Switch that off in its power settings
 This server TOOK OVER from http://10.0.0.5:8080, which did not answer any more. It has what was entered until 10:00:05. Consoles and devices use this server's address from now on

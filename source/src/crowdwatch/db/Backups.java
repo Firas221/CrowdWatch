@@ -1,6 +1,7 @@
 package crowdwatch.db;
 
 import crowdwatch.core.CrowdMonitor;
+import crowdwatch.util.Folders;
 import crowdwatch.util.Log;
 import crowdwatch.util.SafeFile;
 import java.io.File;
@@ -10,7 +11,6 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.sql.SQLException;
 import java.time.LocalDate;
-import java.util.stream.Stream;
 
 /**
  * The daily backups of a venue's database. After the first save of a day Derby copies the whole database, while it
@@ -30,9 +30,9 @@ final class Backups {
 
     /** Something done once a day: when it was last done, and when it last failed. */
     private static final class Daily {
-        LocalDate done;
+        volatile LocalDate done;
         // System.nanoTime() of the last failure, null if the last try worked
-        Long failed;
+        volatile Long failed;
 
         boolean due(LocalDate today) {
             return !today.equals(done)
@@ -56,8 +56,23 @@ final class Backups {
         return lastCopy;
     }
 
+    /** Like {@link #afterSave}, but nobody waits for it: a backup that is due is made on a thread of its own. */
+    void later(CrowdMonitor m) {
+        LocalDate today = LocalDate.now();
+        Thread t = making;
+        boolean copies = Database.backupCopyFolder() != null;
+        if (t != null && t.isAlive() || !backup.due(today) && !(copies && copy.due(today))) return;
+        t = new Thread(() -> afterSave(m), "backup");
+        t.setDaemon(true);
+        making = t;
+        t.start();
+    }
+
+    // makes the day's backup while the saves go on
+    private volatile Thread making;
+
     /** After a save: makes today's backup unless it is there, and copies it to the second folder. Never stops the save. */
-    void afterSave(CrowdMonitor m) {
+    synchronized void afterSave(CrowdMonitor m) {
         LocalDate today = LocalDate.now();
         File day = new File(root, today.toString());
         if (backup.due(today)) {
@@ -83,7 +98,7 @@ final class Backups {
 
     private void make(File day) throws SQLException, IOException {
         File part = new File(root, day.getName() + ".part");
-        Database.deleteTree(part);
+        Folders.delete(part.toPath());
         Files.createDirectories(part.toPath());
         db.copyTo(part);
         Path users = db.accountsFile();
@@ -93,7 +108,7 @@ final class Backups {
             SafeFile.ownerOnly(to);
         }
         Files.writeString(new File(part, Restore.KEY_CHECK_FILE).toPath(), db.keyCheck());
-        Database.deleteTree(day); // half a backup an earlier version left
+        Folders.delete(day.toPath()); // half a backup an earlier version left
         Files.move(part.toPath(), day.toPath());
     }
 
@@ -105,10 +120,10 @@ final class Backups {
                 () -> {
                     try {
                         File part = new File(to.getPath() + ".part");
-                        Database.deleteTree(part);
+                        Folders.delete(part.toPath());
                         Files.createDirectories(part.toPath());
-                        copyTree(day.toPath(), part.toPath());
-                        Database.deleteTree(to);
+                        Folders.copy(day.toPath(), part.toPath());
+                        Folders.delete(to.toPath());
                         Files.move(part.toPath(), to.toPath());
                         prune(to.getParentFile());
                         lastCopy = to.getPath();
@@ -150,23 +165,12 @@ final class Backups {
         File[] old = parent.listFiles(Backups::isDay);
         if (old == null || old.length <= Database.BACKUP_DAYS) return;
         java.util.Arrays.sort(old);
-        for (int k = 0; k < old.length - Database.BACKUP_DAYS; k++) Database.deleteTree(old[k]);
+        for (int k = 0; k < old.length - Database.BACKUP_DAYS; k++) Folders.delete(old[k].toPath());
     }
 
     /** @return the finished backups in a folder, by day */
     static File[] days(File parent) {
         File[] all = parent.listFiles(Backups::isDay);
         return all == null ? new File[0] : all;
-    }
-
-    /** Copies a folder with everything in it. */
-    static void copyTree(Path from, Path to) throws IOException {
-        try (Stream<Path> all = Files.walk(from)) {
-            for (Path p : (Iterable<Path>) all::iterator) {
-                Path t = to.resolve(from.relativize(p).toString());
-                if (Files.isDirectory(p)) Files.createDirectories(t);
-                else Files.copy(p, t, StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
     }
 }

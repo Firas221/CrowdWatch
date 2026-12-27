@@ -15,6 +15,7 @@ import crowdwatch.core.Clock;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.AVLTree;
 import crowdwatch.ds.LinkedList;
+import crowdwatch.util.Folders;
 
 /**
  * Brings a venue back from one of its daily backups: the database and the users file.
@@ -92,7 +93,7 @@ public final class Restore {
         Path backupUsers = day.toPath().resolve("accounts.txt");
         CrowdMonitor m = new CrowdMonitor(Clock.SYSTEM);
         try {
-            Backups.copyTree(day.toPath().resolve(name), db);
+            Folders.copy(day.toPath().resolve(name), db);
             if (Files.exists(backupUsers)) {
                 Files.copy(backupUsers, users);
                 crowdwatch.util.SafeFile.ownerOnly(users);
@@ -171,7 +172,7 @@ public final class Restore {
 
     private static void putBack(Path db, Path users, Path aside, String name) {
         try {
-            if (Files.exists(db)) Database.deleteTree(db.toFile());
+            if (Files.exists(db)) Folders.delete(db);
             Files.deleteIfExists(users);
             if (Files.exists(aside.resolve(name))) Files.move(aside.resolve(name), db);
             if (Files.exists(aside.resolve("accounts.txt"))) Files.move(aside.resolve("accounts.txt"), users);

@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.sun.net.httpserver.HttpServer;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.VenueProfile;
+import crowdwatch.db.Autosave;
 import crowdwatch.db.Database;
 import crowdwatch.model.Alert;
 import crowdwatch.util.Http;
@@ -199,6 +200,311 @@ class FailoverTest {
         return new Standby("http://127.0.0.1:" + port, KEY, data, "airport", 60_000, check, misses, log::add)
                 .gap(100)
                 .witness("http://127.0.0.1:" + door.getAddress().getPort());
+    }
+
+    private Thread follow(Standby s) {
+        Thread t = new Thread(() -> {
+            try {
+                s.watch();
+            } catch (Exception e) {
+                log.add("standby: " + e);
+            }
+        });
+        t.start();
+        return t;
+    }
+
+    private HttpResponse<String> sos(String text) throws Exception {
+        HttpResponse<String> r = http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/sos?area=GATE-A&text=" + text))
+                        .header("X-Api-Key", CONTROL)
+                        .POST(HttpRequest.BodyPublishers.noBody())
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, r.statusCode(), r.body());
+        return r;
+    }
+
+    // the main server's computer fails for good right after it said OK: its disk is gone with it
+    @Test
+    void okMeansThatTheStandbyHasItToo() throws Exception {
+        Autosave saver = new Autosave(m, () -> db, 3600, 0, log::add).start();
+        api.setSaver(saver);
+        Standby s = standby(1000, 4);
+        Thread follows = follow(s);
+        try {
+            for (int k = 0; k < 500 && s.lastCopy() == null; k++) Thread.sleep(20);
+            sos("first"); // the standby may still be on its way from the copy to its first question
+            for (int k = 0; k < 10; k++) {
+                sos("help+" + k);
+                List<String> there = Files.readAllLines(s.journalFile());
+                String[] newest = there.get(there.size() - 1).split("\t");
+                assertEquals(db.journal().epoch, newest[0]);
+                assertEquals(db.journal().last(), Long.parseLong(newest[1]), "round " + k);
+            }
+        } finally {
+            s.stop();
+            follows.join(10_000);
+            saver.stop(10);
+        }
+    }
+
+    // help does not wait for a standby that was switched off, except once
+    @Test
+    void aStandbyThatIsGoneIsWaitedForOnce() throws Exception {
+        Autosave saver = new Autosave(m, () -> db, 3600, 0, log::add).start();
+        api.setSaver(saver);
+        sos("nobody+follows");
+        assertTrue(quick("nobody+follows+still"));
+        for (int round = 0; round < 2; round++) {
+            asks(db.journal().last() + 1); // it has everything so far, and is never heard of again
+            assertFalse(quick("one"), "the first waits for it");
+            assertTrue(quick("two") && quick("three"), "the others do not");
+        }
+        saver.stop(10);
+    }
+
+    private boolean quick(String text) throws Exception {
+        long t0 = System.nanoTime();
+        sos(text);
+        return System.nanoTime() - t0 < StandbyLink.nanos(ApiServer.STANDBY_WAIT);
+    }
+
+    // one question of a standby that has every entry before this one
+    private void asks(long from) throws Exception {
+        assertEquals(
+                200,
+                http.send(
+                                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/standby/changes?wait=0&epoch="
+                                                + db.journal().epoch + "&from=" + from))
+                                        .header(Standby.HEADER, KEY)
+                                        .build(),
+                                HttpResponse.BodyHandlers.ofString())
+                        .statusCode());
+    }
+
+    private int told(String begins) {
+        int n = 0;
+        try (var lockHeld = m.read()) {
+            for (Alert a : m.alerts()) if (a.text.startsWith(begins)) n++;
+        }
+        return n;
+    }
+
+    private void awaitTold(String begins, int times) throws Exception {
+        for (int k = 0; k < 500 && told(begins) < times; k++) Thread.sleep(20);
+        assertEquals(times, told(begins), begins);
+    }
+
+    // nobody noticed that the standby or the witness was gone before the main server failed and nothing took over
+    @Test
+    void theControlRoomHearsWhenAComputerForATakeoverIsGone() throws Exception {
+        guard(100, 2); // silent for 0.8 s is gone
+        await("200", 5000, "in charge");
+        awaitTold("NO STANDBY", 1); // there never was one
+        assertEquals(0, told("NO WITNESS"));
+        Standby s = standby(100, 40);
+        Thread follows = follow(s);
+        awaitTold("The standby server follows this one again", 1);
+        shut = true;
+        awaitTold("NO WITNESS", 1);
+        shut = false;
+        awaitTold("The witness answers again", 1);
+        Thread.sleep(1200);
+        assertEquals(1, told("NO STANDBY"), "it is there");
+        s.stop();
+        follows.join(10_000);
+        awaitTold("NO STANDBY", 2);
+        Thread.sleep(1200);
+        assertEquals(2, told("NO STANDBY"), "said once, not every second");
+    }
+
+    // after some months of use a copy is hundreds of megabytes: a standby that loaded it into memory ended with an error
+    @Test
+    void aLargeCopyIsCheckedWithoutLoadingItIntoMemory() throws Exception {
+        java.io.ByteArrayOutputStream zip = new java.io.ByteArrayOutputStream();
+        int mega = 1 << 20, size = 96;
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(zip)) {
+            z.setLevel(1);
+            z.putNextEntry(new java.util.zip.ZipEntry(StandbyCopy.KEY_CHECK_ENTRY));
+            z.write(db.keyCheck().getBytes(StandardCharsets.UTF_8));
+            z.putNextEntry(new java.util.zip.ZipEntry(StandbyCopy.DB_PREFIX + "airport/service.properties"));
+            z.write('x');
+            z.putNextEntry(new java.util.zip.ZipEntry(StandbyCopy.DB_PREFIX + "airport/seg0/c10.dat"));
+            byte[] part = new byte[mega];
+            for (int k = 0; k < size; k++) z.write(part);
+        }
+        HttpServer main = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        main.createContext("/", x -> {
+            x.sendResponseHeaders(200, zip.size());
+            zip.writeTo(x.getResponseBody());
+            x.close();
+        });
+        main.start();
+        try {
+            Path data = Files.createDirectories(dir.resolve("standby"));
+            Files.copy(dir.resolve("main/data.key"), data.resolve("data.key"));
+            Standby s = new Standby(
+                    "http://127.0.0.1:" + main.getAddress().getPort(), KEY, data, "airport", 60_000, 1000, 3, log::add);
+            var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+            long before = threads.getThreadAllocatedBytes(Thread.currentThread().getId());
+            assertNull(s.fetchCopy());
+            long used = threads.getThreadAllocatedBytes(Thread.currentThread().getId()) - before;
+            assertTrue(used < size * mega / 4L, used / mega + " MB of memory for a file of " + size + " MB");
+        } finally {
+            main.stop(0);
+        }
+    }
+
+    // the standby got the right from the witness first and unpacked its copy then: if that failed nobody was in charge, and
+    // the main server was locked out when it came back
+    @Test
+    void aStandbyThatCannotTakeOverLeavesTheRightWithTheMainServer() throws Exception {
+        Standby s = standby(50, 2);
+        assertEquals("copied", s.step());
+        sos("before+the+end");
+        db.save(m);
+        assertEquals("streamed", s.step());
+        api.stop();
+        byte[] copy = Files.readAllBytes(s.copyFile()), broken = copy.clone();
+        for (int k = broken.length / 3; k < broken.length / 2; k++) broken[k] = 0; // the disk lost a part of it
+        var made = Files.getLastModifiedTime(s.copyFile());
+        Files.write(s.copyFile(), broken);
+        Thread.sleep(300); // longer than it promised to wait
+        String did = "";
+        for (int k = 0; k < 6; k++) did = s.step();
+        assertTrue(did.contains("the copy cannot be put into place"), did);
+        assertEquals("200", witness.decide("airport", "main", 1, 100, false)[0], "the main server could go on");
+        assertFalse(Files.exists(dir.resolve("standby/standby/ready")), "nothing is left lying about");
+        assertFalse(Files.exists(dir.resolve("standby/airport")));
+        assertEquals(1, log.stream().filter(l -> l.contains("cannot be put into place")).count(), "said once: " + log);
+        Files.write(s.copyFile(), copy);
+        Files.setLastModifiedTime(s.copyFile(), made);
+        Thread.sleep(200); // the main server's lease is over
+        for (int k = 0; k < 5 && !did.equals("took over"); k++) did = s.step();
+        assertEquals("took over", did, log.toString());
+        Database there = new Database(dir.resolve("standby/airport").toString());
+        CrowdMonitor next = new CrowdMonitor(WallTime::now);
+        assertTrue(there.load(next));
+        there.close();
+        assertTrue(java.util.Arrays.stream(next.incidentTree().inOrder().toArray(new crowdwatch.model.Incident[0]))
+                .anyMatch(i -> i.details.contains("before the end")));
+        assertFalse(Files.exists(dir.resolve("standby/standby/ready")));
+    }
+
+    // the venue was granted and the next step failed, as when a virus scanner holds a file: it must go on, not begin again
+    @Test
+    void aTakeoverThatWasInterruptedIsFinished() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger times = new java.util.concurrent.atomic.AtomicInteger();
+        Path data = Files.createDirectories(dir.resolve("standby"));
+        Files.copy(dir.resolve("main/data.key"), data.resolve("data.key"));
+        Files.writeString(data.resolve("accounts.txt"), "olga the old user\n");
+        Files.writeString(dir.resolve("main/accounts.txt"), "nadia of the main server\n");
+        Standby s = new Standby("http://127.0.0.1:" + port, KEY, data, "airport", 60_000, 50, 2, line -> {
+            log.add(line);
+            if (line.contains("TAKING OVER") && times.incrementAndGet() < 3) throw new IllegalStateException("the disk of the log is full");
+        });
+        assertEquals("copied", s.step());
+        sos("the+last+one");
+        db.save(m);
+        assertEquals("streamed", s.step());
+        api.stop();
+        assertTrue(s.watch(), "it took over in the end");
+        assertEquals(3, times.get());
+        assertEquals("nadia of the main server\n", Files.readString(data.resolve("accounts.txt")));
+        Database there = new Database(data.resolve("airport").toString());
+        CrowdMonitor next = new CrowdMonitor(WallTime::now);
+        assertTrue(there.load(next));
+        there.close();
+        assertEquals(m.incidentTree().size(), next.incidentTree().size());
+        String[] aside = data.resolve("standby").toFile().list((d, name) -> name.startsWith("before-takeover-"));
+        assertEquals(1, aside.length, "the old data was put aside once: " + String.join(", ", aside));
+        assertEquals("olga the old user\n", Files.readString(data.resolve("standby").resolve(aside[0]).resolve("accounts.txt")));
+    }
+
+    @Test
+    void aStandbyWhoseDiskIsTooFullToTakeOverSaysSoInTime() {
+        long mb = 1 << 20;
+        assertNull(StandbyCopy.room(100 * mb, 121 * mb));
+        assertEquals("its disk is too full to take over: it needs about 121 MB", StandbyCopy.room(100 * mb, 120 * mb));
+        assertNull(StandbyCopy.room(100 * mb, 0), "not every file system says how much is free");
+    }
+
+    // the main server was only gone for a moment: what was made ready is thrown away again
+    @Test
+    void aMainServerThatComesBackMeanwhileStaysInCharge() throws Exception {
+        Standby s = standby(50, 2);
+        assertEquals("copied", s.step());
+        api.stop();
+        assertEquals("missed 1 of 2", s.step());
+        shut = true; // the witness does not answer, so everything is ready and it waits
+        assertTrue(s.step().endsWith("not taking over"), log.toString());
+        assertTrue(Files.isDirectory(dir.resolve("standby/standby/ready/airport")));
+        shut = false;
+        api.start(port);
+        assertNotEquals("took over", s.step());
+        assertFalse(Files.exists(dir.resolve("standby/standby/ready")));
+    }
+
+    // only the window of the other computer said why it could not take a copy
+    @Test
+    void theControlRoomHearsWhatIsWrongWithTheStandby() throws Exception {
+        Path data = Files.createDirectories(dir.resolve("standby"));
+        new Database(data.resolve("airport").toString()).keyCheck(); // makes a key of its own, not the main server's
+        Standby s = standby(100, 40);
+        Thread follows = follow(s);
+        awaitTold("THE STANDBY IS NOT READY: it could not take a copy: the standby's data key is not the main server's", 1);
+        assertTrue(api.health.check(true).json().contains("the standby server is not ready: it could not take a copy"));
+        Files.copy(dir.resolve("main/data.key"), data.resolve("data.key"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        awaitTold("The standby server is ready again", 1);
+        Thread.sleep(500);
+        assertEquals(1, told("THE STANDBY IS NOT READY"));
+        s.stop();
+        follows.join(10_000);
+    }
+
+    // one mistake ended the standby program, and nobody was there to take over
+    @Test
+    void aMistakeDoesNotEndTheStandby() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger said = new java.util.concurrent.atomic.AtomicInteger();
+        Path data = Files.createDirectories(dir.resolve("standby"));
+        Files.copy(dir.resolve("main/data.key"), data.resolve("data.key"));
+        api.stop(); // so it has something to say at every step
+        Standby s = new Standby("http://127.0.0.1:" + port, KEY, data, "airport", 60_000, 50, 1000, line -> {
+            if (said.incrementAndGet() == 2) throw new IllegalStateException("cannot write the log");
+            log.add(line);
+        });
+        Thread follows = follow(s);
+        for (int k = 0; k < 500 && said.get() < 8; k++) Thread.sleep(20);
+        assertTrue(follows.isAlive());
+        assertTrue(said.get() >= 8, log.toString());
+        assertTrue(log.stream().anyMatch(l -> l.contains("cannot write the log - trying again")), log.toString());
+        s.stop();
+        follows.join(10_000);
+    }
+
+    // a complete copy every 30 s wrote a thousand gigabytes a day after three months
+    @Test
+    void aNewCopyIsTakenOnlyAfterManyChanges() throws Exception {
+        Standby s = new Standby(
+                        "http://127.0.0.1:" + port, KEY, Files.createDirectories(dir.resolve("standby")), "airport", 6000, 50, 1000, log::add)
+                .copyAfter(5);
+        Files.copy(dir.resolve("main/data.key"), dir.resolve("standby/data.key"));
+        assertEquals("copied", s.step());
+        String did = "";
+        for (int k = 0; k < 4; k++) {
+            sos("change+" + k);
+            db.save(m);
+            did += s.step() + " ";
+        }
+        assertEquals("streamed streamed streamed streamed ", did);
+        Thread.sleep(400); // and not at once again after a copy
+        sos("change+5");
+        db.save(m);
+        assertEquals("streamed", s.step());
+        assertEquals("copied", s.step());
+        assertEquals("watching", s.step());
+        assertTrue(Files.readString(s.journalFile()).isEmpty(), "the copy holds what the journal held");
     }
 
     // the failure of the small witness PC stopped the whole venue

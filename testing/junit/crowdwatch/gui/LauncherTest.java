@@ -305,19 +305,20 @@ class LauncherTest {
     }
 
     @Test
-    void aChangeSurvivesTheServerBeingKilledSecondsLater() throws Exception {
+    void whatWasAnsweredOkSurvivesTheServerBeingKilledAtOnce() throws Exception {
         Path d = data("killed");
         int port = freePort();
         Run first = start(d, Map.of(), "--server", "airport", "" + port);
         first.await(l -> l.startsWith("CrowdWatch server for"), "the server starts");
         // printed just after the line above: read once it is there, not straight after the first line
-        first.await(l -> l.contains("and 2 s after each change"), "the server says it saves soon after a change");
+        first.await(
+                l -> l.contains("Saved before a phone or a browser is told \"OK\", 2 s after any other change"),
+                "the server says when it saves");
         String made = send(
                 "POST",
                 "http://127.0.0.1:" + port + "/api/incidents?category=MEDICAL&area=GATE-A&details=before+the+crash");
         java.util.regex.Matcher id = java.util.regex.Pattern.compile("I(\\d+)").matcher(made);
         assertTrue(id.find(), made);
-        Thread.sleep(5000); // the save 2 s after the change; the regular one is 60 s away
         first.p.destroyForcibly().waitFor(); // SIGKILL: no shutdown hook runs, as when the power fails
 
         Run second = start(d, Map.of(), "--server", "airport", "" + port);

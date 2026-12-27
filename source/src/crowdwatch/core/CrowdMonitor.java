@@ -300,7 +300,16 @@ public final class CrowdMonitor {
      * so a burst of sensor updates causes a single onChange.
      */
     void changed() {
+        version.incrementAndGet();
         listeners.changed();
+    }
+
+    // grows with every change and every alert, so that whoever saves knows whether there is anything new
+    private final java.util.concurrent.atomic.AtomicLong version = new java.util.concurrent.atomic.AtomicLong();
+
+    /** @return a number that is another one after every change and every alert */
+    public long version() {
+        return version.get();
     }
 
     /**
@@ -310,6 +319,7 @@ public final class CrowdMonitor {
      * monitor's lock, so a slow listener cannot hold up the monitor.
      */
     void alert(AlertKind kind, String ref, String text) {
+        version.incrementAndGet();
         listeners.alert(alerts.add(now(), kind, ref, text));
     }
 

@@ -3307,10 +3307,10 @@ public class TestRunner {
             java.io.File[] sbAside =
                     sData.resolve("standby").toFile().listFiles((d, fname) -> fname.startsWith("before-takeover-"));
             check(
-                    "Standby: copies the venue while the main server answers (its health shows the copy, and warns when copies stop); takes over after 2 missed checks with the incident, personal details and logins; its own old files are kept aside",
+                    "Standby: copies the venue while the main server answers (its health shows the copy, and warns when the standby stops calling); takes over after 2 missed checks with the incident, personal details and logins; its own old files are kept aside",
                     "copied, health shows the copy, warns after 2 min, no temporary files left, missed 1 of 2, took over, incident with details and contact, sara can sign in, old accounts kept aside",
                     sbA + ", " + (sbH1.contains("\"standbyCopied\":\"") ? "health shows the copy" : sbH1) + ", "
-                            + (sbH2.contains("standby has no recent copy") ? "warns after 2 min" : sbH2)
+                            + (sbH2.contains("the standby server has not called for 2 min") ? "warns after 2 min" : sbH2)
                             + ", "
                             + (sbLeft == null || sbLeft.length == 0
                                     ? "no temporary files left"
@@ -3378,7 +3378,7 @@ public class TestRunner {
                     "first copy kept, wrong standby key refused, other data key refused, good copy unchanged",
                     (sbG1 == null ? "first copy kept" : sbG1) + ", "
                             + (sbG2 != null && sbG2.contains("401") ? "wrong standby key refused" : sbG2) + ", "
-                            + (sbG3 != null && sbG3.contains("data key differs") ? "other data key refused" : sbG3)
+                            + (sbG3 != null && sbG3.contains("data key is not the main server's") ? "other data key refused" : sbG3)
                             + ", " + (sbSame ? "good copy unchanged" : "good copy replaced"));
         }
     }

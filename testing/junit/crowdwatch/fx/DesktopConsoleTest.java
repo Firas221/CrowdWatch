@@ -427,10 +427,19 @@ class DesktopConsoleTest {
     @Test
     @Order(VENUES + 1)
     void switchingVenueOffersToSaveFirstAndComesBackToWhatWasSaved() throws Exception {
+        int port = startNetworkServer("desk-key");
         fx(() -> m().updateOccupancy("GATE-B", 555, crowdwatch.model.Enums.Source.STAFF));
         menuAnswering("Switch to umrah", d -> ((Button) d.lookupButton(ButtonType.OK)).fire()); // save first
         waitFor(() -> m().venue().code.equals("umrah"), "the umrah venue");
         assertTrue(fx(() -> stage.getTitle()).length() > 0);
+
+        // the network server goes on with the new venue, and saves into its database before it says OK
+        for (String text : new String[] {"on+the+phone+now", "and+a+second+one"}) {
+            assertEquals(200, callForHelp(port, text));
+            assertTrue(app.autosave().upToDate(), "saved when the answer came");
+        }
+        nav("Venue and server");
+        press("Stop server");
 
         menuAnswering("Switch to airport", d -> ((Button) d.lookupButton(ButtonType.CANCEL)).fire()); // no save
         waitFor(() -> m().venue().code.equals("airport"), "back to the airport");
@@ -1010,12 +1019,14 @@ class DesktopConsoleTest {
 
     @Test
     void aFailedSaveIsABannerOnTheDesktop() throws Exception {
-        fx(() -> {
-            m().noteSave("the disk is full");
-            return null;
+        String shown = fx(() -> {
+            try (var lockHeld = m().write()) { // no real save meanwhile: it would work, and the banner go
+                m().noteSave("the disk is full");
+                app.refresh();
+                return bannerTexts();
+            }
         });
-        refreshNow();
-        assertTrue(banners().contains("NOT SAVED: ") && banners().contains("the disk is full"), banners());
+        assertTrue(shown.contains("NOT SAVED: ") && shown.contains("the disk is full"), shown);
         fx(() -> {
             m().noteSave(null);
             return null;
@@ -1030,12 +1041,14 @@ class DesktopConsoleTest {
 
     /** @return the red banners under the top bar, one per line */
     private static String banners() throws Exception {
-        return fx(() -> {
-            StringBuilder sb = new StringBuilder();
-            for (Node n : root().lookupAll(".banner-bad"))
-                for (Node l : n.lookupAll(".label")) sb.append(((Label) l).getText()).append('\n');
-            return sb.toString();
-        });
+        return fx(DesktopConsoleTest::bannerTexts);
+    }
+
+    private static String bannerTexts() {
+        StringBuilder sb = new StringBuilder();
+        for (Node n : root().lookupAll(".banner-bad"))
+            for (Node l : n.lookupAll(".label")) sb.append(((Label) l).getText()).append('\n');
+        return sb.toString();
     }
 
     @Test
@@ -1541,6 +1554,50 @@ class DesktopConsoleTest {
             for (Node n : root().lookupAll(".chip")) if (n instanceof Button b) t.add(b.getText());
             return t;
         });
+    }
+
+    /** A person's decision at the desktop does not wait for the next save by the clock, 2 s after a change. */
+    @Test
+    void whatIsDoneHereIsOnTheDiskAtOnce() throws Exception {
+        waitFor(() -> app.autosave().upToDate(), "what the tests before have done is saved");
+        for (int k = 0; k < 3; k++) {
+            int count = 10 + k;
+            fx(() -> {
+                app.act(m().updateOccupancy("GATE-C", count, crowdwatch.model.Enums.Source.STAFF));
+                return null;
+            });
+            long t0 = System.nanoTime();
+            waitFor(() -> app.autosave().upToDate(), "a save");
+            assertTrue(System.nanoTime() - t0 < 1_500_000_000L, "at once, not by the clock");
+        }
+    }
+
+    private static int callForHelp(int port, String text) throws Exception {
+        return java.net.http.HttpClient.newHttpClient()
+                .send(
+                        java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:" + port
+                                        + "/api/sos?text=" + text + "&area=" + m().areaTree().inOrder().getFirst().id))
+                                .header("X-Api-Key", "desk-key")
+                                .POST(java.net.http.HttpRequest.BodyPublishers.noBody())
+                                .build(),
+                        java.net.http.HttpResponse.BodyHandlers.ofString())
+                .statusCode();
+    }
+
+    private static int startNetworkServer(String key) throws Exception {
+        nav("Venue and server");
+        int port;
+        try (java.net.ServerSocket free = new java.net.ServerSocket(0)) {
+            port = free.getLocalPort();
+        }
+        fx(() -> {
+            textFieldNextTo("Port").setText(Integer.toString(port));
+            return null;
+        });
+        typeInto("Control key", key);
+        press("Start server");
+        waitFor(() -> labelTexts().stream().anyMatch(t -> t.startsWith("Server running on port " + port)), "the server runs");
+        return port;
     }
 
     /** The network server is started from the console (after a warning when it has no key) and stopped again. */

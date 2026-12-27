@@ -21,6 +21,8 @@ final class Health {
     int noCheckSeconds = 5 * Watchdog.PERIOD_SECONDS;
     /** Minutes without a finished save after which nothing is being saved. */
     static final int NOT_SAVED_MINUTES = 5;
+    /** A standby calls every few seconds; one that has not called for so long is a problem. */
+    static final int STANDBY_SILENT_SECONDS = 90;
 
     private final CrowdMonitor m;
     private final ApiServer server;
@@ -99,9 +101,12 @@ final class Health {
     }
 
     private void standby(LocalDateTime now) {
-        LocalDateTime copied = link.copied() != null ? link.copied() : link.since();
-        if (WallTime.between(copied, now).getSeconds() > 3L * Standby.COPY_SECONDS)
-            problems.addLast("standby has no recent copy");
+        long quiet = WallTime.between(link.called() != null ? link.called() : link.since(), now).getSeconds();
+        if (quiet > STANDBY_SILENT_SECONDS)
+            problems.addLast("the standby server has not called for " + quiet / 60 + " min");
+        else if (link.copied() == null && WallTime.between(link.since(), now).getSeconds() > STANDBY_SILENT_SECONDS)
+            problems.addLast("the standby server has no copy yet");
+        if (link.trouble() != null) problems.addLast("the standby server is not ready: " + link.trouble());
         if (link.keysProblem() != null) problems.addLast("the standby was not started with the same keys");
     }
 }

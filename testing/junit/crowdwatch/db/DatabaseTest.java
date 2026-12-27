@@ -59,6 +59,74 @@ class DatabaseTest {
         return again;
     }
 
+    // a phone sends its SOS again if the server was cut off before the answer: the next server must know that it was made
+    @Test
+    void whichChangesWereMadeLatelySurvivesARestart() throws Exception {
+        m.saved().made("aaaa");
+        time = time.plusMinutes(5);
+        m.saved().made("bbbb");
+        db.save(m);
+        m.saved().made("cccc");
+        CrowdMonitor again = restarted();
+        assertTrue(again.saved().wasMade("aaaa"));
+        assertTrue(again.saved().wasMade("bbbb"));
+        assertFalse(again.saved().wasMade("cccc"), "not saved, so it is made when it comes again");
+        time = time.plusMinutes(26); // 31 min after the first, 26 after the second
+        again.saved().made("dddd");
+        assertFalse(again.saved().wasMade("aaaa"), "forgotten after half an hour");
+        assertTrue(again.saved().wasMade("bbbb"));
+        db.save(again);
+        CrowdMonitor third = restarted();
+        assertFalse(third.saved().wasMade("aaaa"));
+        assertTrue(third.saved().wasMade("bbbb") && third.saved().wasMade("dddd"));
+        for (int k = 0; k < 2000; k++) third.saved().made("number " + k);
+        assertFalse(third.saved().wasMade("dddd"), "only the newest 2,000 are kept");
+        assertTrue(third.saved().wasMade("number 0") && third.saved().wasMade("number 1999"));
+        assertNull(third.saveProblem());
+    }
+
+    // the day's backup and the standby's copy are made while the venue is in use
+    @Test
+    void aCopyMadeWhileSavesGoOnIsWhole() throws Exception {
+        for (int k = 0; k < 300; k++) m.sos("HALL", null, "before " + k);
+        db.save(m);
+        java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger saved = new java.util.concurrent.atomic.AtomicInteger(300);
+        java.util.concurrent.FutureTask<Boolean> saving = new java.util.concurrent.FutureTask<>(() -> {
+            while (!stop.get()) {
+                m.sos("GATE", null, "meanwhile");
+                db.save(m);
+                saved.incrementAndGet();
+            }
+            return true;
+        });
+        new Thread(saving).start();
+        int[][] between = new int[4][];
+        try {
+            for (int k = 0; k < between.length; k++) {
+                int before = saved.get();
+                db.copyTo(dir.resolve("copies/" + k).toFile());
+                between[k] = new int[] {before, saved.get()};
+            }
+        } finally {
+            stop.set(true);
+        }
+        assertTrue(saving.get(30, java.util.concurrent.TimeUnit.SECONDS), "no save failed because of a copy");
+        assertTrue(between[3][1] > between[0][0], "saves went on: " + java.util.Arrays.deepToString(between));
+        java.nio.file.Files.copy(dir.resolve("data.key"), dir.resolve("copies/data.key"));
+        for (int k = 0; k < between.length; k++) {
+            java.nio.file.Files.copy(dir.resolve("data.key"), dir.resolve("copies/" + k + "/data.key"));
+            Database copy = new Database(dir.resolve("copies/" + k + "/stored").toString());
+            CrowdMonitor there = new CrowdMonitor(() -> time);
+            assertTrue(copy.load(there));
+            int n = there.incidentTree().size();
+            assertTrue(n >= between[k][0] && n <= between[k][1] + 1, n + " incidents, " + java.util.Arrays.toString(between[k]));
+            assertEquals(there.nextIncidentId() - 1000 - 1, n, "each of them, up to one moment");
+            for (Incident i : there.incidentTree().inOrder()) assertFalse(i.history.isEmpty(), "with its history");
+            copy.close();
+        }
+    }
+
     @Test
     void anEmptyDatabaseLoadsNothing() throws Exception {
         assertFalse(db.load(new CrowdMonitor(() -> time)));

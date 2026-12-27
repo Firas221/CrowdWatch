@@ -874,6 +874,7 @@ public final class FxApp extends Application {
             api = new crowdwatch.net.ApiServer(m, ctl.getText(), scout.getText(), crowdwatch.net.ApiServer.RATE_LIMIT);
             api.setAccounts(accounts);
             api.setDatabase(db);
+            api.setSaver(autosave);
             api.setDataFolder(App.data());
             if (ctl.getText().isBlank() && !logins) api.openToAll(); // confirmed above
             int p = api.start(Integer.parseInt(port.getText().trim()), https.isSelected() ? App.tls(m) : null);
@@ -1082,8 +1083,9 @@ public final class FxApp extends Application {
                 + "Database: "
                 + (db == null
                         ? "NONE - running in memory, nothing is saved"
-                        : App.DATA_DIR + "/" + Database.safeName(v.code) + ", saved every " + App.AUTOSAVE_SECONDS
-                                + " s and " + crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after each change");
+                        : App.DATA_DIR + "/" + Database.safeName(v.code) + ", saved at once after what you do here, "
+                                + crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after any other change and every "
+                                + App.AUTOSAVE_SECONDS + " s");
     }
 
     /** Redraws everything visible from the monitor's current data, under its lock. */
@@ -1417,6 +1419,11 @@ public final class FxApp extends Application {
         return accounts;
     }
 
+    /** @return what saves the venue in the background */
+    crowdwatch.db.Autosave autosave() {
+        return autosave;
+    }
+
     /** Opens the accounts and the audit log for the current venue (again after a venue switch). */
     private void openAccounts() throws java.io.IOException {
         accounts = App.openAccounts(db, m.venue() == null ? "venue" : m.venue().code);
@@ -1462,6 +1469,7 @@ public final class FxApp extends Application {
                             : officerField.getText().trim();
             accounts.record(m.now(), who, me != null ? me.role.name() : "DESKTOP", "desktop", r.message, r.ok);
         }
+        if (r.ok && autosave != null) autosave.now(); // what a person decided is on the disk at once
         say((r.ok ? "" : REFUSED) + r.message);
         refresh();
     }
@@ -1556,6 +1564,10 @@ public final class FxApp extends Application {
     private void startAutosave() {
         autosave = crowdwatch.db.Autosave.start(
                 m, () -> db, why -> Platform.runLater(() -> say("Autosave: save failed: " + why)));
+        if (api != null) { // a network server that runs on belongs to the venue shown now
+            api.setDatabase(db);
+            api.setSaver(autosave);
+        }
     }
 
     /** Switches to another venue (checks its database first, offers to save the current one). */

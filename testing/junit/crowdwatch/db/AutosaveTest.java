@@ -15,7 +15,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** The automatic save: soon after a change, not only every interval, so a killed process loses seconds. */
+/** The automatic save: at once for whoever waits for it, soon after any other change, and every interval. */
 class AutosaveTest {
     @TempDir
     Path dir;
@@ -68,9 +68,9 @@ class AutosaveTest {
         java.util.concurrent.atomic.AtomicInteger saves = new java.util.concurrent.atomic.AtomicInteger();
         Database counting = new Database(dir.resolve("stored").toString()) {
             @Override
-            public synchronized void save(CrowdMonitor mon) throws java.sql.SQLException {
+            void saveNow(CrowdMonitor mon) throws java.sql.SQLException {
                 saves.incrementAndGet();
-                super.save(mon);
+                super.saveNow(mon);
             }
         };
         saver = new Autosave(m, () -> counting, 3600, 1, failures::add).start();
@@ -117,6 +117,127 @@ class AutosaveTest {
         Thread.sleep(1500);
         assertNull(m.lastSaved());
         assertTrue(failures.isEmpty());
+    }
+
+    @Test
+    void whoWaitsIsToldWhenItIsInTheDatabase() throws Exception {
+        saver = new Autosave(m, () -> db, 3600, 0, failures::add).start();
+        assertFalse(saver.upToDate());
+        m.updateOccupancy("HALL", 77, Source.STAFF);
+        assertTrue(saver.saved(30_000));
+        assertTrue(saver.upToDate());
+        CrowdMonitor again = new CrowdMonitor(() -> time);
+        assertTrue(db.load(again));
+        assertEquals(77, again.findArea("HALL").occupancy);
+        m.updateOccupancy("HALL", 78, Source.STAFF);
+        assertFalse(saver.upToDate(), "that one is not saved yet");
+    }
+
+    @Test
+    void manyWhoWaitAreServedByFewSaves() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger saves = new java.util.concurrent.atomic.AtomicInteger();
+        db = new Database(dir.resolve("stored").toString()) {
+            @Override
+            void saveNow(CrowdMonitor mon) throws java.sql.SQLException {
+                saves.incrementAndGet();
+                super.saveNow(mon);
+            }
+        };
+        saver = new Autosave(m, () -> db, 3600, 0, failures::add).start();
+        assertTrue(saver.saved(30_000)); // the first one makes the database
+        saves.set(0);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.ExecutorService phones = java.util.concurrent.Executors.newFixedThreadPool(60);
+        java.util.List<java.util.concurrent.Future<Integer>> all = new java.util.ArrayList<>();
+        for (int k = 0; k < 60; k++) {
+            String help = "help " + k;
+            all.add(phones.submit(() -> {
+                go.await();
+                int id;
+                try (var lockHeld = m.write()) {
+                    id = m.nextIncidentId();
+                    m.sos("HALL", null, help);
+                }
+                return saver.saved(30_000) ? id : -1;
+            }));
+        }
+        go.countDown();
+        CrowdMonitor again = new CrowdMonitor(() -> time);
+        for (var f : all) assertTrue(f.get() > 0);
+        assertTrue(db.load(again));
+        for (var f : all) assertNotNull(again.findIncident(f.get()), "whoever was told that it is saved finds it");
+        phones.shutdown();
+        assertTrue(saves.get() < 30, saves + " saves for 60 people");
+    }
+
+    // a disk that hangs must not hold up help: the first waits a little, those after it not at all
+    @Test
+    void aSaveThatHangsIsNotWaitedForByEverybody() throws Exception {
+        java.util.concurrent.CountDownLatch hangs = new java.util.concurrent.CountDownLatch(1);
+        Database stuck = new Database(dir.resolve("stored").toString()) {
+            @Override
+            void saveNow(CrowdMonitor mon) throws java.sql.SQLException {
+                try {
+                    hangs.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+                super.saveNow(mon);
+            }
+        };
+        saver = new Autosave(m, () -> stuck, 3600, 0, failures::add).start();
+        long t0 = System.nanoTime();
+        assertFalse(saver.saved(300));
+        long first = System.nanoTime() - t0;
+        assertTrue(first >= 300_000_000L && first < 5_000_000_000L, "waited " + first / 1_000_000 + " ms");
+        t0 = System.nanoTime();
+        for (int k = 0; k < 20; k++) assertFalse(saver.saved(300));
+        assertTrue(System.nanoTime() - t0 < 2_000_000_000L, "twenty others hardly waited");
+        hangs.countDown();
+        assertTrue(waited(() -> saver.saved(20_000)), "and it works again");
+        saver.stop(10);
+        saver = null;
+        stuck.close();
+    }
+
+    private static boolean waited(BooleanSupplier ok) throws InterruptedException {
+        for (int k = 0; k < 100; k++, Thread.sleep(50)) if (ok.getAsBoolean()) return true;
+        return false;
+    }
+
+    @Test
+    void whoWaitsIsToldWhenItFails() throws Exception {
+        Path blocker = dir.resolve("blocker");
+        Files.writeString(blocker, "a file where the database folder should go");
+        Database broken = new Database(blocker.resolve("stored").toString());
+        saver = new Autosave(m, () -> broken, 3600, 0, failures::add).start();
+        m.updateOccupancy("HALL", 10, Source.STAFF);
+        long t0 = System.nanoTime();
+        assertFalse(saver.saved(20_000));
+        assertTrue(System.nanoTime() - t0 < 15_000_000_000L, "at once, not after the longest time");
+        assertNotNull(m.saveProblem());
+        assertFalse(saver.upToDate());
+        saver.stop(10);
+        assertFalse(saver.saved(20_000), "after the end nothing is saved, and nobody waits for it");
+        broken.close();
+    }
+
+    @Test
+    void anAlertIsSavedAtOnce() throws Exception {
+        saver = new Autosave(m, () -> db, 3600, 3600, failures::add).start(); // a change waits for an hour
+        m.updateOccupancy("HALL", 1, Source.STAFF);
+        Thread.sleep(300);
+        assertNull(m.lastSaved());
+        m.systemAlert("the fire panel was reset");
+        waitFor(() -> m.lastSaved() != null, "a save after the alert");
+        saver.now();
+        waitFor(saver::upToDate, "a save on demand");
+    }
+
+    @Test
+    void inADrillNobodyWaits() {
+        saver = new Autosave(m, () -> null, 3600, 1, failures::add).start();
+        assertTrue(saver.saved(0));
     }
 
     @Test

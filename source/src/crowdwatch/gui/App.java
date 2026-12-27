@@ -454,6 +454,8 @@ public class App {
                 crowdwatch.feed.Feeds.start(m, m.venue().feeds, System.out::println);
         crowdwatch.core.Notifier notifier = startNotifierAndDrill(m, drillScript);
         printWhoCanSignIn(accounts, api, args);
+        crowdwatch.db.Autosave saver = startAutosave(db, m); // before the first request: its answer waits for a save
+        api.setSaver(saver);
         int bound;
         try {
             bound = api.start(port, https ? tls(m) : null);
@@ -468,7 +470,6 @@ public class App {
         if (!api.onlyThisComputer()) printAddress(OwnAddress.base("localhost:" + bound, https));
         KeepAwake.start(m::systemAlert);
         if (db != null) printStorage(db);
-        crowdwatch.db.Autosave saver = startAutosave(db, m);
         crowdwatch.net.Failover fo = failover;
         Runnable stop = stopAction(fo, api, feeds, notifier, watchdog, saver, m, db, accounts);
         STOP.set(stop);
@@ -769,17 +770,18 @@ public class App {
         if (Database.backupCopyFolder() != null)
             System.out.println("Daily backups are also copied to "
                     + Database.backupCopyFolder().getAbsolutePath());
-        System.out.println("Saved every " + AUTOSAVE_SECONDS + " s"
+        System.out.println("Saved before a phone or a browser is told \"OK\", "
                 + (crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS > 0
-                        ? " and " + crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after each change"
+                        ? crowdwatch.db.Autosave.AFTER_CHANGE_SECONDS + " s after any other change "
                         : "")
+                + "and every " + AUTOSAVE_SECONDS + " s"
                 + "; personal fields are encrypted with "
                 + (System.getenv(crowdwatch.db.FieldCipher.KEY_VARIABLE) != null
                         ? crowdwatch.db.FieldCipher.KEY_VARIABLE
                         : db.keyFile().getPath() + " - keep a copy of it apart from the backups"));
     }
 
-    /** Saves every {@link #AUTOSAVE_SECONDS} seconds and soon after each change (nothing in a drill, which has no database). */
+    /** Saves for whoever waits, soon after each change and every {@link #AUTOSAVE_SECONDS} seconds (nothing in a drill). */
     private static crowdwatch.db.Autosave startAutosave(Database db, CrowdMonitor m) {
         return crowdwatch.db.Autosave.start(
                 m, () -> db, why -> System.out.println(m.now() + "  AUTOSAVE FAILED: " + why));

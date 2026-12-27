@@ -5,6 +5,7 @@ import java.sql.*;
 import java.time.LocalDateTime;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.PersonalText;
+import crowdwatch.core.SavedState;
 import crowdwatch.core.VenueProfile;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
@@ -140,32 +141,73 @@ public class Database {
      *
      * @return the journal's epoch and newest entry number that the copy holds ("epoch:number"), or "" if no journal is kept
      */
-    public synchronized String copyMarked(File dir) throws SQLException {
-        synchronized (auditLock) { // no audit row lands between the copy and the mark
-            copyTo(dir);
-            Journal j = journal;
-            return j == null ? "" : j.epoch + ":" + j.last();
-        }
-    }
-
-    /** Runs a journal entry's statements as one transaction (a standby catching up after it takes over). */
-    public synchronized void replay(String entry) throws SQLException {
-        synchronized (auditLock) {
-            replayEntry(entry);
-        }
-    }
-
-    private void replayEntry(String entry) throws SQLException {
-        try (Connection c = open()) {
-            schema(c);
-            c.setAutoCommit(false);
-            try {
-                for (Journal.Statement st : Journal.statements(entry)) run(c, st.sql(), st.rows(), null, false);
-                c.commit();
-            } catch (SQLException | RuntimeException e) {
-                c.rollback();
-                throw e;
+    public String copyMarked(File dir) throws SQLException {
+        COPYING.lock();
+        try {
+            synchronized (this) {
+                synchronized (auditLock) { // no audit row lands between the copy and the mark
+                    copyTo(dir);
+                    Journal j = journal;
+                    return j == null ? "" : j.epoch + ":" + j.last();
+                }
             }
+        } finally {
+            COPYING.unlock();
+        }
+    }
+
+    // so many journal entries go into one transaction: writing to the disk is what takes the time
+    private static final int REPLAY = 500;
+
+    /**
+     * Runs journal entries in order (a standby catching up when it takes over), up to the first one that cannot be run.
+     *
+     * @param entries the texts of the entries
+     * @return how many were run
+     * @throws Unreplayed if one could not be run: those before it were, and are in the database
+     */
+    public synchronized int replay(LinkedList<String> entries) throws SQLException {
+        String[] all = entries.toArray(new String[0]);
+        synchronized (auditLock) {
+            try (Connection c = open()) {
+                schema(c);
+                c.setAutoCommit(false);
+                for (int from = 0; from < all.length; from += REPLAY) {
+                    int to = Math.min(all.length, from + REPLAY);
+                    if (run(c, all, from, to) < to) // one of them is wrong: those before it go in one by one
+                        for (int k = from; k < to; k++) if (run(c, all, k, k + 1) == k) throw new Unreplayed(k, failure);
+                }
+                return all.length;
+            }
+        }
+    }
+
+    // why the last entries could not be run
+    private Exception failure;
+
+    // runs entries as one transaction; returns "to", or "from" if nothing was changed
+    private int run(Connection c, String[] entries, int from, int to) throws SQLException {
+        try {
+            for (int k = from; k < to; k++)
+                for (Journal.Statement st : Journal.statements(entries[k])) run(c, st.sql(), st.rows(), null, false);
+            c.commit();
+            return to;
+        } catch (SQLException | RuntimeException e) {
+            failure = e;
+            c.rollback();
+            return from;
+        }
+    }
+
+    /** One journal entry could not be run; those before it were. */
+    public static final class Unreplayed extends SQLException {
+        private static final long serialVersionUID = 1;
+        /** How many entries were run before it. */
+        public final int before;
+
+        Unreplayed(int before, Exception why) {
+            super(explain(why), why);
+            this.before = before;
         }
     }
 
@@ -175,19 +217,43 @@ public class Database {
     }
 
     /**
-     * Copies the whole database, while it stays in use, into a folder (Derby's online backup).
+     * Copies the whole database, while it stays in use, into a folder (Derby's online backup). Saves go on meanwhile: the
+     * copy holds what was saved up to some moment before it is finished. Only one copy is made at a time.
      *
      * @param dir an empty folder; the copy is made in dir/&lt;folder name&gt;
      * @return the copied database folder
      */
-    public synchronized File copyTo(File dir) throws SQLException {
+    public File copyTo(File dir) throws SQLException {
         dir.mkdirs();
+        COPYING.lock();
         try (Connection c = open();
                 java.sql.CallableStatement cs = c.prepareCall("CALL SYSCS_UTIL.SYSCS_BACKUP_DATABASE(?)")) {
             cs.setString(1, dir.getPath());
             cs.execute();
+        } finally {
+            COPYING.unlock();
         }
         return new File(dir, folderName);
+    }
+
+    // Held while a copy is made, and while a database is closed: Derby hangs for minutes if it is closed in the middle of a
+    // copy. Taken before the Database lock and the lock for audit rows.
+    private static final java.util.concurrent.locks.ReentrantLock COPYING = new java.util.concurrent.locks.ReentrantLock();
+
+    // shuts down one database, or Derby altogether, when no copy is being made any more
+    private static void shutdown(String url) {
+        boolean alone = false;
+        try {
+            alone = COPYING.tryLock(2, java.util.concurrent.TimeUnit.MINUTES);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        try {
+            DriverManager.getConnection(url + ";shutdown=true");
+        } catch (SQLException expected) { // this is how Derby says that it is done
+        } finally {
+            if (alone) COPYING.unlock();
+        }
     }
 
     private void encrypt(LinkedList<Object[]> rows, Personal[] columns) {
@@ -429,7 +495,32 @@ public class Database {
      * @throws IllegalStateException if the monitor holds a different venue than this database
      *                               (protects against saving one venue into another's folder)
      */
-    public synchronized void save(CrowdMonitor m) throws SQLException {
+    public void save(CrowdMonitor m) throws SQLException {
+        storeOrClose(m);
+        backups.afterSave(m);
+    }
+
+    /**
+     * Saves like {@link #save}, but makes the day's backup, if it is due, on a thread of its own: people wait for this save,
+     * and a backup of many months takes seconds.
+     */
+    void saveNow(CrowdMonitor m) throws SQLException {
+        storeOrClose(m);
+        backups.later(m);
+    }
+
+    private void storeOrClose(CrowdMonitor m) throws SQLException {
+        try {
+            store(m);
+        } catch (SQLException | RuntimeException e) {
+            // Whatever went wrong, the next save opens the database afresh. After a full disk Derby opens it only for
+            // reading, and it would stay so however much room there is again.
+            close();
+            throw e;
+        }
+    }
+
+    private synchronized void store(CrowdMonitor m) throws SQLException {
         LinkedList<Incident> archived = new LinkedList<>();
         LinkedList<crowdwatch.core.Records.Frame> frames = new LinkedList<>();
         try {
@@ -441,11 +532,6 @@ public class Database {
             }
             write(s);
         } catch (SQLException | RuntimeException e) {
-            // Whatever went wrong, the next save opens the database afresh. After a full disk Derby opens it only for
-            // reading, and it would stay so however much room there is again.
-            synchronized (auditLock) {
-                close();
-            }
             try (var lockHeld = m.write()) { // not written: keep them for the next save
                 m.returnArchive(archived);
                 m.records.returnUnsaved(frames);
@@ -454,7 +540,6 @@ public class Database {
             throw e;
         }
         m.noteSave(null);
-        backups.afterSave(m);
     }
 
     /** @return true if there is no room any more: after that Derby only says that the database may not be changed */
@@ -1019,13 +1104,6 @@ public class Database {
         String v = System.getProperty(COPY_PROPERTY);
         if (v == null || v.isBlank()) v = System.getenv(COPY_VARIABLE);
         return v == null || v.isBlank() ? null : new File(v);
-    }
-
-    /** Deletes a folder and everything in it. */
-    static void deleteTree(File f) {
-        File[] kids = f.listFiles();
-        if (kids != null) for (File k : kids) deleteTree(k);
-        f.delete();
     }
 
     /** Writes a snapshot as one transaction: replaces the current state and appends to the archive. */
@@ -1809,24 +1887,22 @@ public class Database {
             m.saved().sign((String) a[0], (LocalDateTime) a[1]);
         }
         for (String name : more.keysInOrder()) if (name.startsWith("told ")) m.saved().told((String) more.search(name)[0]);
+        eachRow(
+                c,
+                "SELECT name, stamp FROM state WHERE name LIKE '" + SavedState.MADE + "%' ORDER BY stamp",
+                rs -> m.saved().made(rs.getString(1).substring(SavedState.MADE.length()), dt(rs.getTimestamp(2))));
         m.saved().orders();
     }
 
     /** Shuts down the Derby engine cleanly (call once before the program exits). */
     public static void shutdown() {
-        try {
-            DriverManager.getConnection("jdbc:derby:;shutdown=true");
-        } catch (SQLException ignored) {
-        }
+        shutdown("jdbc:derby:");
     }
 
     /** Closes this database (if open) so its folder can be moved, leaving other databases open. */
     public void close() {
         schemaReady = false;
-        try {
-            DriverManager.getConnection("jdbc:derby:" + folder.getPath() + ";shutdown=true");
-        } catch (SQLException ignored) {
-        }
+        shutdown("jdbc:derby:" + folder.getPath());
     }
 
     /** @return this database's folder */

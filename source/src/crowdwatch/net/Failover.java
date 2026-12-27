@@ -87,7 +87,17 @@ public final class Failover {
         this.log = log;
         this.http = Standby.client(checkMillis);
         if (this.witness != null) api.pause("waiting for the witness");
+        this.witnessThere = new Presence(
+                4 * leaseMillis,
+                "NO WITNESS: the witness does not answer. If this server fails now, the standby may not take over: check the "
+                        + "witness's computer and the network",
+                "The witness answers again",
+                api::tellControlRoom);
+        link.watchStandby(4 * leaseMillis);
     }
+
+    // the standby takes over only if the witness answers it
+    private final Presence witnessThere;
 
     /** @return the server this one handed over or stepped down to, or the configured other server */
     public String peer() {
@@ -129,6 +139,7 @@ public final class Failover {
             }
             long asked = System.nanoTime(); // the witness counts from when it gets the question, which is not earlier
             Standby.Answer a = lease(false, timeout);
+            if (a.answered()) witnessThere.here();
             if (a.code == 409 && a.number("term") > api.term()) {
                 stepDown("the witness granted the venue to another server with term " + a.number("term"), peer());
                 return true;
@@ -210,9 +221,17 @@ public final class Failover {
         keeper = t;
         t.start();
         peerTimer = Timers.every(
-                "failover-peer", checkMillis, checkMillis, java.util.concurrent.TimeUnit.MILLISECONDS, this::askPeer);
+                "failover-peer", checkMillis, checkMillis, java.util.concurrent.TimeUnit.MILLISECONDS, this::lookAround);
         // the venue's own checks, feeds and messages stop with the changes
         guard = Timers.every("failover-guard", 200, 200, java.util.concurrent.TimeUnit.MILLISECONDS, link::enforce);
+    }
+
+    // whether both servers are in charge, and whether those are there who are needed for a takeover
+    private void lookAround() {
+        askPeer();
+        if (api.steppedDown()) return;
+        link.lookForStandby();
+        if (witness != null) witnessThere.look();
     }
 
     private void keepLease() {

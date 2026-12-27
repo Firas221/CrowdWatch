@@ -25,7 +25,7 @@ final class StandbyLink {
     private final ApiServer server;
     private volatile byte[] key;
     private volatile java.nio.file.Path accounts;
-    private volatile java.time.LocalDateTime since, copied;
+    private volatile java.time.LocalDateTime since, copied, called;
     // this server's term, why changes are paused (null: taking changes), whether it hands over or stepped
     // down, and the other server
     private volatile long term = 1;
@@ -183,12 +183,14 @@ final class StandbyLink {
                 if (changes.get() != saved) {
                     Thread.sleep(SAVE_MILLIS);
                     long at = changes.get();
+                    boolean done;
                     try {
-                        db.save(m);
-                        saved = at;
-                    } catch (Exception e) {
-                        Thread.sleep(1000);
+                        done = server.store(db);
+                    } catch (Exception e) { // the database has told the control room
+                        done = false;
                     }
+                    if (done) saved = at;
+                    else Thread.sleep(1000);
                 }
                 String now = accountsStamp();
                 if (!now.equals(seen) && db.journal() != null) {
@@ -215,6 +217,100 @@ final class StandbyLink {
         } catch (IOException e) {
             return "";
         }
+    }
+
+    // whether the standby is still there; null until the server watches for it
+    private volatile Presence standby;
+
+    /** From now on the control room is told when no standby has called for so long. */
+    void watchStandby(long silentMillis) {
+        standby = new Presence(
+                silentMillis,
+                "NO STANDBY: the standby server does not call. If this server fails now, nobody takes over: check the standby's "
+                        + "computer, its window and the network",
+                "The standby server follows this one again",
+                m::systemAlert);
+    }
+
+    /** Looks whether the standby is still there; called every few seconds while this server is in charge. */
+    void lookForStandby() {
+        Presence p = standby;
+        if (p == null || paused()) return;
+        if (copying.get() > 0) p.here();
+        else p.look();
+    }
+
+    // what the standby says is wrong with it, or null
+    private volatile String trouble;
+
+    /** @return what the standby says is wrong with it, or null */
+    String trouble() {
+        return trouble;
+    }
+
+    // the control room hears that the standby could not take over, and not only the window of the other computer
+    private void trouble(String theirs) {
+        String now = theirs == null || theirs.isBlank() ? null : theirs.length() > 250 ? theirs.substring(0, 250) : theirs;
+        if (java.util.Objects.equals(now, trouble)) return;
+        trouble = now;
+        m.systemAlert(now == null ? "The standby server is ready again" : "THE STANDBY IS NOT READY: " + now);
+    }
+
+    /** @return when the standby called for the last time, null if it has not yet */
+    java.time.LocalDateTime called() {
+        return copying.get() > 0 ? m.now() : called;
+    }
+
+    // copies that are on their way to the standby: it does not call while it fetches one
+    private final java.util.concurrent.atomic.AtomicInteger copying = new java.util.concurrent.atomic.AtomicInteger();
+
+    // the newest journal entry the standby has on its own disk (-1: it follows no journal of ours), and whether it was too
+    // slow to be waited for; both guarded by the signal
+    private final Object keptSignal = new Object();
+    private long kept = -1;
+    private boolean slow;
+
+    // the standby asks for the entries from this number on, so it has written those before to its disk
+    private void standbyHas(long upTo) {
+        synchronized (keptSignal) {
+            kept = upTo;
+            slow = false;
+            keptSignal.notifyAll();
+        }
+    }
+
+    /**
+     * Waits until the standby that follows this server has everything that is saved so far on its own disk. A standby that
+     * does not say so in time is not waited for again until it has asked once more: help must not wait for a computer that
+     * may be switched off.
+     *
+     * @return true if it has everything, false if there is none or it is too slow
+     */
+    boolean awaitStandby(long millis) {
+        crowdwatch.db.Database db = server.database();
+        crowdwatch.db.Journal j = db == null ? null : db.journal();
+        if (key == null || j == null) return false;
+        long wanted = j.last(), until = System.nanoTime() + nanos(millis);
+        synchronized (keptSignal) {
+            while (kept >= 0 && !slow && kept < wanted) {
+                long left = (until - System.nanoTime()) / 1_000_000;
+                if (left <= 0) {
+                    slow = true;
+                    break;
+                }
+                try {
+                    keptSignal.wait(left);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return kept >= wanted;
+        }
+    }
+
+    static long nanos(long millis) {
+        return millis * 1_000_000;
     }
 
     void changed() {
@@ -300,6 +396,8 @@ final class StandbyLink {
             return;
         }
         String caller = ex.getRemoteAddress().getAddress().getHostAddress();
+        called = m.now();
+        if (standby != null) standby.here();
         switch (endpoint) {
             case "GET /api/standby/copy" -> copy(ex);
             case "GET /api/standby/changes" -> changes(ex, q, caller);
@@ -361,11 +459,13 @@ final class StandbyLink {
         String asked = peerAddress(q, caller, parseLong(q.search("port"), 0));
         if (asked != null && !steppedDown) peer = asked;
         compareKeys(q.search("keys"));
+        trouble(q.search("trouble"));
         promise(parseLong(q.search("answer"), -1), parseLong(q.search("promise"), 0));
         crowdwatch.db.Journal j = server.database().journal();
         String epoch = q.search("epoch");
         long from = parseLong(q.search("from"), -1);
         boolean follows = j != null && epoch != null && from >= 1;
+        standbyHas(follows && j.epoch.equals(epoch) ? from - 1 : -1);
         long until = System.currentTimeMillis() + wait;
         synchronized (changeSignal) {
             for (long left = wait;
@@ -488,10 +588,11 @@ final class StandbyLink {
     private void copy(HttpExchange ex) throws IOException {
         crowdwatch.db.Database db = server.database();
         java.nio.file.Path tmp = null;
+        copying.incrementAndGet();
         try {
             long at = changes.get();
             try {
-                tmp = Standby.prepare(db, m, server.dataFolder());
+                tmp = StandbyCopy.make(db, m, server.dataFolder());
             } catch (Exception e) {
                 ApiServer.send(
                         ex,
@@ -506,16 +607,17 @@ final class StandbyLink {
             ex.sendResponseHeaders(200, 0);
             OutputStream o = ex.getResponseBody();
             try {
-                Standby.write(tmp, db, accounts, o);
+                StandbyCopy.write(tmp, db, accounts, o);
             } catch (RuntimeException e) {
                 throw new IOException(e);
             }
-            Standby.delete(tmp);
+            crowdwatch.util.Folders.delete(tmp);
             tmp = null;
             copied = m.now();
             o.close();
         } finally {
-            Standby.delete(tmp);
+            copying.decrementAndGet();
+            crowdwatch.util.Folders.delete(tmp);
             ex.close();
         }
     }

@@ -7,7 +7,8 @@ import java.nio.charset.StandardCharsets;
 /**
  * Changes that are sent more than once. A phone with a bad connection sends an SOS again until it has an answer. If only
  * the answer was lost, the SOS must not be raised twice, with a second unit on its way. So the pages give every change a
- * number (the parameter {@code once}), and the second time the answer of the first is given again.
+ * number (the parameter {@code once}), and the second time the answer of the first is given again. The answers are kept in
+ * memory; that a change was made at all is saved with it ({@link #mark}), for the time after a restart.
  */
 final class Repeats {
     /** An answer as it was sent. */
@@ -33,6 +34,16 @@ final class Repeats {
 
     private final AVLTree<String, Entry> seen = new AVLTree<>();
     private final LinkedList<Entry> oldestFirst = new LinkedList<>();
+
+    /** @return 32 characters that stand for an id in the database, where nobody can read from them who sent what */
+    static String mark(String id) {
+        try {
+            byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(h, 0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     /**
      * @param id who sends what under which number

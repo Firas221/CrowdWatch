@@ -235,8 +235,35 @@ class StorageFailureTest {
                 "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq) VALUES (?,?,?,?,?,?,?)",
                 row);
         Journal.statement(entry, "INSERT INTO no_such_table VALUES (1)", null);
-        assertThrows(SQLException.class, () -> db.replay(entry.toString()));
+        LinkedList<String> entries = new LinkedList<>();
+        entries.addLast(entry.toString());
+        assertThrows(SQLException.class, () -> db.replay(entries));
         assertEquals(0, db.readAudit(10).length, "the first statement was rolled back");
+    }
+
+    // a standby that takes over runs many entries at once; one that cannot be run must not take others with it
+    @Test
+    void journalEntriesAreRunUpToTheFirstThatCannotBe() throws Exception {
+        LocalDateTime time = LocalDateTime.of(2026, 12, 16, 10, 0);
+        LinkedList<String> entries = new LinkedList<>();
+        for (int k = 0; k < 1203; k++) {
+            StringBuilder entry = new StringBuilder();
+            LinkedList<Object[]> row = new LinkedList<>();
+            row.addLast(new Object[] {Timestamp.valueOf(time.plusSeconds(k)), "olga", "OPERATOR", "test", "entry " + k, 1, (long) k});
+            Journal.statement(
+                    entry,
+                    "INSERT INTO audit (happened_at, username, role, action, summary, ok, seq) VALUES (?,?,?,?,?,?,?)",
+                    row);
+            if (k == 707) Journal.statement(entry, "INSERT INTO no_such_table VALUES (1)", null);
+            entries.addLast(entry.toString());
+        }
+        Database.Unreplayed e = assertThrows(Database.Unreplayed.class, () -> db.replay(entries));
+        assertEquals(707, e.before);
+        assertTrue(e.getMessage().contains("NO_SUCH_TABLE"), e.getMessage());
+        String[] rows = db.readAudit(5000);
+        assertEquals(707, rows.length, "all before it, none after it, and none twice");
+        assertTrue(rows[0].endsWith("entry 706"), rows[0]);
+        assertEquals(0, db.replay(new LinkedList<>()));
     }
 
     @Test

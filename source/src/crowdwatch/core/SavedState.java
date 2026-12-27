@@ -12,8 +12,8 @@ import java.time.LocalDateTime;
 /**
  * What the database keeps beside areas, units and incidents, and how it is put back after a restart or a takeover: the
  * officer's check-in, the evacuations and proposals, places nobody is led through, public messages waiting for approval, the
- * gate counts, the alerts, which of them the officer's phone was not told yet, when a unit's phone was heard of last, and the
- * versions of the venue file that were used.
+ * gate counts, the alerts, which of them the officer's phone was not told yet, when a unit's phone was heard of last, the
+ * versions of the venue file that were used, and which changes were made lately ({@link MadeBefore}).
  * {@link CrowdMonitor#saved()} gives it out. Each method takes the monitor's lock itself.
  */
 public final class SavedState {
@@ -77,6 +77,7 @@ public final class SavedState {
             k = 0;
             for (AutoRules.Announcement a : m.rules.pending())
                 out.addLast(new Object[] {"sign " + ++k, a.ref + "|" + a.text, a.time});
+            for (MadeBefore.Change c : made.all()) out.addLast(new Object[] {MADE + c.mark(), "1", c.at()});
             // alerts get new numbers when they are loaded, so what is kept is how many are newer than the mark
             if (venueFiles != null) out.addLast(new Object[] {"venue_files", venueFiles, null});
             if (m.phones.last() != null) out.addLast(new Object[] {"phones", "asked", m.phones.last()});
@@ -124,6 +125,37 @@ public final class SavedState {
         int bar = saved.indexOf('|');
         try (var lockHeld = m.write()) {
             if (bar >= 0) m.rules.signs.restore(saved.substring(0, bar), saved.substring(bar + 1), time);
+        }
+    }
+
+    /** What the name of a saved mark begins with (see {@link #made}). */
+    public static final String MADE = "made ";
+
+    private final MadeBefore made = new MadeBefore();
+
+    /**
+     * Notes that a change was made that may be sent again, because its answer can get lost. It is saved with the change
+     * itself if the caller holds the monitor's lock around both.
+     *
+     * @param mark at most 32 characters that stand for the change and for whoever sent it
+     */
+    public void made(String mark) {
+        try (var lockHeld = m.write()) {
+            made.add(mark, m.now());
+        }
+    }
+
+    /** Puts back a mark, as {@link #rows} gave it; the oldest first. */
+    public void made(String mark, LocalDateTime at) {
+        try (var lockHeld = m.write()) {
+            made.add(mark, at);
+        }
+    }
+
+    /** @return true if the change with this mark was made lately, also if that was before a restart or a takeover */
+    public boolean wasMade(String mark) {
+        try (var lockHeld = m.read()) {
+            return made.has(mark);
         }
     }
 
