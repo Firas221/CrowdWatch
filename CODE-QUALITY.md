@@ -23,7 +23,9 @@ Four times this page said more than was true, and it is only fair to say so firs
   can be relied on, and four files that were too long. *Trying the first one* showed that an SOS which a phone had been told "OK" for
   was gone in every trial if the server was cut off the next moment, also with a standby; this page had put 2 seconds against it and
   8.5 out of 10. And *playing the first drill in real time*, with four phone pages and a console, brought ten more faults to light. The
-  worst: whoever pressed SOS could be sent to their own SOS, and the control room read that somebody was on the way. The honest rating was **6.5**. Round 14 fixes all of these, and what turned up while their repairs were looked at.
+  worst: whoever pressed SOS could be sent to their own SOS, and the control room read that somebody was on the way. And when every
+  sentence of the sheet for the safety officer got a test of its own, one was not true: units were sent into a place that an officer had
+  marked as dangerous, although the program had just answered "nobody is sent there unless you choose the unit yourself". The honest rating was **6.5**. Round 14 fixes all of these, and what turned up while their repairs were looked at.
 
 So there have been five closer looks, and each found faults that could cost lives in a program that had been called finished, with all
 of its tests passing. **Each round of repairs has also made a new fault.** Round 11 sent a false order to evacuate to every phone after
@@ -36,7 +38,7 @@ that failed now and then led to it. Another such test led to an old fault: one l
 
 | | Before round 14 | Now | What keeps it from more |
 |---|---|---|---|
-| Emergency rules and orders | 6.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them. The 21 questions for that are ready: `docs/CrowdWatch_Questions-for-the-Safety-Officer` |
+| Emergency rules and orders | 6.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them. The 23 questions for that are ready: `docs/CrowdWatch_Questions-for-the-Safety-Officer` |
 | Data safety | 6.5 | **9** | what was answered is saved, and on the standby as well. Without a standby a broken disk still takes everything since the last backup; photos are not copied to the standby |
 | Security and privacy | 8 | **8** | nobody from outside has tested it; whoever is in the network can still flood it |
 | The consoles and the scouts' phones in somebody's hands | 6.5 | **7** | used by robots so far, not by people, and never on a real phone. A first drill with four phones is planned minute by minute: `docs/CrowdWatch_Drill-Plan` |
@@ -88,7 +90,11 @@ a first drill was not only written but played: in real time, with four scouts' p
 | On the phones "let people through again" read **"HOLD FLOW NORMAL into CHECKIN-1"**: the word for the kind of message stood in front of the text | the first word says what to do: HOLD FLOW, LET NOBODY INTO, OPEN |
 | **An open incident covered "Report incident", "Evacuate" and "SOS"** in both consoles, and in a control room an incident is open most of the time | its panel begins below them; what somebody has to decide stands first in it |
 | The message for the public named every exit, also one inside the zone that staff led people away from | the exits the plan can use |
-| **Whoever waited before a fire was not told on the phone that they may go in now**: the yellow STOP went away and the phone rang, but "GO ON" stood nowhere, nor "GO IN" when the control room had decided so | a green box says it until it is acknowledged |
+| **Whoever waited before a fire was not told on the phone that they may go in now**: the yellow STOP went away and the phone rang, but "GO ON" stood nowhere, nor "GO IN" when the control room had decided so | a green box says it until it is acknowledged; "you may go in now" never stands there while it is dangerous |
+| **"Nobody is sent there unless you choose the unit yourself"** is what an officer read who marked a place as dangerous. For an SOS or a medical case units were sent all the same, unless the place was also being evacuated; and at the end of the evacuation whoever waited before it went in, although the mark was still there | a person's word counts like an evacuation (`Area.confirmed`): nobody is sent, and a person decides |
+| The sheet for the safety officer had one sentence that was not true and eight that were not exact | each of its 23 sentences has a test that proves it and reads it in the sheet (`SafetySheetTest`) |
+| A lost child counted as urgent if the description said so in English ("boy", "7 years"), not in Arabic, the other language of the consoles | in both |
+| What a scout had written was kept back until the photo with it had arrived | the text is there at once, the photo follows |
 | The phone rang and showed nothing when a lost person had been found, and when a found child was to be brought to another meeting point because the first one was being evacuated. Whoever moved in an evacuation read, as news, the order for the place they had left | what is new is shown, what was said before is not |
 | **"CANCELLED STOP: do not go to GATE-B any more"** could be read as: the stop is cancelled. "LOOKOUT" stood in front of "STAND DOWN" | an order stands alone (`UnitMessage.saysItself`, and the same rule on the scouts' page) |
 | **One lost connection could keep the whole web console dark**: it waited for the venue's drawing without a limit, and if just that request hung, it showed no figures and no SOS until the page was loaded again | nobody waits for the drawing, and it is asked for again; no request is without a limit |
@@ -290,7 +296,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 66 tests in Chrome on every push, 61 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 67 tests in Chrome on every push, 62 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -308,13 +314,13 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
 | The server killed right after its answer, alone and with a standby (`kill -9`) | everything that was answered is there: 24 of 24 (the version before: 0 of 24) |
 | The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played four times from beginning to end; in the end a script compared the 55 things that the plan promises with what the phones and the console showed: all 55 were there |
-| JUnit, the 190-case suite included | **1,309 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| JUnit, the 190-case suite included | **1,345 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **95.0% of lines, 86.1% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 122 faults planted in the program on purpose, 98 of them faults of rounds 11 to 14 | all 122 noticed; four of them only after this check had shown that a test was too weak |
-| 48 faults planted in the web pages (`web_faults.py`) | all 48 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 66 of 66 |
-| The same in WebKit | 61 of 61; the other 5 need what only Chrome can be told to do, such as losing the network |
+| 125 faults planted in the program on purpose, 101 of them faults of rounds 11 to 14 | all 125 noticed; four of them only after this check had shown that a test was too weak |
+| 50 faults planted in the web pages (`web_faults.py`) | all 50 noticed; two of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 67 of 67 |
+| The same in WebKit | 62 of 62; the other 5 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
@@ -323,7 +329,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 
 1. **No person who knows about fires has read what the program tells people in one.** The rules of rounds 12 to 14 (who is sent in,
    who stops, who is held back, what a visitor is told) are common sense put into code by an assistant. A safety officer has to read them:
-   `docs/CrowdWatch_Questions-for-the-Safety-Officer` is a sheet of 21 of them to say yes or no to.
+   `docs/CrowdWatch_Questions-for-the-Safety-Officer` is a sheet of 23 of them to say yes or no to.
 2. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one, and says where to begin.
 3. **No real control room has used it, and no real phone.** The owner tested the version before round 11 on Windows. This one has
    changed a lot, so it needs that test again, and then the exercise of `docs/CrowdWatch_Drill-Plan`, before any real venue depends on it. The scouts'

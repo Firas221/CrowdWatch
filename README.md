@@ -20,7 +20,7 @@ CrowdWatch generalises the Umra Tech crowd-management project. It keeps live peo
 | Scout phones | `http://<server>:8080/scout` with the unit's device code |
 | Drill (training) | `program/run-drill.bat` or `./run-drill.sh airport 8081 ../examples/airport-fire.drill` |
 | The first drill with four phones | the plan, minute by minute: `docs/CrowdWatch_Drill-Plan.pdf` (or `.docx`), played on `examples/first-drill.venue` |
-| Before a real event | give the safety officer `docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf` (or `.docx`): 21 rules of the program to say yes or no to. No safety officer and no fire brigade has checked them yet |
+| Before a real event | give the safety officer `docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf` (or `.docx`): 23 rules of the program to say yes or no to. No safety officer and no fire brigade has checked them yet |
 | Run as a service | fill in `program/service.conf` (`ROLE` is `server`, `standby` or `witness`), then `install-service-windows.bat` (as administrator) or `sudo ./install-service-linux.sh` / `install-service-mac.sh`; on Linux and macOS the service runs as the user who ran `sudo`, who must own the `program` folder |
 | Deploying at a venue | follow the step-by-step checklist in section 16 of the guide (`docs/CrowdWatch_Design-and-Integration-Guide.pdf`) |
 | Restore a backup | stop the server, then `program/restore.bat airport` or `./restore.sh airport` lists the backup days; add a day (`./restore.sh airport 2026-12-01`) to restore it with its users |

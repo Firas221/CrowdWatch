@@ -113,7 +113,7 @@ Audit:     java -jar CrowdWatch.jar --check-audit airport (in program) checks th
            deleted or added; officers can also press Check audit log in the web console.
 Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/airport-fire.drill -> training server, nothing saved
            The first drill with four phones, minute by minute: docs/CrowdWatch_Drill-Plan.pdf (with examples/first-drill.venue)
-Safety:    docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf - 21 rules of the program to say yes or no to. No safety officer
+Safety:    docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf - 23 rules of the program to say yes or no to. No safety officer
            and no fire brigade has checked them yet: do that before you rely on CrowdWatch at a real event
 Service:   fill in program/service.conf (ROLE=server, standby or witness); install-service-windows.bat (as administrator),
            sudo ./install-service-linux.sh or sudo ./install-service-mac.sh -> starts with the computer; logs in
