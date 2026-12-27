@@ -105,8 +105,8 @@ class ApiFaultsTest {
             assertTrue(r.body().contains("SOS at GATE-A"), r.body());
         }
         assertEquals(200, get("/api/overview").statusCode(), "nor does a later request on the same thread suffer from it");
-        interrupts = true; // now while something is read
-        for (int k = 0; k < 5; k++) assertEquals(200, get("/api/overview?n=" + k).statusCode());
+        interrupts = true; // now while something is read that is worked out anew each time
+        for (int k = 0; k < 5; k++) assertEquals(200, get("/api/unit?id=A01").statusCode());
         interrupts = false;
     }
 

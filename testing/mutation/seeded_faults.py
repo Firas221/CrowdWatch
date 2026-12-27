@@ -233,6 +233,10 @@ SEEDS = [
      "an open incident covers SOS and Evacuate in the desktop console"),
     ("S107", "crowdwatch/db/Backups.java", "            if (t != null && t != Thread.currentThread()) t.join(java.util.concurrent.TimeUnit.MINUTES.toMillis(2));\n", "            Thread.sleep(0);\n",
      "a backup that has just begun opens the closed database again"),
+    ("S108", "crowdwatch/net/AuditTrail.java", "            to.write(e);\n        } finally {\n            Thread.interrupted();\n", "            to.write(e);\n        } finally {\n",
+     "after a full disk nothing more is written to the audit log"),
+    ("S109", "crowdwatch/net/ApiServer.java", "    static void send(HttpExchange ex, int code, String type, String body) throws IOException {\n        answerAllTheSame();\n", "    static void send(HttpExchange ex, int code, String type, String body) throws IOException {\n",
+     "whoever asks while the disk is full never gets an answer"),
 ]
 
 def places():
