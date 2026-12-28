@@ -171,10 +171,44 @@ class AutosaveTest {
     }
 
     // a disk that hangs must not hold up help: the first waits a little, those after it not at all
+    // on a busy computer the save began a moment after the wait for it: then the next one waited for it as well
     @Test
-    void aSaveThatHangsIsNotWaitedForByEverybody() throws Exception {
+    void aSaveThatHangsIsNotWaitedForByEverybodyAlsoIfItBeganLate() throws Exception {
         java.util.concurrent.CountDownLatch hangs = new java.util.concurrent.CountDownLatch(1);
-        Database stuck = new Database(dir.resolve("stored").toString()) {
+        Database stuck = hanging(hangs);
+        saver = new Autosave(
+                        m,
+                        () -> {
+                            if (Thread.currentThread().getName().equals("autosave")) pause(200);
+                            return stuck;
+                        },
+                        3600,
+                        0,
+                        failures::add)
+                .start();
+        assertFalse(saver.saved(600));
+        long t0 = System.nanoTime();
+        assertFalse(saver.saved(600));
+        long next = (System.nanoTime() - t0) / 1_000_000;
+        assertTrue(next < 300, "the next one waited " + next + " ms");
+        hangs.countDown();
+        assertTrue(waited(() -> saver.saved(20_000)), "and it works again");
+        saver.stop(10);
+        saver = null;
+        stuck.close();
+    }
+
+    private static void pause(int millis) {
+        try {
+            Thread.sleep(millis);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    // a database on a disk that hangs until the latch opens
+    private Database hanging(java.util.concurrent.CountDownLatch hangs) {
+        return new Database(dir.resolve("stored").toString()) {
             @Override
             void saveNow(CrowdMonitor mon) throws java.sql.SQLException {
                 try {
@@ -185,6 +219,12 @@ class AutosaveTest {
                 super.saveNow(mon);
             }
         };
+    }
+
+    @Test
+    void aSaveThatHangsIsNotWaitedForByEverybody() throws Exception {
+        java.util.concurrent.CountDownLatch hangs = new java.util.concurrent.CountDownLatch(1);
+        Database stuck = hanging(hangs);
         saver = new Autosave(m, () -> stuck, 3600, 0, failures::add).start();
         long t0 = System.nanoTime();
         assertFalse(saver.saved(300));

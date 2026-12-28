@@ -61,7 +61,7 @@ Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route an
            has read yet is still there after a restart of the server, or on the standby
 SOS:       whoever presses it is never sent to themselves and gets nothing else to do until it is closed. If a unit calls for help
            by radio, choose it under "Who needs help" when you type the SOS in; otherwise the program cannot know who called and may
-           send that unit to itself. It can also be said afterwards, in the open incident
+           send that unit to itself. It can also be said afterwards, in the open incident, also if that is a medical case
 Fire:      no evacuation plan, public route or way for a unit leads through the place of an alarm, or through an area, door or
            corridor that a person marked as blocked or dangerous (SOS and evacuation > Blocked and dangerous places); a running
            evacuation is planned again at once. Whoever starts one without an alarm is asked where the danger is. The program
@@ -69,12 +69,13 @@ Fire:      no evacuation plan, public route or way for a unit leads through the 
            THE EMERGENCY SERVICES, and a person can choose a unit. A unit that is on its way there is told to STOP before the
            area, and the consoles ask whether it goes in. Staff who are in a place that somebody has called dangerous are told to
            GET OUT and to take everybody with them; the phone sounds until "Seen" is pressed, and the lists of the consoles say who
-           is still there. NO WAY OUT, THE WAY OUT IS TOO FULL and NO UNIT IN (people, and none
-           of your units with them) are alerts. From an area that is too full people are held back during an evacuation too;
-           only whoever leaves the zone is let through. Ending an evacuation and dismissing an alarm ask first,
-           and the answer does not count if another danger was reported meanwhile.
+           is still there. NO WAY OUT, THE WAY OUT IS TOO FULL and NO UNIT IN (people, and none of your units with them) are
+           alerts. From an area that is too full people are held back during an evacuation too; only whoever leaves the zone is
+           let through. Ending an evacuation and dismissing an alarm ask first, and the answer does not count if another danger
+           was reported meanwhile.
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
-           if the server stops answering, or PARTLY LIVE and what is missing if only a part of the answers does not come
+           if the server stops answering, or PARTLY LIVE and what is missing if only a part of the answers does not come.
+           A page that was not loaded completely says NOT READY YET and loads again by itself; so do the phones' and visitors' pages
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.
            A message that fails is sent again for 10 minutes, an SOS first, and the control room is told; the gateway may get
            the same message twice if its answer is lost.
