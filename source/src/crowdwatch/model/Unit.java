@@ -1,6 +1,7 @@
 package crowdwatch.model;
 
 import java.time.LocalDateTime;
+import java.util.function.Predicate;
 import crowdwatch.ds.CircularBuffer;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.UnitStatus;
@@ -85,12 +86,13 @@ public class Unit {
      * After a restart: an order that still holds is put on the phone if it is not there, because the data of an earlier version has
      * no messages, or because it is older than those that are kept. One that newer messages have pushed out was read long ago.
      *
-     * @param begin how every version of the order begins; the newest message like it has to be this text if {@code exactly}
+     * @param version tells from the text of a message of the same kind whether it is a version of this order; the newest one has to
+     *     be this text if {@code exactly}
      */
-    public void stillHolds(UnitMessage order, String begin, boolean exactly) {
+    public void stillHolds(UnitMessage order, Predicate<String> version, boolean exactly) {
         UnitMessage last = null;
         for (int k = 0; k < inbox.size(); k++)
-            if (inbox.get(k).kind == order.kind && inbox.get(k).text.startsWith(begin)) last = inbox.get(k);
+            if (inbox.get(k).kind == order.kind && version.test(inbox.get(k).text)) last = inbox.get(k);
         if (last == null ? inbox.size() < inbox.capacity() : exactly && !last.text.equals(order.text)) receive(order);
     }
 

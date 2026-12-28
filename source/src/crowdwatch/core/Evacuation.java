@@ -312,11 +312,14 @@ final class Evacuation {
         return true;
     }
 
+    private static final String GOES_ON = " GOES ON.";
+
     /** After a restart: a unit has its order on its phone, and is told again only if it is another one now. */
     void toldSoFar(Unit u) {
         String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one
         if (order == null) return;
-        u.stillHolds(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order), "", true);
+        // that a part of it is over is no order: the one from before still holds
+        u.stillHolds(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order), x -> !x.endsWith(GOES_ON), true);
         orders.insert(u.id, order);
     }
 
@@ -395,8 +398,7 @@ final class Evacuation {
                             u,
                             MessageKind.EVACUATE,
                             null,
-                            "Evacuation of " + ended + " ended by " + officer + ", but the evacuation of " + zone()
-                                    + " GOES ON.");
+                            "Evacuation of " + ended + " ended by " + officer + ", but the evacuation of " + zone() + GOES_ON);
             tellUnits();
         }
         m.alert(

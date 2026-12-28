@@ -68,7 +68,7 @@ else can do it again, and which test keeps each of them away.
 | Reported a steward who had fallen as "Medical emergency" instead of pressing SOS | the first-aider who had fallen was sent to themselves, and the program could not be told | `OwnSosTest`, Selenium test 68 |
 | Let each of the files that a web page needs hang, or fail, once | the page looked as always and nothing in it worked, "Send for help" neither, until somebody loaded it again (15 of 15) | `WatchedPageTest`, Selenium test 72 |
 | Lost the answer to a visitor's call for help, and let the server answer with a fault | 15 seconds without a word, then "No connection" although it had arrived; "NOT DONE: ... its disk is full" for somebody who needs a doctor | Selenium test 72 |
-| Let the units of the chance sequences walk about, press SOS and turn out to be the caller | whoever had got out of the fire, as ordered, was led back into it by the task there; "on scene" in front of the fire counted as inside; whoever was out did not hear that the place was open again | `SeveralAtOnceTest`, `InTheDangerousPlaceTest`, Selenium test 70 |
+| Let the units of the chance sequences walk about, press SOS and turn out to be the caller | whoever had got out of the fire, as ordered, was led back into it by the task there; whoever was out did not hear that the place was open again, or only if they stood next to it; after a restart some were told their order twice | `SeveralAtOnceTest`, `InTheDangerousPlaceTest`, Selenium test 70 |
 
 ## Noted, not changed
 

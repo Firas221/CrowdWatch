@@ -80,11 +80,11 @@ class Server:
 
 class Front(http.server.ThreadingHTTPServer):
     """Stands before the server and passes everything on, but for these paths the first answer never comes, as when a connection is
-    lost. What was sent (POST) has arrived."""
+    lost. What was sent (POST) has arrived. With refused=True the first answer is a fault of the server."""
     daemon_threads = True
 
-    def __init__(self, base, *lost):
-        self.server, self.lost, self.closed = base, list(lost), threading.Event()
+    def __init__(self, base, *lost, refused=False):
+        self.server, self.lost, self.refused, self.closed = base, list(lost), refused, threading.Event()
         super().__init__(("127.0.0.1", 0), Front.Handler)
         self.base = f"http://127.0.0.1:{self.server_address[1]}"
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -105,6 +105,7 @@ class Front(http.server.ThreadingHTTPServer):
                 try: r = urllib.request.urlopen(urllib.request.Request(front.server + self.path, sent, wanted, method=self.command), timeout=20)
                 except urllib.error.HTTPError as e: r = e
                 data = r.read()
+            if lost and front.refused: self.send_error(500); return
             if lost: front.closed.wait(60); return
             self.send_response(r.status)
             for k, v in r.headers.items():
@@ -779,7 +780,9 @@ class OpenConsoleTest(ConsoleCase):
             self.assertTrue(self.d.execute_script("const r = document.getElementById(arguments[0]).getBoundingClientRect(); return r.top >= 0 && r.top + 60 < document.getElementById('bar').getBoundingClientRect().top", box), text)
         sent("news", "/api/message", {"unit": unit["id"], "text": "call me on channel 4"}, "news", "call me on channel 4")
         sent("news", "/api/broadcast", {"text": "Gate B is closed", "officer": "Khalid"}, "news", "Gate B is closed")
-        here = [u["area"] for u in self.api("/api/units") if u["id"] == unit["id"]][0]    # it may have been sent elsewhere meanwhile
+        # it may have been sent elsewhere meanwhile, and be on its way: then it is not inside, and is told to stay away
+        here = [u["area"] for u in self.api("/api/units") if u["id"] == unit["id"]][0]
+        self.assertTrue(self.api("/api/position", {"unit": unit["id"], "area": here})["ok"])
         sent("order", "/api/evacuate", {"zone": here, "officer": "Khalid"}, "evac", "guide everyone from " + here)
         sent("news", "/api/evacuate/end", {"officer": "Khalid"}, "news", "Resume normal duties")
         self.assertFalse(self.d.find_element(By.ID, "evac").is_displayed())
@@ -1306,7 +1309,8 @@ class OpenConsoleTest(ConsoleCase):
         self.steadily(lambda: Select(self.d.find_element(By.ID, "bCaller")).select_by_value(other["id"]), "to say who called")
         self.click("form[data-form=caller] button")
         self.toast(f"{other['id']} itself called for I{second['id']}: ")
-        self.wait.until(lambda d: "Needs help\n" + other["id"] in self.text("#blade") and not self.css("#bCaller"))
+        # WebKit's driver leaves out the new line between two boxes
+        self.wait.until(lambda d: "Needs help" + other["id"] in self.text("#blade").replace("\n", "") and not self.css("#bCaller"))
         self.assertNotEqual(other["id"], self.api(f"/api/incident?id={second['id']}")["unit"])
         self.assertIn("called for this help itself", self.api("/api/reassign", {"id": second["id"], "unit": other["id"]})["message"])
         # on the page of the view, and on the simple console; with free units again
@@ -1360,7 +1364,7 @@ class OpenConsoleTest(ConsoleCase):
         self.assertIn(unit["id"] + " told to get out and to take everybody along.", answer["message"])
         self.wait.until(lambda d: self.css("#evac.leave") and self.in_sight("#evac"), "without scrolling")
         # or "if you are still there", when one of the tests before has sent it somewhere
-        self.assertRegex(self.text("#evac"), f"^DANGER WHERE YOU ARE\nGET OUT of {unit['area']} .*and take everybody with you: {unit['area']} is not safe \\(smoke\\)\\. ")
+        self.assertRegex(self.text("#evac"), f"^DANGER WHERE YOU ARE\n?GET OUT of {unit['area']} .*and take everybody with you: {unit['area']} is not safe \\(smoke\\)\\. ")
         self.assertNotIn("GET OUT", self.d.find_element(By.ID, "news").text, "it is not said twice")
         self.shot("69-get-out")
         self.wait.until(lambda d: d.execute_script("return window.rang") > 3, "again and again")
@@ -1432,14 +1436,14 @@ class OpenConsoleTest(ConsoleCase):
     def test_72_a_page_that_is_not_complete_says_so_and_loads_again(self):
         """One of the page's own files never came. The page looked as always, and nothing that was pressed did anything: a console
         without an SOS, "Send for help" without a word. So it stayed until somebody loaded it again."""
-        pages = {"/": ["/console.js"], "/scout": ["/net.js"], "/classic": ["/classic.js"], "/console": ["/console.css"],
-                 "/help?area=GATE-B": ["/help.js", "/api/public/report"]}
+        pages = {"/": ["/console.js"], "/scout": ["/scout.js"], "/scout?refused": ["/net.js"], "/classic": ["/classic.js"],
+                 "/console": ["/console.css"], "/help?area=GATE-B": ["/help.js", "/api/public/report"]}
         d = self.webkit("none") if WEBKIT else self.chrome("none")    # it would wait until the page is complete
         self.addCleanup(d.quit)
         wait = lambda seconds, done, what: WebDriverWait(d, seconds, 0.2, [WebDriverException]).until(done, what)
         tabs = {}
         for page, lost in pages.items():
-            front = Front(self.base, *lost)
+            front = Front(self.base, *lost, refused="refused" in page)
             self.addCleanup(front.stop)
             if tabs: d.switch_to.new_window("tab")
             tabs[page] = d.current_window_handle

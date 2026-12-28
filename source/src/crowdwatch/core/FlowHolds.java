@@ -108,20 +108,20 @@ final class FlowHolds {
         LinkedList<String> out = new LinkedList<>();
         StringBuilder call = new StringBuilder();
         for (Unit u : m.unitTree().inOrder()) {
-            boolean here = u.status != UnitStatus.OFF_DUTY && m.onTheWay.where(u) == a, knows = last(u, a) == Order.LEAVE;
-            if (!here) {
-                if (knows) remember(u, a, Order.LEFT);
+            Order last = last(u, a);
+            if (u.status == UnitStatus.OFF_DUTY || m.onTheWay.where(u) != a) {
+                if (last == Order.LEAVE) remember(u, a, Order.LEFT);
                 continue;
             }
             String order = m.dangers.getOut(u);
-            if (order != null && !knows) {
+            if (order != null && last != Order.LEAVE) {
                 remember(u, a, Order.LEAVE);
                 if (m.evacuationZone() != null) continue;
                 m.delivery.tell(u, MessageKind.HOLD, null, order, a.id);
                 out.addLast(u.id);
                 String silent = m.phones.call(u);
                 if (!silent.isEmpty()) call.append(". ").append(silent);
-            } else if (knows && !a.keepOut && !a.evacuating) {
+            } else if ((last == Order.LEAVE || last == Order.LEFT) && !a.keepOut && !a.evacuating) { // or it was far away then
                 m.delivery.tell(u, MessageKind.HOLD, null, words(Order.NORMAL, a, a), a.id);
                 remember(u, a, Order.NORMAL);
             }
@@ -173,7 +173,8 @@ final class FlowHolds {
         }
         standingOrders((u, about, text) -> {
             String begin = text.substring(0, text.indexOf(" " + about + " ") + about.length() + 2); // "HOLD FLOW into BAR "
-            u.stillHolds(new UnitMessage(m.now(), MessageKind.HOLD, 0, text), begin, false); // it names a percentage
+            // it names a percentage, which may be another one now
+            u.stillHolds(new UnitMessage(m.now(), MessageKind.HOLD, 0, text), x -> x.startsWith(begin), false);
         });
         for (Area a : m.areaTree().inOrder()) if (a.tooFull && !nobodyWaits(a)) signed.addLast(a.id);
     }

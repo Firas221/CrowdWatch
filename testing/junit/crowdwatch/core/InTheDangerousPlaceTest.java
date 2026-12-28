@@ -340,6 +340,18 @@ class InTheDangerousPlaceTest {
         assertEquals(GET_OUT, last("M1"));
     }
 
+    // it was opened again while they were far away, and they are sent back to their post there: "GET OUT" was the last they had heard
+    @Test
+    void whoWasFarAwayWhenItWasSafeAgainHearsItWhenTheyAreBack() {
+        smoke();
+        m.reportPosition("S1", "GATE");
+        assertTrue(m.unblock("BAR", null, "Ann").ok);
+        assertEquals(0, orders("S1", "OPEN AGAIN"), "from there nobody goes in");
+        m.reportPosition("S1", "BAR");
+        assertEquals("OPEN AGAIN: BAR is back to LOW. Let people through as usual.", last("S1"));
+        assertEquals(1, orders("S1", "GET OUT"));
+    }
+
     // they had got out, as they were told, and the task on the phone led them back in
     @Test
     void whoHasGotOutIsNotLedBackInByTheTaskThere() {

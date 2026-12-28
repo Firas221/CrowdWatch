@@ -120,6 +120,20 @@ class PhoneMessagesTest {
         }
     }
 
+    // that was the last word, and after the restart everybody was told once more what they had to do
+    @Test
+    void whenAPartOfTheEvacuationIsOverTheOrderFromBeforeStillHolds() throws Exception {
+        m.moveUnit("S1", "BAR", null);
+        m.evacuate("BAR", "Ann");
+        m.evacuate("HALL", "Ann");
+        assertTrue(m.endEvacuation("Ann", "HALL").ok);
+        assertEquals("Evacuation of HALL ended by Ann, but the evacuation of BAR GOES ON.", last("S1"));
+        List<String> medic = list("M1"), steward = list("S1");
+        restart();
+        assertEquals(steward, list("S1"));
+        assertEquals(medic, list("M1"));
+    }
+
     @Test
     void aMessageChangesOneRowAndNotTheWholeList() throws Exception {
         for (int k = 0; k < 30; k++) m.messageUnit("S1", "number " + k, "Ann", 0);
