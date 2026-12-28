@@ -152,6 +152,7 @@
       // another venue file is in use: other places, and the drawing of the one before must not stay under them
       if (S.said && S.said.layout !== x.layout) { LOOK.forget('file'); LOOK.forget('layout'); S.file = S.layout = S.mapUrl = S.preview = null; }
       S.said = x;
+      listenTo(name, x.proposals.concat(x.evacuations).map(function (e) { return e.zone + (e.time || e.since); }));
     } else if (name === 'file') S.file = x;
     else if (name === 'layout') { S.layout = x; S.mapUrl = null; if (x.map && x.image) loadMap(x); }
     else if (name === 'preview') S.preview = x;
@@ -162,7 +163,7 @@
     else {
       S[name] = x;
       if (name === 'alerts') listen();
-      if (name === 'incidents') listenToCalls();
+      if (name === 'incidents') listenTo(name, x.filter(function (i) { return i.category === 'SOS'; }).map(function (i) { return i.id; }));
     }
   }
   var LOOK = cwParts(PARTS, function (path) {
@@ -229,8 +230,8 @@
   }
   // what a list says that is empty: "none" only if the server has said so
   function none(part, text) { return '<div class="empty">' + (LOOK.good(part) ? text : 'Not known: the server has not said it yet.') + '</div>'; }
-  // The venue drawing (the image needs the key, so it is loaded as a blob). Nobody waits for the drawing: when its connection hung, the console showed nothing at all, no SOS either. The next look puts it
-  // on the page; one that does not come is asked for again
+  // The venue drawing (the image needs the key, so it is loaded as a blob). Nobody waits for it: when its connection hung, the
+  // console showed nothing at all, no SOS either. The next look puts it on the page; one that does not come is asked for again
   function loadMap(l) {
     return cwFetch('/api/map', { headers: auth() }, 120).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b && S.layout === l) S.mapUrl = URL.createObjectURL(b); })
       .catch(function () { setTimeout(function () { if (S.layout === l) loadMap(l); }, 30000); });
@@ -297,12 +298,11 @@
   }
   // rings for urgent alerts that came since the last look (the list has the newest first)
   function listen() { if (urgentSince(S.alerts).length) ring(true); }
-  // and for a new SOS among the incidents, as long as the alerts do not come
-  var calls = null;
-  function listenToCalls() {
-    var now = S.incidents.filter(function (i) { return i.category === 'SOS'; }).map(function (i) { return i.id; });
-    if (calls && S.missing.indexOf('alerts') >= 0 && now.some(function (id) { return calls.indexOf(id) < 0; })) ring(true);
-    calls = now;
+  // and as long as the alerts do not come: for a new SOS among the incidents, and for an evacuation that is proposed or has begun
+  var known = {};
+  function listenTo(part, now) {
+    if (known[part] && S.missing.indexOf('alerts') >= 0 && now.some(function (x) { return known[part].indexOf(x) < 0; })) ring(true);
+    known[part] = now;
   }
   function urgentSince(alerts) {
     var mark = function (a) { return a.time + a.kind + a.ref; }, last = alerts.findIndex(function (a) { return mark(a) === heard; });
