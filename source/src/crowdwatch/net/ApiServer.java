@@ -84,12 +84,13 @@ public final class ApiServer {
     /** Requests a second allowed per address for requests without the control key (property crowdwatch.rateLimit, 0 = off). */
     public static final int RATE_LIMIT = Integer.getInteger("crowdwatch.rateLimit", 50);
     /**
-     * Content-Security-Policy of every reply: scripts only from this server's own files (no inline
-     * script or event handler, nothing from other sites), so text that slips into a page cannot run
-     * and read the session token; data only from this server; no framing.
+     * Content-Security-Policy of every reply: scripts only from this server's own files, and in a page itself only the one
+     * that watches over its loading ({@link WatchedPage}), known by its hash (no other inline script or event handler, nothing
+     * from other sites), so text that slips into a page cannot run and read the session token; data only from this server; no
+     * framing.
      */
     public static final String CSP =
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
+            "default-src 'self'; script-src 'self' " + WatchedPage.SOURCE + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; "
                     + "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
     /** Header the consoles send with "1" on their own background refresh, which does not keep a session open. */
     public static final String BACKGROUND = "X-Background";
@@ -1000,14 +1001,14 @@ public final class ApiServer {
     /** The web console's own files and the scout page. */
     private boolean servedPage(Call c) throws IOException {
         switch (c.endpoint) {
-            case "GET /", "GET /console" -> send(c.ex, 200, HTML, resource("console.html"));
+            case "GET /", "GET /console" -> send(c.ex, 200, HTML, WatchedPage.of(resource("console.html")));
             case "GET /favicon.ico", "GET /favicon.svg" -> send(c.ex, 200, "image/svg+xml", resource("favicon.svg"));
             case "GET /console.css" -> send(c.ex, 200, "text/css; charset=utf-8", resource("console.css"));
             case "GET /console.js" -> send(c.ex, 200, SCRIPT, resource("console.js"));
             case "GET /i18n.js", "GET /i18n-server.js", "GET /net.js", "GET /classic.js", "GET /scout.js", "GET /scout-offline.js", "GET /help.js" ->
                 send(c.ex, 200, SCRIPT, resource(c.path.substring(1)));
             case "GET /scout" ->
-                send(c.ex, 200, HTML, ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers())));
+                send(c.ex, 200, HTML, WatchedPage.of(ScoutPage.page(apiKey != null || (accounts != null && accounts.hasUsers()))));
             default -> {
                 return false;
             }
@@ -1068,10 +1069,10 @@ public final class ApiServer {
                 new Answer(
                         200,
                         HTML,
-                        Dashboard.page(
+                        WatchedPage.of(Dashboard.page(
                                 m,
                                 apiKey != null && (c.who == null || c.who == SignIn.SYSTEM),
-                                c.who != null && c.who != SignIn.SYSTEM),
+                                c.who != null && c.who != SignIn.SYSTEM)),
                         null);
             case "GET /api/overview" -> Answer.of(views.overview());
             case "GET /api/units" -> Answer.of(views.units());

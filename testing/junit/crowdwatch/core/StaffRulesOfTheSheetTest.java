@@ -165,9 +165,9 @@ public class StaffRulesOfTheSheetTest {
     }
 
     @Test
-    @Says("The same holds for a unit that calls for help by radio, if the person at the console chooses which unit it was. If not, the "
-            + "program cannot know it and may send that unit to itself. It then says who is there already, so that the person can "
-            + "correct it.")
+    @Says("The same holds for a unit that calls for help by radio, also if the call is typed in as a medical case, if the person at the "
+            + "console says which unit it was. If not, the program cannot know it and may send that unit to itself. It then says who is "
+            + "there already, so that the person can correct it.")
     void whoeverCallsForHelpByRadio() { // that all three consoles ask who it was: web console test 68, DesktopConsoleTest
         assertTrue(m.sosByRadio(null, "A", "help").ok);
         Incident i = m.findIncident(1001);
@@ -183,6 +183,15 @@ public class StaffRulesOfTheSheetTest {
         assertTrue(m.sosCaller(i.id, "A").ok);
         assertNotNull(i.unitId);
         assertNotEquals("A", i.unitId);
+        m.resolve(i.id, "she is safe");
+        r = m.reportIncident("MED", "P0", "fell down the stairs", "", null);
+        i = m.findIncident(1004);
+        assertEquals("A", i.unitId);
+        assertTrue(r.message.contains("A is there already: if it called for help itself, say so in I1004"), r.message);
+        assertTrue(m.sosCaller(i.id, "A").ok);
+        assertNotNull(i.unitId);
+        assertNotEquals("A", i.unitId);
+        assertFalse(m.findUnit("A").free(), "and gets nothing else to do");
     }
 
     @Test

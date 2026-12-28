@@ -64,7 +64,7 @@ final class UnitReports {
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (a == u.area) {
             m.onTheWay.at(u, a);
-            m.rules.flowAgain();
+            isSomewhereElse(u);
             return Result.ok(u.id + " is at " + a.id + "." + getOut(u));
         }
         if (a.restricted) return Result.fail(a.name + " is staff-only: ask the control room to approve the move.");
@@ -72,11 +72,18 @@ final class UnitReports {
         u.area = a;
         m.onTheWay.at(u, a);
         u.history.addLast(new HistoryEntry(m.now(), "Reported its position: " + from + " -> " + a.id));
-        m.evacuation.tell(u); // in a zone it has other orders than outside
-        m.rules.flowAgain(); // and so it has in a dangerous place, or in front of one
+        isSomewhereElse(u);
         m.devicePoll(u.id);
         m.changed();
         return Result.ok(u.id + " is now at " + a.id + "." + getOut(u));
+    }
+
+    // In a zone a unit has other orders than outside, and so it has in a dangerous place or in front of one. Whoever has got out of
+    // a fire is not led back into it by the task there
+    private void isSomewhereElse(Unit u) {
+        m.dispatch.lookAgain();
+        m.evacuation.tell(u);
+        m.rules.flowAgain();
     }
 
     // whoever is put into a dangerous place, or says to be in one, was told to get out: the answer says so
@@ -146,8 +153,7 @@ final class UnitReports {
         m.onTheWay.ended(u);
         u.history.addLast(new HistoryEntry(
                 m.now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
-        m.evacuation.tell(u);
-        m.rules.flowAgain();
+        isSomewhereElse(u);
         m.changed();
         String out = getOut(u);
         return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id

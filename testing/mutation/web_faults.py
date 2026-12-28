@@ -25,7 +25,7 @@ FAULTS = [
     ("W08", 35, SCOUT, "show('sound', audio && audio.state !== 'running')", "show('sound', false)", "silent after a reload, without a word"),
     ("W09", 36, SCOUT, "navigator.serviceWorker.register('/scout-offline.js', { scope: '/scout' })", "Promise.resolve()", "gone when it is loaded again without a connection"),
     ("W10", 36, SCOUT, "cwDraw(draw); loadMap(); }", "cwDraw(draw); if (performance.now() < 8000) loadMap(); }", "opened without a connection: no places, no map"),
-    ("W11", 37, SRC + "web/help.js", " o.scrollIntoView({block:'nearest'});", "", "a visitor does not see the answer"),
+    ("W11", 37, SRC + "web/help.js", "out.scrollIntoView({block:'nearest'});", "", "a visitor does not see the answer"),
     ("W12", 38, SCOUT, "if (e.written !== text) e.textContent", "e.textContent", "a long press does nothing in Safari"),
     ("W13", 38, PAGE, "#bar button,#ask button{touch-action:none}\n", "", "a finger that slips on SOS scrolls the page"),
     ("W14", 38, NET, "button(document.elementFromPoint(e.clientX, e.clientY)) !== it.on", "pressable(e) !== it.on", "sliding off a button presses it"),
@@ -81,6 +81,11 @@ FAULTS = [
     ("W60", 70, SCOUT, "  if (!task || !task.stop) { forTask(", "  if (task) { forTask(", "\"On scene\" in front of the fire asks nothing"),
     ("W61", 64, CONSOLE, "      if (name === 'incidents') listenToCalls();\n", "", "without the alerts an SOS makes no sound"),
     ("W62", 63, CONSOLE, "      dangerState: 'not known' }", "      dangerState: '' }", "an evacuation can be ended by somebody who cannot see it"),
+    ("W63", 72, SRC + "web/boot.js", "      location.reload();\n", "", "a page whose own file never came stays dead until somebody loads it again"),
+    ("W64", 72, SCOUT, "window.cwReady = !!(window.cwFetch && ", "window.cwReady = !!(true && ", "a phone's page without its connection to the server counts as complete"),
+    ("W65", 72, SRC + "web/help.js", "  if(n===3){", "  if(n===1){", "one lost answer, and a visitor reads that nothing was sent"),
+    ("W66", 72, SRC + "web/boot.js", "      putBack();\n", "", "what a visitor had written is gone when the page loads again"),
+    ("W67", 68, SRC + "web/classic.js", "  case 'itself':ctl(", "  case 'other':ctl(", "the button for a colleague who is hurt does nothing in the simple console"),
     ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]
 

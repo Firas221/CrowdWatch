@@ -149,6 +149,11 @@ public class TestRunner {
     }
 
     /** Runs a part without printing or counting its cases: for what another part needs from it. */
+    private static String sha256(String text) throws Exception {
+        return java.util.Base64.getEncoder()
+                .encodeToString(java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
     private static <T> T quietly(java.util.concurrent.Callable<T> part) throws Exception {
         java.io.PrintStream out = System.out;
         int p = passed, f = failed, k = n;
@@ -4054,11 +4059,15 @@ public class TestRunner {
                     java.net.http.HttpResponse.BodyHandlers.ofString());
             String csp = csR.headers().firstValue("Content-Security-Policy").orElse("");
             String scriptSrc = csp.replaceAll(".*script-src ([^;]*).*", "$1");
-            if (scriptSrc.equals("'self'")
+            java.util.regex.Matcher csOwn = java.util.regex.Pattern.compile("^'self' 'sha256-([A-Za-z0-9+/=]+)'$").matcher(scriptSrc);
+            String csPage = csR.body(), csHash = csOwn.find() ? csOwn.group(1) : "";
+            int csFrom = csPage.indexOf("<script>"), csTo = csPage.indexOf("</script>", csFrom);
+            if (csFrom >= 0 && sha256(csPage.substring(csFrom + 8, csTo)).equals(csHash))
+                csPage = csPage.substring(0, csFrom) + csPage.substring(csTo + 9);
+            if (!csHash.isEmpty()
                     && csp.contains("frame-ancestors 'none'")
                     && csp.contains("object-src 'none'")) csStrict++;
-            if (csScript.matcher(csR.body()).find()
-                    || csHandler.matcher(csR.body()).find())
+            if (csScript.matcher(csPage).find() || csHandler.matcher(csPage).find())
                 csInline.append(csPath).append(' ');
         }
         String[] csScripts = {"/console.js", "/classic.js", "/scout.js", "/help.js", "/i18n.js"};
@@ -4076,7 +4085,7 @@ public class TestRunner {
         }
         csApi.stop();
         check(
-                "Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one",
+                "Content security policy: every page and reply lets scripts run only from the server's own files, and in a page itself only the one that watches over its loading, known by its hash, so text that slips into a page cannot run and read the session token; no page has another inline script or an event handler, and no script builds one",
                 "strict on 8 of 8, scripts served 5 of 5, inline: none",
                 "strict on " + csStrict + " of " + csPages.length + ", scripts served " + csServed + " of "
                         + csScripts.length + ", inline: "

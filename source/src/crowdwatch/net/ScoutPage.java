@@ -80,7 +80,7 @@ textarea{min-height:64px}#mphoto{background:#26394d;color:#fff}
 #ask form{box-sizing:border-box;width:100%%;max-height:100%%;overflow:auto;padding:14px 14px 0;border-radius:16px 16px 0 0;background:#1c2f42}
 #askText{margin-bottom:8px;font-size:1.2rem;font-weight:700}#askYes{position:sticky;bottom:calc(8px + env(safe-area-inset-bottom,0px));margin-bottom:calc(8px + env(safe-area-inset-bottom,0px));background:#2e7d32}#askYes.red{background:#d50000}#askNo{margin-top:8px;background:#455a64}
 html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
-</style><script src='/net.js'></script><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
+</style></head><body>
 <header>
 <div class='who'><span id='who'>CrowdWatch Scout</span><span id='state'></span><button data-lang-btn>العربية</button></div>
 <div id='net' role='alert' hidden></div>
@@ -122,7 +122,7 @@ html[dir=rtl] body{font-family:Tahoma,'Noto Sans Arabic',system-ui,sans-serif}
 <div id='ask' role='dialog' aria-modal='true' aria-labelledby='askText' hidden>
 <form id='askForm'><div id='askText'></div><div id='askFields'></div><button id='askNo' type='button' data-act='ask-no'>Cancel</button><button id='askYes' data-many></button></form>
 </div>
-<script src='/scout.js'></script></body></html>
+<script src='/net.js'></script><script src='/i18n-server.js'></script><script src='/i18n.js'></script><script src='/scout.js'></script></body></html>
 """.formatted(
                         needsKey
                                 ? "<input id='key' type='password' placeholder='Device code or scout key' autocapitalize='characters' enterkeyhint='go'>"

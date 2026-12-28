@@ -621,7 +621,7 @@
       + (d.stopped ? '<div class="decide"><b>' + esc(d.unit) + ' waits before ' + esc(d.area) + '</b><span class="srv">' + esc(d.stopped) + '</span><span>Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide.</span>'
         + '<div class="blade-actions"><button class="btn-sos" data-act="goin" data-arg="' + d.id + '">Send ' + esc(d.unit) + ' in</button><button class="btn" data-act="callback" data-arg="' + d.id + '">Call ' + esc(d.unit) + ' back</button></div></div>' : '')
       + (d.nobody ? '<div class="decide"><b>NOBODY IS SENT to ' + esc(d.area) + '</b><span class="srv">' + esc(d.nobody) + '</span></div>' : '')
-      + (d.sos && d.open && !d.caller ? '<form class="form" data-form="caller"><div class="inline"><label>Did one of your units call for help itself?<select id="bCaller" data-keep required>' + callers('Choose a unit') + '</select></label></div>'
+      + (d.askCaller ? '<form class="form" data-form="caller"><div class="inline"><label>Did one of your units call for help itself?<select id="bCaller" data-keep required>' + callers('Choose a unit') + '</select></label></div>'
         + '<button class="btn">It needs help itself</button></form>' : '')
       + '<dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
       + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
@@ -665,7 +665,7 @@
         + '<div><button class="btn sm" data-act="umsg" data-arg="' + esc(u.id) + '">Messages</button></div>'
         + (u.reinforcing ? '<div>' + pill('HIGH', 'REINFORCING ' + u.reinforcing) + (u.home ? ' <span class="sub">returns to ' + esc(u.home) + '</span>' : '') + '</div>' : '')
         + (u.call ? '<button class="task" data-act="inc" data-arg="' + u.call + '" style="cursor:pointer;text-align:left;color:inherit"><span><b>I' + u.call + '</b> SOS</span>'
-          + '<span class="sub" style="color:' + cssVar('CRITICAL-t') + '">Called for help: gets no other task until this SOS is closed</span></button>' : '')
+          + '<span class="sub" style="color:' + cssVar('CRITICAL-t') + '">Called for help: gets no other task until this is closed</span></button>' : '')
         + (u.task ? '<button class="task" data-act="inc" data-arg="' + u.task.id + '" style="cursor:pointer;text-align:left;color:inherit"><span>' + pill(PRI[u.task.priority], u.task.priority) + ' <b>I' + u.task.id + '</b> ' + esc(u.task.label) + ' at ' + esc(u.task.area) + '</span>'
           + '<span class="sub" style="color:' + (/reminder|silent|decide/.test(u.task.device) ? cssVar('CRITICAL-t') : '') + '">' + esc(u.task.device) + '</span></button>' : u.call ? '' : '<div class="task"><span class="sub">No task - ready to be sent</span></div>')
         + '</section>';
@@ -1084,8 +1084,8 @@
     var rp = S.rp, now = new Date();
     var head = '<section class="card"><div class="card-head"><div><h2>Replay</h2><span class="sub">How the crowd moved, minute by minute, with the alerts of the time - for reviews after an event (up to 24 hours at a time)</span></div></div>'
       + '<form class="form" data-form="replay-load"><div class="inline"><label>From<input id="rpS" type="datetime-local" data-keep value="' + (rp ? rp.fromIn : localIso(new Date(now - 3600000))) + '"></label>'
-      + '<label>To<input id="rpE" type="datetime-local" data-keep value="' + (rp ? rp.toIn : localIso(now)) + '"></label><button class="btn-primary">Load</button></div></form></section>';
-    if (!rp) return head + '<section class="card"><div class="empty">Choose a period and press Load.</div></section>';
+      + '<label>To<input id="rpE" type="datetime-local" data-keep value="' + (rp ? rp.toIn : localIso(now)) + '"></label><button class="btn-primary">Show</button></div></form></section>';
+    if (!rp) return head + '<section class="card"><div class="empty">Choose the period and press Show.</div></section>';
     if (!rp.frames.length) return head + '<section class="card"><div class="empty">No counts were recorded in this period.</div></section>';
     var f = rp.frames[Math.min(rp.idx, rp.frames.length - 1)], people = 0, lv = { LOW: 0, MODERATE: 0, HIGH: 0, CRITICAL: 0 };
     Object.keys(f.areas).forEach(function (id) { people += f.areas[id][0]; lv[f.areas[id][1]]++; });
@@ -1631,4 +1631,6 @@
     });
   }
   begin();
+  // without its colours and its hidden parts the page is no use either
+  window.cwReady = !!(window.cwT && window.cwServer && cssVar('CRITICAL'));
 })();

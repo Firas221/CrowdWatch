@@ -1,11 +1,11 @@
 # Review notes
 
-Two passes are described here: the strict review of rounds 11 to 14 first, then the one of round 9.
+Two passes are described here: the strict review of rounds 11 to 15 first, then the one of round 9.
 
 **Who wrote this:** the AI assistant that has worked on CrowdWatch. **It is not a human teammate's review** and does not
 replace one: `REVIEW-GUIDE.md` is still for the teammate.
 
-# Rounds 11 to 14: attacking the running program, and living through a bad day with it
+# Rounds 11 to 15: attacking the running program, and living through a bad day with it
 
 The pass of round 9 read the code. This one ran the program and tried to break it, because reading had missed too much. The
 faults, and what the program does now, are listed in `CODE-QUALITY.md`. Here is how they were provoked, so that somebody
@@ -64,10 +64,19 @@ else can do it again, and which test keeps each of them away.
 | Played the first drill of `docs/CrowdWatch_Drill-Plan` in real time, with four phone pages and a console, and compared everything that each of them showed with the plan, in the end by a script (55 promises) | whoever had pressed SOS was sent to their own SOS, and got the next task; "HOLD FLOW NORMAL" for "let people through again"; a message for the public that named an exit which staff led people away from; a script that counted as the officer on watch; no word on the phone that whoever waited before the fire may go in, nor that a child had been found; "CANCELLED STOP: do not go there" | `OwnSosTest`, `FirstDrillTest`, `FlowHoldsTest`, `EvacuationTest`, `FeedsTest`, `UnitMessageTest`, Selenium tests 33, 34, 50, 59 and 60 |
 | Gave every sentence of the sheet for the safety officer a test that proves it | one was not true: units were sent to an SOS or a medical case in a place that an officer had marked as dangerous; eight were not exact; a lost child was urgent in English only | `SafetySheetTest`, `EmergencyRulesOfTheSheetTest`, `StaffRulesOfTheSheetTest`, `ServerRulesOfTheSheetTest`, `SeveralAtOnceTest` |
 
+| Took the five worst faults of round 14 once more, on the finished program, and provoked each in ways that had not been tried: an SOS that the control room types in, a scout who stands *inside* the marked place, a restart between the order and the phone, each request of the web pages hanging or failing by itself, and every kind of request with a full disk | **all five were still there in another way**: the caller sent to themselves; "nobody is sent there", and whoever was in the smoke read nothing; "GO ON" gone with the restart; no figures and no SOS behind one fault, under the word LIVE; a photo that took the words with it without an answer, and a cancelled phone code that worked again after the next start | `OwnSosTest`, `InTheDangerousPlaceTest`, `PhoneMessagesTest`, `ApiFaultsTest`, `AccountsTest`, `BlockedPlacesApiTest`, `DesktopConsoleTest`, Selenium tests 63 to 71 |
+| Reported a steward who had fallen as "Medical emergency" instead of pressing SOS | the first-aider who had fallen was sent to themselves, and the program could not be told | `OwnSosTest`, Selenium test 68 |
+| Let each of the files that a web page needs hang, or fail, once | the page looked as always and nothing in it worked, "Send for help" neither, until somebody loaded it again (15 of 15) | `WatchedPageTest`, Selenium test 72 |
+| Lost the answer to a visitor's call for help, and let the server answer with a fault | 15 seconds without a word, then "No connection" although it had arrived; "NOT DONE: ... its disk is full" for somebody who needs a doctor | Selenium test 72 |
+| Let the units of the chance sequences walk about, press SOS and turn out to be the caller | whoever had got out of the fire, as ordered, was led back into it by the task there; "on scene" in front of the fire counted as inside; whoever was out did not hear that the place was open again | `SeveralAtOnceTest`, `InTheDangerousPlaceTest`, Selenium test 70 |
+
 ## Noted, not changed
 
 | What | Why it was left |
 |---|---|
+| A unit that calls for help by radio can still be sent to itself, if nobody at the console says who called | Only a person can know it. All three consoles ask, the program says who stands there already, and one press sends somebody else. |
+| After a restart or a takeover the evacuation plan is worked out again with the crowds of now | So it is with every new alarm. Whoever has another way out than before is told, everybody else is not. |
+| A phone shows the last 20 messages of its unit, and the server keeps them for 24 hours | An order that still holds is put there again if it is missing. |
 | 700 connections that each send half a request keep out whoever connects anew, up to 6 seconds, until the server closes them; phones and consoles that are already connected go on | The JDK's small HTTP server reads requests this way. A server on the internet should stand behind a reverse proxy, as `README.txt` and the guide say. |
 | Daily backups hold erased personal data until they are deleted, after 7 days | Changing old backups would make them worthless as backups. Whoever erases somebody is told so. |
 | The database is part of the program and runs on one computer | That is what makes it easy to set up. The standby is the protection against losing it. |
@@ -104,10 +113,13 @@ else can do it again, and which test keeps each of them away.
     venue makes the answer invalid, also one far away: better one press more than an evacuation that ends too early.
 12. **Only a task and STOP have to be acknowledged.** An order for an evacuation, "hold flow" and "another way" sound once. The
     control room sees which phones are silent, but not who has read those orders.
-13. **Whoever called for help with their own phone gets nothing else to do** from the program until that SOS is closed. If they
-    pressed it by mistake, somebody has to close it before they are sent anywhere again.
+13. **Whoever called for help with their own phone**, or by radio if the control room said who it was, **gets nothing else to do**
+    until that SOS is closed. If they pressed it by mistake, somebody has to close it before they are sent anywhere again.
 14. An answer waits at most **1.5 seconds** for the disk and **1 second** for the standby. Then it goes out although the change
     is not safe yet, and every console says that nothing is saved. Would the control room rather wait longer?
+15. **Staff inside a place that somebody has called dangerous are told to get out and to take everybody with them**, by the way to
+    the next safe place, and their phone sounds until they press "Seen". Is that what they are to do in your venue, or do some of
+    them stay, for example a fire warden? They are not signed off when their shift ends before they have said that they are out.
 
 The questions for the safety officer are on a sheet of their own, in simple words and with boxes to tick:
 `docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf` (and `.docx`).

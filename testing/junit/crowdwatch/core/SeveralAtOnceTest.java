@@ -50,6 +50,8 @@ class SeveralAtOnceTest {
     private Map<String, String> word;
     // areas that a person has marked as dangerous; and those where an officer has said of an alarm that it is true
     private Set<String> marked, sure;
+    // areas with an alarm that is not over
+    private Set<String> alarms;
     private Map<String, UnitMessage> read;
 
     @ParameterizedTest
@@ -78,6 +80,7 @@ class SeveralAtOnceTest {
             read = new HashMap<>();
             marked = new HashSet<>();
             sure = new HashSet<>();
+            alarms = new HashSet<>();
             for (Area a : m.areaTree().inOrder())
                 if (full(a) && !a.restricted) { // the sample data has already been counted
                     high.add(a.id);
@@ -136,6 +139,11 @@ class SeveralAtOnceTest {
 
     // ------------------------------------------------------------------ what happens
 
+    private void over(String area) {
+        sure.remove(area);
+        alarms.remove(area);
+    }
+
     private Area any() {
         while (true) {
             Area[] all = m.areaTree().inOrder().toArray(new Area[0]);
@@ -144,9 +152,34 @@ class SeveralAtOnceTest {
         }
     }
 
+    private Unit anybody() {
+        Unit[] all = m.unitTree().inOrder().toArray(new Unit[0]);
+        return all[random.nextInt(all.length)];
+    }
+
     private String step() {
         int dice = random.nextInt(100);
         Area a = any();
+        if (dice < 5) {
+            Unit u = anybody();
+            m.reportPosition(u.id, a.id);
+            return u.id + " is at " + a.id;
+        }
+        if (dice < 7) {
+            Unit u = anybody();
+            if (random.nextBoolean()) m.sos(null, u.id, "help");
+            else m.sosByRadio(random.nextBoolean() ? null : a.id, u.id, "help");
+            return u.id + " calls for help";
+        }
+        if (dice < 9) {
+            for (Incident i : m.openIncidentsByPriority())
+                if (m.mayBeOwnCall(i)) {
+                    Unit u = i.unitId != null && random.nextBoolean() ? m.findUnit(i.unitId) : anybody();
+                    m.sosCaller(i.id, u.id);
+                    return u.id + " itself has called for " + i;
+                }
+            return "-";
+        }
         if (dice < 38) {
             int percent = new int[] {5, 30, 60, 82, 97, 130}[random.nextInt(6)];
             m.updateOccupancy(a.id, a.capacity * percent / 100, Source.STAFF);
@@ -154,6 +187,7 @@ class SeveralAtOnceTest {
         }
         if (dice < 46) {
             m.alarm(a.id, "Fire");
+            alarms.add(a.id);
             return "FIRE at " + a.id;
         }
         if (dice < 55) {
@@ -163,14 +197,17 @@ class SeveralAtOnceTest {
             if (start) m.decideProposal(true, "Ann", p[0]);
             else {
                 asked("dismiss " + p[0], p[3], () -> m.decideProposal(false, "Ann", p[0]));
-                if (!p[3].startsWith("It is not proposed again")) for (Area x : m.zoneAreas(p[0])) sure.remove(x.id);
+                if (!p[3].startsWith("It is not proposed again")) for (Area x : m.zoneAreas(p[0])) over(x.id);
             }
             return (start ? "start " : "dismiss ") + p[0];
         }
         if (dice < 63) {
             String zone = random.nextBoolean() ? a.sector : a.id, danger = random.nextInt(3) == 0 ? any().id : null;
             boolean known = danger != null && m.findArea(danger).keepOut; // then the alarm there is the reason, and ends with it
-            if (m.evacuate(zone, "Ann", danger).ok && danger != null) (known ? sure : marked).add(danger);
+            if (m.evacuate(zone, "Ann", danger).ok && danger != null) {
+                if (!known) marked.add(danger);
+                else if (alarms.contains(danger)) sure.add(danger);
+            }
             return "evacuate " + zone + (danger == null ? "" : ", danger at " + danger);
         }
         if (dice < 72) {
@@ -179,7 +216,7 @@ class SeveralAtOnceTest {
             Set<String> before = new HashSet<>();
             for (Area x : m.areaTree().inOrder()) if (x.evacuating) before.add(x.id);
             asked("end " + one, m.ifEvacuationEnded(one), () -> m.endEvacuation("Ann", one));
-            for (String x : before) if (!m.findArea(x).evacuating) sure.remove(x);
+            for (String x : before) if (!m.findArea(x).evacuating) over(x);
             return "end " + (one == null ? "all" : one);
         }
         if (dice < 78) {
@@ -198,7 +235,7 @@ class SeveralAtOnceTest {
             String place = d[0] + (d[1].isEmpty() ? "" : " - " + d[1]) + " (" + d[2] + ")";
             if (d[1].isEmpty()) {
                 marked.remove(d[0]);
-                sure.remove(d[0]);
+                over(d[0]);
             }
             asked("open " + place, "From then on routes and units lead through " + place + " again. "
                     + (d[1].isEmpty() ? m.ifOpened(d[0]) : ""), () -> m.unblock(d[0], d[1], "Bob"));
@@ -316,7 +353,7 @@ class SeveralAtOnceTest {
 
     /** On duty, and not on its way to the area where it is counted already. */
     private boolean duty(Unit u) {
-        return (u.status == UnitStatus.AVAILABLE || u.status == UnitStatus.BUSY) && m.onTheWay.goal(u) == null;
+        return (u.status == UnitStatus.AVAILABLE || u.status == UnitStatus.BUSY) && m.onTheWay.goal(u) == null && u.call() == null;
     }
 
     /** Reads what a unit was told since the last step about people who go into an area. */
@@ -421,6 +458,7 @@ class SeveralAtOnceTest {
             assertNotNull(m.stopped(i), () -> wrong(when, i.unitId + " was told to stop before " + i.area.id
                     + " and may go on, but nobody has told it so"));
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
+        if (u != null && m.sosCaller(i) == u) fail(wrong(when, u.id + " is sent to their own call for help, " + i));
         // an alarm alone may be false; where people are evacuated because of it, or a person has said so, it is certain
         boolean urgent = i.priority == Priority.CRITICAL, certain = i.area.keepOut && i.area.evacuating || marked.contains(i.area.id)
                 || sure.contains(i.area.id);

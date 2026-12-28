@@ -32,6 +32,8 @@ final class FlowHolds {
         STOP,
         /** It is dangerous, and the unit stands in it: get out, with everybody. */
         LEAVE,
+        /** It was told so, and is out: it still has to hear that the place is safe again; and to get out again if it goes back. */
+        LEFT,
         NORMAL
     }
 
@@ -108,7 +110,7 @@ final class FlowHolds {
         for (Unit u : m.unitTree().inOrder()) {
             boolean here = u.status != UnitStatus.OFF_DUTY && m.onTheWay.where(u) == a, knows = last(u, a) == Order.LEAVE;
             if (!here) {
-                if (knows) told.delete(key(u, a)); // should it come back
+                if (knows) remember(u, a, Order.LEFT);
                 continue;
             }
             String order = m.dangers.getOut(u);
@@ -251,7 +253,7 @@ final class FlowHolds {
                     + from.id + " towards " + a.id
                     + " - queue them or offer another way. You will be told when it is normal again.";
             case LET -> "OPEN: hold nobody back from " + a.id + " any more, let people through to leave.";
-            case STOP, LEAVE -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
+            case STOP, LEAVE, LEFT -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
             case NORMAL -> a.danger == null
                     ? "OPEN AGAIN: " + a.id + " is back to " + a.level + ". Let people through as usual."
                     : "STILL BLOCKED: " + a.id + " (" + a.danger + "). Lead nobody through it, but you need not hold people back any more.";

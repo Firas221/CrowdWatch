@@ -7,7 +7,7 @@ Settings: CHROME (browser binary) and CHROMEDRIVER (a driver that matches the br
 BROWSER=webkit runs them in WebKitGTK instead, the engine of Safari and of every iPhone (packages webkit2gtk-driver and
 xvfb; run under xvfb-run). It cannot be cut off from the network, so the tests that need that are left out.
 """
-import base64, glob, hashlib, hmac, http.client, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zlib
+import base64, glob, hashlib, hmac, http.client, http.server, json, os, re, shutil, signal, socket, struct, subprocess, sys, tempfile, threading, time, unittest, zlib
 import urllib.error, urllib.parse, urllib.request
 from selenium import webdriver
 from selenium.common.exceptions import ElementClickInterceptedException, StaleElementReferenceException, WebDriverException
@@ -78,6 +78,44 @@ class Server:
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
+class Front(http.server.ThreadingHTTPServer):
+    """Stands before the server and passes everything on, but for these paths the first answer never comes, as when a connection is
+    lost. What was sent (POST) has arrived."""
+    daemon_threads = True
+
+    def __init__(self, base, *lost):
+        self.server, self.lost, self.closed = base, list(lost), threading.Event()
+        super().__init__(("127.0.0.1", 0), Front.Handler)
+        self.base = f"http://127.0.0.1:{self.server_address[1]}"
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    def stop(self):
+        self.closed.set(); self.shutdown(); self.server_close()
+
+    def handle_error(self, request, address): pass    # the browser has gone: that is what is tried here
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def pass_on(self):
+            path, front = self.path.split("?")[0], self.server
+            lost = path in front.lost
+            if lost: front.lost.remove(path)
+            sent = self.rfile.read(int(self.headers.get("Content-Length") or 0)) or None
+            wanted = {k: v for k, v in self.headers.items() if k.lower() not in ("connection", "accept-encoding")}
+            if not lost or sent:
+                try: r = urllib.request.urlopen(urllib.request.Request(front.server + self.path, sent, wanted, method=self.command), timeout=20)
+                except urllib.error.HTTPError as e: r = e
+                data = r.read()
+            if lost: front.closed.wait(60); return
+            self.send_response(r.status)
+            for k, v in r.headers.items():
+                if k.lower() not in ("date", "connection", "transfer-encoding", "content-length"): self.send_header(k, v)
+            self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+
+        do_GET = do_POST = pass_on
+
+        def log_message(self, *a): pass
+
+
 class ConsoleCase(unittest.TestCase):
     """One server and one browser for the tests of a class."""
     USERS, SCOUT_KEY = (), None
@@ -94,21 +132,23 @@ class ConsoleCase(unittest.TestCase):
         cls.wait = WebDriverWait(cls.d, 15, ignored_exceptions=[StaleElementReferenceException])
 
     @staticmethod
-    def webkit():
+    def webkit(strategy="normal"):
         from selenium.webdriver.webkitgtk.options import Options
         from selenium.webdriver.webkitgtk.service import Service as Driver
         o = Options()
         # not with "**": it follows links, and LLVM's folders have links back to themselves
         o.binary_location = (glob.glob("/usr/lib/*/webkit*gtk*/MiniBrowser") + glob.glob("/usr/lib*/webkit*gtk*/MiniBrowser"))[0]
         o.add_argument("--automation")
+        o.page_load_strategy = strategy
         d = webdriver.WebKitGTK(options=o, service=Driver(shutil.which("WebKitWebDriver")))
         d.set_window_size(1440, 900)
         d.get_log = lambda kind: []    # it keeps none
         return d
 
     @staticmethod
-    def chrome():
+    def chrome(strategy="normal"):
         o = webdriver.ChromeOptions()
+        o.page_load_strategy = strategy
         if os.environ.get("CHROME"): o.binary_location = os.environ["CHROME"]
         for a in ("--headless=new", "--no-sandbox", "--window-size=1440,900"): o.add_argument(a)
         o.set_capability("goog:loggingPrefs", {"browser": "ALL"})
@@ -1104,10 +1144,10 @@ class OpenConsoleTest(ConsoleCase):
 
     # ---- one request that hangs or fails, and all the others answer
 
-    BREAK = """if (!window.broken) { window.broken = {}; const f = window.fetch;
+    BREAK = """if (!window.broken) { window.broken = {}; window.hung = 0; const f = window.fetch;
         window.fetch = (path, how) => { const b = window.broken[String(path).split('?')[0]];
             return !b ? f(path, how) : b === 'fault' ? Promise.resolve(new Response('{"ok":false,"message":"something went wrong in the server"}', { status: 500 }))
-                : new Promise((come, not) => how.signal.addEventListener('abort', () => not(new Error('cut off')))); }; }"""
+                : new Promise((come, not) => { window.hung++; how.signal.addEventListener('abort', () => not(new Error('cut off'))); }); }; }"""
 
     def broken(self, **parts):
         self.d.execute_script("window.broken = arguments[0]", {"/api/" + p: how for p, how in parts.items()})
@@ -1129,13 +1169,15 @@ class OpenConsoleTest(ConsoleCase):
         """The console waited for eight answers at once. If one of them did not come, it showed nothing at all: no figures, and no SOS."""
         self.assertTrue(self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid", "danger": "GATE-B"})["ok"])
         self.sign_in_with(overview="hang")
-        begin = time.monotonic()
         self.wait.until(lambda d: "People on site" in self.body())
-        self.assertLess(time.monotonic() - begin, 6, "it does not wait until the one that hangs is given up")
         people = f"{sum(a['occupancy'] for a in self.api('/api/areas')):,}"
         self.assertIn(people, self.text(".kpi"), "worked out from the areas")
+        hung = self.d.execute_script("return window.hung")
+        self.wait.until(lambda d: d.execute_script("return window.hung") > hung, "the next one begins to hang, for 8 seconds")
+        begin = time.monotonic()
         self.assertTrue(self.api("/api/sos", {"area": "GATE-C", "text": "a fight between two men"})["ok"])
         self.wait.until(lambda d: "a fight between two men" in self.body())
+        self.assertLess(time.monotonic() - begin, 6.5, "and the others do not wait for it")
         self.wait.until(lambda d: self.state() == "PARTLY LIVE")
         self.assertIn("NOT EVERYTHING IS SHOWN. The server does not say: evacuations, dangers and the officer. Everything else is live.", self.banners())
         self.assertIn("EVACUATION of GATE-B in progress.", self.banners(), "the areas say so")
@@ -1282,6 +1324,28 @@ class OpenConsoleTest(ConsoleCase):
         self.click("[data-act=sos]")
         self.wait.until(lambda d: len(self.calls()) == 2)
         self.assertIn(f"SOS from unit {fourth['id']}", [self.details(i["id"]) for i in self.calls()])
+        # a colleague who is hurt, typed in as a medical case: the simple console asks on its page, the other in the case
+        for i in self.api("/api/incidents"): self.api("/api/resolve", {"id": i["id"], "note": "over"})
+        medic = next(u for u in self.api("/api/units") if u["status"] == "AVAILABLE" and not u["call"] and "Medical" in u["name"])
+        hurt = lambda: next(i for i in self.api("/api/incidents") if i["category"] == "MEDICAL")
+        self.assertIn(f"{medic['id']} is there already: if it called for help itself, say so in I",
+                      self.api("/api/incidents", {"category": "MEDICAL", "area": medic["area"], "details": "fell down the stairs"})["message"])
+        self.wait.until(lambda d: f"{medic['id']} is there already: I{hurt()['id']} at {medic['area']}" in self.text("#review"))
+        self.click(f"#review [data-act=itself][data-unit='{medic['id']}']")
+        self.wait.until(lambda d: self.details(hurt()["id"]) == f"SOS from unit {medic['id']}: fell down the stairs")
+        self.assertNotEqual(medic["id"], hurt()["unit"])
+        self.wait.until(lambda d: not self.css("#review [data-act=itself]"))
+        self.api("/api/resolve", {"id": hurt()["id"], "note": "over"})
+        self.api("/api/incidents", {"category": "MEDICAL", "area": medic["area"], "details": "fell down the stairs"})
+        self.d.get(self.base + "/")    # still signed in
+        self.wait.until(lambda d: self.css("#nav button"))
+        self.open_view("Incidents")
+        self.click(f"[data-act=inc][data-arg='{hurt()['id']}']")
+        self.wait.until(lambda d: self.css("#bCaller"))
+        self.steadily(lambda: Select(self.d.find_element(By.ID, "bCaller")).select_by_value(medic["id"]), "to say who is hurt")
+        self.click("form[data-form=caller] button")
+        self.toast(f"{medic['id']} itself called for I{hurt()['id']}: ")
+        self.assertNotEqual(medic["id"], hurt()["unit"])
 
     # ---- in the dangerous place itself
 
@@ -1364,6 +1428,46 @@ class OpenConsoleTest(ConsoleCase):
         self.assertEqual("GO ON: GATE-B\nThe STOP is over: you may go in now.", self.text("#task .go"))
         self.assertIn("Meet the doctor at the door", self.text("#news"))
         self.assertGreater(self.d.execute_script("return window.heard"), 0)
+
+    def test_72_a_page_that_is_not_complete_says_so_and_loads_again(self):
+        """One of the page's own files never came. The page looked as always, and nothing that was pressed did anything: a console
+        without an SOS, "Send for help" without a word. So it stayed until somebody loaded it again."""
+        pages = {"/": ["/console.js"], "/scout": ["/net.js"], "/classic": ["/classic.js"], "/console": ["/console.css"],
+                 "/help?area=GATE-B": ["/help.js", "/api/public/report"]}
+        d = self.webkit("none") if WEBKIT else self.chrome("none")    # it would wait until the page is complete
+        self.addCleanup(d.quit)
+        wait = lambda seconds, done, what: WebDriverWait(d, seconds, 0.2, [WebDriverException]).until(done, what)
+        tabs = {}
+        for page, lost in pages.items():
+            front = Front(self.base, *lost)
+            self.addCleanup(front.stop)
+            if tabs: d.switch_to.new_window("tab")
+            tabs[page] = d.current_window_handle
+            d.get(front.base + page)
+        # typed before the page is complete
+        wait(10, lambda d: d.find_element(By.ID, "details").send_keys("my father has collapsed") or True, "to write something")
+        for page in pages:
+            d.switch_to.window(tabs[page])
+            wait(10, lambda d: "NOT READY YET" in d.find_element(By.ID, "boot").text, "it says so: " + page)
+        for page in pages:
+            d.switch_to.window(tabs[page])
+            wait(20, lambda d: d.execute_script("return window.cwReady && !document.getElementById('boot')"), "it is complete: " + page)
+        d.switch_to.window(tabs["/console"])
+        wait(5, lambda d: d.find_element(By.ID, "lgOfficer").is_displayed(), "the sign-in")
+        d.execute_script("document.getElementById('lgOfficer').value = 'Khalid'")
+        d.find_element(By.ID, "lgSubmit").click()
+        wait(10, lambda d: "People on site" in d.find_element(By.TAG_NAME, "body").text, "the console works")
+        # and the answer to a visitor's report is lost: it is sent again by itself, and the server counts it once
+        d.switch_to.window(tabs["/help?area=GATE-B"])
+        wait(3, lambda d: d.find_element(By.ID, "details").get_attribute("value") == "my father has collapsed", "it is there again")
+        d.find_element(By.CSS_SELECTOR, "[data-kind=medical]").click()
+        d.execute_script("arguments[0].scrollIntoView()", d.find_element(By.ID, "send"))
+        d.find_element(By.ID, "send").click()
+        said = lambda: d.find_element(By.ID, "out").text
+        wait(3, lambda d: said() == "Sending...", "at once")
+        wait(15, lambda d: said().startswith("No answer yet: trying again. If it is urgent, ask a member of staff."), "after 8 seconds")
+        wait(10, lambda d: said().startswith("Thank you."), "then it is there")
+        self.assertEqual(1, sum("my father has collapsed" in self.details(i["id"]) for i in self.api("/api/incidents")))
 
     def test_62_a_photo_that_comes_late_appears_in_the_open_window(self):
         """What a scout had written was kept back until the photo with it had arrived."""
@@ -1623,16 +1727,23 @@ class OpenConsoleTest(ConsoleCase):
         self.tap("#ack")
         self.wait.until(lambda d: "(acknowledged)" in task())
         self.assertEqual([], self.css("#task .go"), "read")
-        # whoever says that they are inside goes on with the task, but nobody says that it is safe there
+        # the fire is out, but the door there is jammed: then nobody says "you may go in now"
+        self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
+        self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
+        self.wait.until(lambda d: "STOP before GATE-B" in task())
+        self.api("/api/blocked", {"area": "GATE-B", "why": "door jammed", "officer": "Khalid"})
+        self.api("/api/evacuate/end", {"officer": "Khalid"})
+        self.wait.until(lambda d: "GO ON: GATE-B\nGATE-B is blocked: door jammed." == self.text("#task .halt"))
+        self.assertEqual([], self.css("#task .go"))
+        # whoever says that they are inside a burning place is not told to go on, as if it were safe
+        self.api("/api/blocked/end", {"area": "GATE-B", "officer": "Khalid"})
         self.api("/api/alarm", {"area": "GATE-B", "text": "Fire"})
         self.api("/api/evacuate", {"zone": "GATE-B", "officer": "Khalid"})
         self.wait.until(lambda d: "STOP before GATE-B" in task())
         self.api("/api/position", {"unit": unit, "area": "GATE-B"})
-        self.assertTrue(self.api("/api/evacuate", {"zone": "Rail station", "officer": "Khalid"})["ok"])    # then the program looks again at everybody
-        self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." in task() and "you are there" in task())
-        self.assertEqual("GO ON: GATE-B\nWARNING, Fire at GATE-B: do not put yourself at risk.", self.text("#task .halt"))
+        self.wait.until(lambda d: "WARNING, Fire at GATE-B: do not put yourself at risk." == self.text("#task .halt") and "you are there" in task())
         self.assertEqual([], self.css("#task .go"))
-        self.assertNotIn("you may go in now", task())
+        self.assertNotIn("GO ON", task())
 
     def test_60_what_is_over_is_said_and_what_was_said_before_is_no_news(self):
         """The phone rang and showed nothing: the child had been found, or was to be brought to another place than the one that was

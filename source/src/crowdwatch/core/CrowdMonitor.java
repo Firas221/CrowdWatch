@@ -1164,19 +1164,29 @@ public final class CrowdMonitor extends VenueState {
         }
     }
 
-    /** The control room says later which unit called for help with an SOS. If that one was sent to itself, somebody else goes. */
+    /**
+     * The control room says later which unit called for help itself, with an SOS or a case that was typed in
+     * ({@link #mayBeOwnCall}). If that one was sent to itself, somebody else goes.
+     */
     public Result sosCaller(int id, String unitId) {
         try (Hold lockHeld = write()) {
             return sosResponse.caller(id, unitId);
         }
     }
 
-    /** @return true if this is a call for help, not the look at what an alarm is about */
-    public boolean isCall(Incident i) {
-        return i.category.code.equals(SOS_CODE) && !Proposals.checksAlarm(i);
+    /** @return true if one of the units may need this help itself, and nobody has said so: the consoles ask then */
+    public boolean mayBeOwnCall(Incident i) {
+        return i.open() && SosResponse.mayBeOwn(i) && sosCaller(i) == null;
     }
 
-    /** @return the unit that called for help with this SOS itself, or null if it was somebody else, or is not known */
+    /** @return the unit that was sent and stood there already, and may be the one who needs help itself; or null */
+    public Unit thereAlready(Incident i) {
+        try (Hold lockHeld = read()) {
+            return sosResponse.thereAlready(i);
+        }
+    }
+
+    /** @return the unit that called for this help itself, or null if it was somebody else, or is not known */
     public Unit sosCaller(Incident i) {
         try (Hold lockHeld = read()) {
             return sosResponse.callerOf(i);

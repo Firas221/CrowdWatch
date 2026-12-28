@@ -657,3 +657,4 @@ $('setup').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.
 $('uid').value = stored('cwLast');
 if ($('key')) $('key').value = key;
 arrive().then(() => { if (unit) begin(); });
+window.cwReady = !!(window.cwFetch && window.cwT && window.cwServer);

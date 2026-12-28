@@ -57,18 +57,24 @@ Scouts:    issued phones/tablets open http://<server>:8080/scout (task, route an
            sends it as soon as there is one, an SOS first. Keep the page open and the screen on: over HTTPS, with a certificate the
            phones trust, it keeps the screen on by itself, and it also opens without a connection. A phone that has not asked for
            30 seconds counts as silent: whoever sends its unit is told at once to call by radio, and for somebody in danger
-           another unit that hears its phone goes as backup
+           another unit that hears its phone goes as backup. The newest messages of each phone are saved for 24 hours: what nobody
+           has read yet is still there after a restart of the server, or on the standby
+SOS:       whoever presses it is never sent to themselves and gets nothing else to do until it is closed. If a unit calls for help
+           by radio, choose it under "Who needs help" when you type the SOS in; otherwise the program cannot know who called and may
+           send that unit to itself. It can also be said afterwards, in the open incident
 Fire:      no evacuation plan, public route or way for a unit leads through the place of an alarm, or through an area, door or
            corridor that a person marked as blocked or dangerous (SOS and evacuation > Blocked and dangerous places); a running
            evacuation is planned again at once. Whoever starts one without an alarm is asked where the danger is. The program
            sends nobody into a danger by itself: what waits says NOBODY IS SENT, for somebody in danger with a sound and TELL
            THE EMERGENCY SERVICES, and a person can choose a unit. A unit that is on its way there is told to STOP before the
-           area, and the consoles ask whether it goes in. NO WAY OUT, THE WAY OUT IS TOO FULL and NO UNIT IN (people, and none
+           area, and the consoles ask whether it goes in. Staff who are in a place that somebody has called dangerous are told to
+           GET OUT and to take everybody with them; the phone sounds until "Seen" is pressed, and the lists of the consoles say who
+           is still there. NO WAY OUT, THE WAY OUT IS TOO FULL and NO UNIT IN (people, and none
            of your units with them) are alerts. From an area that is too full people are held back during an evacuation too;
            only whoever leaves the zone is let through. Ending an evacuation and dismissing an alarm ask first,
            and the answer does not count if another danger was reported meanwhile.
 Console:   the web console rings for an SOS and other urgent alerts (Sound in the top bar) and says OFFLINE within 12 seconds
-           if the server stops answering
+           if the server stops answering, or PARTLY LIVE and what is missing if only a part of the answers does not come
 Radio:     server mode prints every unit message as RADIO >> ...; add 'gateway: URL' to the venue file for a radio/SMS gateway.
            A message that fails is sent again for 10 minutes, an SOS first, and the control room is told; the gateway may get
            the same message twice if its answer is lost.
@@ -113,7 +119,7 @@ Audit:     java -jar CrowdWatch.jar --check-audit airport (in program) checks th
            deleted or added; officers can also press Check audit log in the web console.
 Drill:     program/run-drill.bat (or ./run-drill.sh) airport 8081 ../examples/airport-fire.drill -> training server, nothing saved
            The first drill with four phones, minute by minute: docs/CrowdWatch_Drill-Plan.pdf (with examples/first-drill.venue)
-Safety:    docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf - 23 rules of the program to say yes or no to. No safety officer
+Safety:    docs/CrowdWatch_Questions-for-the-Safety-Officer.pdf - 25 rules of the program to say yes or no to. No safety officer
            and no fire brigade has checked them yet: do that before you rely on CrowdWatch at a real event
 Service:   fill in program/service.conf (ROLE=server, standby or witness); install-service-windows.bat (as administrator),
            sudo ./install-service-linux.sh or sudo ./install-service-mac.sh -> starts with the computer; logs in

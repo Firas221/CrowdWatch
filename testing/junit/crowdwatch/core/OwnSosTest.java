@@ -372,14 +372,104 @@ class OwnSosTest {
         // the same is known already, or cannot be
         assertEquals("A called for " + i + " itself.", m.sosCaller(i.id, "B").message);
         m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
-        assertEquals("No SOS I" + number() + ".", m.sosCaller(number(), "A").message);
-        assertEquals("No SOS I9.", m.sosCaller(9, "A").message);
+        assertEquals("I" + number() + " (Question) is not a call for help.", m.sosCaller(number(), "A").message);
+        assertEquals("No incident I9.", m.sosCaller(9, "A").message);
         m.resolve(i.id, "over");
         assertEquals(i + " is resolved.", m.sosCaller(i.id, "A").message);
         assertNull(a.call());
         m.alarm("HALL", "Smoke");
         assertFalse(m.alerts().getFirst().text.contains("itself called for help"), "it was sent to look, nobody has called");
-        assertFalse(m.isCall(m.findIncident(number())));
+        assertFalse(m.mayBeOwnCall(m.findIncident(number())));
+        assertNull(m.thereAlready(m.findIncident(number())));
+    }
+
+    // "Anna has fallen down the stairs": the control room types that in as a medical case, and Anna is the nearest first-aider
+    @Test
+    void aColleagueWhoIsHurtMayHaveBeenTypedInAsAMedicalCase() {
+        Result r = m.reportIncident("MED", "HALL", "fell down the stairs", "", null);
+        Incident i = m.findIncident(number());
+        Unit a = m.findUnit("A");
+        assertEquals("A", i.unitId);
+        assertEquals(
+                i + " recorded and assigned to A at HALL. A is there already: if it called for help itself, say so in " + i + ".", r.message);
+        assertSame(a, m.thereAlready(i));
+        assertTrue(m.mayBeOwnCall(i));
+        r = m.sosCaller(i.id, "A");
+        assertEquals("A itself called for " + i + ": assigned to B. It gets nothing else to do until that case is closed.", r.message);
+        assertEquals("B", i.unitId);
+        assertEquals("SOS from unit A: fell down the stairs", i.details);
+        assertFalse(m.mayBeOwnCall(i), "it is known");
+        assertNull(m.thereAlready(i));
+        assertEquals(
+                "STAND DOWN from " + i + ". You called for help (" + i + "): B was told to come and has not answered yet. You get no"
+                        + " other task until this case is closed.",
+                a.inbox.last().text);
+        assertEquals(AlertKind.SOS, m.alerts().getFirst().kind, "it sounds in the control room");
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        assertNull(m.findIncident(number()).unitId, "B is busy, and A gets nothing else to do");
+        assertEquals(
+                "A called for help (" + i + ") and gets nothing else to do until that case is closed.",
+                m.reassign(number(), "A", "").message);
+        assertEquals("A called for this help itself: choose somebody else.", m.reassign(i.id, "A", "").message);
+        m.resolve(i.id, "over");
+        boolean told = false;
+        for (int k = 0; k < a.inbox.size(); k++)
+            told |= a.inbox.get(k).text.equals("Your case " + i + " is closed. If you still need help, press SOS.");
+        assertTrue(told);
+        assertNull(a.call());
+    }
+
+    @Test
+    void itStaysKnownAfterARestart(@TempDir Path dir) throws Exception {
+        m.reportIncident("MED", "HALL", "fell down the stairs", "", null);
+        int id = number();
+        assertTrue(m.sosCaller(id, "A").ok);
+        restart(dir);
+        assertSame(m.findUnit("A"), m.sosCaller(m.findIncident(id)));
+        assertFalse(m.findUnit("A").free());
+    }
+
+    // only somebody who can help is any use to them: a first-aider from a task that can wait, and neither of the stewards nearer by
+    @Test
+    void aHurtColleagueGetsAFirstAiderAlsoFromATaskThatCanWait() {
+        m = new CrowdMonitor(() -> time);
+        m.loadVenue(VenueProfile.parse(VENUE + "unit: C | Carl | SIDE\nunit: D | Dora | SIDE\n"), true);
+        m.officerCheckIn("Khalid");
+        m.reportIncident("INFO", "SIDE", "where is the exit?", "", null);
+        assertEquals("C", m.findIncident(number()).unitId, "one of the stewards has a task that can wait as well");
+        m.setUnitStatus("A", UnitStatus.OFF_DUTY);
+        m.reportIncident("INFO", "GATE", "where is the lift?", "", null);
+        Incident question = m.findIncident(number());
+        assertEquals("B", question.unitId);
+        m.setUnitStatus("A", UnitStatus.AVAILABLE);
+        m.reportIncident("MED", "HALL", "fell down the stairs", "", null);
+        Incident i = m.findIncident(number());
+        Result r = m.sosCaller(i.id, "A");
+        assertTrue(r.message.contains(": assigned to B (taken from a lower-priority task)."), r.message);
+        assertEquals(IncidentStatus.WAITING, question.status);
+    }
+
+    // it is at the head of the list then, whatever the venue thinks of such cases
+    @Test
+    void whoeverCallsIsInDangerWhateverTheCaseCountsAs() {
+        CrowdMonitor n = new CrowdMonitor(() -> time);
+        n.loadVenue(VenueProfile.parse(VENUE.replace("Medical | CRITICAL", "Medical | NORMAL")), true);
+        n.reportIncident("MED", "HALL", "fell down the stairs", "", null);
+        Incident i = n.findIncident(n.nextIncidentId() - 1);
+        assertEquals("A", i.unitId);
+        assertTrue(n.sosCaller(i.id, "A").ok);
+        assertEquals("B", i.unitId);
+        assertEquals(crowdwatch.model.Enums.Priority.CRITICAL, i.priority);
+        // and if somebody else was on the way already
+        n.resolve(i.id, "over");
+        n.setUnitStatus("A", UnitStatus.OFF_DUTY);
+        n.reportIncident("MED", "HALL", "fell down the stairs", "", null);
+        i = n.findIncident(n.nextIncidentId() - 1);
+        n.setUnitStatus("A", UnitStatus.AVAILABLE);
+        assertEquals("B", i.unitId);
+        assertTrue(n.sosCaller(i.id, "A").ok);
+        assertEquals("B", i.unitId, "it goes on");
+        assertEquals(crowdwatch.model.Enums.Priority.CRITICAL, i.priority);
     }
 
     @Test

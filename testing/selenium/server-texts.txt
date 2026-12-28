@@ -656,7 +656,13 @@ I1001 at Gate C: A05 itself called for help. A05 HAS I1002 (Medical emergency at
 I1001 at Gate C: A05 itself called for help: assigned to A03. CALL A03 BY RADIO NOW: its phone has been silent for 3 min; A04 sent as backup
 STAND DOWN from I1001. You called for help (I1001): A03 was told to come and has not answered yet. You get no other task until this SOS is closed.
 A05 called for I1001 itself.
-No SOS I9.
+I1002 (Directions / information) is not a call for help.
+I1002 recorded and assigned to A05 at GATE-C. A05 is there already: if it called for help itself, say so in I1002.
+A05 itself called for I1002: assigned to A03. It gets nothing else to do until that case is closed.
+A05 called for help (I1002) and gets nothing else to do until that case is closed.
+You called for help (I1002): A03 is on the way. You get no other task until this case is closed.
+Your case I1002 is closed. If you still need help, press SOS.
+I1002 escalated to CRITICAL (A05 needs help itself)
 A05 called for this help itself: choose somebody else.
 A05 called for help (I1001) and gets nothing else to do until that SOS is closed.
 A05 itself called for help
@@ -696,3 +702,4 @@ Device code for A05: K7QHX3MPAZ (the unit's earlier code no longer works) NOT SA
 the device code of A05 was cancelled. NOT SAVED YET: the accounts file could not be written (the disk is full). The server goes on trying; if it is started again before that, this change is lost.
 saved in memory, but the accounts file could not be written: the disk is full
 NOT everything was erased, please try again: the archive (the disk is full); the database (the disk is full)
+M1 is inside, although it was told to stop

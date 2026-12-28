@@ -178,11 +178,11 @@ final class ApiExtras {
             case "GET /help":
                 return Reply.text(
                         "text/html; charset=utf-8",
-                        HelpPage.page(
+                        WatchedPage.of(HelpPage.page(
                                 publicAreas(),
                                 q.search("area"),
                                 m.venueName(),
-                                VisitorReports.leave(m, m.findArea(q.search("area")))),
+                                VisitorReports.leave(m, m.findArea(q.search("area"))))),
                         null);
             case "GET /api/qr":
                 return qrPage(host, https);

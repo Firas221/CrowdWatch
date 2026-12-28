@@ -122,13 +122,13 @@ class BlockedPlacesApiTest {
         String sos = call("POST", "/api/sos", "unit", "A05", "radio", "1", "text", "stuck in the lift");
         assertTrue(sos.contains("I1001 SOS at " + at + ": assigned to ") && !sos.contains("assigned to A05"), sos);
         String i = call("GET", "/api/incident", "id", "1001");
-        assertTrue(i.contains("\"sos\":true,\"caller\":\"A05\""), i);
+        assertTrue(i.contains("\"askCaller\":false,\"caller\":\"A05\""), i);
         call("POST", "/api/resolve", "id", "1001", "note", "over");
         sos = call("POST", "/api/sos", "area", at, "text", "help");
         String nearest = m.findIncident(1002).unitId;
         assertEquals(at, m.findUnit(nearest).area.id);
         assertTrue(sos.contains(nearest + " is there already: if it called for help itself, say so in I1002."), sos);
-        assertTrue(call("GET", "/api/incident", "id", "1002").contains("\"sos\":true,\"caller\":null"));
+        assertTrue(call("GET", "/api/incident", "id", "1002").contains("\"askCaller\":true,\"caller\":null"));
         String mine = token;
         token = "scout"; // the key of the phones
         assertTrue(call("POST", "/api/sos/caller", "id", "1002", "unit", nearest).contains("\"ok\":false"), "that is for the control room");

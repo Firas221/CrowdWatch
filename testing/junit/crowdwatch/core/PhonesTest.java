@@ -150,7 +150,9 @@ class PhonesTest {
         onlyAwake();
         Result r = m.reportIncident("MED", "P1", "fell", "", null);
         assertEquals(
-                "I1001 recorded and assigned to B at P1. CALL B BY RADIO NOW: its phone has been silent for 10 min.", r.message);
+                "I1001 recorded and assigned to B at P1. CALL B BY RADIO NOW: its phone has been silent for 10 min. B is there"
+                        + " already: if it called for help itself, say so in I1001.",
+                r.message);
         assertNotNull(alert(AlertKind.DELIVERY, "I1001 Medical at P1: CALL B BY RADIO NOW: its phone has been silent for 10 min"));
         boolean noted = false;
         for (var h : m.findIncident(1001).history) noted |= h.text.startsWith("CALL B BY RADIO NOW");

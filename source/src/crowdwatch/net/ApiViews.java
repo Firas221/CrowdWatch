@@ -88,8 +88,15 @@ final class ApiViews {
                     .put("reminders", i.reminders)
                     .put("lost", i.lostCase())
                     .put("found", i.foundWhere)
+                    .put("itself", perhapsItself(i))
                     .end();
         return j.end().toString();
+    }
+
+    // the unit that was sent and stood there already may be the one who needs help; a visitor who calls is none of them
+    private String perhapsItself(Incident i) {
+        Unit u = i.details.startsWith(VisitorReports.MARK) ? null : m.thereAlready(i);
+        return u == null ? null : u.id;
     }
 
     /** @return true if a unit's device has been in contact within the last 30 seconds */
@@ -306,7 +313,7 @@ final class ApiViews {
                 .put("device", m.device(i))
                 .put("stopped", m.stopped(i))
                 .put("nobody", m.nobodySent(i))
-                .put("sos", m.isCall(i))
+                .put("askCaller", m.mayBeOwnCall(i))
                 .put("caller", m.sosCaller(i) == null ? null : m.sosCaller(i).id)
                 .put("route", route)
                 .put("lost", i.lostCase())

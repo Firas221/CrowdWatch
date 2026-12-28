@@ -122,8 +122,10 @@ final class Dangers {
     /** An officer names the place of an alarm as the danger: from now on it is certain, until the alarm is over. */
     void confirm(Area a, String by) {
         Danger d = at(a.id);
-        if (d == null || d.alarm == null || a.confirmed) return;
+        if (d == null || d.alarm == null || d.sure) return;
+        boolean known = a.confirmed; // a person had marked the place as well; the alarm is true also when that mark is taken back
         put(d, new Danger(d.place, d.alarm, true, d.mark, d.keepOut, d.by, d.since));
+        if (known) return;
         m.alert(kind(), a.id, at(a.id) + ": confirmed by " + who(by) + ", nobody is sent there any more");
         m.lookAgain(at(a.id).toString());
     }

@@ -56,6 +56,8 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
   case 'false':review(b.dataset.id,false);break;
   case 'go-in':{const i=got.i.find(i=>i.id==b.dataset.id),r=cwSure(b,'Press again: send in',i&&i.stopped);
    if(r)ctl('/api/stopped',{id:b.dataset.id,decision:'go',seen:r.seen});}break;
+  // the nearest unit was sent, and it is the one who called
+  case 'itself':ctl('/api/sos/caller',{id:b.dataset.id,unit:b.dataset.unit});break;
   case 'call-back':ctl('/api/stopped',{id:b.dataset.id,decision:'back'});break;
  }});
 // each part by itself: one that hangs or fails keeps none of the others off the page
@@ -84,9 +86,11 @@ if(s.overdue)b+=`<div class='b-sup'>SECURITY OFFICER CHECK-IN NEEDED (${e(s.offi
 if(s.review.length)b+=`<div class='b-rev'>${s.review.length} automatic dispatch(es) waiting for officer review</div>`;
 cwPut(document.getElementById('banner'),b);
 cwPut(document.getElementById('review'),i.filter(x=>x.stopped).map(x=>`<div><b>${e(x.unit)} waits before ${e(x.area)}</b> (I${x.id})<br><span class='srv'>${e(x.stopped)}</span><div class='row'><button class='sos' data-act='go-in' data-id='${x.id}'>Send it in</button><button data-act='call-back' data-id='${x.id}'>Call it back</button></div></div>`).join('')
++i.filter(x=>x.itself).map(x=>`<div><b>${e(x.itself)} is there already: I${x.id} at ${e(x.area)}</b><br><span>Did it call for help itself?</span><div class='row'><button data-act='itself' data-id='${x.id}' data-unit='${e(x.itself)}'>It needs help itself</button></div></div>`).join('')
 +i.filter(x=>x.nobody).map(x=>`<div><b>I${x.id} ${e(x.label)} at ${e(x.area)}: NOBODY IS SENT</b><br><span class='srv'>${e(x.nobody)}</span></div>`).join('')
 +s.review.map(x=>`<div>I${x.id} at ${e(x.area)} -> ${e(x.unit||'queued')}<br><small>${e(x.details)}</small><div class='row'><button data-act='confirm' data-id='${x.id}'>Confirm</button><button data-act='false' data-id='${x.id}'>False alarm</button></div></div>`).join(''));
 document.getElementById('plan').textContent=s.plan.length?'Evacuation plan:\n'+s.plan.join('\n'):'';
 document.getElementById('alerts').textContent=l.map(x=>x.time.substring(11,16)+'  '+x.kind+'  '+x.text).join('\n');
 }
 load();setInterval(()=>{if(!out)load();},3000);
+window.cwReady=true;

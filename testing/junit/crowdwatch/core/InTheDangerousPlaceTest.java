@@ -340,6 +340,33 @@ class InTheDangerousPlaceTest {
         assertEquals(GET_OUT, last("M1"));
     }
 
+    // they had got out, as they were told, and the task on the phone led them back in
+    @Test
+    void whoHasGotOutIsNotLedBackInByTheTaskThere() {
+        m.moveUnit("M1", "BAR", null);
+        m.reportIncident("MED", "BAR", "a man, 40", "", null);
+        Incident i = m.findIncident(1001);
+        assertEquals("M1", i.unitId);
+        assertTrue(m.acknowledge("M1").ok);
+        smoke();
+        assertNull(m.stopped(i), "it is there already");
+        assertEquals(GET_OUT, last("M1"));
+        m.reportPosition("M1", "HALL");
+        assertEquals(SMOKE, m.stopped(i));
+        assertTrue(m.undecided(i), "the control room is asked whether it goes in again");
+        assertEquals(1, orders("M1", "STOP before BAR: " + SMOKE));
+        assertNull(i.acknowledged, "that it has read this");
+        // and whoever goes in again by itself is not told to go on, as if it were safe
+        m.acknowledge("M1");
+        m.reportPosition("M1", "BAR");
+        assertNull(m.stopped(i));
+        assertNotNull(alert("M1 IS INSIDE BAR for I1001, although it was told to stop before it: " + SMOKE));
+        assertEquals(0, orders("M1", "GO ON"));
+        assertEquals("", m.goesOn(i));
+        assertEquals(GET_OUT, last("M1"));
+        assertNotNull(i.acknowledged);
+    }
+
     // it counted as standing in the fire from then on, and got the next SOS there
     @Test
     void whoWaitedOutsideWhenTheTaskEndedDoesNotCountAsInside() {

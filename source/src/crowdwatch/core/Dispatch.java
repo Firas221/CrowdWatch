@@ -361,7 +361,7 @@ final class Dispatch {
      *     that there is none
      */
     String way(Area from, Area to) {
-        if (from == to) return "you are there";
+        if (from == to) return THERE;
         CrowdMonitor.Route r = m.route(from.id, to.id, false, true);
         if (!r.found()) r = m.route(from.id, to.id, false, false);
         if (r.found()) return r.path + " (" + r.walk + " min)";
@@ -373,6 +373,9 @@ final class Dispatch {
 
     private static final String NO_WAY = "NO WAY that avoids ";
 
+    /** The way for a unit that is at the place already. */
+    static final String THERE = "you are there";
+
     /** @return what whoever goes to an area must know: " WARNING, ..." or that it is blocked, or "" */
     String warning(Area a) {
         if (a.keepOut) return " WARNING, " + a.danger + " at " + a.id + ": do not put yourself at risk.";
@@ -380,7 +383,7 @@ final class Dispatch {
     }
 
     /**
-     * An evacuation or a danger changed: every open incident is looked at again.
+     * An evacuation or a danger changed, or a unit is somewhere else now: every open incident is looked at again.
      * <ul>
      * <li>Whoever cannot leave alone is in danger now, whatever the priority was.
      * <li>A unit on the way to where nobody is sent any more is called back, and the incident waits again; if somebody is in
@@ -400,9 +403,11 @@ final class Dispatch {
             Unit u = i.status == IncidentStatus.ASSIGNED ? m.findUnit(i.unitId) : null;
             if (u == null) continue;
             String held = i.sentAnyway ? null : heldBack(i);
-            if (held == null || u.area == i.area && i.priority == Priority.CRITICAL) {
+            if (held == null) {
                 if (i.toldToStop) goOn(i, u, "GO ON: ", u.id + " told to go on");
                 else newWay(i, u);
+            } else if (u.area == i.area && i.priority == Priority.CRITICAL) {
+                if (i.toldToStop) isInside(i, held);
             } else if (i.priority == Priority.CRITICAL) stopBefore(i, u, held);
             else {
                 release(i, held);
@@ -420,6 +425,16 @@ final class Dispatch {
                     "Called back: " + AutoRules.join(back) + ". What they were sent for waits, because nobody is sent there "
                             + "now; if somebody must go, choose the unit yourself");
         tellNobodySent();
+    }
+
+    // It was told to stop before the area and has gone in. Nobody asks any more whether it goes in, and nobody tells it to go on
+    private void isInside(Incident i, String held) {
+        i.toldToStop = false;
+        i.history.addLast(new HistoryEntry(m.now(), i.unitId + " is inside, although it was told to stop"));
+        m.alert(
+                AlertKind.EVACUATION,
+                i.toString(),
+                i.unitId + " IS INSIDE " + i.area.id + " for " + i + ", although it was told to stop before it: " + held);
     }
 
     private void newWay(Incident i, Unit u) {
@@ -600,11 +615,7 @@ final class Dispatch {
         i.status = IncidentStatus.ON_SCENE;
         i.onScene = m.now();
         i.history.addLast(new HistoryEntry(m.now(), i.unitId + " on scene"));
-        if (held != null)
-            m.alert(
-                    AlertKind.EVACUATION,
-                    i.toString(),
-                    i.unitId + " IS INSIDE " + i.area.id + " for " + i + ", although it was told to stop before it: " + held);
+        if (held != null) isInside(i, held);
         if (i.acknowledged == null) i.acknowledged = m.now();
         Unit su = m.findUnit(i.unitId);
         if (su != null) m.phones.contact(su);
@@ -658,7 +669,9 @@ final class Dispatch {
         if (tooLong != null) return tooLong;
         Incident call = nu.call();
         if (call == i) return Result.fail(nu.id + " called for this help itself: choose somebody else.");
-        if (call != null) return Result.fail(nu.id + " called for help (" + call + ") and gets nothing else to do until that SOS is closed.");
+        if (call != null)
+            return Result.fail(nu.id + " called for help (" + call + ") and gets nothing else to do until that " + SosResponse.kind(call)
+                    + " is closed.");
         if (nu.status != UnitStatus.AVAILABLE) return Result.fail("Unit " + nu.id + " is not available.");
         if (!nu.has(i.category.skill))
             return Result.fail("Unit " + nu.id + " lacks the skill '" + i.category.skill + "'.");
@@ -786,8 +799,9 @@ final class Dispatch {
         Incident i = create(c, a, details, contact, lang);
         String outcome = dispatchNew(i);
         outcome += m.rules.onReported(i);
+        String self = m.sosResponse.perhapsItself(i);
         m.changed();
-        return Result.ok(i + " recorded" + outcome);
+        return Result.ok(i + " recorded" + outcome + (self.isEmpty() ? "" : self.substring(1) + "."));
     }
 
     /** Tells the control room of a visitor's report that was not made an incident by itself. */

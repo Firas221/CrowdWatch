@@ -41,10 +41,10 @@ textarea{min-height:90px}
 .leave{padding:14px;border-radius:10px;background:#B91C1C;color:#fff;font-weight:700;font-size:18px}
 #ask{margin:0 0 8px;padding:10px 12px;border-radius:10px;background:#FFE4E6;color:#9F1239;font-weight:700}
 #out{margin-top:14px;padding:12px;border-radius:10px;display:none}
-#out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
+#out.wait{display:block;background:#E8F0FE}#out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
 .lang{background:#2C4F78;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit}
 .note{font-size:13px;color:#55657F;margin-top:12px}
-</style><script src='/i18n-server.js'></script><script src='/i18n.js'></script></head><body>
+</style></head><body>
 <header><b>Help - %s</b><button class='lang' data-lang-btn>العربية</button></header>
 <main>
 %s<p><b>What do you need?</b></p>
@@ -64,7 +64,7 @@ textarea{min-height:90px}
 <div id='out' role='status'></div>
 <p class='note'>In an emergency call the venue's staff or the emergency number. Your details are only used to help you and are deleted after 30 days.</p>
 </main>
-<script src='/net.js'></script><script src='/help.js'></script></body></html>
+<script src='/net.js'></script><script src='/i18n-server.js'></script><script src='/i18n.js'></script><script src='/help.js'></script></body></html>
 """.formatted(
                         ApiServer.html(venue),
                         ApiServer.html(venue),
