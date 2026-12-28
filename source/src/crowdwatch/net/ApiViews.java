@@ -205,7 +205,7 @@ final class ApiViews {
                     .put("danger", all[k][3].equals("danger"))
                     .put("by", all[k][4])
                     .put("since", all[k][5]);
-            if (toDecide) j.put("ifOpened", all[k][1].isEmpty() ? m.ifOpened(all[k][0]) : "");
+            if (toDecide) j.put("ifOpened", all[k][1].isEmpty() ? m.ifOpened(all[k][0]) : "").put("inside", all[k][6]);
             j.end();
         }
         return j.end().toString();
@@ -306,6 +306,8 @@ final class ApiViews {
                 .put("device", m.device(i))
                 .put("stopped", m.stopped(i))
                 .put("nobody", m.nobodySent(i))
+                .put("sos", m.isCall(i))
+                .put("caller", m.sosCaller(i) == null ? null : m.sosCaller(i).id)
                 .put("route", route)
                 .put("lost", i.lostCase())
                 .put("foundWhere", i.foundWhere)
@@ -635,6 +637,7 @@ final class ApiViews {
         return j.put("lostTask", t != null && t.lostCase() && t.foundAt == null)
                 .put("evacuation", m.evacuationZone())
                 .put("order", m.evacuationOrder(u))
+                .put("leave", m.getOut(u))
                 .put("call", m.helpFor(u))
                 .raw("dangers", dangers(false))
                 .put("standby", server.standbyPeer())
@@ -663,6 +666,7 @@ final class ApiViews {
                 .put("sign", m.orderSign(t))
                 .put("route", stop == null ? m.way(u.area, t.area) : "")
                 .put("stop", stop)
+                .put("go", m.goesOn(t).trim())
                 .put("warning", m.warning(t.area))
                 .end();
     }

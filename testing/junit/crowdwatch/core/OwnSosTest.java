@@ -6,6 +6,7 @@ import crowdwatch.db.Database;
 import crowdwatch.model.Enums.AlertKind;
 import crowdwatch.model.Enums.IncidentStatus;
 import crowdwatch.model.Enums.MessageKind;
+import crowdwatch.model.Enums.Source;
 import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
@@ -294,11 +295,159 @@ class OwnSosTest {
         assertNotNull(i.unitId);
     }
 
+    // nobody can choose it by mistake either: the lists do not offer it, but a page that was loaded before the call does
     @Test
-    void aPersonMayStillDecideIt() {
+    void norCanAPersonChooseThem() {
         m.setUnitStatus("B", UnitStatus.OFF_DUTY);
         Incident i = sosFromA();
-        assertTrue(m.reassign(i.id, "A", "Anna is with the woman who fell").ok);
-        assertEquals("A", i.unitId);
+        assertEquals("A called for this help itself: choose somebody else.", m.reassign(i.id, "A", "nearest").message);
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        int question = m.nextIncidentId() - 1;
+        assertEquals(
+                "A called for help (" + i + ") and gets nothing else to do until that SOS is closed.", m.reassign(question, "A", "").message);
+        assertNull(i.unitId);
+        m.resolve(i.id, "over");
+        assertEquals("A", m.findIncident(question).unitId);
+    }
+
+    // ------------------------------------------------------------------ who calls by radio
+
+    private int number() {
+        return m.nextIncidentId() - 1;
+    }
+
+    @Test
+    void whoCallsByRadioIsNotSentToThemselvesIfTheControlRoomSaysWhoItWas() {
+        Result r = m.sosByRadio(null, "A", "a man with a knife");
+        assertTrue(r.ok, r.message);
+        Incident i = m.findIncident(number());
+        assertEquals("B", i.unitId);
+        assertEquals("HALL", i.area.id, "where A is, the program knows");
+        assertEquals("SOS from unit A: a man with a knife", i.details);
+        assertEquals(0, orders("A"));
+        assertSame(m.findUnit("A"), m.sosCaller(i));
+        assertTrue(m.helpFor(m.findUnit("A")).startsWith("You called for help (" + i + "): B was told to come"), m.helpFor(m.findUnit("A")));
+        m.sosByRadio("SIDE", "A", "");
+        assertEquals("SIDE", m.findIncident(number()).area.id, "but A may be somewhere else by now");
+        m.sosByRadio("SIDE", "", "a visitor fell");
+        assertNull(m.sosCaller(m.findIncident(number())), "somebody else");
+        assertFalse(m.sosByRadio("", "", "help").ok, "no place, and nobody whose place is known");
+    }
+
+    @Test
+    void aCallByRadioSaysNothingAboutThePhone() {
+        phonesOff.add("A");
+        m.reportIncident("MED", "HALL", "a man fell", "", null);
+        assertEquals("A", m.findIncident(number()).unitId);
+        minutes(6);
+        assertEquals(UnitStatus.UNREACHABLE, m.findUnit("A").status);
+        m.sosByRadio(null, "A", "stuck in the lift");
+        assertEquals(UnitStatus.UNREACHABLE, m.findUnit("A").status, "orders still do not reach the phone");
+        m.sos(null, "A", "stuck in the lift");
+        assertEquals(UnitStatus.AVAILABLE, m.findUnit("A").status, "now they have pressed SOS on it");
+    }
+
+    @Test
+    void whoIsNearestAndThereAlreadyMayBeTheOneWhoCalled() {
+        Result r = m.sos("HALL", null, "help");
+        Incident i = m.findIncident(number());
+        assertEquals("A", i.unitId, "nobody has said who called");
+        String hint = " nearby unit(s) alerted. A is there already: if it called for help itself, say so in " + i;
+        assertTrue(r.message.endsWith(": assigned to A. 1" + hint + "."), r.message);
+        assertTrue(m.alerts().getFirst().text.endsWith(": assigned to A; 1" + hint), m.alerts().getFirst().text);
+        r = m.sosCaller(i.id, "A");
+        assertEquals("A itself called for " + i + ": assigned to B. It gets nothing else to do until that SOS is closed.", r.message);
+        assertEquals("B", i.unitId);
+        assertEquals(IncidentStatus.ASSIGNED, i.status);
+        assertNull(i.acknowledged, "B has not said yet that it comes");
+        assertEquals("SOS from unit A: help", i.details);
+        Unit a = m.findUnit("A");
+        assertEquals(UnitStatus.AVAILABLE, a.status);
+        assertSame(i, a.call());
+        assertEquals(
+                "STAND DOWN from " + i + ". You called for help (" + i + "): B was told to come and has not answered yet. You get no"
+                        + " other task until this SOS is closed.",
+                a.inbox.last().text);
+        assertEquals(i + " at Hall: A itself called for help: assigned to B", m.alerts().getFirst().text);
+        // the same is known already, or cannot be
+        assertEquals("A called for " + i + " itself.", m.sosCaller(i.id, "B").message);
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        assertEquals("No SOS I" + number() + ".", m.sosCaller(number(), "A").message);
+        assertEquals("No SOS I9.", m.sosCaller(9, "A").message);
+        m.resolve(i.id, "over");
+        assertEquals(i + " is resolved.", m.sosCaller(i.id, "A").message);
+        assertNull(a.call());
+        m.alarm("HALL", "Smoke");
+        assertFalse(m.alerts().getFirst().text.contains("itself called for help"), "it was sent to look, nobody has called");
+        assertFalse(m.isCall(m.findIncident(number())));
+    }
+
+    @Test
+    void somebodyElseWasSentAlready() {
+        m.setUnitStatus("A", UnitStatus.OFF_DUTY);
+        m.sos("HALL", null, "help");
+        Incident i = m.findIncident(number());
+        assertEquals("B", i.unitId);
+        m.setUnitStatus("A", UnitStatus.AVAILABLE);
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        assertEquals("A", m.findIncident(number()).unitId);
+        assertFalse(m.sosCaller(i.id, "X").ok);
+        Result r = m.sosCaller(i.id, "A");
+        assertTrue(r.ok, r.message);
+        assertEquals("B", i.unitId, "it goes on");
+        assertTrue(
+                m.alerts().getFirst().text.endsWith(
+                        ": A itself called for help. A HAS I" + number() + " (Question at HALL): does somebody else have to do it?"),
+                m.alerts().getFirst().text);
+    }
+
+    @Test
+    void withNobodyElseTheSosWaitsForSomebodyWhoCanCome() {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        m.sos("HALL", null, "help");
+        Incident i = m.findIncident(number());
+        Result r = m.sosCaller(i.id, "A");
+        assertTrue(r.message.contains("NO UNIT AVAILABLE - waiting in the CRITICAL queue"), r.message);
+        assertEquals(IncidentStatus.WAITING, i.status);
+        minutes(3);
+        assertNull(i.unitId);
+        m.setUnitStatus("B", UnitStatus.AVAILABLE);
+        assertEquals("B", i.unitId);
+    }
+
+    @Test
+    void afterARestartItIsStillKnownWhoCalledByRadio(@TempDir Path dir) throws Exception {
+        m.setUnitStatus("B", UnitStatus.OFF_DUTY);
+        m.sos("HALL", null, "help");
+        m.sosCaller(number(), "A");
+        restart(dir);
+        assertNotNull(m.findUnit("A").call());
+        minutes(1);
+        assertNull(m.findIncident(number()).unitId);
+    }
+
+    // the control room relied on somebody who needed help themselves
+    @Test
+    void whoeverCalledForHelpHoldsNobodyBack() {
+        m.loadVenue(VenueProfile.parse(FlowHoldsTest.VENUE), true);
+        int full = m.findArea("BAR").capacity * 130 / 100;
+        m.updateOccupancy("BAR", full, Source.STAFF);
+        assertTrue(m.findUnit("W").inbox.last().text.startsWith("HOLD FLOW into BAR "));
+        m.sos(null, "W", "help");
+        String alert = m.alerts().getFirst().text;
+        assertTrue(alert.contains("W KEPT PEOPLE BACK FROM BAR: send somebody else there"), alert);
+        m.resolve(number(), "over");
+        m.updateOccupancy("BAR", 0, Source.STAFF);
+        minutes(1);
+        assertTrue(m.findUnit("W").inbox.last().text.startsWith("OPEN AGAIN: BAR "), m.findUnit("W").inbox.last().text);
+        // nor are they asked to begin with it
+        m.sos(null, "W", "help");
+        int before = m.findUnit("W").inbox.size();
+        m.updateOccupancy("BAR", full, Source.STAFF);
+        minutes(1);
+        assertEquals(before, m.findUnit("W").inbox.size());
+        m.resolve(number(), "over");
+        minutes(1);
+        assertEquals(3, m.findUnit("W").inbox.toString().split("HOLD FLOW into BAR ").length, "now they can: " + m.findUnit("W").inbox);
     }
 }

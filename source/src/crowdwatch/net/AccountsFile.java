@@ -94,6 +94,11 @@ final class AccountsFile {
         SafeFile.write(copy, text);
     }
 
+    /** @return true if there is no room any more on the disk with the file */
+    boolean noRoom() {
+        return SafeFile.noRoom(file);
+    }
+
     /** @return true if another program (--user on the command line) wrote the file since this one last read or wrote it */
     boolean changedOutside() {
         return Files.exists(file) && !stamp().equals(seen);

@@ -4,7 +4,6 @@ import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Area;
 import crowdwatch.model.Enums.CrowdLevel;
-import crowdwatch.model.Enums.MessageKind;
 import crowdwatch.model.Incident;
 import crowdwatch.model.Unit;
 import crowdwatch.model.UnitMessage;
@@ -233,17 +232,28 @@ public final class SavedState {
     }
 
     /**
-     * Last step of loading: the phones' message lists are empty after a restart, so whoever has an order in a running
-     * evacuation finds it there again. What units were told before about ways and meeting points is worked out again, so
-     * that they hear of the next change.
+     * Last step of loading: whoever has an order in a running evacuation finds it on the phone, also if it is not among the last
+     * messages. What units were told before about ways and meeting points is worked out again, so that they hear of the next change.
      */
     public void orders() {
         try (var lockHeld = m.write()) {
             toldSoFar();
-            for (Unit u : m.unitTree().inOrder()) {
-                String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one
-                if (order != null) u.inbox.add(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order));
-            }
+            for (Unit u : m.unitTree().inOrder()) evacuation.toldSoFar(u);
+        }
+    }
+
+    /** Messages to the units' phones are kept for so many hours. */
+    public static final int INBOX_HOURS = 24;
+
+    /**
+     * Puts back a message on a unit's phone; the oldest first. The list was only in memory, so whatever a phone had not fetched, or
+     * nobody had read, was gone with every restart: that a scout may go on into a place, a call for backup, a word from the control
+     * room.
+     */
+    public void message(String unitId, int number, UnitMessage x) {
+        try (var lockHeld = m.write()) {
+            Unit u = m.findUnit(unitId);
+            if (u != null) u.received(x, number);
         }
     }
 

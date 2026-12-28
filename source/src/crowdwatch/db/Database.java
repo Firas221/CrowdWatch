@@ -25,7 +25,8 @@ public class Database {
 
     // deletion order: child tables before the tables they reference
     private static final String[] TABLES = {
-        "history", "alerts", "incidents", "unit_skills", "units", "area_state", "venue", "counters", "state", "messages"
+        "history", "alerts", "incidents", "unit_skills", "units", "area_state", "venue", "counters", "state", "messages",
+        "inbox"
     };
     /** Days the minute-by-minute counts (frames) are kept for replay and reports. */
     public static final int FRAME_DAYS = 90;
@@ -35,6 +36,7 @@ public class Database {
             },
             LINE_TEXT = {new Table.Personal(4, Schema.LINE)},
             MESSAGE_TEXT = {new Table.Personal(6, Schema.MESSAGE)},
+            INBOX_TEXT = {new Table.Personal(6, Schema.INBOX)},
             NONE = {};
     // JDBC URL of the database folder
     private final String url;
@@ -433,8 +435,7 @@ public class Database {
 
     /** @return true if there is no room any more: after that Derby only says that the database may not be changed */
     public boolean diskFull() {
-        File f = folder.isDirectory() ? folder : folder.getAbsoluteFile().getParentFile();
-        return f.isDirectory() && f.getTotalSpace() > 0 && f.getUsableSpace() < 1L << 20;
+        return SafeFile.noRoom(folder.toPath());
     }
 
     /** @return true if this program may write into the database's folder, or it is not there yet */
@@ -556,7 +557,8 @@ public class Database {
             new Table("venue", s.venue, 1, NONE),
             new Table("counters", s.counters, 1, NONE),
             new Table("state", s.state, 1, NONE),
-            new Table("messages", s.messages, 1, MESSAGE_TEXT)
+            new Table("messages", s.messages, 1, MESSAGE_TEXT),
+            new Table("inbox", s.inbox, 2, INBOX_TEXT)
         };
         // lets the next start tell a wrong data key from a single text that cannot be read
         if (ownKeyCheck == null) ownKeyCheck = keyCheck();

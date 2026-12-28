@@ -4,7 +4,11 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Area;
 import crowdwatch.model.Enums.AlertKind;
+import crowdwatch.model.Enums.CrowdLevel;
+import crowdwatch.model.Enums.UnitStatus;
 import crowdwatch.model.HistoryEntry;
+import crowdwatch.model.Incident;
+import crowdwatch.model.Unit;
 import java.time.LocalDateTime;
 
 /**
@@ -16,7 +20,9 @@ import java.time.LocalDateTime;
  * dismisses the evacuation proposed because of it, or ends the one that was started. A place marked by a person stays until a
  * person opens it. A person marks it as <b>blocked</b> (a jammed door, a broken lift: whoever is needed there still goes) or as
  * <b>dangerous</b> (fire, smoke, a collapse), which an alarm always is: the program sends nobody there by itself, see
- * {@link Dispatch#heldBack}. The monitor holds its write lock around every change.
+ * {@link Dispatch#heldBack}. An alarm may be a false one; once an officer has named its place as the danger it counts like a
+ * place that a person marked as dangerous, until the alarm is over. Whoever of the staff is in such a place is told to get out
+ * ({@link #getOut}). The monitor holds its write lock around every change.
  */
 final class Dangers {
     /**
@@ -24,11 +30,12 @@ final class Dangers {
      *
      * @param place  an area's ID or, for a passage, "A|B" ({@link CrowdMonitor#linkKey})
      * @param alarm  what was raised there, or null if it was only marked by a person
+     * @param sure   whether an officer has said that the alarm is true
      * @param mark   why a person marked it, or null if there is only an alarm
      * @param keepOut whether that person marked it as dangerous
      * @param by     who marked it, or null
      */
-    record Danger(String place, String alarm, String mark, boolean keepOut, String by, LocalDateTime since) {
+    record Danger(String place, String alarm, boolean sure, String mark, boolean keepOut, String by, LocalDateTime since) {
         boolean passage() {
             return place.indexOf('|') >= 0;
         }
@@ -104,8 +111,21 @@ final class Dangers {
         String what = oneLine(kind), before = d == null ? null : d.alarm;
         if (before != null && before.contains(what)) return false;
         what = before == null ? what : cut(before + "; " + what);
-        put(d, new Danger(a.id, what, d == null ? null : d.mark, d != null && d.keepOut, d == null ? null : d.by, m.now()));
+        put(
+                d,
+                d == null
+                        ? new Danger(a.id, what, false, null, false, null, m.now())
+                        : new Danger(a.id, what, d.sure, d.mark, d.keepOut, d.by, m.now()));
         return true;
+    }
+
+    /** An officer names the place of an alarm as the danger: from now on it is certain, until the alarm is over. */
+    void confirm(Area a, String by) {
+        Danger d = at(a.id);
+        if (d == null || d.alarm == null || a.confirmed) return;
+        put(d, new Danger(d.place, d.alarm, true, d.mark, d.keepOut, d.by, d.since));
+        m.alert(kind(), a.id, at(a.id) + ": confirmed by " + who(by) + ", nobody is sent there any more");
+        m.lookAgain(at(a.id).toString());
     }
 
     /**
@@ -119,9 +139,16 @@ final class Dangers {
         Result tooLong = CrowdMonitor.tooLong("Reason", why, MAX_WHY);
         if (tooLong != null) return tooLong;
         String who = who(by), reason = oneLine(why);
-        if (reason.isEmpty()) reason = dangerous ? "danger" : "blocked";
         Danger d = at(place);
-        put(d, new Danger(place, d == null ? null : d.alarm, reason, dangerous, who, d == null ? m.now() : d.since));
+        if (reason.isEmpty()) { // whoever gives none does not mean that the one before is wrong
+            reason = dangerous ? "danger" : "blocked";
+            if (d != null && d.mark != null) reason = d.keepOut == dangerous ? d.mark : cut(reason + "; " + d.mark);
+        }
+        put(
+                d,
+                d == null
+                        ? new Danger(place, null, false, reason, dangerous, who, m.now())
+                        : new Danger(place, d.alarm, d.sure, reason, dangerous, who, d.since));
         d = at(place);
         String as = dangerous ? " marked as dangerous by " : " marked as blocked by ";
         m.alert(kind(), firstOf(place), d + as + who + ": every route leads around it");
@@ -130,7 +157,68 @@ final class Dangers {
         return Result.ok(d + (dangerous ? " is marked as dangerous" : " is marked as blocked")
                 + ": every route leads around it"
                 + (dangerous && !d.passage() ? ", and nobody is sent there unless you choose the unit yourself." : ".")
+                + (dangerous && !d.passage() ? whoIsIn(m.findArea(place)) : "")
                 + told);
+    }
+
+    /**
+     * What a unit has to do that is in a dangerous place itself. The control room knew of the smoke, the staff around the place
+     * were told to let nobody in, and whoever stood in it read nothing.
+     *
+     * @return the order; or null if the unit is in no such place, if its zone is evacuated (then it guides people out by the way
+     *     of the plan), or if a person has sent it in
+     */
+    String getOut(Unit u) {
+        Area a = m.onTheWay.where(u), goal = m.onTheWay.goal(u);
+        if (!a.confirmed || a.evacuating || u.status == UnitStatus.OFF_DUTY) return null;
+        Incident task = m.activeIncident(u.id);
+        if (task != null && task.area == a && task.sentAnyway) return null;
+        String next = task != null && task.area != a ? task + " at " + task.area.id : goal == null ? null : goal.id;
+        return "GET OUT of " + a.id + (next == null ? "" : " if you are still there,") + " and take everybody with you: "
+                + Dispatch.unsafe(a) + ". "
+                + (next == null ? wayOut(a) + " Tell the control room when you are out." : "Then go on to " + next + ".");
+    }
+
+    private String wayOut(Area a) {
+        Graph.Paths p = routing.distancesFrom(a.id);
+        Area best = null;
+        long least = Long.MAX_VALUE;
+        for (Area b : m.areaTree().inOrder()) {
+            int d = p.distanceTo(b.id);
+            if (b == a || d >= Graph.INF || b.restricted || b.danger != null || b.evacuating) continue;
+            boolean crush = false; // rather a longer way than into one
+            for (String id : p.pathTo(b.id)) crush |= !id.equals(a.id) && m.findArea(id).level == CrowdLevel.CRITICAL;
+            long score = d + (crush ? 1000L : 0);
+            if (score >= least) continue;
+            least = score;
+            best = b;
+        }
+        String to = best == null ? null : "to " + best.id + " by " + m.dispatch.way(a, best);
+        if (m.venue().exits.contains(a.id)) return "Go outside" + (to == null ? "." : ", or " + to + ".");
+        return to == null ? "The map shows no safe way out: ask the control room." : "Go " + to + ".";
+    }
+
+    /** @return the units that are in a dangerous place and were told to get out */
+    LinkedList<Unit> in(Area a) {
+        LinkedList<Unit> in = new LinkedList<>();
+        for (Unit u : m.unitTree().inOrder()) if (m.onTheWay.where(u) == a && getOut(u) != null) in.addLast(u);
+        return in;
+    }
+
+    /** @return for whoever says that a place is dangerous: who of the staff is in it, or that nobody is there to bring people out */
+    String whoIsIn(Area a) {
+        if (a.evacuating) return "";
+        LinkedList<String> in = new LinkedList<>();
+        StringBuilder call = new StringBuilder();
+        for (Unit u : in(a)) {
+            in.addLast(u.id);
+            String silent = m.phones.call(u);
+            if (!silent.isEmpty()) call.append(' ').append(silent).append('.');
+        }
+        if (!in.isEmpty()) return " " + AutoRules.join(in) + " told to get out and to take everybody along." + call;
+        return a.occupancy == 0 || a.restricted
+                ? ""
+                : " NO UNIT is there to bring " + a.occupancy + " people out: use the loudspeakers, or evacuate " + a.id + ".";
     }
 
     /**
@@ -161,7 +249,7 @@ final class Dangers {
             boolean here = false;
             for (Area a : areas) here |= a.id.equals(d.place);
             if (!here || d.alarm == null) continue;
-            put(d, d.mark == null ? null : new Danger(d.place, null, d.mark, d.keepOut, d.by, d.since));
+            put(d, d.mark == null ? null : new Danger(d.place, null, false, d.mark, d.keepOut, d.by, d.since));
             if (d.mark == null) opened.addLast(d.place);
         }
         return opened;
@@ -188,7 +276,7 @@ final class Dangers {
     /** @return everything that is known about them, and the number of alarms: another text as soon as something is new */
     String state() {
         StringBuilder sb = new StringBuilder().append(alarms);
-        for (Danger d : all) sb.append('\n').append(d).append(d.keepOut).append(d.since);
+        for (Danger d : all) sb.append('\n').append(d).append(d.keepOut).append(d.sure).append(d.since);
         return sb.toString();
     }
 
@@ -211,7 +299,7 @@ final class Dangers {
             if (a == null) continue;
             a.danger = d.why();
             a.keepOut = d.dangerous();
-            a.confirmed = d.keepOut;
+            a.confirmed = d.keepOut || d.sure;
         }
         routing.forget();
     }
@@ -283,18 +371,24 @@ final class Dangers {
         return sb.toString();
     }
 
-    /** @return {area, other area or "", why, "danger" or "blocked", who marked it or "" for an alarm, since}, oldest first */
+    /**
+     * @return {area, other area or "", why, "danger" or "blocked", who marked it or "" for an alarm, since, the units that are in
+     *     it and were told to get out, or ""}, oldest first
+     */
     LinkedList<String[]> rows() {
         LinkedList<String[]> out = new LinkedList<>();
         for (Danger d : all) {
             String[] p = d.place.split("\\|");
+            LinkedList<String> in = new LinkedList<>();
+            if (!d.passage() && m.findArea(d.place) != null) for (Unit u : in(m.findArea(d.place))) in.addLast(u.id);
             out.addLast(new String[] {
                 p[0],
                 p.length > 1 ? p[1] : "",
                 d.why(),
                 d.dangerous() ? "danger" : "blocked",
                 d.by == null ? "" : d.by,
-                d.since.format(HistoryEntry.FORMAT)
+                d.since.format(HistoryEntry.FORMAT),
+                in.isEmpty() ? "" : AutoRules.join(in)
             });
         }
         return out;
@@ -306,7 +400,7 @@ final class Dangers {
         for (Danger d : all)
             out.addLast(new Object[] {
                 d.place + "\n" + (d.alarm == null ? "" : d.alarm) + "\n" + (d.mark == null ? "" : d.mark) + "\n"
-                        + (d.keepOut ? "danger" : "blocked") + "\n" + (d.by == null ? "" : d.by),
+                        + (d.keepOut ? "danger" : "blocked") + "\n" + (d.by == null ? "" : d.by) + (d.sure ? "\nsure" : ""),
                 d.since
             });
         return out;
@@ -321,6 +415,7 @@ final class Dangers {
                 new Danger(
                         f[0],
                         f[1].isEmpty() ? null : f[1],
+                        f.length > 5 && f[5].equals("sure"),
                         f[2].isEmpty() ? null : f[2],
                         f[3].equals("danger"),
                         f[4].isEmpty() ? null : f[4],

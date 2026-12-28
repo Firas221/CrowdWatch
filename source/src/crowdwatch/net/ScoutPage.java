@@ -47,7 +47,7 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 #trouble,#evac,#blocked,#news,#task,#look>div{margin:0 0 8px;padding:12px;border-radius:12px}
 #blocked{background:#7f1d1d;color:#fff}
 #trouble{background:#7f0000}
-#evac{background:#ff6f00;color:#000;font-size:1.1rem;font-weight:700}
+#evac{background:#ff6f00;color:#000;font-size:1.1rem;font-weight:700}#evac.leave{order:-4;background:#d50000;color:#fff}#evac button{background:#fff;color:#7f0000}
 #news{background:#0d47a1;font-size:1.05rem;line-height:1.35}#news>div{margin-bottom:8px}
 #news .LOOKOUT{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 #news button{background:#fff;color:#0d47a1;font-weight:700}

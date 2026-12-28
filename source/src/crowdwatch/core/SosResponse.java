@@ -16,8 +16,11 @@ final class SosResponse {
         this.m = m;
     }
 
-    /** @see CrowdMonitor#sos */
-    Result raise(String areaId, String fromUnit, String text) {
+    /**
+     * @param byRadio true if the control room writes down what the unit has said: its phone was not heard then
+     * @see CrowdMonitor#sos
+     */
+    Result raise(String areaId, String fromUnit, String text, boolean byRadio) {
         Unit reporter = null;
         if (fromUnit != null && !fromUnit.isBlank()) {
             reporter = m.findUnit(fromUnit);
@@ -28,43 +31,99 @@ final class SosResponse {
         if (CrowdMonitor.tooLong("SOS text", text, 300) != null) return CrowdMonitor.tooLong("SOS text", text, 300);
         String what = (reporter != null ? FROM + reporter.id : "SOS") + (text == null || text.isBlank() ? "" : ": " + text.trim());
         Incident i = m.dispatch.create(m.sos, a, what, "", null);
+        String left = "";
         if (reporter != null) {
+            left = leaves(reporter);
             reporter.called(i); // before it counts as reachable again, or it would get the task it did not answer
-            m.phones.contact(reporter);
+            if (!byRadio) m.phones.contact(reporter);
         }
+        String outcome = send(i, reporter);
+        Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
+        // whoever stands there is the nearest, and perhaps the one who called: only a person can know that
+        String self = reporter == null && u != null && u.area == a && !Proposals.checksAlarm(i)
+                ? ". " + u.id + " is there already: if it called for help itself, say so in " + i
+                : "";
+        // where nobody is sent only those are told who stand there already
+        int nearby = alertNearby(a, i, what, u, reporter, i.toldNobody ? 0 : CrowdMonitor.SOS_NEARBY_MINUTES);
+        m.alert(
+                AlertKind.SOS,
+                i.toString(),
+                what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted" + self + left);
+        m.changed();
+        return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted" + self + ".");
+    }
+
+    // sends whoever can be there first, but never whoever called; returns in words who goes, or why nobody does
+    private String send(Incident i, Unit reporter) {
         Unit u = m.dispatch.unitFor(i, null, reporter);
         String how = "", held = u == null ? Dispatch.heldBack(i) : null;
-        Unit nearer = held != null ? null : preempt(a, reporter, i, u);
+        Unit nearer = held != null ? null : preempt(i.area, reporter, i, u);
         if (nearer != null) {
             u = nearer;
             how = " (taken from a lower-priority task)";
         }
-        String outcome;
         if (u != null) {
             String call = m.dispatch.assign(i, u, false);
-            outcome = "assigned to " + u.id + how + (call.isEmpty() ? "" : ". " + call);
-        } else {
-            m.queue(Priority.CRITICAL).enqueue(i);
-            i.toldNobody = held != null;
-            i.history.addLast(new HistoryEntry(
-                    m.now(), held != null ? "Nobody is sent: " + held : "No unit could be sent: waiting in the CRITICAL queue"));
-            outcome = held != null
-                    ? "NOBODY IS SENT, " + held + ". Tell the emergency services, or choose a unit yourself"
-                    : "NO UNIT AVAILABLE - waiting in the CRITICAL queue";
+            return "assigned to " + u.id + how + (call.isEmpty() ? "" : ". " + call);
         }
-        // where nobody is sent only those are told who stand there already
-        int nearby = alertNearby(a, i, what, u, reporter, held != null ? 0 : CrowdMonitor.SOS_NEARBY_MINUTES);
-        Incident left = reporter == null ? null : m.activeIncident(reporter.id);
-        m.alert(
-                AlertKind.SOS,
-                i.toString(),
-                what + " at " + a.name + ": " + outcome + "; " + nearby + " nearby unit(s) alerted"
-                        + (left == null
-                                ? ""
-                                : ". " + reporter.id + " HAS " + left + " (" + left.category.label + " at " + left.area.id
-                                        + "): does somebody else have to do it?"));
+        m.queue(i.priority).enqueue(i);
+        i.toldNobody = held != null;
+        i.history.addLast(new HistoryEntry(
+                m.now(), held != null ? "Nobody is sent: " + held : "No unit could be sent: waiting in the CRITICAL queue"));
+        return held != null
+                ? "NOBODY IS SENT, " + held + ". Tell the emergency services, or choose a unit yourself"
+                : "NO UNIT AVAILABLE - waiting in the CRITICAL queue";
+    }
+
+    // what somebody else has to do now, because this unit cannot any more
+    private String leaves(Unit u) {
+        Incident task = m.activeIncident(u.id);
+        String passages = m.rules.keptBackBy(u);
+        String has = task == null
+                ? "."
+                : ". " + u.id + " HAS " + task + " (" + task.category.label + " at " + task.area.id
+                        + "): does somebody else have to do it?";
+        return passages.isEmpty()
+                ? task == null ? "" : has
+                : has + " " + u.id + " KEPT PEOPLE BACK FROM " + passages + ": send somebody else there";
+    }
+
+    /**
+     * It turns out who called for help: a unit that had said it by radio, and nobody had written down which. If it was sent to
+     * itself, somebody else goes now.
+     *
+     * @see CrowdMonitor#sosCaller
+     */
+    Result caller(int id, String unitId) {
+        Incident i = m.findIncident(id);
+        if (i == null || !i.category.code.equals(CrowdMonitor.SOS_CODE)) return Result.fail("No SOS I" + id + ".");
+        if (!i.open()) return Result.fail(i + " is resolved.");
+        Unit u = m.findUnit(unitId);
+        if (u == null) return Result.fail("No unit " + unitId + ".");
+        Unit known = callerOf(i);
+        if (known != null) return Result.fail(known.id + " called for " + i + " itself.");
+        String left = u.id.equals(i.unitId) ? "" : leaves(u);
+        i.details = FROM + u.id + i.details.replaceFirst("^SOS", "");
+        u.called(i);
+        i.history.addLast(new HistoryEntry(m.now(), u.id + " itself called for help"));
+        String now = "";
+        if (u.id.equals(i.unitId)) {
+            m.dispatch.release(i, "Called for this help itself", false);
+            i.unitId = null;
+            i.onScene = null;
+            i.status = IncidentStatus.WAITING;
+            now = ": " + send(i, u);
+            m.delivery.tell(u, MessageKind.CANCELLED, i, "STAND DOWN from " + i + ". " + comes(u));
+        }
+        m.alert(AlertKind.SOS, i.toString(), i + " at " + i.area.name + ": " + u.id + " itself called for help" + now + left);
         m.changed();
-        return Result.ok(i + " SOS at " + a.id + ": " + outcome + ". " + nearby + " nearby unit(s) alerted.");
+        return Result.ok(u.id + " itself called for " + i + now + ". It gets nothing else to do until that SOS is closed.");
+    }
+
+    /** @return the unit that called for help with this SOS, or null if it was somebody else, or is not known */
+    Unit callerOf(Incident i) {
+        for (Unit u : m.unitTree().inOrder()) if (u.sent(i)) return u;
+        return null;
     }
 
     private static final String FROM = "SOS from unit ";
@@ -113,7 +172,7 @@ final class SosResponse {
         Graph.Paths p = m.distancesFrom(a.id);
         int nearby = 0;
         for (Unit o : m.unitTree().inOrder()) {
-            if (o == sent || o == reporter || o.status == UnitStatus.OFF_DUTY) continue;
+            if (o == sent || o == reporter || o.status == UnitStatus.OFF_DUTY || o.call() != null) continue;
             int d = m.onTheWay.minutes(o, p);
             if (d > minutes) continue;
             UnitMessage last = o.inbox.last();

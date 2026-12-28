@@ -310,6 +310,7 @@ final class Dispatch {
     // the whole task, which has to be acknowledged; also if the unit had another order for it before
     private void tellTask(Incident i, Unit u, String first) {
         i.toldToStop = false;
+        i.toldToGoOn = !first.isEmpty();
         i.toldWay = way(u.area, i.area);
         toAcknowledge(i);
         m.delivery.tell(u, i.category == m.sos ? MessageKind.SOS : MessageKind.TASK, i, first + taskText(i, u));
@@ -445,6 +446,7 @@ final class Dispatch {
     private void stopBefore(Incident i, Unit u, String held) {
         if (i.toldToStop) return;
         i.toldToStop = true;
+        i.toldToGoOn = false;
         toAcknowledge(i); // that the task was acknowledged before says nothing about this
         m.delivery.tell(u, MessageKind.TASK, i, order(i, u));
         i.history.addLast(new HistoryEntry(m.now(), u.id + " told to stop before " + i.area.id + ": " + held));
@@ -484,9 +486,14 @@ final class Dispatch {
     String order(Incident i, Unit u) {
         String held = stopped(i);
         return held == null
-                ? taskText(i, u)
+                ? goesOn(i) + taskText(i, u)
                 : "STOP before " + i.area.id + ": " + held + ". Do not put yourself at risk; tell the control room what you see. "
                         + "It decides whether you go in for " + i + ".";
+    }
+
+    /** @return "GO ON: " or "GO IN: " if the unit was told so after it had been told to stop, and has not answered; or "" */
+    static String goesOn(Incident i) {
+        return !i.toldToGoOn || i.acknowledged != null ? "" : i.sentAnyway ? "GO IN: " : "GO ON: ";
     }
 
     /** After a restart: what the unit of an incident was told before, as far as it can be worked out. */
@@ -536,11 +543,16 @@ final class Dispatch {
      * @return the freed unit, or null if the incident had none
      */
     Unit release(Incident i, String why) {
+        return release(i, why, true);
+    }
+
+    /** @param tell false if the caller tells the unit itself, because it has more to say */
+    Unit release(Incident i, String why, boolean tell) {
         if (i.unitId == null) return null;
         Unit u = m.findUnit(i.unitId);
         if (u != null) {
             u.status = UnitStatus.AVAILABLE;
-            if (u.offAfterTask && !m.evacuation.affects(u.area)) { // the shift ended during the task; nobody goes in an evacuation
+            if (u.offAfterTask && !Shifts.needed(m, u)) { // the shift ended during the task
                 u.offAfterTask = false;
                 u.shiftOff = true;
                 u.status = UnitStatus.OFF_DUTY;
@@ -548,7 +560,7 @@ final class Dispatch {
             }
             u.history.addLast(new HistoryEntry(m.now(), why + " (" + i + ")"));
             boolean done = why.equals("Resolved");
-            m.delivery.tell(
+            if (tell) m.delivery.tell(
                     u,
                     done ? MessageKind.RELEASED : MessageKind.CANCELLED,
                     i,
@@ -570,15 +582,29 @@ final class Dispatch {
         u.area = i.area;
     }
 
-    /** The assigned unit has arrived: only an ASSIGNED incident can go ON_SCENE; the unit is now at its area. */
-    Result confirmOnScene(int id) {
+    /**
+     * The assigned unit has arrived: only an ASSIGNED incident can go ON_SCENE; the unit is now at its area.
+     *
+     * @param inside true if the unit says that it is inside although it was told to stop before the area. "On scene" alone could
+     *     mean that it has arrived in front of the fire: the control room would believe that somebody is with the person inside
+     */
+    Result confirmOnScene(int id, boolean inside) {
         Incident i = m.findIncident(id);
         if (i == null) return Result.fail("No incident I" + id + ".");
         if (i.status != IncidentStatus.ASSIGNED)
             return Result.fail(i + " is " + i.status + "; only an ASSIGNED incident can be marked on scene.");
+        String held = stopped(i);
+        if (held != null && !inside)
+            return Result.fail("NOT DONE: " + i.unitId + " was told to stop before " + i.area.id + ". If it is inside, or goes in, press "
+                    + "\"Send in\" first.");
         i.status = IncidentStatus.ON_SCENE;
         i.onScene = m.now();
         i.history.addLast(new HistoryEntry(m.now(), i.unitId + " on scene"));
+        if (held != null)
+            m.alert(
+                    AlertKind.EVACUATION,
+                    i.toString(),
+                    i.unitId + " IS INSIDE " + i.area.id + " for " + i + ", although it was told to stop before it: " + held);
         if (i.acknowledged == null) i.acknowledged = m.now();
         Unit su = m.findUnit(i.unitId);
         if (su != null) m.phones.contact(su);
@@ -597,6 +623,7 @@ final class Dispatch {
         Result tooLong = CrowdMonitor.tooLong("Note", note, CrowdMonitor.MAX_NOTE);
         if (tooLong != null) return tooLong;
         if (i.status == IncidentStatus.WAITING) queue(i.priority).remove(i);
+        boolean waitsOutside = stopped(i) != null; // before the fire: it does not count as somebody who is in there
         i.status = IncidentStatus.RESOLVED;
         i.resolved = m.now();
         if (i.category.personalData) m.personal.forgetClosed(i);
@@ -605,9 +632,12 @@ final class Dispatch {
                 "Resolved after " + i.minutesOpen(m.now()) + " min"
                         + (note == null || note.isBlank() ? "" : ": " + note.trim())
                         + (i.category.personalData ? "; personal data erased" : "")));
-        arrive(i);
+        if (!waitsOutside) arrive(i);
         Unit free = release(i, "Resolved");
-        if (free != null) m.evacuation.tell(free);
+        if (free != null) {
+            m.evacuation.tell(free);
+            m.rules.flowAgain(); // it may stand in a dangerous place, and it was sent in only for this
+        }
         m.sosResponse.closed(i);
         String extra = dispatchWaiting();
         return Result.ok(i + " resolved after " + i.minutesOpen(m.now()) + " min."
@@ -626,6 +656,9 @@ final class Dispatch {
         if (nu == null) return Result.fail("No unit " + unitId + ".");
         Result tooLong = CrowdMonitor.tooLong("Reason", reason, CrowdMonitor.MAX_NOTE);
         if (tooLong != null) return tooLong;
+        Incident call = nu.call();
+        if (call == i) return Result.fail(nu.id + " called for this help itself: choose somebody else.");
+        if (call != null) return Result.fail(nu.id + " called for help (" + call + ") and gets nothing else to do until that SOS is closed.");
         if (nu.status != UnitStatus.AVAILABLE) return Result.fail("Unit " + nu.id + " is not available.");
         if (!nu.has(i.category.skill))
             return Result.fail("Unit " + nu.id + " lacks the skill '" + i.category.skill + "'.");
@@ -633,7 +666,7 @@ final class Dispatch {
         if (old == null) queue(i.priority).remove(i);
         else release(i, "Handed over");
         i.onScene = null;
-        String call = assign(i, nu, false);
+        String silent = assign(i, nu, false);
         i.sentAnyway = held != null && nu.area != i.area;
         if (i.sentAnyway) i.history.addLast(new HistoryEntry(m.now(), "Sent by the control room although " + held));
         i.history.addLast(new HistoryEntry(
@@ -642,7 +675,7 @@ final class Dispatch {
                         + (reason == null || reason.isBlank() ? "no reason given" : reason.trim())));
         String extra = dispatchWaiting();
         return Result.ok(i + " reassigned " + (old == null ? "from the queue" : "from " + old) + " to " + nu.id + "."
-                + sentence(call) + extra);
+                + sentence(silent) + extra);
     }
 
     /** Raises an open incident's priority by one level (LOW -&gt; NORMAL -&gt; HIGH -&gt; CRITICAL). */

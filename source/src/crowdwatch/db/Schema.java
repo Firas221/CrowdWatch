@@ -11,7 +11,10 @@ final class Schema {
     static final int DETAILS = FieldCipher.size(400),
             CONTACT = FieldCipher.size(120),
             LINE = FieldCipher.size(400),
-            MESSAGE = FieldCipher.size(500);
+            MESSAGE = FieldCipher.size(500),
+            // an order of an evacuation names the way, the exits and up to five dangers
+            INBOX_TEXT = 1800,
+            INBOX = FieldCipher.size(INBOX_TEXT);
 
     /** Creates the tables if there are none (checked by looking for COUNTERS), and adds what later versions need. */
     static void make(Connection c) throws SQLException {
@@ -117,7 +120,9 @@ final class Schema {
         // what the automatic rules must still know after a restart: shifts, reinforcement, held flows, timers
         "ALTER TABLE units ADD COLUMN rules VARCHAR(600)",
         "ALTER TABLE area_state ADD COLUMN rules VARCHAR(600)",
-        widen("state", "text", LINE)
+        widen("state", "text", LINE),
+        // the newest messages on the units' phones
+        "CREATE TABLE inbox (unit_id VARCHAR(20), number INT, sent TIMESTAMP, kind VARCHAR(20), incident INT, sign VARCHAR(40), text VARCHAR(" + INBOX + "))"
     };
 
     private static String widen(String table, String column, int width) {

@@ -493,6 +493,28 @@ public final class FxApp extends Application {
         return c;
     }
 
+    private static final String NOT_OURS = "Somebody else, or not known";
+
+    /** Who calls for help by radio: one of the units on duty, which is not sent to itself then, or somebody else. */
+    ComboBox<String> callerChooser() {
+        ComboBox<String> c = chooser(NOT_OURS);
+        c.setOnShowing(e -> {
+            String now = c.getValue();
+            c.getItems().setAll(NOT_OURS);
+            try (var lockHeld = m.read()) {
+                for (Unit u : m.unitTree().inOrder())
+                    if (u.status != UnitStatus.OFF_DUTY) c.getItems().add(u.id + " - " + u.name + " (" + u.area.id + ")");
+            }
+            c.setValue(now);
+        });
+        return c;
+    }
+
+    /** @return the unit chosen with {@link #callerChooser}, or null */
+    static String caller(ComboBox<String> c) {
+        return c.getValue() == null || c.getValue().equals(NOT_OURS) ? null : c.getValue().split(" - ")[0];
+    }
+
     /** Opens the details panel for an incident. */
     void openIncident(int num) {
         drawer.open(num);

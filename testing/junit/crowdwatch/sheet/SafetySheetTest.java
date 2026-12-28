@@ -61,7 +61,7 @@ class SafetySheetTest {
                 assertNotNull(t.getAnnotation(Test.class), t + " is not run");
                 if (!proved.contains(s.value())) proved.add(s.value());
             }
-        assertEquals(23, printed.size());
+        assertEquals(25, printed.size());
         for (String s : printed) assertTrue(proved.contains(s), "no test says that this is so: " + s);
         for (String s : proved) assertTrue(printed.contains(s), "the sheet does not say this: " + s);
     }

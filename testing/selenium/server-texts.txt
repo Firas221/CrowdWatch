@@ -643,3 +643,56 @@ Evacuation of T1 Airside started: 4 area(s), plan sent to 8 unit(s). THE WAY OUT
 Evacuation of T1 Airside started: 4 area(s), plan sent to 8 unit(s). Next from queue: I1006 -> A02.
 EVACUATION of Terminal 2 in progress: keep exits CURB-1, CURB-2, TRAIN clear and do not enter the zone unless sent. Let nobody into SEC-2, CHECKIN-2. Keep everyone away from CHECKIN-2 (Fire).
 EVACUATION of c in progress: keep exits E1, E2 clear and do not enter the zone unless sent. Let nobody into C.
+I1001 SOS at GATE-C: assigned to A05. 1 nearby unit(s) alerted. A05 is there already: if it called for help itself, say so in I1001.
+SOS: help at Gate C: assigned to A05; 1 nearby unit(s) alerted. A05 is there already: if it called for help itself, say so in I1001
+SOS from unit A1: help at Hall: assigned to B1; 0 nearby unit(s) alerted. A1 KEPT PEOPLE BACK FROM BAR, HALL: send somebody else there
+SOS from unit A1: help at Hall: assigned to B1; 0 nearby unit(s) alerted. A1 HAS I1003 (Medical emergency at GATE): does somebody else have to do it? A1 KEPT PEOPLE BACK FROM BAR: send somebody else there
+A05 itself called for I1001: assigned to A03. It gets nothing else to do until that SOS is closed.
+A05 itself called for I1001. It gets nothing else to do until that SOS is closed.
+A05 itself called for I1001: NO UNIT AVAILABLE - waiting in the CRITICAL queue. It gets nothing else to do until that SOS is closed.
+I1001 at Gate C: A05 itself called for help: assigned to A03
+I1001 at Gate C: A05 itself called for help
+I1001 at Gate C: A05 itself called for help. A05 HAS I1002 (Medical emergency at GATE-A): does somebody else have to do it?
+I1001 at Gate C: A05 itself called for help: assigned to A03. CALL A03 BY RADIO NOW: its phone has been silent for 3 min; A04 sent as backup
+STAND DOWN from I1001. You called for help (I1001): A03 was told to come and has not answered yet. You get no other task until this SOS is closed.
+A05 called for I1001 itself.
+No SOS I9.
+A05 called for this help itself: choose somebody else.
+A05 called for help (I1001) and gets nothing else to do until that SOS is closed.
+A05 itself called for help
+Called for this help itself (I1001)
+GET OUT of BAR and take everybody with you: BAR is not safe (smoke). Go to HALL by [BAR -> HALL] (1 min). Tell the control room when you are out.
+GET OUT of GATE and take everybody with you: GATE is not safe (Fire). Go outside, or to HALL by [GATE -> HALL] (1 min). Tell the control room when you are out.
+GET OUT of GATE and take everybody with you: GATE is not safe (Fire). Go outside. Tell the control room when you are out.
+GET OUT of BAR and take everybody with you: BAR is not safe (smoke). The map shows no safe way out: ask the control room. Tell the control room when you are out.
+GET OUT of BAR if you are still there, and take everybody with you: BAR is not safe (smoke). Then go on to I1001 at GATE.
+GET OUT of BAR if you are still there, and take everybody with you: BAR is not safe (smoke). Then go on to GATE.
+GET OUT of BAR and take everybody with you: BAR is not safe (smoke). Go to HALL by [BAR -> HALL] (1 min). Tell the control room when you are out. EVACUATION of Lanes in progress: keep exits GATE, DOCK clear and do not enter the zone unless sent. Keep everyone away from BAR (smoke).
+BAR (smoke) is marked as dangerous: every route leads around it, and nobody is sent there unless you choose the unit yourself. S1 told to get out and to take everybody along.
+BAR (smoke) is marked as dangerous: every route leads around it, and nobody is sent there unless you choose the unit yourself. S1, S2 told to get out and to take everybody along. CALL S1 BY RADIO NOW: it has no phone connected.
+BAR (smoke) is marked as dangerous: every route leads around it, and nobody is sent there unless you choose the unit yourself. NO UNIT is there to bring 40 people out: use the loudspeakers, or evacuate BAR.
+BAR (smoke) is marked as dangerous: every route leads around it, and nobody is sent there unless you choose the unit yourself. S1 told to get out and to take everybody along. The evacuation plan was worked out again, new orders sent to 3 unit(s).
+In BAR, which is not safe (smoke): S1 told to get out
+In BAR, which is not safe (smoke): S1, S2 told to get out. CALL S1 BY RADIO NOW: it has no phone connected
+BAR (Smoke): confirmed by Ann, nobody is sent there any more
+Evacuation of Lanes started: 1 area(s), plan sent to 3 unit(s). S1 told to get out and to take everybody along. NO UNIT in 1 area(s) to guide people out: see the plan.
+Evacuation of Lanes started: 1 area(s), plan sent to 3 unit(s). NO UNIT is there to bring 40 people out: use the loudspeakers, or evacuate BAR.
+Evacuation of Lanes: plan worked out again, no unit's orders changed. S1 told to get out and to take everybody along.
+STILL BLOCKED: BAR (door jammed). Lead nobody through it, but you need not hold people back any more.
+S1 is now at BAR. GET OUT of BAR and take everybody with you: BAR is not safe (smoke). Go to HALL by [BAR -> HALL] (1 min). Tell the control room when you are out.
+S1 is at BAR. GET OUT of BAR and take everybody with you: BAR is not safe (smoke). Go to HALL by [BAR -> HALL] (1 min). Tell the control room when you are out.
+Unit S1 moved from GATE to BAR. It was told: GET OUT of BAR and take everybody with you: BAR is not safe (smoke). Go to HALL by [BAR -> HALL] (1 min). Tell the control room when you are out.
+Your shift (10:00-10:10) has started. DO NOT GO INTO BAR if you are not there yet: BAR is not safe (smoke). Tell the control room where you are.
+NOT DONE: M1 was told to stop before BAR. If it is inside, or goes in, press "Send in" first.
+M1 IS INSIDE BAR for I1001, although it was told to stop before it: BAR is not safe (smoke)
+M1 IS INSIDE BAR for I1001, although it was told to stop before it: BAR is being evacuated (Fire)
+REMINDER - not acknowledged: GO ON: TASK I1001 CRITICAL: Medical at BAR (Bar). Route: [GATE -> HALL -> BAR] (2 min). Details: a man, 40. Acknowledge on your device or by radio.
+Message sent to the control room. WITHOUT THE PHOTO: the server's disk is full. Describe what it shows.
+Message sent to the control room. WITHOUT THE PHOTO: the server could not store it. Describe what it shows.
+Message sent to A05. WITHOUT THE PHOTO: this server stores no photos. Describe what it shows.
+NOT DONE: the server could not store it, its disk is full (fault 3, written to its log). The others are not affected; check whether your change was made before you repeat it
+NOT DONE: the server could not store it (fault 3, written to its log). The others are not affected; check whether your change was made before you repeat it
+Device code for A05: K7QHX3MPAZ (the unit's earlier code no longer works) NOT SAVED YET: the accounts file could not be written (the disk is full). The server goes on trying; if it is started again before that, this change is lost.
+the device code of A05 was cancelled. NOT SAVED YET: the accounts file could not be written (the disk is full). The server goes on trying; if it is started again before that, this change is lost.
+saved in memory, but the accounts file could not be written: the disk is full
+NOT everything was erased, please try again: the archive (the disk is full); the database (the disk is full)

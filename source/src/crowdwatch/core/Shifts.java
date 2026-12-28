@@ -44,8 +44,7 @@ final class Shifts {
 
     // signs a unit off when its shift is over (after its task if busy) and on again when it starts
     private void followShift(Unit u, boolean on, LocalDateTime t, StringBuilder done) {
-        // nobody is signed off in the middle of an evacuation, or while they wait for help
-        if (!on && (m.evacuation.affects(u.area) || u.call() != null)) return;
+        if (!on && needed(m, u)) return;
         if (!on && u.status == UnitStatus.AVAILABLE) {
             u.status = UnitStatus.OFF_DUTY;
             u.shiftOff = true;
@@ -74,12 +73,24 @@ final class Shifts {
                     u,
                     MessageKind.SHIFT,
                     null,
-                    "Your shift (" + u.shift + ") has started. You are on duty at " + u.area.id + ".");
+                    "Your shift (" + u.shift + ") has started. "
+                            + (Dispatch.unsafe(u.area) == null
+                                    ? "You are on duty at " + u.area.id + "."
+                                    : "DO NOT GO INTO " + u.area.id + " if you are not there yet: " + Dispatch.unsafe(u.area)
+                                            + ". Tell the control room where you are."));
             m.alert(AlertKind.SHIFT, u.id, u.id + " on duty: shift " + u.shift);
             m.evacuation.tell(u);
             m.dispatchWaiting();
             done.append("ON ").append(u.id).append(' ');
         } else if (on && u.offAfterTask) u.offAfterTask = false;
+    }
+
+    /**
+     * @return true if a unit is not signed off although its shift is over: in the middle of an evacuation, while it waits for help
+     *     itself, and as long as nobody has heard that it is out of a dangerous place
+     */
+    static boolean needed(CrowdMonitor m, Unit u) {
+        return m.evacuation.affects(u.area) || u.call() != null || m.dangers.getOut(u) != null;
     }
 
     // at each shift change (once, within 30 minutes after its time) the handover report is written

@@ -601,22 +601,36 @@ public final class ApiServer {
         } catch (IllegalArgumentException | java.time.DateTimeException e) { // a mistake in the request
             send(ex, 400, JSON, err(String.valueOf(e.getMessage())));
         } catch (RuntimeException | Error e) { // a mistake in the program
-            long n;
-            synchronized (faultTimes) {
-                n = ++faults;
-                faultTimes.add(System.nanoTime());
-            }
-            Log.error("request " + ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " failed (fault " + n + ")", e);
-            send(
-                    ex,
-                    500,
-                    JSON,
-                    err("something went wrong in the server (fault " + n + ", written to its log). The others are not "
-                            + "affected; check whether your change was made before you repeat it"));
+            fault(ex, e, "something went wrong in the server");
+        } catch (IOException e) {
+            // whoever asked has gone, or never sent it all
+            if (c == null || ex.getResponseCode() != -1) throw e;
+            fault(ex, e, "NOT DONE: the server could not store it" + (noRoom() ? ", its disk is full" : ""));
         } finally {
             if (ex.getRequestMethod().equals("POST")) cache.clear(); // also after a fault: part of it may be done
             if (c != null && c.once != null) repeats.end(c.once, null); // not answered: the next one tries again
         }
+    }
+
+    /** @return true if the disk with this server's data is full */
+    boolean noRoom() {
+        return dataFolder != null && crowdwatch.util.SafeFile.noRoom(dataFolder);
+    }
+
+    // counts it, writes it down and says so: a request that gets no answer looks like a cable that was pulled
+    private void fault(HttpExchange ex, Throwable e, String what) throws IOException {
+        long n;
+        synchronized (faultTimes) {
+            n = ++faults;
+            faultTimes.add(System.nanoTime());
+        }
+        Log.error("request " + ex.getRequestMethod() + " " + ex.getRequestURI().getPath() + " failed (fault " + n + ")", e);
+        send(
+                ex,
+                500,
+                JSON,
+                err(what + " (fault " + n + ", written to its log). The others are not "
+                        + "affected; check whether your change was made before you repeat it"));
     }
 
     private final Repeats repeats = new Repeats();
@@ -1128,9 +1142,12 @@ public final class ApiServer {
                         q.search("contact"),
                         q.search("language"));
             case "POST /api/resolve" -> m.resolve(num(q.search("id")), q.search("note"));
-            case "POST /api/onscene" -> m.confirmOnScene(num(q.search("id")));
+            case "POST /api/onscene" -> m.confirmOnScene(num(q.search("id")), "1".equals(q.search("inside")));
             case "POST /api/ack" -> m.acknowledge(q.search("unit"), q.search("read"));
-            case "POST /api/sos" -> m.sos(q.search("area"), q.search("unit"), q.search("text"));
+            case "POST /api/sos" -> "1".equals(q.search("radio"))
+                    ? m.sosByRadio(q.search("area"), q.search("unit"), q.search("text"))
+                    : m.sos(q.search("area"), q.search("unit"), q.search("text"));
+            case "POST /api/sos/caller" -> m.sosCaller(num(q.search("id")), q.search("unit"));
             case "POST /api/checkin" -> m.officerCheckIn(q.search("officer"));
             case "POST /api/review" ->
                 m.review(

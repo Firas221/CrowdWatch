@@ -45,6 +45,7 @@ final class SignIn {
         "POST /api/onscene",
         "POST /api/ack",
         "POST /api/sos",
+        "POST /api/sos/caller",
         "POST /api/found",
         "POST /api/foundperson",
         "POST /api/reassign",

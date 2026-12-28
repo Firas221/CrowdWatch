@@ -76,14 +76,14 @@ class BlockedPlacesApiTest {
         Incident i = m.findIncident(1001);
         String unit = i.unitId;
         assertNotNull(unit);
-        assertTrue(call("GET", "/api/unit", "id", unit).contains("\"stop\":null,\"warning\":\"\""));
+        assertTrue(call("GET", "/api/unit", "id", unit).contains("\"stop\":null,\"go\":\"\",\"warning\":\"\""));
         assertTrue(call("GET", "/api/incident", "id", "1001").contains("\"stopped\":null"));
         m.alarm("GATE-B", "Fire");
         assertTrue(m.evacuate(m.fireZoneOf("GATE-B"), "Omar").ok);
         String phone = call("GET", "/api/unit", "id", unit);
         assertTrue(
                 phone.replaceAll("\"sign\":\"[^\"]+\",", "").contains("\"acknowledged\":false,\"route\":\"\",\"stop\":\"GATE-B is being evacuated (Fire)\","
-                        + "\"warning\":\"WARNING, Fire at GATE-B: do not put yourself at risk.\""),
+                        + "\"go\":\"\",\"warning\":\"WARNING, Fire at GATE-B: do not put yourself at risk.\""),
                 "no way in is shown: " + phone);
         for (String path : new String[] {"/api/incidents", "/api/incident?id=1001"})
             assertTrue(call("GET", path).contains("\"stopped\":\"GATE-B is being evacuated (Fire)\""), path);
@@ -102,9 +102,46 @@ class BlockedPlacesApiTest {
                 "{\"ok\":true,\"message\":\"" + unit + " goes in for I1001.\"}",
                 call("POST", "/api/stopped", "id", "1001", "decision", "go"));
         phone = call("GET", "/api/unit", "id", unit);
-        assertTrue(phone.contains("\"stop\":null,\"warning\":\"WARNING, Fire at GATE-B"), phone);
+        assertTrue(phone.contains("\"stop\":null,\"go\":\"GO IN:\",\"warning\":\"WARNING, Fire at GATE-B"), phone);
         assertFalse(phone.contains("\"route\":\"\""), phone);
         assertTrue(call("POST", "/api/stopped", "id", "1001").contains("No unit waits before the area of I1001."));
+    }
+
+    @Test
+    void whoeverStandsInADangerousPlaceReadsItAndWhoCallsByRadioIsNotSentToThemselves() throws Exception {
+        String at = m.findUnit("A05").area.id;
+        assertTrue(call("GET", "/api/unit", "id", "A05").contains("\"order\":null,\"leave\":null,"));
+        String marked = call("POST", "/api/blocked", "area", at, "why", "smoke", "danger", "1");
+        assertTrue(marked.matches("(?s).*A05[^.]* told to get out and to take everybody along\\..*"), marked);
+        String phone = call("GET", "/api/unit", "id", "A05");
+        assertTrue(phone.contains("\"leave\":\"GET OUT of " + at + " and take everybody with you: "), phone);
+        String overview = call("GET", "/api/overview");
+        assertTrue(overview.matches("(?s).*\"inside\":\"[^\"]*A05.*"), overview);
+        assertTrue(m.unblock(at, null, "Omar").ok); // over this way only an officer can do it
+        // the officer types in what A05 has said by radio, and then only says who it was
+        String sos = call("POST", "/api/sos", "unit", "A05", "radio", "1", "text", "stuck in the lift");
+        assertTrue(sos.contains("I1001 SOS at " + at + ": assigned to ") && !sos.contains("assigned to A05"), sos);
+        String i = call("GET", "/api/incident", "id", "1001");
+        assertTrue(i.contains("\"sos\":true,\"caller\":\"A05\""), i);
+        call("POST", "/api/resolve", "id", "1001", "note", "over");
+        sos = call("POST", "/api/sos", "area", at, "text", "help");
+        String nearest = m.findIncident(1002).unitId;
+        assertEquals(at, m.findUnit(nearest).area.id);
+        assertTrue(sos.contains(nearest + " is there already: if it called for help itself, say so in I1002."), sos);
+        assertTrue(call("GET", "/api/incident", "id", "1002").contains("\"sos\":true,\"caller\":null"));
+        String mine = token;
+        token = "scout"; // the key of the phones
+        assertTrue(call("POST", "/api/sos/caller", "id", "1002", "unit", nearest).contains("\"ok\":false"), "that is for the control room");
+        token = mine;
+        String said = call("POST", "/api/sos/caller", "id", "1002", "unit", nearest);
+        assertTrue(said.contains(nearest + " itself called for I1002: assigned to "), said);
+        assertNotEquals(nearest, m.findIncident(1002).unitId);
+        // what somebody waits for in front of the fire is not "on scene"
+        call("POST", "/api/incidents", "category", "LOST_PERSON", "area", "GATE-B", "details", "girl, 7");
+        String unit = m.findIncident(1003).unitId;
+        m.block("GATE-B", null, "smoke", true, "Omar");
+        assertTrue(call("POST", "/api/onscene", "id", "1003").contains("NOT DONE: " + unit + " was told to stop before GATE-B."));
+        assertTrue(call("POST", "/api/onscene", "id", "1003", "inside", "1").contains("\"ok\":true"));
     }
 
     /** A second fire is reported while an officer reads the question whether the first is over. */
@@ -182,8 +219,11 @@ class BlockedPlacesApiTest {
                 + "{\"area\":\"ARRIVALS-1\",\"to\":\"TRAIN\",\"why\":\"door jammed\",\"danger\":false,\"by\":\"olga\",\"since\":\"16/12 10:00\"}]";
         for (String page : new String[] {"/api/overview", "/api/status", "/api/unit?id=A01"}) {
             String p = call("GET", page);
-            // only a console can open them again
-            String mine = page.contains("unit") ? both : both.replace("\"16/12 10:00\"}", "\"16/12 10:00\",\"ifOpened\":\"\"}");
+            // only a console can open them again, and sees who is still there
+            String mine = page.contains("unit")
+                    ? both
+                    : both.replace("\"16/12 10:00\"},", "\"16/12 10:00\",\"ifOpened\":\"\",\"inside\":\"A07\"},")
+                            .replace("\"16/12 10:00\"}]", "\"16/12 10:00\",\"ifOpened\":\"\",\"inside\":\"\"}]");
             assertTrue(p.contains(mine), page + ": " + p);
         }
         String areas = call("GET", "/api/areas");

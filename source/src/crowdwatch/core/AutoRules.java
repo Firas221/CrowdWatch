@@ -319,6 +319,21 @@ public final class AutoRules {
         return level.compareTo(before) > 0 ? flow + staffing.reinforce(a) : flow;
     }
 
+    /** Hands out who holds people back, or has to get out of a danger, as it was told: see {@link FlowHolds#standingOrders}. */
+    void standingOrders(FlowHolds.Told each) {
+        holds.standingOrders(each);
+    }
+
+    /** Everybody was told to go on with normal duties: see {@link FlowHolds#normalDuties}. */
+    void normalDuties() {
+        holds.normalDuties();
+    }
+
+    /** @return the areas that a unit was told to keep people back from, or out of; "" if none */
+    String keptBackBy(Unit u) {
+        return holds.keeps(u);
+    }
+
     /** An evacuation or a danger began, changed or ended: see {@link FlowHolds#lookAgain}. */
     void flowAgain() {
         holds.lookAgain();

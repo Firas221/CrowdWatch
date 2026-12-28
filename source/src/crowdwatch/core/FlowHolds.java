@@ -17,12 +17,12 @@ import crowdwatch.model.UnitMessage;
  * <p>
  * An area that is too full is a danger of its own, so this goes on while another part of the venue is evacuated. Every passage
  * into the area is looked at by itself ({@link #order}): whoever leaves a danger or a zone is let through, nobody is let into
- * one, and everybody else is held back as before. Who was told anything about an area hears of every change, so that the last
- * word is always the right one: when all is over, people are held back again if the area is still too full. The monitor holds its
- * write lock around every call.
+ * one, and everybody else is held back as before. Whoever stands in a dangerous area itself is told to get out ({@link
+ * Dangers#getOut}). Who was told anything about an area hears of every change, so that the last word is always the right one: when
+ * all is over, people are held back again if the area is still too full. The monitor holds its write lock around every call.
  */
 final class FlowHolds {
-    /** What a unit does about people who go from where it stands into an area. */
+    /** What a unit does about people who go from where it stands into an area, or who are in the same one. */
     private enum Order {
         /** The area is too full: slow them. */
         HOLD,
@@ -30,6 +30,8 @@ final class FlowHolds {
         LET,
         /** It is dangerous or being evacuated: let nobody in. */
         STOP,
+        /** It is dangerous, and the unit stands in it: get out, with everybody. */
+        LEAVE,
         NORMAL
     }
 
@@ -94,8 +96,41 @@ final class FlowHolds {
         for (Area a : m.areaTree().inOrder()) {
             if (!a.tooFull && !a.keepOut && !a.flowHeld && !talkedAbout.contains(a.id)) continue;
             if (standing == null) standing = standing();
+            tellInside(a);
             tell(a, standing);
         }
+    }
+
+    // as long as there is an evacuation its order says it (Evacuation.order)
+    private void tellInside(Area a) {
+        LinkedList<String> out = new LinkedList<>();
+        StringBuilder call = new StringBuilder();
+        for (Unit u : m.unitTree().inOrder()) {
+            boolean here = u.status != UnitStatus.OFF_DUTY && m.onTheWay.where(u) == a, knows = last(u, a) == Order.LEAVE;
+            if (!here) {
+                if (knows) told.delete(key(u, a)); // should it come back
+                continue;
+            }
+            String order = m.dangers.getOut(u);
+            if (order != null && !knows) {
+                remember(u, a, Order.LEAVE);
+                if (m.evacuationZone() != null) continue;
+                m.delivery.tell(u, MessageKind.HOLD, null, order, a.id);
+                out.addLast(u.id);
+                String silent = m.phones.call(u);
+                if (!silent.isEmpty()) call.append(". ").append(silent);
+            } else if (knows && !a.keepOut && !a.evacuating) {
+                m.delivery.tell(u, MessageKind.HOLD, null, words(Order.NORMAL, a, a), a.id);
+                remember(u, a, Order.NORMAL);
+            }
+        }
+        if (!out.isEmpty())
+            alert(a, "In " + a.id + ", which is not safe (" + a.danger + "): " + AutoRules.join(out) + " told to get out" + call);
+    }
+
+    /** Everybody was told to go on with normal duties. Whoever is in a dangerous place has to hear again that this does not hold there. */
+    void normalDuties() {
+        for (Word w : told.inOrder()) if (w.order == Order.LEAVE) told.delete(w.unit + "|" + w.area);
     }
 
     /** @return {unit and number, "unit|area|order"} for everybody who was told more than to let people through as usual */
@@ -121,20 +156,42 @@ final class FlowHolds {
     }
 
     /**
-     * After a restart the phones' lists are empty: whoever holds people back, or keeps them out of a danger, finds that there
-     * again. The data of earlier versions does not say who was told what; then it is worked out, as far as that is possible.
+     * After a restart: whoever holds people back, keeps them out of a danger or has to get out of one finds that on the phone, also
+     * if the message is not among the last ones that were saved. The data of earlier versions does not say who was told what; then
+     * it is worked out, as far as that is possible.
      */
     void toldSoFar() {
-        boolean known = told.size() > 0;
+        if (told.size() == 0) {
+            AVLTree<String, LinkedList<Unit>> standing = standing();
+            for (Area a : m.areaTree().inOrder())
+                for (Unit u : unitsNextTo(a, standing)) {
+                    Order now = order(u.area, a);
+                    if (now != Order.NORMAL && (now != Order.HOLD || a.flowHeld)) remember(u, a, now);
+                }
+        }
+        standingOrders((u, about, text) -> {
+            String begin = text.substring(0, text.indexOf(" " + about + " ") + about.length() + 2); // "HOLD FLOW into BAR "
+            u.stillHolds(new UnitMessage(m.now(), MessageKind.HOLD, 0, text), begin, false); // it names a percentage
+        });
+        for (Area a : m.areaTree().inOrder()) if (a.tooFull && !nobodyWaits(a)) signed.addLast(a.id);
+    }
+
+    /** Gets an order that holds now. */
+    interface Told {
+        /** @param about the area it is about */
+        void order(Unit u, String about, String text);
+    }
+
+    /** Hands out every order to hold people back, to keep them out of a danger or to get out of one that was told and still holds. */
+    void standingOrders(Told each) {
         AVLTree<String, LinkedList<Unit>> standing = standing();
         for (Area a : m.areaTree().inOrder()) {
             for (Unit u : unitsNextTo(a, standing)) {
                 Order now = order(u.area, a);
-                if (!known && now != Order.NORMAL && (now != Order.HOLD || a.flowHeld)) remember(u, a, now);
-                if (now == last(u, a) && (now == Order.HOLD || now == Order.STOP && a.keepOut))
-                    u.inbox.add(new UnitMessage(m.now(), MessageKind.HOLD, 0, words(now, u.area, a)));
+                if (now == last(u, a) && (now == Order.HOLD || now == Order.STOP && a.keepOut)) each.order(u, a.id, words(now, u.area, a));
             }
-            if (a.tooFull && !nobodyWaits(a)) signed.addLast(a.id);
+            if (m.evacuationZone() == null) // otherwise its order says it
+                for (Unit u : m.dangers.in(a)) if (last(u, a) == Order.LEAVE) each.order(u, a.id, m.dangers.getOut(u));
         }
     }
 
@@ -194,21 +251,26 @@ final class FlowHolds {
                     + from.id + " towards " + a.id
                     + " - queue them or offer another way. You will be told when it is normal again.";
             case LET -> "OPEN: hold nobody back from " + a.id + " any more, let people through to leave.";
-            case STOP -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
-            case NORMAL -> "OPEN AGAIN: " + a.id + " is back to " + a.level + ". Let people through as usual.";
+            case STOP, LEAVE -> "LET NOBODY INTO " + a.id + " any more, because " + Dispatch.unsafe(a) + ". Let everybody out.";
+            case NORMAL -> a.danger == null
+                    ? "OPEN AGAIN: " + a.id + " is back to " + a.level + ". Let people through as usual."
+                    : "STILL BLOCKED: " + a.id + " (" + a.danger + "). Lead nobody through it, but you need not hold people back any more.";
         };
     }
 
+    private static String key(Unit u, Area a) {
+        return u.id + "|" + a.id;
+    }
+
     private void remember(Unit u, Area a, Order order) {
-        String key = u.id + "|" + a.id;
-        told.delete(key);
-        told.insert(key, new Word(u.id, a.id, order));
+        told.delete(key(u, a));
+        told.insert(key(u, a), new Word(u.id, a.id, order));
         talkedAbout.insert(a.id, true);
     }
 
     /** @return what a unit was told last about people who go into an area, or null */
     private Order last(Unit u, Area a) {
-        Word w = told.search(u.id + "|" + a.id);
+        Word w = told.search(key(u, a));
         return w == null ? null : w.order;
     }
 
@@ -274,11 +336,25 @@ final class FlowHolds {
         return out;
     }
 
-    /** @return the units on duty by the area they stand in; one that is still on its way to an area does not stand there */
+    /** @return the areas that a unit was told to keep people back from, or out of; "" if none */
+    String keeps(Unit u) {
+        LinkedList<String> out = new LinkedList<>();
+        for (Area a : neighbours(u.area)) {
+            Order now = last(u, a);
+            if (now == Order.HOLD || now == Order.STOP) out.addLast(a.id);
+        }
+        return out.isEmpty() ? "" : AutoRules.join(out);
+    }
+
+    /**
+     * @return the units on duty by the area they stand in; one that is still on its way to an area does not stand there, and one
+     *     that called for help itself holds nobody back
+     */
     private AVLTree<String, LinkedList<Unit>> standing() {
         AVLTree<String, LinkedList<Unit>> out = new AVLTree<>();
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY || m.onTheWay.goal(u) != null) continue;
+            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY) continue;
+            if (m.onTheWay.goal(u) != null || u.call() != null) continue;
             LinkedList<Unit> there = out.search(u.area.id);
             if (there == null) out.insert(u.area.id, there = new LinkedList<>());
             there.addLast(u);

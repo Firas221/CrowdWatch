@@ -108,6 +108,7 @@ async function poll() {
   try {
     const query = '/api/unit?id=' + encodeURIComponent(unit) + (battery >= 0 ? '&battery=' + battery : '');
     const reply = await cwFetch(query, { headers: { 'X-Api-Key': key } }, 8);
+    if (reply.status >= 500) throw Object.assign(new Error(), { lost: true });   // no order reaches this phone in that way either
     lastOk = Date.now();
     okAt = performance.now();
     warned = false;
@@ -165,12 +166,26 @@ const saysItself = m => m.kind === 'EVACUATE' || !/^(MESSAGE|BROADCAST)$/.test(m
 const line = m => '<div class="' + m.kind + '"><b>' + m.time.substring(11, 16) + (saysItself(m) ? '' : ' ' + T(m.kind))
   + '</b> <span class="srv" dir="auto">' + esc(m.text) + '</span></div>';
 
-// as long as the evacuation lasts, with what this unit has to do in it
+// as long as the evacuation lasts, with what this unit has to do in it; or as long as the unit is in a dangerous place
 function drawEvacuation(u) {
-  show('evac', u.evacuation);
-  $('evac').innerHTML = u.evacuation
-    ? '<div>EVACUATION IN PROGRESS: ' + esc(u.evacuation) + '</div>' + (u.order ? '<div class="srv" dir="auto">' + esc(u.order) + '</div>' : '')
-    : '';
+  show('evac', u.evacuation || u.leave);
+  $('evac').className = u.leave ? 'leave' : '';
+  const order = u.evacuation ? u.order : u.leave;
+  cwPut($('evac'), u.evacuation || u.leave
+    ? '<div>' + (u.evacuation ? 'EVACUATION IN PROGRESS: ' + esc(u.evacuation) : 'DANGER WHERE YOU ARE') + '</div>'
+      + (order ? '<div class="srv" dir="auto">' + esc(order) + '</div>' : '')
+      + (u.leave ? '<button data-act="out">I am out</button>' : '') + (toLeave(u) ? '<button data-act="read-leave">Seen</button>' : '')
+    : '');
+}
+// a unit that is in a dangerous place, and has not pressed yet that it has read it: the time of the order then, or ''
+const GET_OUT = /^GET OUT /;
+function toLeave(u) {
+  const order = u.leave && u.messages.find(m => GET_OUT.test(m.text));
+  return order && mark(order) !== stored('cwLeave') ? mark(order) : '';
+}
+function readLeave() {
+  store('cwLeave', toLeave(now));
+  draw();
 }
 
 // where nobody is led through: visitors ask a scout for the way. In an evacuation the order says it
@@ -193,7 +208,7 @@ function drawTask(u) {
   const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
     + T('Do not go in. Tell the control room what you see: it decides whether you go in.') + '</div>' : '';
   // and then that they go on. "You may go in now" only where it is not dangerous any more: whoever is inside goes on with the task as well
-  const go = onward(u, t), title = go && '<b>' + T(go) + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>', sure = go === 'GO IN:' || go && !t.warning;
+  const go = t.go, title = go && '<b>' + T(go) + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>', sure = go === 'GO IN:' || go && !t.warning;
   const goes = sure ? '<div class="go">' + title + T(go === 'GO IN:' ? 'The control room has decided that you go in.' : 'The STOP is over: you may go in now.') + '</div>' : '';
   const warning = t.warning && !t.stop ? '<div class="halt">' + (sure ? '' : title) + '<span class="srv" dir="auto">' + esc(t.warning) + '</span></div>' : '';
   cwPut(box, call + stop + goes + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
@@ -201,12 +216,6 @@ function drawTask(u) {
     + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')
     + '<br>' + T('Status:') + ' ' + T(t.status) + (t.acknowledged ? ' ' + T('(acknowledged)') : ' - <b>' + T('PLEASE ACKNOWLEDGE') + '</b>'));
-}
-// what a unit was told after it had been told to stop before a danger, until it has acknowledged that: "GO ON:", "GO IN:" or ""
-function onward(u, t) {
-  const said = t.stop || t.acknowledged ? null : u.messages.find(m => m.incident === t.id && /^(GO |STOP |TASK I|SOS I)/.test(m.text));
-  const go = said && /^GO (ON|IN):/.exec(said.text);
-  return go ? go[0] : '';
 }
 // without a task: why none will come, if none will
 function standBy(u) {
@@ -234,15 +243,15 @@ function since(messages, known) {
 // everything that is new is heard, an order longer than news, and also when a note came right after it
 let lastStop = 0;
 function ring(u) {
-  // somebody walks towards a fire: that is heard again and again until they have acknowledged it
-  if (!task || !task.stop || task.acknowledged) lastStop = 0;
+  // somebody walks towards a fire, or is in it: that is heard again and again until they have answered
+  if (!(task && task.stop && !task.acknowledged) && !toLeave(u)) lastStop = 0;
   else if (!lastStop) lastStop = performance.now();
   else if (performance.now() - lastStop > 10000) { lastStop = performance.now(); alarm(); }
   const seen = stored('cwSeen'), newest = u.messages.length ? mark(u.messages[0]) : 'none';
   if (newest === seen) return;
   store('cwSeen', newest);
   if (!seen) {   // the first look of this phone: only what is still open
-    if (u.order || task && !task.acknowledged) alarm();
+    if (u.order || u.leave || task && !task.acknowledged) alarm();
     return;
   }
   const fresh = since(u.messages, seen).filter(m => !closedHere.has(m.incident));
@@ -259,10 +268,11 @@ function drawNews(u) {
 }
 // what the page says in another place, and what is over. That the way, the priority or the meeting point has changed is news, and
 // that somebody has been found
-const IN_BOX = /^((GO ON: |GO IN: |REMINDER - not acknowledged: )?(TASK|SOS) I\d|(REMINDER - not acknowledged: )?STOP before )/;
+const IN_BOX = /^(REMINDER - not acknowledged: )?((GO ON: |GO IN: )?(TASK|SOS) I\d|STOP before )/;
 function isElsewhere(m, u) {
   return /^(TASK|REMINDER|SOS)$/.test(m.kind) && IN_BOX.test(m.text)           // the task has its own box
     || m.kind === 'EVACUATE' && (!u.order || !/ GOES ON\.$/.test(m.text))      // and so has what to do in an evacuation: now, not before
+    || GET_OUT.test(m.text)                                                    // or in a dangerous place
     || m.kind === 'LOOKOUT' && /^LOOKOUT/.test(m.text) && !u.lookouts.some(l => l.id === m.incident)      // found meanwhile
     || closedHere.has(m.incident);
 }
@@ -277,7 +287,7 @@ function attention() {
   const top = belowHeader(), bottom = $('bar').getBoundingClientRect().top;
   const away = id => { const box = $(id).getBoundingClientRect(); return box.height > 0 && (box.bottom < top + 30 || box.top > bottom - 30); };
   missed = away('evac') ? 'evac' : task && !task.acknowledged && away('task') ? 'task' : away('news') ? 'news' : '';
-  if (missed) write('unread', { evac: 'EVACUATION: tap to read', task: 'NEW TASK: tap to read', news: 'NEW MESSAGE: tap to read' }[missed]);
+  if (missed) write('unread', { evac: now.evacuation ? 'EVACUATION: tap to read' : 'DANGER: tap to read', task: 'NEW TASK: tap to read', news: 'NEW MESSAGE: tap to read' }[missed]);
   show('unread', missed);
 }
 const belowHeader = () => document.querySelector('header').getBoundingClientRect().bottom;
@@ -428,6 +438,12 @@ function forTask(path, what) {
   if (!task) { say('No task.'); return; }
   post(path, { id: task.id }, what);
 }
+// Whoever waits in front of a fire has not arrived: the control room would believe that somebody is with the person inside
+async function onScene() {
+  if (!task || !task.stop) { forTask('/api/onscene', 'On scene'); return; }
+  const { id, area } = task;
+  if (await ask({ text: T('You were told to stop. Are you INSIDE?') + ' ' + area, yes: 'I am inside', red: true })) post('/api/onscene', { id, inside: 1 }, 'On scene');
+}
 async function resolve() {
   if (!task) { say('No task.'); return; }
   const id = task.id, said = await ask({ text: 'I' + id + ' - ' + T('Resolved') + '?', fields: [field('note', 'Closing note (optional)')], yes: 'Resolved' });
@@ -460,6 +476,15 @@ function imHere() {
   if (!$('here').value) { say('Choose where you are.'); return; }   // the unit is in a staff-only area, which is not in the list
   hereChosen = false;
   post('/api/position', { unit, area: $('here').value }, 'I am here');
+}
+// out of a dangerous place, and where: or somebody goes in to look for this unit
+async function out() {
+  const burns = now.dangers.filter(d => d.danger && !d.to).map(d => d.area), places = layout ? layout.places.filter(a => !burns.includes(a)) : [];
+  const where = places.length
+    ? '<label>Where are you now?<select id="outAt" required><option value="">Choose the place</option>' + places.map(a => '<option>' + esc(a) + '</option>').join('') + '</select></label>'
+    : field('outAt', 'Where are you now?', 'required');
+  const said = await ask({ text: 'You are out of the dangerous place?', fields: [where], yes: 'I am out' });
+  if (said) post('/api/position', { unit, area: said.outAt }, 'I am out');
 }
 async function endDuty() {
   if (await ask({ text: 'End your duty now?', yes: 'End duty' })) post('/api/duty', { unit, on: 0 }, 'End duty');
@@ -601,9 +626,10 @@ const ACTIONS = {
   sos,
   // with what is on the screen: the press may arrive late, when there is another order that nobody has read
   ack: () => post('/api/ack', { unit, read: task ? task.sign : '' }, 'Acknowledge'),
-  onscene: () => forTask('/api/onscene', 'On scene'),
+  onscene: onScene,
   resolve,
   read,
+  'read-leave': readLeave,
   unread: goToMissed,
   sound: () => {},   // any touch gives the page its sound
   found: button => found(Number(button.dataset.id)),
@@ -611,6 +637,7 @@ const ACTIONS = {
   'found-person': foundPerson,
   send: sendMessage,
   here: imHere,
+  out,
   'duty-on': () => post('/api/duty', { unit, on: 1 }, 'Start duty'),
   'duty-off': endDuty,
   drop,

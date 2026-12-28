@@ -75,6 +75,19 @@ class ApiFaultsTest {
         return call("POST", path, "X-Api-Key", KEY);
     }
 
+    private HttpResponse<String> form(String path, String... fields) throws Exception {
+        StringBuilder body = new StringBuilder();
+        for (int k = 0; k < fields.length; k += 2)
+            body.append(k == 0 ? "" : "&").append(fields[k]).append('=').append(java.net.URLEncoder.encode(fields[k + 1], StandardCharsets.UTF_8));
+        return http.send(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                        .header("X-Api-Key", KEY)
+                        .header("Content-Type", "application/x-www-form-urlencoded")
+                        .POST(HttpRequest.BodyPublishers.ofString(body.toString()))
+                        .build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
     // every restart of the server, and every venue opened on the desktop, left up to 512 threads behind
     @Test
     void aStoppedServerLeavesNoThreadsBehind() throws Exception {
@@ -120,6 +133,33 @@ class ApiFaultsTest {
         assertEquals(400, post("/api/weather?temp=NaN&humidity=40").statusCode());
         assertEquals(400, get("/api/report?from=yesterday").statusCode());
         assertEquals(0, api.recentFaults(), "none of these is a fault of the program");
+    }
+
+    // while the disk was full, whoever sent a photo got no answer at all, and their words were lost with it
+    @Test
+    void whatSomebodyHasWrittenArrivesAlsoIfThePhotoCannotBeStored() throws Exception {
+        Files.writeString(dir.resolve("photos"), "a file where the folder has to be");
+        String photo = "data:image/png;base64," + java.util.Base64.getEncoder().encodeToString(new byte[] {1, 2, 3});
+        HttpResponse<String> r = form("/api/message", "from", "unit", "unit", "A01", "text", "smoke near the stairs", "photo", photo);
+        assertEquals(200, r.statusCode(), r.body());
+        assertTrue(r.body().contains("Message sent to the control room. WITHOUT THE PHOTO: the server could not store it. Describe what it shows."), r.body());
+        r = form("/api/message", "from", "unit", "unit", "A01", "text", "", "photo", photo);
+        assertEquals(200, r.statusCode(), r.body());
+        String all = get("/api/messages?unit=A01").body();
+        assertTrue(all.contains("smoke near the stairs [a photo came with it, but the server could not store it]"), all);
+        assertTrue(all.contains("\"[a photo came with it, but the server could not store it]\""), all);
+        assertFalse(all.contains("\"photo\":true"), all);
+        assertEquals(0, api.recentFaults());
+    }
+
+    @Test
+    void whatCannotBeWrittenIsAnsweredAndCounted() throws Exception {
+        Files.writeString(dir.resolve("venues"), "a file where the folder has to be");
+        HttpResponse<String> r = form("/api/venuefile", "text", "venue: V\ncode: v\narea: A | A | S | HALL | 100\ncategory: X | X | LOW\n");
+        assertEquals(500, r.statusCode());
+        assertTrue(r.body().contains("NOT DONE: the server could not store it (fault 1, written to its log)"), r.body());
+        assertEquals(1, api.recentFaults());
+        assertEquals(200, get("/api/overview").statusCode());
     }
 
     // every mistake in the program was answered as "bad request" and written nowhere

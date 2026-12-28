@@ -126,13 +126,27 @@ public class ServerRulesOfTheSheetTest {
         assertEquals(10, VisitorReports.MINUTES);
     }
 
-    private void send(VisitorReports reports, String phone, String area) {
+    @Test
+    @Says("Staff who are inside a place that the control room has called dangerous are told at once to get out and to take everybody "
+            + "with them. The phone sounds until they press \"Seen\". The visitors there are told only when an officer starts an "
+            + "evacuation or sends an announcement, or when they ask for help with their own phone.")
+    void aVisitorWhoAsksInADangerousPlace() { // the rest of it: EmergencyRulesOfTheSheetTest
+        VisitorReports reports = new VisitorReports(m, () -> 0);
+        assertFalse(send(reports, "one-visitors-phone-1", "GATE-A").contains("leave this area"));
+        assertTrue(m.block("GATE-A", null, "smoke", true, "Olga").ok);
+        String told = send(reports, "one-visitors-phone-2", "GATE-A");
+        assertTrue(told.contains("Please leave this area now and follow the staff."), told);
+    }
+
+    private String send(VisitorReports reports, String phone, String area) {
         AVLTree<String, String> q = new AVLTree<>();
         q.insert("kind", "medical");
         q.insert("area", area);
         q.insert("details", "somebody is unwell");
         assertEquals(20, phone.length());
-        assertEquals(200, reports.report(q, phone, "10.0.0." + phone.hashCode() % 100).code);
+        ApiExtras.Reply r = reports.report(q, phone, "10.0.0." + phone.hashCode() % 100);
+        assertEquals(200, r.code);
+        return new String(r.body, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private int shown() {

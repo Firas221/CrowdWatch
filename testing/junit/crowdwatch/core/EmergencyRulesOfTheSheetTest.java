@@ -101,9 +101,9 @@ public class EmergencyRulesOfTheSheetTest {
     }
 
     @Test
-    @Says("As soon as the evacuation has begun, or somebody in the control room has marked the place as dangerous, nobody is sent into "
-            + "it any more, not even for an SOS there. Only staff who are already inside get the call. The control room is told, and a "
-            + "person decides.")
+    @Says("As soon as the evacuation has begun, or somebody in the control room has said that the place is dangerous, nobody is sent "
+            + "into it any more, not even for an SOS there. Only staff who are already inside get the call. The control room is told, "
+            + "and a person decides.")
     void whenTheDangerIsCertain() {
         for (String what : IN_DANGER)
             for (boolean marked : new boolean[] {true, false}) {
@@ -130,6 +130,32 @@ public class EmergencyRulesOfTheSheetTest {
                 else m.evacuate("Inside", "Ann", "BAR");
                 assertEquals("M1", call("SOS", "BAR").unitId, "already inside");
             }
+        venue(); // an alarm, and an officer names its place as the danger while evacuating another one
+        m.alarm("BAR", "Fire");
+        assertTrue(m.evacuate("Lanes", "Ann", "BAR").ok);
+        for (String what : IN_DANGER) assertNull(call(what, "BAR").unitId, what);
+    }
+
+    @Test
+    @Says("Staff who are inside a place that the control room has called dangerous are told at once to get out and to take everybody "
+            + "with them. The phone sounds until they press \"Seen\". The visitors there are told only when an officer starts an "
+            + "evacuation or sends an announcement, or when they ask for help with their own phone.")
+    void whoIsInsideIsToldToGetOut() { // the sound: web console test 69; the visitor's phone: ServerRulesOfTheSheetTest
+        for (boolean marked : new boolean[] {true, false}) {
+            venue(NobodyIntoDangerTest.VENUE + "signs: on\n");
+            m.moveUnit("S1", "BAR", null);
+            if (marked) m.block("BAR", null, "Fire", true, "Olga");
+            else {
+                m.alarm("BAR", "Fire");
+                assertFalse(told("S1", "GET OUT"), "an alarm may be false");
+                m.evacuate("Lanes", "Ann", "BAR");
+            }
+            assertTrue(told("S1", "GET OUT of BAR and take everybody with you: BAR is not safe (Fire). "), told("S1").toString());
+            minutes(10);
+            for (AutoRules.Announcement s : m.pendingAnnouncements()) assertNotEquals("BAR", s.ref, s.text);
+            m.evacuate("BAR", "Ann");
+            assertTrue(m.pendingAnnouncements().length > 0, "a message to the public is drafted then");
+        }
     }
 
     @Test

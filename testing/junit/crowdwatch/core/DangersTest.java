@@ -164,7 +164,7 @@ class DangersTest {
         assertEquals(1, m.distancesFrom("BAR").distanceTo("HALL"), "the way from the fire is known");
         assertEquals(Graph.INF, m.distancesFrom("HALL").distanceTo("EAST"));
         String[] d = m.dangers().getFirst();
-        assertArrayEquals(new String[] {"BAR", "", "Fire", "danger", "", d[5]}, d);
+        assertArrayEquals(new String[] {"BAR", "", "Fire", "danger", "", d[5], ""}, d);
         assertEquals(1, m.dangers().size());
     }
 
@@ -364,7 +364,8 @@ class DangersTest {
         assertTrue(m.route("ROOM", "HALL", false).found(), "through BAR, which is not blocked itself");
         assertNull(m.findArea("BAR").danger);
         assertArrayEquals(
-                new String[] {"BAR", "EAST", "door jammed", "blocked", "Bob", m.dangers().getFirst()[5]}, m.dangers().getFirst());
+                new String[] {"BAR", "EAST", "door jammed", "blocked", "Bob", m.dangers().getFirst()[5], ""},
+                m.dangers().getFirst());
         m.evacuate("In", "Ann");
         assertEquals("BAR (zone) -> WEST via [BAR -> HALL -> LANE -> YARD -> WEST] (10 min)", line("BAR"));
         assertEquals("ROOM (zone) -> WEST via [ROOM -> BAR -> HALL -> LANE -> YARD -> WEST] (11 min)", line("ROOM"));
@@ -415,7 +416,7 @@ class DangersTest {
         m.block("BAR", null, "smoke", true, "Eve");
         assertEquals(1, m.dangers().size());
         String[] d = m.dangers().getFirst();
-        assertArrayEquals(new String[] {"BAR", "", "smoke", "danger", "Eve", d[5]}, d);
+        assertArrayEquals(new String[] {"BAR", "", "smoke", "danger", "Eve", d[5], ""}, d);
     }
 
     @Test

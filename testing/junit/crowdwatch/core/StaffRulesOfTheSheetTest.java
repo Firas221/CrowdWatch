@@ -143,7 +143,7 @@ public class StaffRulesOfTheSheetTest {
 
     @Test
     @Says("Whoever calls for help with their own phone gets nothing else to do until that SOS is closed, by whoever came to help or by "
-            + "the control room. Nobody is ever sent to their own SOS: if nobody else is free, the SOS stays open at the top of the "
+            + "the control room. They are never sent to their own SOS: if nobody else is free, the SOS stays open at the top of the "
             + "list, and the control room is told.")
     void whoeverCallsForHelp() {
         m.duty("B", false);
@@ -162,6 +162,27 @@ public class StaffRulesOfTheSheetTest {
         assertNull(later.unitId);
         m.resolve(i.id, "she is safe");
         assertNotNull(later.unitId);
+    }
+
+    @Test
+    @Says("The same holds for a unit that calls for help by radio, if the person at the console chooses which unit it was. If not, the "
+            + "program cannot know it and may send that unit to itself. It then says who is there already, so that the person can "
+            + "correct it.")
+    void whoeverCallsForHelpByRadio() { // that all three consoles ask who it was: web console test 68, DesktopConsoleTest
+        assertTrue(m.sosByRadio(null, "A", "help").ok);
+        Incident i = m.findIncident(1001);
+        assertNotEquals("A", i.unitId);
+        Incident later = report("MED", "P0", "");
+        assertNotEquals("A", later.unitId, "A gets nothing else to do");
+        m.resolve(i.id, "she is safe");
+        m.resolve(later.id, "well again");
+        Result r = m.sosByRadio("P0", null, "help");
+        i = m.findIncident(1003);
+        assertEquals("A", i.unitId, "nobody has said who called");
+        assertTrue(r.message.contains("A is there already: if it called for help itself, say so in I1003"), r.message);
+        assertTrue(m.sosCaller(i.id, "A").ok);
+        assertNotNull(i.unitId);
+        assertNotEquals("A", i.unitId);
     }
 
     @Test

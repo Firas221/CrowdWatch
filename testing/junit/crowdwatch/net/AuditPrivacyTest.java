@@ -127,7 +127,8 @@ class AuditPrivacyTest {
         post("/api/incidents", "category=MEDICAL&area=GATE-A&details=Layla+Hassan");
         assertEquals(200, get("/api/privacy?find=Layla").statusCode());
         assertEquals("privacy", acc.recentAudit(1)[0].action);
-        assertEquals("find=(5 characters) officer=boss -> 1 place(s) found", newest());
+        // the incident and the phone of whoever was sent
+        assertEquals("find=(5 characters) officer=boss -> 2 place(s) found", newest());
     }
 
     @Test

@@ -586,6 +586,11 @@ public final class Accounts {
         return devices.revoke(unit);
     }
 
+    /** @return what whoever has just changed something must know if it could not be written to the file yet, or "" */
+    public String notSavedYet() {
+        return saved.notSavedYet();
+    }
+
     /** @return the caller for a device code, or null if the code is unknown */
     public Who device(String code) {
         return devices.who(code);

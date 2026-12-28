@@ -101,6 +101,9 @@ final class PersonalData {
             for (HistoryEntry e : i.history) add(out, wanted, "history of " + i, e.time, e.text);
         for (Unit u : m.unitTree().inOrder())
             for (HistoryEntry e : u.history) add(out, wanted, "history of " + u.id, e.time, e.text);
+        for (Unit u : m.unitTree().inOrder())
+            for (int k = 0; k < u.inbox.size(); k++)
+                add(out, wanted, "phone of " + u.id, u.inbox.get(k).time, u.inbox.get(k).text);
         for (AutoRules.Announcement a : m.rules.announcements())
             add(out, wanted, "public message #" + a.id, a.time, a.text);
         return out;

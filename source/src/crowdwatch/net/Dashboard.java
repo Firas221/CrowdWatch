@@ -3,6 +3,7 @@ package crowdwatch.net;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.model.Area;
 import crowdwatch.model.Category;
+import crowdwatch.model.Unit;
 import crowdwatch.ds.LinkedList;
 
 /**
@@ -63,6 +64,8 @@ final class Dashboard {
         StringBuilder areas = new StringBuilder(), cats = new StringBuilder(), zones = new StringBuilder();
         for (Area a : m.areaTree().inOrder()) option(areas, a.id, a.id + " - " + a.name);
         for (Category c : m.categoryTree().inOrder()) option(cats, c.code, c.label + " (" + c.priority + ")");
+        StringBuilder units = new StringBuilder();
+        for (Unit u : m.unitTree().inOrder()) option(units, u.id, u.id + " - " + u.name);
         LinkedList<String> sectors = new LinkedList<>();
         for (Area a : m.areaTree().inOrder()) if (!sectors.contains(a.sector)) sectors.addLast(a.sector);
         for (String s : sectors) option(zones, s, "Sector: " + s);
@@ -81,6 +84,8 @@ final class Dashboard {
                 place,
                 key,
                 ctlKey,
+                // the unit itself is not sent then
+                "<option value=''>Somebody else, or not known</option>" + units,
                 place,
                 "<option value=''>Choose the area or sector</option>" + zones + areas,
                 "<option value=''>not known yet</option>" + areas,
@@ -98,7 +103,7 @@ final class Dashboard {
     }
 
     // the classic console page: venue name (twice), categories, areas, key field, areas, key field,
-    // control key field, areas, zones, areas (twice)
+    // control key field, units, areas, zones, areas (twice)
     private static final String PAGE = """
 <!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>
 <title>CrowdWatch - %s</title>
@@ -132,7 +137,7 @@ input,select,button{font:inherit;padding:5px}button{background:#1B3A5C;color:#ff
 <label>Officer name / badge<input id='officer'></label>%s
 <div class='row'><button data-act='checkin'>Check in</button><button id='auto' data-act='automation'>Automation</button></div>
 <div id='review'></div>
-<h2>SOS</h2><label>Area<select id='sosArea'>%s</select></label><label>What is happening<input id='sosText'></label>
+<h2>SOS</h2><label>Who needs help<select id='sosUnit'>%s</select></label><label>Area<select id='sosArea'>%s</select></label><label>What is happening<input id='sosText'></label>
 <button class='sos' data-act='sos'>SEND SOS</button>
 <h2>Evacuation</h2><label>Zone<select id='zone'>%s</select></label><label>Where is the danger?<select id='evDanger'>%s</select></label>
 <div class='row'><button class='sos' data-act='evacuate'>Evacuate</button><button data-act='evacuate-end'>End evacuation</button></div>

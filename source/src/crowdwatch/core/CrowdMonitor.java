@@ -603,11 +603,18 @@ public final class CrowdMonitor extends VenueState {
 
     /**
      * @return the places nobody is led through, oldest first: {area, other area or "", why, "danger" or "blocked", who marked
-     *     it or "" for an alarm, since}
+     *     it or "" for an alarm, since, the units that are in it and were told to get out, or ""}
      */
     public LinkedList<String[]> dangers() {
         try (Hold lockHeld = read()) {
             return dangers.rows();
+        }
+    }
+
+    /** @return what a unit has to do that is in a dangerous place itself, or null ({@link Dangers#getOut}) */
+    public String getOut(Unit u) {
+        try (Hold lockHeld = read()) {
+            return dangers.getOut(u);
         }
     }
 
@@ -708,6 +715,11 @@ public final class CrowdMonitor extends VenueState {
         }
     }
 
+    /** @return "GO ON: " or "GO IN: " as long as the unit of an incident was told so and has not answered, or "" */
+    public String goesOn(Incident i) {
+        return Dispatch.goesOn(i);
+    }
+
     /** @return what the unit has to do in the evacuation in progress, or null if there is none or it is off duty */
     public String evacuationOrder(Unit u) {
         return evacuation.zones().isEmpty() || u.status == UnitStatus.OFF_DUTY ? null : evacuation.order(u);
@@ -759,11 +771,20 @@ public final class CrowdMonitor extends VenueState {
 
     /**
      * Marks that the assigned unit has arrived. Only an ASSIGNED incident can go ON_SCENE.
-     * The unit's location becomes the incident area.
+     * The unit's location becomes the incident area. One that was told to stop before a dangerous area has not arrived.
      */
     public Result confirmOnScene(int id) {
+        return confirmOnScene(id, false);
+    }
+
+    /**
+     * As {@link #confirmOnScene(int)}.
+     *
+     * @param inside true if the unit says itself that it is inside, although it was told to stop before the area
+     */
+    public Result confirmOnScene(int id, boolean inside) {
         try (Hold lockHeld = write()) {
-            Result r = dispatch.confirmOnScene(id);
+            Result r = dispatch.confirmOnScene(id, inside);
             if (r.ok) changed();
             return r;
         }
@@ -1127,7 +1148,38 @@ public final class CrowdMonitor extends VenueState {
      */
     public Result sos(String areaId, String fromUnit, String text) {
         try (Hold lockHeld = write()) {
-            return sosResponse.raise(areaId, fromUnit, text);
+            return sosResponse.raise(areaId, fromUnit, text, false);
+        }
+    }
+
+    /**
+     * As {@link #sos}, but the control room writes down what a unit has said by radio. The unit is not sent to itself then, and
+     * its phone does not count as heard.
+     *
+     * @param unitId the unit that called for help itself, or null or blank if it is somebody else
+     */
+    public Result sosByRadio(String areaId, String unitId, String text) {
+        try (Hold lockHeld = write()) {
+            return sosResponse.raise(areaId, unitId, text, true);
+        }
+    }
+
+    /** The control room says later which unit called for help with an SOS. If that one was sent to itself, somebody else goes. */
+    public Result sosCaller(int id, String unitId) {
+        try (Hold lockHeld = write()) {
+            return sosResponse.caller(id, unitId);
+        }
+    }
+
+    /** @return true if this is a call for help, not the look at what an alarm is about */
+    public boolean isCall(Incident i) {
+        return i.category.code.equals(SOS_CODE) && !Proposals.checksAlarm(i);
+    }
+
+    /** @return the unit that called for help with this SOS itself, or null if it was somebody else, or is not known */
+    public Unit sosCaller(Incident i) {
+        try (Hold lockHeld = read()) {
+            return sosResponse.callerOf(i);
         }
     }
 

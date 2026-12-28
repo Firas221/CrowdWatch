@@ -25,8 +25,9 @@ public class Unit {
     public final LinkedList<String> skills = new LinkedList<>();
     // what the unit did, newest last
     public final LinkedList<HistoryEntry> history = new LinkedList<>();
-    // last 20 messages sent to the unit's device, oldest overwritten first
+    // last 20 messages sent to the unit's device, oldest overwritten first; and how many there have been
     public final CircularBuffer<UnitMessage> inbox = new CircularBuffer<>(20);
+    private int received;
     // last time the unit's device contacted the system, null if never; volatile because a poll sets it under the read
     // lock
     public volatile LocalDateTime lastContact;
@@ -66,6 +67,31 @@ public class Unit {
         if (skill == null || skill.isBlank()) return true;
         for (String s : skills) if (s.equalsIgnoreCase(skill.trim())) return true;
         return false;
+    }
+
+    /** Puts a message into the list that the unit's phone shows. */
+    public void receive(UnitMessage x) {
+        x.number = ++received;
+        inbox.add(x);
+    }
+
+    /** Puts one back that was saved with its number; the oldest first. */
+    public void received(UnitMessage x, int number) {
+        received = number - 1;
+        receive(x);
+    }
+
+    /**
+     * After a restart: an order that still holds is put on the phone if it is not there, because the data of an earlier version has
+     * no messages, or because it is older than those that are kept. One that newer messages have pushed out was read long ago.
+     *
+     * @param begin how every version of the order begins; the newest message like it has to be this text if {@code exactly}
+     */
+    public void stillHolds(UnitMessage order, String begin, boolean exactly) {
+        UnitMessage last = null;
+        for (int k = 0; k < inbox.size(); k++)
+            if (inbox.get(k).kind == order.kind && inbox.get(k).text.startsWith(begin)) last = inbox.get(k);
+        if (last == null ? inbox.size() < inbox.capacity() : exactly && !last.text.equals(order.text)) receive(order);
     }
 
     /** Remembers that the unit called for help itself, with this SOS. */

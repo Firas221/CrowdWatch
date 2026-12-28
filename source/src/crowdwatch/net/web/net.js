@@ -15,6 +15,55 @@
       throw e;
     });
   };
+  // What a page shows comes in parts, each with a request of its own. Each is asked for, kept and judged by itself: when one request
+  // hung or failed none of the others was shown, no SOS either, and the page said LIVE.
+  //   parts    name -> { path: or a function that gives it, null when it is not needed; fits: whether an answer is what it should be;
+  //            once: true if it does not change; aside: true if the page is complete without it; refusals: true if "there is no such
+  //            thing" is an answer as well }
+  //   get      asks for a path and gives the Response
+  //   put      takes an answer: put(name, answer)
+  //   changed  is called when a part has come, or has failed, after ask() has stopped waiting for it
+  window.cwParts = function (parts, get, put, changed) {
+    var names = Object.keys(parts), round = 0, waiting = 0;
+    function path(p) { return typeof p.path === 'function' ? p.path() : p.path; }
+    function askFor(name) {
+      var p = parts[name], at = path(p);
+      if (!at || p.once && p.good) return null;
+      p.round = round;
+      if (p.busy) return p.busy;
+      p.asked = performance.now();
+      return p.busy = get(at).then(function (r) { return r.text().then(function (t) {
+        var x = t;
+        try { x = JSON.parse(t); } catch (e) { /* a text */ }
+        if (at !== path(p)) return;   // by now something else is wanted
+        if (r.status >= (p.refusals ? 500 : 400) || !p.fits(x)) throw new Error(x && x.message || 'HTTP ' + r.status);
+        put(name, x);
+        p.good = new Date(); p.why = '';
+      }); }).catch(function (e) { p.why = e && e.message || 'x'; }).then(function () { p.busy = null; if (!waiting) changed(); });
+    }
+    // judged by how long this look has been under way as well: browsers slow the clocks of a hidden page down
+    function lacks(p) { return !!p.why || !!p.busy && performance.now() - p.asked > 9000; }
+    return {
+      // asks for what is not under way already; done when everything has come or failed, or after 1.5 seconds
+      ask: function () {
+        round++; waiting++;
+        var late = new Promise(function (done) { setTimeout(done, 1500); });
+        return Promise.race([Promise.all(names.map(askFor)), late]).then(function () { waiting--; });
+      },
+      // asks for what has turned out to be needed only by the answers of this round
+      more: function () { names.forEach(function (n) { if (parts[n].round !== round) askFor(n); }); },
+      // when a part came last, or null
+      good: function (name) { return parts[name].good || null; },
+      // the parts the page should have and has not, or not any more
+      missing: function () { return names.filter(function (n) { return !parts[n].aside && lacks(parts[n]); }); },
+      // true if none of the parts that change comes any more
+      gone: function () { return names.every(function (n) { return parts[n].aside || parts[n].once || lacks(parts[n]); }); },
+      // has to come again although it does not change
+      forget: function (name) { parts[name].good = null; },
+      // somebody else has signed in: what was refused before says nothing any more
+      begin: function () { names.forEach(function (n) { parts[n].why = ''; }); }
+    };
+  };
   // ---- pages that draw themselves anew every few seconds
   // Never between pressing and releasing a button: it would be another button by then, and the press would do nothing. One
   // press in fifty was lost that way, on SOS too. Nor right after somebody has marked a text, to copy it.

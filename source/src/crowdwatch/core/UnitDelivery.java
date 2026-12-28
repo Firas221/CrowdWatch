@@ -64,7 +64,8 @@ final class UnitDelivery {
 
     /**
      * Sends what holds now to a channel that may not have got it (this server just started or took over): every open task
-     * that has not been acknowledged yet, and the orders of an evacuation in progress. Twice is better than never.
+     * that has not been acknowledged yet, who holds people back or has to get out of a danger, and the orders of an evacuation in
+     * progress. Twice is better than never.
      */
     private void sendWhatHolds(Outbox o) {
         for (Incident i : m.incidentTree().inOrder()) {
@@ -74,6 +75,7 @@ final class UnitDelivery {
             MessageKind kind = i.category == m.sos ? MessageKind.SOS : MessageKind.TASK;
             o.post(u, new UnitMessage(m.now(), kind, i.id, m.dispatch.order(i, u), m.orderSign(i)), i.toString());
         }
+        m.rules.standingOrders((u, about, order) -> o.post(u, new UnitMessage(m.now(), MessageKind.HOLD, 0, order), about));
         for (Unit u : m.unitTree().inOrder()) {
             String order = m.evacuationOrder(u);
             if (order != null) o.post(u, new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order), "");
@@ -128,7 +130,7 @@ final class UnitDelivery {
      */
     void tell(Unit u, MessageKind kind, Incident i, String text, String about) {
         UnitMessage msg = new UnitMessage(m.now(), kind, i == null ? 0 : i.id, text, i == null ? "" : m.orderSign(i));
-        u.inbox.add(msg);
+        u.receive(msg);
         m.phones.sent(u, msg);
         send(u, msg, about);
     }

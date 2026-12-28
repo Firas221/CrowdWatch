@@ -109,15 +109,15 @@ final class AccountsApi {
                 .put("ok", true)
                 .put("unit", unit)
                 .put("code", code)
-                .put("message", "Device code for " + unit + ": " + code + " (the unit's earlier code no longer works)")
+                .put("message", "Device code for " + unit + ": " + code + " (the unit's earlier code no longer works)" + c.acc.notSavedYet())
                 .end()
                 .toString());
     }
 
     private static Result revokeDevice(Accounts acc, String unit) {
-        return acc.revokeDevice(String.valueOf(unit))
-                ? Result.ok("the device code of " + unit + " was cancelled")
-                : Result.fail("unit " + unit + " has no device code");
+        if (!acc.revokeDevice(String.valueOf(unit))) return Result.fail("unit " + unit + " has no device code");
+        String more = acc.notSavedYet();
+        return Result.ok("the device code of " + unit + " was cancelled" + (more.isEmpty() ? "" : "." + more));
     }
 
     /** The secret for the user's authenticator app; two-step sign-in is on once a code is confirmed. */

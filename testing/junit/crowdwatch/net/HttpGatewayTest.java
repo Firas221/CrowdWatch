@@ -130,7 +130,7 @@ class HttpGatewayTest {
         got.clear();
         m.addChannel(channel(3000));
         assertTrue(m.awaitListeners(5000));
-        assertTrue(m.acknowledge(unit, sign(unit, "TASK I1001 ")).ok);
+        assertTrue(m.acknowledge(unit, sign(unit, "GO IN: TASK I1001 ")).ok);
         m.standBy("test over");
     }
 

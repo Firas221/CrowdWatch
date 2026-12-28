@@ -24,7 +24,7 @@ import javafx.scene.layout.*;
  */
 final class EmergencyScreen {
     private final FxApp app;
-    private final ComboBox<String> sosArea, zonePick = chooser("Choose the zone");
+    private final ComboBox<String> sosArea, sosCaller, zonePick = chooser("Choose the zone");
     private final TextField sosText = new TextField();
     private final VBox planBox = new VBox();
     private final VBox proposalBox = new VBox(8), lostBox = new VBox(10), signsBox = new VBox(8);
@@ -41,6 +41,7 @@ final class EmergencyScreen {
     EmergencyScreen(FxApp app) {
         this.app = app;
         sosArea = app.areaChooser("Choose the place");
+        sosCaller = app.callerChooser();
     }
 
     private CrowdMonitor m() {
@@ -51,6 +52,7 @@ final class EmergencyScreen {
     void venueChanged(ObservableList<String> zones) {
         zonePick.setValue(null);
         sosArea.setValue(null);
+        sosCaller.setValue(null);
         foundWhere.clear();
         zonePick.setItems(zones);
     }
@@ -75,8 +77,9 @@ final class EmergencyScreen {
         sosHelp.setWrapText(true);
         sosHelp.getStyleClass().add("sub");
         GridPane sf = grid();
-        sf.addRow(0, new Label("Area"), sosArea);
-        sf.addRow(1, new Label("Details"), sosText);
+        sf.addRow(0, new Label("Who needs help"), sosCaller);
+        sf.addRow(1, new Label("Area"), sosArea);
+        sf.addRow(2, new Label("Details"), sosText);
         VBox sosCard = card("SOS - person in danger", sosHelp, sf, sos);
         sosCard.setPrefWidth(380);
         sosCard.setMinWidth(SOS_WIDTH);
@@ -306,7 +309,8 @@ final class EmergencyScreen {
         }
         for (String[] d : m().dangers()) {
             Label t = new Label((d[3].equals("danger") ? "NOT SAFE:  " : "BLOCKED:  ") + dangerName(d) + "  -  "
-                    + (d[4].isEmpty() ? "alarm" : "marked by " + d[4]) + " at " + d[5]);
+                    + (d[4].isEmpty() ? "alarm" : "marked by " + d[4]) + " at " + d[5]
+                    + (d[6].isEmpty() ? "" : "\nTold to get out, and still there as far as we know: " + d[6]));
             t.setStyle("-fx-font-weight: bold;");
             Button open = button("Open it again", "btn", e -> openAgain(d[0], d[1]));
             rows.add(flow(t, open));
@@ -329,32 +333,41 @@ final class EmergencyScreen {
         d.setTitle("SOS");
         ButtonType send = new ButtonType("Send SOS", ButtonBar.ButtonData.OK_DONE);
         d.getDialogPane().getButtonTypes().addAll(send, ButtonType.CANCEL);
-        ComboBox<String> where = app.areaChooser("Choose the place");
+        ComboBox<String> who = app.callerChooser(), where = app.areaChooser("Choose the place");
         TextField what = new TextField();
         what.setPromptText("optional");
-        needs(d, send, where);
+        // where one of the units is, the program knows
+        d.getDialogPane()
+                .lookupButton(send)
+                .disableProperty()
+                .bind(javafx.beans.binding.Bindings.createBooleanBinding(
+                        () -> where.getValue() == null && FxApp.caller(who) == null, where.valueProperty(), who.valueProperty()));
         d.getDialogPane().lookupButton(send).getStyleClass().add("btn-danger");
         GridPane g = grid();
-        g.addRow(0, new Label("Where"), where);
-        g.addRow(1, new Label("What is happening"), what);
+        g.addRow(0, new Label("Who needs help"), who);
+        g.addRow(1, new Label("Where"), where);
+        g.addRow(2, new Label("What is happening"), what);
         Label means = wrap(SOS_MEANS);
         means.setPrefWidth(420);
         d.getDialogPane().setContent(new VBox(10, means, g));
         d.getDialogPane().getStylesheets().add(FxApp.class.getResource("crowdwatch.css").toExternalForm());
-        if (d.showAndWait().orElse(ButtonType.CANCEL) == send) app.act(m().sos(where.getValue(), null, what.getText()));
+        if (d.showAndWait().orElse(ButtonType.CANCEL) == send)
+            app.act(m().sosByRadio(where.getValue(), FxApp.caller(who), what.getText()));
     }
 
     /** The SOS form of this screen: asks once more, then sends. */
     private void sosFromCard() {
-        String area = sosArea.getValue();
-        if (area == null) {
+        String area = sosArea.getValue(), unit = FxApp.caller(sosCaller);
+        if (area == null && unit == null) {
             app.say("Choose the place where help is needed.");
             return;
         }
-        if (!app.confirm("Send SOS for " + area + "?\n" + SOS_MEANS)) return;
-        Result r = m().sos(area, null, sosText.getText());
+        if (!app.confirm("Send SOS for " + (unit == null ? area : unit + (area == null ? "" : " at " + area)) + "?\n" + SOS_MEANS)) return;
+        Result r = m().sosByRadio(area, unit, sosText.getText());
         app.act(r);
-        if (r.ok) empty(sosArea, sosText);
+        if (!r.ok) return;
+        empty(sosArea, sosText);
+        sosCaller.setValue(null);
     }
 
     /** The SOS and evacuation screen: evacuation state and plan, a proposal, lost persons and drafts to approve. */

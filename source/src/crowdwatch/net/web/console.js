@@ -10,13 +10,14 @@
   };
   var S = {
     key: store.get('key') || '', officer: store.get('officer') || '', view: store.get('view') || 'overview',
-    token: store.get('token') || '', role: store.get('role') || '', logins: false, users: null, audit: null, userMode: true,
+    token: store.get('token') || '', role: store.get('role') || '', logins: null, users: null, audit: null, userMode: false,   // as the page is before anybody has said more
     rep: null, rp: null, sitesData: null, ed: null, msgs: {}, photoUrl: {}, privacy: null,
-    ov: null, areas: [], incidents: [], alerts: [], units: [], venue: null, online: true,
+    ov: null, areas: [], incidents: [], alerts: [], units: [], venue: null, state: 'LIVE', missing: [],
+    said: null, file: null,   // the overview and the venue as the server has said them last; ov and venue may be stand-ins
     hist: { people: [], high: [], open: [], avail: [], review: [] }, series: {}, seeded: {}, top: [],
     sel: null, detail: null, alertFilter: 'ALL', incFilter: 'OPEN', zone: '', preview: null, lost: [], signs: [],
     layout: null, mapUrl: null, planMode: store.get('planMode') || 'map',
-    seenAlert: store.get('seenAlert') || '', timer: null, busy: false
+    seenAlert: store.get('seenAlert') || '', timer: null
   };
 
   // ---------- helpers ----------
@@ -90,6 +91,9 @@
     return go();
   }
   function ask(path, form, seconds) {
+    return request(path, form, seconds).then(function (r) { return r.text(); }).then(function (t) { try { return JSON.parse(t); } catch (x) { return { ok: false, message: t }; } });
+  }
+  function request(path, form, seconds) {
     var opt = { headers: auth() };
     if (!form && !touched) opt.headers['X-Background'] = '1';
     touched = false;
@@ -103,7 +107,7 @@
     return cwFetch(path, opt, seconds).then(function (r) {
       if (r.status === 401) { var e = new Error(S.token ? 'Your session has ended (it ends after a while without activity) - please sign in again.' : 'The control key is missing or wrong.'); e.auth = true; throw e; }
       if (r.status === 429) throw new Error('The server says: too many requests.');
-      return r.text().then(function (t) { try { return JSON.parse(t); } catch (x) { return { ok: false, message: t }; } });
+      return r;
     });
   }
   function act(path, form, after) {
@@ -120,46 +124,112 @@
   }
   function fail(e) {
     if (e && e.auth) { if (S.token) lock(); else { ring(false); logout(e.message); } return; }
-    if (e && e.lost) offline();
     toast(e && e.message ? e.message : 'The server cannot be reached.', 'bad');
   }
 
-  // old figures must never look like live ones
-  function offline() {
-    if (S.online) { S.online = false; ring(false); }
-    cwDraw(renderChrome);
+  // ---------- what the page shows, part by part ----------
+  function list(x) { return Array.isArray(x); }
+  function atEmergency() { return S.view === 'emergency' && (S.zone || S.ov && S.ov.evacuation); }
+  function chartOf(k) {   // what was counted before the page was opened, for the three busiest areas; asked for at most three times
+    return { aside: true, fits: function (x) { return x.ok; }, path: function () { var id = S.top[k]; return id && !(S.seeded[id] >= 3) ? '/api/readings?area=' + encodeURIComponent(id) : null; } };
   }
+  var PARTS = {
+    ov: { path: '/api/overview', fits: function (x) { return x && x.levels; } },
+    areas: { path: '/api/areas', fits: list }, incidents: { path: '/api/incidents', fits: list }, alerts: { path: '/api/alerts', fits: list },
+    units: { path: '/api/units', fits: list }, lost: { path: '/api/lost', fits: list }, signs: { path: '/api/announcements', fits: list },
+    file: { path: '/api/venue', once: true, fits: function (x) { return x && list(x.areas); } },
+    layout: { path: '/api/layout', once: true, aside: true, fits: function (x) { return x && list(x.places); } },
+    preview: { aside: true, fits: function (x) { return x && list(x.rows); }, path: function () {
+      return atEmergency() || S.ov && S.ov.evacuation && !S.preview ? '/api/evacuation?zone=' + encodeURIComponent(S.zone || '') : null; } },
+    detail: { aside: true, refusals: true, fits: function (x) { return x && 'ok' in x; }, path: function () { return S.sel == null ? null : '/api/incident?id=' + S.sel; } },
+    msgs: { aside: true, fits: list, path: function () { return S.sel == null ? null : '/api/messages?incident=' + S.sel; } },
+    sites: { aside: true, fits: list, path: function () { return S.view === 'sites' ? '/api/sites' : null; } },
+    chart0: chartOf(0), chart1: chartOf(1), chart2: chartOf(2)
+  };
+  var CALLED = { ov: 'evacuations, dangers and the officer', areas: 'areas', incidents: 'incidents', alerts: 'alerts', units: 'units', lost: 'lost persons', signs: 'public messages', file: 'venue settings' };
+  function put(name, x) {
+    if (name === 'ov') {
+      // another venue file is in use: other places, and the drawing of the one before must not stay under them
+      if (S.said && S.said.layout !== x.layout) { LOOK.forget('file'); LOOK.forget('layout'); S.file = S.layout = S.mapUrl = S.preview = null; }
+      S.said = x;
+    } else if (name === 'file') S.file = x;
+    else if (name === 'layout') { S.layout = x; S.mapUrl = null; if (x.map && x.image) loadMap(x); }
+    else if (name === 'preview') S.preview = x;
+    else if (name === 'detail') S.detail = x;
+    else if (name === 'msgs') S.msgs['i' + S.sel] = x;
+    else if (name === 'sites') S.sitesData = x;
+    else if (/^chart/.test(name)) seedChart(S.top[name.charAt(5)], x);
+    else {
+      S[name] = x;
+      if (name === 'alerts') listen();
+      if (name === 'incidents') listenToCalls();
+    }
+  }
+  var LOOK = cwParts(PARTS, function (path) {
+    var token = S.token, key = S.key;
+    return request(path, null, 8).catch(function (e) {
+      // several come back at once when a session ends: the first one ends it here
+      if (e.auth && token === S.token && key === S.key) fail(e);
+      throw e;
+    });
+  }, put, function () { if (!$('app').hidden) { judge(); render(); } });
 
-  function poll() {
-    // judged by how long this look has been under way, not by the last good one: browsers slow a hidden page down. Asked every 3
-    // seconds, so a server that hangs is seen within 12
-    if (S.busy) { if (performance.now() - S.asked > 9000) offline(); return; }
-    S.busy = true; S.asked = performance.now();
-    var look = function (path) { return api(path, null, 8); };
-    Promise.all([look('/api/overview'), look('/api/areas'), look('/api/incidents'), look('/api/alerts'), look('/api/units'),
-      S.venue ? Promise.resolve(S.venue) : look('/api/venue'), look('/api/lost'), look('/api/announcements')]).then(function (r) {
-      if (S.ov && S.ov.layout !== r[0].layout) { S.venue = S.layout = null; S.preview = null; return api('/api/venue').then(function (v) { S.venue = v; S.ov = null; }); }
-      S.ov = r[0]; S.areas = r[1]; S.incidents = r[2]; S.alerts = r[3]; S.units = r[4]; S.venue = r[5]; S.lost = r[6]; S.signs = r[7]; S.online = true;
-      listen();
-      record();
-      var waits = [seedChart()];
-      if (!S.layout) waits.push(loadLayout());
-      if (!S.preview && S.ov.evacuation) waits.push(loadPreview());
-      if (S.sel != null) waits.push(api('/api/incident?id=' + S.sel).then(function (d) { S.detail = d; }));
-      if (S.view === 'emergency' && (S.ov.evacuation || S.zone)) waits.push(loadPreview());
-      if (S.view === 'sites') waits.push(api('/api/sites').then(function (x) { S.sitesData = x; }));
-      if (S.sel != null) waits.push(api('/api/messages?incident=' + S.sel).then(function (x) { if (Array.isArray(x)) S.msgs['i' + S.sel] = x; }));
-      return Promise.all(waits);
-    }).then(render).catch(function (e) { if (e && e.lost) offline(); else fail(e); }).then(function () { S.busy = false; });
+  // old or missing figures must never look like live ones
+  function judge() {
+    var before = deaf();
+    S.missing = LOOK.missing();
+    S.state = LOOK.gone() ? 'OFFLINE' : S.missing.length ? 'PARTLY LIVE' : 'LIVE';
+    if (deaf() > before) ring(false);
   }
-  // the venue drawing and where each area is on it (fetched once; the image needs the key, so it is loaded as a blob)
-  function loadLayout() {
-    return api('/api/layout').then(function (l) {
-      S.layout = l; S.mapUrl = null;   // not the drawing of another venue under these areas
-      if (l.map && l.image) loadMap(l);
+  // how many of the parts are missing that an SOS or an evacuation is seen in
+  function deaf() { return S.missing.filter(function (n) { return n === 'ov' || n === 'incidents' || n === 'alerts'; }).length; }
+  function poll() {
+    judge();
+    if (S.state === 'OFFLINE') cwDraw(renderChrome);
+    LOOK.ask().then(function () {
+      if ($('app').hidden) return;
+      judge();
+      compose();
+      if (LOOK.good('ov') && LOOK.good('areas') && !/ov|areas/.test(S.missing.join())) record();
+      render();
+      LOOK.more();
     });
   }
-  // Nobody waits for the drawing: when its connection hung, the console showed nothing at all, no SOS either. The next look puts it
+  // As long as the overview does not come, the page works out itself what the other parts say about it. What only the overview knows
+  // stays as it was said last; the banner names it.
+  function compose() {
+    if (S.state === 'OFFLINE' && S.ov) return;
+    var good = Object.keys(CALLED).map(LOOK.good).filter(Boolean);
+    if (!good.length) return;
+    S.venue = S.file || { standIn: true, name: S.said ? S.said.venue : 'CrowdWatch', fireZones: [], categories: [], thresholds: [50, 75, 90], rules: { lostWiden: '?' },
+      areas: S.areas.length ? S.areas.map(function (a) { return a.id; }) : S.layout ? S.layout.places.concat(S.layout.staffOnly || []) : [],
+      sectors: S.areas.map(function (a) { return a.sector; }).filter(function (s, k, all) { return all.indexOf(s) === k; }) };
+    if (LOOK.good('ov') && S.missing.indexOf('ov') < 0) { S.ov = S.said; return; }
+    var o = Object.assign({ venue: S.venue.name, officer: null, officerStatus: 'not known', automation: null, evacuations: [], evacuation: null, dangers: [], proposals: [], archived: null, lost: 0,
+      dangerState: 'not known' }, S.said, { standIn: true });   // with such a sign the server ends no evacuation: whoever presses has not seen it
+    var n = function (list, fits) { return list.filter(fits).length; }, is = function (field, value) { return function (x) { return x[field] === value; }; };
+    var sum = function (field) { return S.areas.reduce(function (all, a) { return all + a[field]; }, 0); };
+    o.now = new Date(Math.max.apply(null, good)).toTimeString().substring(0, 8);
+    o.people = sum('occupancy'); o.capacity = sum('capacity');
+    o.levels = {};
+    LEVELS.forEach(function (l) { o.levels[l] = n(S.areas, is('level', l)); });
+    o.incidents = { open: S.incidents.length, waiting: n(S.incidents, is('status', 'WAITING')), unacknowledged: n(S.incidents, function (i) { return i.status === 'ASSIGNED' && !i.acknowledged; }) };
+    ['CRITICAL', 'HIGH', 'NORMAL', 'LOW'].forEach(function (p) { o.incidents[p] = n(S.incidents, is('priority', p)); });
+    o.review = n(S.incidents, is('review', true));
+    o.units = { total: S.units.length, online: n(S.units, is('online', true)), silent: n(S.units, is('silent', true)) };
+    ['BUSY', 'OFF_DUTY', 'UNREACHABLE'].forEach(function (s) { o.units[s] = n(S.units, is('status', s)); });
+    o.units.calledForHelp = n(S.units, function (u) { return u.status === 'AVAILABLE' && u.call; });
+    o.units.AVAILABLE = n(S.units, is('status', 'AVAILABLE')) - o.units.calledForHelp;
+    o.lost = n(S.lost, function (l) { return !l.found; });
+    if (LOOK.good('areas')) {
+      o.evacuation = S.areas.filter(function (a) { return a.evacuating; }).map(function (a) { return a.id; }).join(', ') || null;
+      o.dangers = S.areas.filter(function (a) { return a.danger; }).map(function (a) { return { area: a.id, to: '', why: a.danger, danger: a.keepOut, by: '', since: '' }; });
+    }
+    S.ov = o;
+  }
+  // what a list says that is empty: "none" only if the server has said so
+  function none(part, text) { return '<div class="empty">' + (LOOK.good(part) ? text : 'Not known: the server has not said it yet.') + '</div>'; }
+  // The venue drawing (the image needs the key, so it is loaded as a blob). Nobody waits for the drawing: when its connection hung, the console showed nothing at all, no SOS either. The next look puts it
   // on the page; one that does not come is asked for again
   function loadMap(l) {
     return cwFetch('/api/map', { headers: auth() }, 120).then(function (r) { return r.ok ? r.blob() : null; }).then(function (b) { if (b && S.layout === l) S.mapUrl = URL.createObjectURL(b); })
@@ -188,19 +258,13 @@
     var by = S.areas.slice().sort(function (x, y) { return pct(y) - pct(x) || (x.id < y.id ? -1 : 1); });
     S.top = by.slice(0, 3).map(function (a) { return a.id; });
   }
-  function seedChart() {
-    var need = S.top.filter(function (id) { return !S.seeded[id]; });
-    return Promise.all(need.map(function (id) {
-      S.seeded[id] = true;
-      return api('/api/readings?area=' + encodeURIComponent(id)).then(function (r) {
-        if (!r.ok) return;
-        var now = Date.now(), old = r.readings.map(function (x) { return { t: now - x.s * 1000, p: r.capacity > 0 ? Math.round(x.n * 100 / r.capacity) : 0 }; })
-          .filter(function (x) { return x.t > now - CHART_MIN * 60000; });
-        var cur = S.series[id] || [];
-        var first = cur.length ? cur[0].t : now + 1;
-        S.series[id] = old.filter(function (x) { return x.t < first; }).sort(function (a, b) { return a.t - b.t; }).concat(cur);
-      });
-    }));
+  function seedChart(id, r) {
+    S.seeded[id] = 3;
+    var now = Date.now(), old = r.readings.map(function (x) { return { t: now - x.s * 1000, p: r.capacity > 0 ? Math.round(x.n * 100 / r.capacity) : 0 }; })
+      .filter(function (x) { return x.t > now - CHART_MIN * 60000; });
+    var cur = S.series[id] || [];
+    var first = cur.length ? cur[0].t : now + 1;
+    S.series[id] = old.filter(function (x) { return x.t < first; }).sort(function (a, b) { return a.t - b.t; }).concat(cur);
   }
   function spark(vals) {
     if (vals.length < 2) vals = [vals[0] || 0, vals[0] || 0];
@@ -233,6 +297,13 @@
   }
   // rings for urgent alerts that came since the last look (the list has the newest first)
   function listen() { if (urgentSince(S.alerts).length) ring(true); }
+  // and for a new SOS among the incidents, as long as the alerts do not come
+  var calls = null;
+  function listenToCalls() {
+    var now = S.incidents.filter(function (i) { return i.category === 'SOS'; }).map(function (i) { return i.id; });
+    if (calls && S.missing.indexOf('alerts') >= 0 && now.some(function (id) { return calls.indexOf(id) < 0; })) ring(true);
+    calls = now;
+  }
   function urgentSince(alerts) {
     var mark = function (a) { return a.time + a.kind + a.ref; }, last = alerts.findIndex(function (a) { return mark(a) === heard; });
     var fresh = heard === null ? [] : last < 0 ? alerts : alerts.slice(0, last);
@@ -249,24 +320,28 @@
   // ---------- chrome: header, banners, navigation ----------
   function renderChrome() {
     var o = S.ov;
-    $('live').className = 'live' + (S.online ? '' : ' off');
+    $('live').className = 'live' + (S.state === 'LIVE' ? '' : ' off');
     soundLabel();
-    $('liveText').textContent = S.online ? 'LIVE ' + (o ? o.now.substring(0, 5) : '') : 'OFFLINE';
-    if (!o) return;
+    $('liveText').textContent = S.state !== 'LIVE' ? S.state : o ? 'LIVE ' + o.now.substring(0, 5) : 'CONNECTING';
+    if (!o) { cwPut($('banners'), S.state === 'OFFLINE' ? '<div class="banner evac"><span>The server is not answering. Trying again.</span></div>' : ''); return; }
     $('venueName').textContent = o.venue;
     document.title = 'CrowdWatch - ' + o.venue;
     $('officerName').innerHTML = esc((S.token ? '' : 'Officer ') + S.officer) + (S.token ? '<span class="role-tag">' + esc(S.role) + '</span>' : '');
     $('avatar').textContent = initials(S.officer);
     var st = $('officerState');
     var mine = o.officer && o.officer.toLowerCase() === S.officer.toLowerCase();
-    st.textContent = o.overdue ? 'Check-in OVERDUE - click to check in' : mine ? 'On watch - ' + shortStatus(o.officerStatus) : 'On watch: ' + o.officer;
+    st.textContent = o.standIn && !o.officer ? 'Officer on watch: not known' : o.overdue ? 'Check-in OVERDUE - click to check in' : mine ? 'On watch - ' + shortStatus(o.officerStatus) : 'On watch: ' + o.officer;
     st.className = 'officer-state' + (o.overdue ? ' bad' : '');
     var fresh = S.alerts.filter(function (a) { return a.time > S.seenAlert; }).length;
     $('bellCount').hidden = fresh === 0;
     $('bellCount').textContent = fresh > 99 ? '99+' : fresh;
     var b = '';
-    if (!S.online) b += '<div class="banner evac"><span>The server is not answering. The figures below are from ' + esc(o.now.substring(0, 5)) + '.</span>'
+    if (S.state === 'OFFLINE') b += '<div class="banner evac"><span>The server is not answering. The figures below are from ' + esc(o.now.substring(0, 5)) + '.</span>'
       + (/^https?:\/\//.test(o.standby || '') ? '<a href="' + esc(o.standby) + '" target="_blank" rel="noopener">Open the standby server</a>' : '') + '</div>';
+    else if (S.missing.length) b += '<div class="banner evac"><span><b>NOT EVERYTHING IS SHOWN.</b> <span>The server does not say:</span> ' + S.missing.map(function (n) {
+      var last = LOOK.good(n);
+      return '<b>' + CALLED[n] + '</b>' + (last && !PARTS[n].once ? ' <span>(the last time at ' + last.toTimeString().substring(0, 5) + ')</span>' : '');
+    }).join(', ') + '. <span>' + (/incidents.*alerts/.test(S.missing.join()) ? 'An SOS would not be shown here: listen to the radio.' : 'Everything else is live. Trying again.') + '</span></span></div>';
     if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span class="srv">NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
     if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
     if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
@@ -292,9 +367,9 @@
       return '<button class="nav-btn' + (S.view === n[0] ? ' on' : '') + '" data-act="go" data-arg="' + n[0] + '">' + icon(I[n[0]], 18, 2) + '<span class="l">' + n[1] + '</span>'
         + (n[2] ? '<span class="nav-badge" style="background:' + cssVar(n[3]) + '">' + esc(n[2]) + '</span>' : '') + '</button>';
     }).join('') + '<div class="sys"><span class="sys-title">System</span>'
-      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(S.online ? 'LOW' : 'CRITICAL') + '"></span>' + (S.online ? 'Server online' : 'Server not answering') + '</div>'
-      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + online + ' of ' + total + ' devices online</div>'
-      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation ? 'ON' : 'OFF') + '</div>'
+      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(S.state === 'LIVE' ? 'LOW' : 'CRITICAL') + '"></span>' + (S.state === 'LIVE' ? 'Server online' : S.state === 'OFFLINE' ? 'Server not answering' : 'Server answers only in part') + '</div>'
+      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + (o.standIn && !LOOK.good('units') ? 'Devices: not known' : online + ' of ' + total + ' devices online') + '</div>'
+      + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation == null ? 'not known' : o.automation ? 'ON' : 'OFF') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>');
   }
   function proposals() { return (S.ov && S.ov.proposals) || []; }
@@ -312,10 +387,11 @@
   var TITLES = { reports: 'Reports', replay: 'Replay', sites: 'Sites', editor: 'Venue editor', overview: 'Overview', areas: 'Areas and crowd', incidents: 'Incidents', units: 'Units and scouts', lost: 'Lost persons', emergency: 'SOS and evacuation', alerts: 'Alerts', settings: 'Venue settings' };
   function render() { cwDraw(draw); }
   function draw() {
+    compose();
     renderChrome();
     if (!S.ov) return;
     if (S.view === 'editor' && S.ed && S.ed.dragging) return;   // do not redraw under a dragged area
-    var body = ({ overview: vOverview, areas: vAreas, incidents: vIncidents, units: vUnits, lost: vLost, emergency: vEmergency, alerts: vAlerts, settings: vSettings,
+    var body = S.venue.standIn && (S.view === 'settings' || S.view === 'editor') ? none('file') : ({ overview: vOverview, areas: vAreas, incidents: vIncidents, units: vUnits, lost: vLost, emergency: vEmergency, alerts: vAlerts, settings: vSettings,
       reports: vReports, replay: vReplay, sites: vSites, editor: vEditor }[S.view] || vOverview)();
     cwPut($('main'), '<div class="page-head"><div><div class="crumb">CrowdWatch / ' + esc(S.ov.venue) + ' / ' + TITLES[S.view] + '</div><h1>' + TITLES[S.view] + '</h1></div>'
       + '<div class="actions"><button class="btn" data-act="report">' + icon(I.plus, 16) + 'Report incident</button>'
@@ -325,7 +401,7 @@
   }
   function statusChips() {
     var o = S.ov, c = [];
-    c.push(o.automation ? ['LOW', 'Automatic dispatch ON' + (o.autoRule ? ' - ' + o.autoRule : ''), 'settings', false] : ['GRAY', 'Automatic dispatch OFF', 'settings', false]);
+    if (o.automation != null) c.push(o.automation ? ['LOW', 'Automatic dispatch ON' + (o.autoRule ? ' - ' + o.autoRule : ''), 'settings', false] : ['GRAY', 'Automatic dispatch OFF', 'settings', false]);
     proposals().forEach(function (p) { c.push(['CRITICAL', 'Evacuation proposed for ' + p.zone + ' - decide now', 'emergency', true]); });
     S.incidents.forEach(function (i) { if (i.undecided) c.unshift(['CRITICAL', i.unit + ' waits before ' + i.area + ' - decide', 'incident:' + i.id, true]); });
     S.incidents.forEach(function (i) { if (i.nobody) c.unshift(['CRITICAL', 'I' + i.id + ' at ' + i.area + ': nobody is sent - decide', 'incident:' + i.id, true]); });
@@ -362,13 +438,18 @@
       ['Units available', o.units.AVAILABLE, 'of ' + (o.units.total - o.units.OFF_DUTY) + ' on duty', delta(S.hist.avail), o.units.AVAILABLE ? 'LOW' : 'CRITICAL', I.check, S.hist.avail, 'units'],
       ['Awaiting review', o.review, 'automatic dispatches', delta(S.hist.review), 'VIOLET', I.review, S.hist.review, 'incidents:REVIEW']
     ];
+    if (o.standIn) ['areas', 'areas', 'incidents', 'units', 'incidents'].forEach(function (part, k) { if (!LOOK.good(part)) { kp[k][1] = '-'; kp[k][2] = 'not known'; } });
     var kpis = '<div class="kpis">' + kp.map(function (k) {
       return '<button class="kpi" style="border-top-color:' + cssVar(k[4]) + '" data-act="go" data-arg="' + k[7] + '"><div class="kpi-top"><span class="kpi-icon k-' + k[4] + '" style="color:' + cssVar(k[4]) + '">' + icon(k[5]) + '</span>'
         + '<span class="kpi-delta k-' + k[4] + '">' + esc(k[3]) + '</span></div><span class="kpi-label">' + k[0] + '</span><span class="kpi-value">' + k[1] + '</span>'
         + '<svg class="spark" viewBox="0 0 120 34" preserveAspectRatio="none"><polyline points="' + spark(k[6]) + '" fill="none" stroke="' + cssVar(k[4]) + '" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>'
         + '<span class="kpi-note">' + esc(k[2]) + '</span></button>';
     }).join('') + '</div>';
-    var alerts = S.alerts.slice(0, 6).map(alertRow).join('') || '<div class="empty">No alerts yet.</div>';
+    var alerts = S.alerts.slice(0, 6).map(alertRow).join('') || none('alerts', 'No alerts yet.');
+    // an SOS is seen here also while the alerts do not come
+    if (S.missing.indexOf('alerts') >= 0) alerts = S.incidents.filter(function (i) { return i.priority === 'CRITICAL'; }).map(function (i) {
+      return '<button class="task" data-act="inc" data-arg="' + i.id + '" style="cursor:pointer;text-align:left;color:inherit"><span>' + pill('CRITICAL', i.priority) + ' <b>I' + i.id + '</b> ' + esc(i.label) + ' at ' + esc(i.area) + '</span><span class="sub">' + esc(i.reported) + ' - ' + esc(i.device) + '</span></button>';
+    }).join('') + alerts;
     return kpis
       + '<div class="row">' + planCard('Live floor plan', hasMap() && S.planMode === 'map' ? 'The venue drawing: colour is the crowd level, blue dots are units, dashed green outlines are exits' : 'Each row is a sector in walking order - colour is the crowd level, a pulsing outline means act now')
       + '<section class="card narrow"><div class="card-head"><h2>Live alerts</h2><button class="link" data-act="go" data-arg="alerts">View all</button></div><div>' + alerts + '</div></section></div>'
@@ -509,7 +590,7 @@
     }).join('');
     return '<div class="chips">' + chips.map(function (c) { return '<button class="chip k-' + c[2] + (f === c[0] ? ' sel' : '') + '" data-act="incf" data-arg="' + c[0] + '">' + c[1] + ' <b>' + count(c[0]) + '</b></button>'; }).join('') + '</div>'
       + '<section class="card"><div class="card-head"><div><h2>Open incidents</h2><span class="sub">Most urgent first. Click one for details, route and actions.</span></div></div>'
-      + (rows ? '<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>What</th><th>Priority</th><th>Area</th><th>Status</th><th>Unit and device</th><th>Open</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<div class="empty">Nothing here. ' + (f === 'OPEN' ? 'No open incidents.' : '') + '</div>') + '</section>';
+      + (rows ? '<div class="tbl-wrap"><table><thead><tr><th>ID</th><th>What</th><th>Priority</th><th>Area</th><th>Status</th><th>Unit and device</th><th>Open</th></tr></thead><tbody>' + rows + '</tbody></table></div>' : none('incidents', 'Nothing here. ' + (f === 'OPEN' ? 'No open incidents.' : ''))) + '</section>';
   }
   function renderBlade() {
     var bl = $('blade'), d = S.detail;
@@ -540,9 +621,12 @@
       + (d.stopped ? '<div class="decide"><b>' + esc(d.unit) + ' waits before ' + esc(d.area) + '</b><span class="srv">' + esc(d.stopped) + '</span><span>Somebody may be in danger there. Ask the unit what it sees, and the emergency services; then decide.</span>'
         + '<div class="blade-actions"><button class="btn-sos" data-act="goin" data-arg="' + d.id + '">Send ' + esc(d.unit) + ' in</button><button class="btn" data-act="callback" data-arg="' + d.id + '">Call ' + esc(d.unit) + ' back</button></div></div>' : '')
       + (d.nobody ? '<div class="decide"><b>NOBODY IS SENT to ' + esc(d.area) + '</b><span class="srv">' + esc(d.nobody) + '</span></div>' : '')
+      + (d.sos && d.open && !d.caller ? '<form class="form" data-form="caller"><div class="inline"><label>Did one of your units call for help itself?<select id="bCaller" data-keep required>' + callers('Choose a unit') + '</select></label></div>'
+        + '<button class="btn">It needs help itself</button></form>' : '')
       + '<dl class="kv"><dt>Area</dt><dd>' + esc(d.area) + ' - ' + esc(d.areaName) + '</dd><dt>Reported</dt><dd>' + esc(d.reported) + '</dd>'
       + '<dt>Details</dt><dd>' + (d.automatic ? '<span class="srv">' + esc(d.details || '-') + '</span>' : said(d.details || '-')) + '</dd>' + (d.contact ? '<dt>Contact</dt><dd>' + said(d.contact) + '</dd>' : '') + (d.language ? '<dt>Language</dt><dd>' + esc(d.language) + '</dd>' : '')
       + (d.lost ? '<dt>Lost person</dt><dd>' + (d.foundWhere ? '<b>FOUND at ' + esc(d.foundWhere) + '</b> by ' + esc(d.foundBy) : '<b>MISSING</b> - search ' + esc(d.search.join(', '))) + '</dd><dt>Meeting point</dt><dd>' + esc(d.meeting) + '</dd>' : '')
+      + (d.caller ? '<dt>Needs help</dt><dd>' + esc(d.caller) + '</dd>' : '')
       + '<dt>Unit</dt><dd>' + esc(d.unit || 'none yet') + '</dd><dt>Route</dt><dd>' + esc(d.route) + '</dd>' + (d.automatic ? '<dt>Review</dt><dd>' + esc(d.reviewedBy ? 'reviewed by ' + d.reviewedBy : 'awaiting an officer') + '</dd>' : '') + '</dl>'
       + (acts ? '<div class="blade-actions">' + acts + '</div>' : '')
       + (d.open ? '<form class="form" data-form="reassign"><div class="inline"><label>Send another unit<select id="bUnit" data-keep required>' + (units.length ? '<option value="">Choose a unit</option>' + units.map(function (u) { return '<option value="' + esc(u.id) + '">' + esc(u.id + ' - ' + u.name + ' (' + u.area + ', ' + (u.min < 0 ? 'no way there' : u.min + ' min') + ')') + '</option>'; }).join('') : '<option value="">no unit available</option>') + '</select></label>'
@@ -685,8 +769,9 @@
       + (S.ov.evacuation && !dangers().some(function (d) { return d.danger; }) ? '<div class="task"><div>' + pill('CRITICAL', 'NOT KNOWN') + ' <b>Nobody has said where the danger is: the ways out may lead through it.</b></div></div>' : '')
       + (dangers().length ? dangers().map(function (d) {
         return '<div class="task"><div>' + pill(d.danger ? 'CRITICAL' : 'MODERATE', d.danger ? 'NOT SAFE' : 'BLOCKED') + ' <b class="no-i18n">' + esc(dangerName(d)) + '</b></div><span class="sub">' + (d.by ? 'marked by ' + esc(d.by) : 'alarm') + ' at ' + esc(d.since) + '</span>'
+          + (d.inside ? '<b class="inside">Told to get out, and still there as far as we know: <span class="no-i18n">' + esc(d.inside) + '</span></b>' : '')
           + (can('OFFICER') ? '<div class="actions"><button class="btn sm" data-act="unblock" data-arg="' + esc(d.area + '|' + d.to) + '">Open it again</button></div>' : '') + '</div>';
-      }).join('') : S.ov.evacuation ? '' : '<div class="empty">None.</div>')
+      }).join('') : S.ov.evacuation ? '' : none(S.ov.standIn ? 'areas' : 'ov', 'None.'))
       + '<form class="form" data-form="block"><div class="inline"><label>Where<select id="kArea" data-keep required>' + areaOptions('') + '</select></label><label>Only the passage to<select id="kTo" data-keep><option value="">the whole place</option>' + near.sort().map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('') + '</select></label>'
       + '<label>What is wrong<input id="kWhy" data-keep maxlength="120" placeholder="e.g. door jammed, lift broken"></label></div>'
       + '<label class="check"><input type="checkbox" id="kDanger" data-keep><span>It is dangerous there (smoke, collapse): nobody is sent there unless a person decides it</span></label>'
@@ -716,7 +801,8 @@
       + '<button type="button" class="btn-sos" data-act="evacstart"' + (S.zone ? '' : ' disabled') + '>' + (active ? 'Extend the evacuation' : 'Start evacuation') + '</button></div></form>'
       + (p && p.preview ? '<div class="clear-est">Preview with ' + esc(p.zone) + '. Nothing has been sent yet.</div>' : '');
     return prop + '<div class="row"><section class="card sos-card narrow"><div><h2>' + icon(I.incidents, 18) + ' SOS - someone needs help now</h2><div class="sub">Creates a CRITICAL incident and sends the nearest free units within ' + 5 + ' minutes straight away.</div></div>'
-      + '<form class="form" data-form="sos"><label>Where<select id="sArea" data-keep required>' + areaOptions('') + '</select></label><label>What is happening<input id="sText" data-keep maxlength="300" placeholder="e.g. person collapsed near gate A4"></label>'
+      + '<form class="form" data-form="sos"><label>Who needs help<select id="sUnit" data-keep data-caller="sArea">' + callers('Somebody else, or not known') + '</select></label>'
+      + '<label>Where<select id="sArea" data-keep required>' + areaOptions('') + '</select></label><label>What is happening<input id="sText" data-keep maxlength="300" placeholder="e.g. person collapsed near gate A4"></label>'
       + '<button class="btn-white">Send SOS</button></form></section>'
       + '<section class="card wide"><div class="card-head"><div><h2>Evacuation plan</h2><span class="sub">' + (active ? 'Evacuation of <b>' + esc(active) + '</b> is in progress. Units in the zone guide people to their exit; others keep exits clear.' : 'Preview first: every public area is sent to its nearest exit outside the zone, by a route that avoids the zone.') + '</span></div>'
       + (active ? pill('HIGH', 'IN PROGRESS') : '') + '</div>'
@@ -737,7 +823,7 @@
     var list = S.alerts.filter(function (a) { return f === 'ALL' || a.kind === f; });
     return '<div class="chips"><button class="chip k-NORMAL' + (f === 'ALL' ? ' sel' : '') + '" data-act="alf" data-arg="ALL">All <b>' + S.alerts.length + '</b></button>'
       + Object.keys(kinds).sort().map(function (k) { return '<button class="chip k-' + (AKIND[k] || ['GRAY'])[0] + (f === k ? ' sel' : '') + '" data-act="alf" data-arg="' + k + '">' + k.replace('_', ' ') + ' <b>' + kinds[k] + '</b></button>'; }).join('') + '</div>'
-      + '<section class="card"><div class="card-head"><h2>Newest ' + S.alerts.length + ' alerts</h2><span class="sub">Older alerts are in the reports and the database</span></div><div>' + (list.map(alertRow).join('') || '<div class="empty">No alerts of this kind.</div>') + '</div></section>';
+      + '<section class="card"><div class="card-head"><h2>Newest ' + S.alerts.length + ' alerts</h2><span class="sub">Older alerts are in the reports and the database</span></div><div>' + (list.map(alertRow).join('') || none('alerts', 'No alerts of this kind.')) + '</div></section>';
   }
 
   // ---------- lost persons ----------
@@ -757,11 +843,11 @@
     return '<div class="row"><section class="card wide"><h2>Report a lost person</h2><div class="sub">A lookout with the description goes to every unit at once, units at exits check people leaving, the search area widens every '
       + S.venue.rules.lostWiden + ' min, and the case is escalated at 15 and 30 min. Children and vulnerable adults are handled as CRITICAL.</div>'
       + (cat ? '<form class="form" data-form="lostreport"><div class="inline"><label>Last seen at<select id="lArea" data-keep required>' + areaOptions('') + '</select></label><label>Reporter contact<input id="lContact" data-keep maxlength="120" placeholder="phone or where they wait"></label><label>Language<input id="lLang" data-keep maxlength="40" placeholder="optional"></label></div>'
-        + '<label>Description<textarea id="lDetails" data-keep required maxlength="400" placeholder="Age, clothes, hair, language, who they were with"></textarea></label><button class="btn-primary">Send lookout</button></form>' : '<div class="empty">This venue has no lost-person category.</div>')
+        + '<label>Description<textarea id="lDetails" data-keep required maxlength="400" placeholder="Age, clothes, hair, language, who they were with"></textarea></label><button class="btn-primary">Send lookout</button></form>' : none('file', 'This venue has no lost-person category.'))
       + '</section><section class="card narrow"><h2>Found someone?</h2><div class="sub">For a person found alone. They are recorded as found, a unit looks after them, and open cases are listed to compare.</div>'
       + '<form class="form" data-form="foundperson"><label>Where<select id="fpArea" data-keep required>' + areaOptions('') + '</select></label><label>Description<textarea id="fpDetails" data-keep required maxlength="380" placeholder="Age, clothes, what they say"></textarea></label>'
       + '<button class="btn">Record found person</button></form></section></div>'
-      + (cards ? '<div class="units lostgrid">' + cards + '</div>' : '<section class="card"><div class="empty">No open lost-person cases.</div></section>');
+      + (cards ? '<div class="units lostgrid">' + cards + '</div>' : '<section class="card">' + none('lost', 'No open lost-person cases.') + '</section>');
   }
   function foundDialog(id) {
     var l = S.lost.filter(function (x) { return x.id === id; })[0];
@@ -1145,15 +1231,31 @@
   }
   function reportDialog() {
     var v = S.venue;
+    if (v.standIn) { toast('Not known: the server has not said it yet.', 'bad'); return; }   // which kinds of incidents there are; an SOS can be sent
     modal('blue', 'Report incident', 'It is sent to the nearest free unit with the right skills',
       '<form class="form" data-form="report"><label>What<select id="rCat" required><option value="">Choose what it is</option>' + v.categories.map(function (c) { return '<option value="' + esc(c.code) + '">' + esc(c.label + ' (' + c.priority + ')') + '</option>'; }).join('') + '</select></label>'
       + '<label>Where<select id="rArea" required>' + areaOptions('') + '</select></label><label>Details<textarea id="rDetails" maxlength="300" placeholder="What you see, who is involved"></textarea></label>'
       + '<div class="inline"><label>Contact<input id="rContact" placeholder="optional"></label><label>Language<input id="rLang" placeholder="optional"></label></div>'
       + '<div class="dialog-foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn-primary">Report</button></div></form>');
   }
+  // Whoever calls for help by radio must not be sent to themselves, and only a person knows who it was. Where the unit is, the server
+  // knows as well, so the place may stay open then
+  function callers(none) {
+    return '<option value="">' + none + '</option>' + S.units.filter(function (u) { return u.status !== 'OFF_DUTY'; }).map(function (u) {
+      return '<option value="' + esc(u.id) + '">' + esc(u.id + ' - ' + u.name + ' (' + u.area + ')') + '</option>';
+    }).join('');
+  }
+  document.addEventListener('change', function (e) {
+    var place = e.target.getAttribute && e.target.getAttribute('data-caller');
+    if (place && $(place)) $(place).required = !e.target.value;
+  });
+  function callFor(unit, area, text, after) {
+    act('/api/sos', { area: area || null, unit: unit || null, radio: unit ? '1' : null, text: text || (unit ? '' : 'SOS from the control room') }, after);
+  }
   function sosDialog() {
     modal('red', 'SOS', 'A CRITICAL incident: the nearest free units are sent at once',
-      '<form class="form" data-form="sosd"><label>Where<select id="dArea" required>' + areaOptions('') + '</select></label><label>What is happening<input id="dText" maxlength="300" placeholder="optional"></label>'
+      '<form class="form" data-form="sosd"><label>Who needs help<select id="dUnit" data-caller="dArea">' + callers('Somebody else, or not known') + '</select></label>'
+      + '<label>Where<select id="dArea" required>' + areaOptions('') + '</select></label><label>What is happening<input id="dText" maxlength="300" placeholder="optional"></label>'
       + '<div class="dialog-foot"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn-sos">Send SOS</button></div></form>');
   }
   // what was sent is not sent again by mistake: the next one starts with empty fields
@@ -1286,8 +1388,9 @@
     switch (f) {
       case 'count': act('/api/occupancy', { area: e.target.getAttribute('data-arg'), count: v('fCount'), source: 'STAFF' }, closeModal); break;
       case 'report': act('/api/incidents', { category: v('rCat'), area: v('rArea'), details: v('rDetails'), contact: v('rContact') || null, language: v('rLang') || null }, function () { closeModal(); }); break;
-      case 'sosd': act('/api/sos', { area: v('dArea'), text: v('dText') || 'SOS from the control room' }, function () { closeModal(); go('incidents'); }); break;
-      case 'sos': act('/api/sos', { area: v('sArea'), text: v('sText') || 'SOS from the control room' }, function () { empty('sArea', 'sText'); }); break;
+      case 'sosd': callFor(v('dUnit'), v('dArea'), v('dText'), function () { closeModal(); go('incidents'); }); break;
+      case 'caller': act('/api/sos/caller', { id: S.sel, unit: v('bCaller') }); break;
+      case 'sos': callFor(v('sUnit'), v('sArea'), v('sText'), function () { empty('sUnit', 'sArea', 'sText'); $('sArea').required = true; }); break;
       case 'preview': S.zone = v('eZone'); loadPreview().then(render).catch(fail); break;
       case 'broadcast': act('/api/broadcast', { text: v('bcText') }, function () { $('bcText').value = ''; }); break;
       case 'resolve': act('/api/resolve', { id: S.sel, note: v('bNote') }, function () { S.sel = null; S.detail = null; }); break;
@@ -1435,8 +1538,10 @@
   }
   function start() {
     unlock();
+    LOOK.begin();
     $('login').hidden = true; $('app').hidden = false;
-    Promise.all([loadUsers(), loadMe()]).then(poll);
+    poll();
+    Promise.all([loadUsers(), loadMe()]).then(render);
     clearInterval(S.timer); S.timer = setInterval(poll, POLL_MS); // also behind another window: an SOS must be heard there
   }
   // shows user name and password when the server has personal logins, otherwise officer name and control key
@@ -1462,7 +1567,13 @@
     $('app').hidden = true; $('login').hidden = false;
     $('lgErr').textContent = msg;
     $('lgOfficer').value = S.officer;
-    cwFetch('/api/me', null, 8).then(function (r) { return r.json(); }).then(function (me) { S.logins = !!me.logins; loginMode(S.logins); }).catch(function () { loginMode(false); });
+    cwFetch('/api/me', null, 8).then(function (r) { return r.json(); }).then(function (me) { S.logins = !!me.logins; loginMode(S.logins); }).catch(unknownMode);
+  }
+  // which way of signing in the server wants is not known: then there is a choice, and the one this browser used before comes first
+  function unknownMode() {
+    S.logins = true;
+    var begun = ['lgUser', 'lgPass', 'lgOfficer', 'lgKey'].some(function (id) { return $(id).value; });
+    loginMode(begun ? S.userMode : !S.key);
   }
   $('lgSwitch').addEventListener('click', function () { loginMode(!S.userMode); });
   $('lgForgot').addEventListener('click', function () {
@@ -1502,13 +1613,19 @@
   theme(store.get('theme') || 'dark');
   $('lgPlain').hidden = !window.cwPlain;
   function begin() {
-    cwFetch('/api/me', { headers: auth() }, 8).then(function (r) { return r.json(); }).then(function (me) {
+    var token = S.token, key = S.key;
+    cwFetch('/api/me', { headers: auth() }, 8).then(function (r) { if (r.status >= 500) throw new Error(); return r.json(); }).then(function (me) {
+      if (token !== S.token || key !== S.key || !$('app').hidden) return;   // somebody has signed in while this was under way
       S.logins = !!me.logins; $('lgErr').textContent = '';
       if (me.signedIn && (S.token || S.officer)) {
         if (S.token) { S.role = me.role; S.officer = me.name; }
         if (me.twoStepSetUp) twoStepSetUp(); else start();
       } else if (S.token) lock(); else logout();
-    }).catch(function () { // whoever is signed in stays so: the server may be back in a minute
+    }).catch(function () {
+      if (token !== S.token || key !== S.key || !$('app').hidden) return;
+      // whoever is signed in stays so. If only this one request fails, everything else is shown; otherwise the page says that nothing comes
+      if (S.token || S.key) { start(); return; }
+      if (S.logins === null) unknownMode();
       $('lgErr').textContent = 'The server cannot be reached. Trying again...';
       setTimeout(begin, 3000);
     });

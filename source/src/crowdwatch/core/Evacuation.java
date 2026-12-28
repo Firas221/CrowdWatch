@@ -80,9 +80,10 @@ final class Evacuation {
         if (inZone.isEmpty()) return Result.fail("No area, sector or fire zone called " + zoneName + ".");
         Result in = m.officerCheckIn(orderedBy);
         if (!in.ok) return in;
-        if (dangerAt != null && !dangerAt.isBlank()) { // first, so that the plan leads around it
-            Area a = m.findArea(dangerAt);
-            Result marked = a != null && a.keepOut ? in : m.dangers.mark(dangerAt, null, null, true, m.officer());
+        Area burns = dangerAt == null ? null : m.findArea(dangerAt);
+        if (burns != null && burns.keepOut) m.dangers.confirm(burns, m.officer()); // if it was only an alarm so far
+        else if (dangerAt != null && !dangerAt.isBlank()) { // first, so that the plan leads around it
+            Result marked = m.dangers.mark(dangerAt, null, null, true, m.officer());
             if (!marked.ok) return marked;
         }
         int added = 0;
@@ -90,7 +91,9 @@ final class Evacuation {
             if (!a.evacuating) added++;
             a.evacuating = true;
         }
-        if (added == 0) return planAgain();
+        // it may burn outside the zone, and then the plan says nothing about whoever is there
+        String there = burns == null ? "" : m.dangers.whoIsIn(burns);
+        if (added == 0) return planAgain(there);
         boolean first = zones.isEmpty();
         String name = zoneName.trim(), by = m.officer();
         zones.addLast(new Zone(name, by, m.now()));
@@ -122,6 +125,7 @@ final class Evacuation {
                                 : "Evacuation extended to " + name + ": " + added + " more area(s), new orders sent to "
                                         + told + " unit(s).")
                         + where
+                        + there
                         + stuck
                         + next);
     }
@@ -269,7 +273,7 @@ final class Evacuation {
     }
 
     // the zone is being evacuated already: the crowds have moved since, so the best ways out may be others now
-    private Result planAgain() {
+    private Result planAgain(String there) {
         buildPlan();
         int told = tellUnits();
         String more = tellNoWayOut() + tellTooFull() + tellNobodyGuides() + (told == 0 ? "" : tellSilent());
@@ -282,6 +286,7 @@ final class Evacuation {
         m.changed();
         return Result.ok("Evacuation of " + zone() + ": plan worked out again, "
                 + (told == 0 ? "no unit's orders changed." : "new orders sent to " + told + " unit(s).")
+                + there
                 + more);
     }
 
@@ -307,6 +312,14 @@ final class Evacuation {
         return true;
     }
 
+    /** After a restart: a unit has its order on its phone, and is told again only if it is another one now. */
+    void toldSoFar(Unit u) {
+        String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one
+        if (order == null) return;
+        u.stillHolds(new UnitMessage(m.now(), MessageKind.EVACUATE, 0, order), "", true);
+        orders.insert(u.id, order);
+    }
+
     private String away() {
         return m.dangers.none() ? "" : " Keep everyone away from " + m.dangers.list() + ".";
     }
@@ -314,9 +327,9 @@ final class Evacuation {
     /** @return what a unit has to do now: guide people out if it is in a zone, otherwise keep the exits clear */
     String order(Unit u) {
         String[] row = planFor(u.area.id);
-        String away = away();
+        String away = away(), out = m.dangers.getOut(u);
         if (!u.area.evacuating || row == null)
-            return "EVACUATION of " + zone() + " in progress: keep exits " + exitList()
+            return (out == null ? "" : out + " ") + "EVACUATION of " + zone() + " in progress: keep exits " + exitList()
                     + " clear and do not enter the zone unless sent." + letNobodyIn(u.area) + away;
         if (row[1].equals("-"))
             return "EVACUATE " + zoneOf(u.area) + ": " + row[2] + " for the people in " + u.area.id
@@ -371,6 +384,7 @@ final class Evacuation {
                             MessageKind.BROADCAST,
                             null,
                             "Evacuation of " + ended + " ENDED by " + officer + ". Resume normal duties." + away());
+            m.rules.normalDuties();
         } else {
             zones.remove(one);
             markAreas();

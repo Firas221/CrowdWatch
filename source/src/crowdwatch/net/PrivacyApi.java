@@ -208,7 +208,7 @@ final class PrivacyApi {
                 step.run();
             } catch (SQLException | IOException | RuntimeException e) {
                 Log.error("erasing personal data failed for " + what, e);
-                String why = what + " (" + Database.explain(e) + ")";
+                String why = what + " (" + (db == null ? Database.explain(e) : db.whyNot(e)) + ")";
                 if (!failed.contains(why)) failed.addLast(why);
             }
         }

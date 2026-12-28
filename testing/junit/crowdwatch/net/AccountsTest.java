@@ -258,6 +258,33 @@ class AccountsTest {
         assertTrue(again.hasUsers());
     }
 
+    // a phone is lost, its code is cancelled while the disk is full: the answer was "cancelled", and after a restart the code worked
+    @Test
+    void whatCannotBeSavedIsSaidAndIsSavedAsSoonAsItCanBe() throws Exception {
+        java.nio.file.Path file = dir.resolve("accounts.txt");
+        String token = acc.login("olga", PW, now), code = acc.issueDevice("A01");
+        assertEquals("", acc.notSavedYet());
+        java.nio.file.Files.delete(file);
+        java.nio.file.Files.createDirectory(file);
+        java.nio.file.Files.writeString(file.resolve("x"), "in the way");
+        assertTrue(acc.revokeDevice("A01"));
+        assertTrue(acc.notSavedYet().startsWith(" NOT SAVED YET: the accounts file could not be written ("), acc.notSavedYet());
+        assertTrue(acc.setUser("sam", Accounts.Role.OPERATOR, PW).startsWith("saved in memory, but the accounts file could not be written: "));
+        acc.saved.lookEvery = 0;
+        assertEquals("olga", acc.session(token, now).name); // the console asks again, and the server tries again
+        assertNotEquals("", acc.notSavedYet());
+        // what another program has written meanwhile does not bring back what was changed here
+        java.nio.file.Files.delete(file.resolve("x"));
+        java.nio.file.Files.delete(file);
+        java.nio.file.Files.copy(dir.resolve("accounts.txt.copy"), file);
+        assertEquals("olga", acc.session(token, now).name);
+        assertEquals("", acc.notSavedYet());
+        assertNull(acc.device(code));
+        Accounts again = new Accounts(file);
+        assertNull(again.device(code), "the lost phone stays shut out");
+        assertNotNull(again.login("sam", PW, now));
+    }
+
     @Test
     void savingLeavesOutSessionsExpiredOverADayAgoByTheServersClock() throws Exception {
         String old = acc.login("olga", PW, now); // expires 12 hours later

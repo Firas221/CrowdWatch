@@ -21,6 +21,7 @@ final class Snapshot {
             alerts = new LinkedList<>(),
             counters = new LinkedList<>(),
             state = new LinkedList<>(),
+            inbox = new LinkedList<>(),
             archiveRows = new LinkedList<>(),
             archiveHistory = new LinkedList<>();
     // minute frames not saved yet, and the messages
@@ -56,6 +57,15 @@ final class Snapshot {
             int k = 0;
             for (String sk : u.skills) skills.addLast(new Object[] {Sql.fit(u.id, 20), k++, Sql.fit(sk, 40)});
             addHistory("U", u.id, u.history);
+            // the newest messages on its phone, which may name people: not longer than anybody could still need them
+            for (k = 0; k < u.inbox.size(); k++) {
+                UnitMessage x = u.inbox.get(k);
+                if (x.time.isAfter(now.minusHours(crowdwatch.core.SavedState.INBOX_HOURS)))
+                    inbox.addLast(new Object[] {
+                        Sql.fit(u.id, 20), x.number, Sql.ts(x.time), x.kind.name(), x.incidentId, Sql.fit(x.sign, 40),
+                        Sql.fit(x.text, Schema.INBOX_TEXT)
+                    });
+            }
         }
         for (crowdwatch.core.Records.Message x : m.records.allMessages())
             messages.addLast(new Object[] {
@@ -121,7 +131,7 @@ final class Snapshot {
             i.searchMinutes,
             i.lostSteps,
             i.followUps,
-            (i.waitHandled ? 1 : 0) + (i.sentAnyway ? 2 : 0)
+            (i.waitHandled ? 1 : 0) + (i.sentAnyway ? 2 : 0) + (i.toldToGoOn ? 4 : 0)
         };
     }
 

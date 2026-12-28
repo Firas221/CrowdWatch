@@ -18,6 +18,8 @@ public class UnitMessage {
     public String text;
     /** What an acknowledgement has to name to count for this order and no newer one, or "" if it needs none. */
     public final String sign;
+    /** The how-manieth message of its unit this is; set by {@link Unit#receive}. */
+    public int number;
 
     /** Creates a message that nobody has to acknowledge. */
     public UnitMessage(LocalDateTime time, MessageKind kind, int incidentId, String text) {

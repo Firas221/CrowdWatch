@@ -263,13 +263,21 @@ class FlowHoldsTest {
         m.tick();
         count("BAR", 20);
         assertTrue(holds("W", "BAR"), "it does not stand there now");
+        String before = word("W", "BAR") + word("M", "BAR");
         m = restarted(dir);
-        assertEquals("", word("W", "BAR") + word("M", "BAR"), "the phones' lists are empty after a restart");
+        assertEquals(before, word("W", "BAR") + word("M", "BAR"), "nobody is told anything because of a restart");
         m.moveUnit("W", "WEST", null);
         time = time.plusMinutes(10);
         m.tick();
         assertEquals("OPEN AGAIN: BAR is back to LOW. Let people through as usual.", word("W", "BAR"));
-        assertEquals("", word("M", "BAR"), "that one has heard it before");
+        assertEquals(2, all("M").split("OPEN AGAIN: BAR", -1).length, "that one has heard it before, once: " + all("M"));
+    }
+
+    private String all(String unit) {
+        StringBuilder sb = new StringBuilder();
+        var in = m.findUnit(unit).inbox;
+        for (int k = 0; k < in.size(); k++) sb.append(in.get(k).text).append('\n');
+        return sb.toString();
     }
 
     @Test
@@ -282,7 +290,7 @@ class FlowHoldsTest {
         m = restarted(dir);
         assertEquals(hold, word("W", "BAR"));
         assertEquals(stop, word("E", "MID"));
-        assertEquals("", word("M", "BAR"), "nothing is asked of M now");
+        assertEquals(let, word("M", "BAR"));
         m.unblock("MID", null, "Bob");
         assertTrue(holds("M", "BAR"), "it hears that this has changed");
         // a unit or an area that is not in the venue file any more, or a text that nobody can read

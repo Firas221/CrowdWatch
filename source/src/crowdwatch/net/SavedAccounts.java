@@ -106,10 +106,11 @@ final class SavedAccounts {
         accounts.sessions.open = ss;
     }
 
-    /** Notices a user added or switched off on the command line while this server runs. */
+    /** Notices a user added or switched off on the command line while this server runs, and saves what could not be saved before. */
     void lookForChanges() {
         if (file == null || System.nanoTime() - lookedAt < lookEvery) return;
         lookedAt = System.nanoTime();
+        if (problem != null) saveQuietly();
         if (!file.changedOutside()) return;
         synchronized (saving) {
             if (file.changedOutside()) file.readAgain(this::load);
@@ -167,7 +168,27 @@ final class SavedAccounts {
         if (file == null) return;
         synchronized (saving) {
             if (file.changedOutside()) file.readAgain(this::load);
-            file.write(content()); // read when it is this save's turn, so the last one writes the newest
+            try {
+                file.write(content()); // read when it is this save's turn, so the last one writes the newest
+                problem = null;
+            } catch (IOException e) {
+                stillUnsaved();
+                String why = file.noRoom() ? "the disk is full" : String.valueOf(e.getMessage());
+                if (!why.equals(problem)) Log.error("the accounts file could not be written", e);
+                problem = why;
+                throw e;
+            }
+        }
+    }
+
+    // why the last save failed, or null
+    private volatile String problem;
+
+    // or what stands in the file would come back when another program has written it
+    private void stillUnsaved() {
+        synchronized (accounts) {
+            accounts.devices.unsaved = true;
+            for (Accounts.User u : accounts.users.inOrder()) u.unsaved = true;
         }
     }
 
@@ -176,8 +197,19 @@ final class SavedAccounts {
             save();
             return null;
         } catch (IOException e) {
-            Log.error("the accounts file could not be written", e);
-            return "saved in memory, but the accounts file could not be written: " + e.getMessage();
+            return "saved in memory, but the accounts file could not be written: " + problem;
         }
+    }
+
+    /**
+     * @return what whoever has just changed something must know besides, or "". A code that was cancelled because a phone is lost
+     *     works again after a restart if the disk was full
+     */
+    String notSavedYet() {
+        String why = problem;
+        return why == null
+                ? ""
+                : " NOT SAVED YET: the accounts file could not be written (" + why + "). The server goes on trying; if it is started again "
+                        + "before that, this change is lost.";
     }
 }

@@ -335,7 +335,7 @@ class StopBeforeTheFireTest {
         assertTrue(history("M1 told to go on"));
         assertNull(i.acknowledged);
         minutes(2);
-        assertTrue(last("M1").startsWith("REMINDER - not acknowledged: TASK I1001"), last("M1"));
+        assertTrue(last("M1").startsWith("REMINDER - not acknowledged: GO ON: TASK I1001"), last("M1"));
     }
 
     @Test

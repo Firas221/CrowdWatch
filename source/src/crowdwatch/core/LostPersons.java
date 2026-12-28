@@ -55,7 +55,7 @@ final class LostPersons {
         LinkedList<String> search = searchAreas(i);
         int n = 0;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId)) continue;
+            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId) || u.call() != null) continue;
             boolean atExit = m.venue().exits.contains(u.area.id);
             boolean inSearch = search.contains(u.area.id);
             m.delivery.tell(

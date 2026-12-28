@@ -23,6 +23,13 @@ import java.util.function.UnaryOperator;
  * from the first moment, not made and then closed to others.
  */
 public final class SafeFile {
+    /** @return true if there is no room any more on the disk where this file or folder is, or will be */
+    public static boolean noRoom(Path at) {
+        File f = at.toAbsolutePath().toFile();
+        while (f != null && !f.isDirectory()) f = f.getParentFile();
+        return f != null && f.getTotalSpace() > 0 && f.getUsableSpace() < 1L << 20;
+    }
+
     private SafeFile() {}
 
     /** Replaces a file's content. */

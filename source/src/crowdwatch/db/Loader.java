@@ -135,6 +135,7 @@ final class Loader {
                     "SELECT value FROM counters WHERE name = 'incident'",
                     rs -> m.setNextIncidentId(rs.getInt(1)));
             loadMessages(c, m, texts);
+            loadInbox(c, m, texts);
             Sql.eachRow(
                     c,
                     "SELECT value FROM counters WHERE name = 'archived'",
@@ -218,9 +219,11 @@ final class Loader {
         i.searchMinutes = rs.getInt("search_min");
         i.lostSteps = rs.getInt("lost_steps");
         i.followUps = rs.getInt("follow_ups");
-        int handled = rs.getInt("wait_handled"); // 1 = the long-wait rule acted, 2 = a person sent the unit into danger
+        // 1 = the long-wait rule acted, 2 = a person sent the unit into danger, 4 = it was told to go on and has not answered
+        int handled = rs.getInt("wait_handled");
         i.waitHandled = (handled & 1) != 0;
         i.sentAnyway = (handled & 2) != 0;
+        i.toldToGoOn = (handled & 4) != 0;
         return i;
     }
 
@@ -268,6 +271,21 @@ final class Loader {
                         rs.getInt("incident"),
                         texts.read(rs.getString("text")),
                         rs.getString("photo"))));
+    }
+
+    private static void loadInbox(Connection c, CrowdMonitor m, StoredTexts texts) throws SQLException {
+        Sql.eachRow(
+                c,
+                "SELECT * FROM inbox ORDER BY unit_id, number",
+                rs -> m.saved().message(
+                        rs.getString("unit_id"),
+                        rs.getInt("number"),
+                        new UnitMessage(
+                                Sql.dt(rs.getTimestamp("sent")),
+                                MessageKind.valueOf(rs.getString("kind")),
+                                rs.getInt("incident"),
+                                texts.read(rs.getString("text")),
+                                rs.getString("sign"))));
     }
 
     /** Automation on or off, the officer on duty, a running evacuation, open proposals and the gate counters. */

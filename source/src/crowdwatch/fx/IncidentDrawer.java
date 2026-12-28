@@ -214,7 +214,21 @@ final class IncidentDrawer {
                             button("Reassign...", "btn", e -> reassignDialog(id)),
                             button("Escalate", "btn", e -> app.act(m().escalate(id))),
                             button("Resolve...", "btn-primary", e -> resolveDialog(id)));
+        if (i.open() && m().isCall(i) && m().sosCaller(i) == null)
+            actions.getChildren().add(button("A unit needs help itself...", "btn", e -> callerDialog(id)));
         return actions;
+    }
+
+    /** One of the units had called for this help by radio, and nobody had written down which: it is not sent to itself then. */
+    private void callerDialog(int id) {
+        ComboBox<String> who = app.callerChooser();
+        Dialog<ButtonType> d = new Dialog<>();
+        d.setTitle("I" + id);
+        d.setHeaderText("Did one of your units call for help itself?");
+        d.getDialogPane().getButtonTypes().addAll(ButtonType.OK, ButtonType.CANCEL);
+        d.getDialogPane().setContent(who);
+        if (d.showAndWait().orElse(ButtonType.CANCEL) == ButtonType.OK && FxApp.caller(who) != null)
+            app.act(m().sosCaller(id, FxApp.caller(who)));
     }
 
     /**

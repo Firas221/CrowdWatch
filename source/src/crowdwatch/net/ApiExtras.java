@@ -322,8 +322,8 @@ final class ApiExtras {
     // ------------------------------------------------------------------ messages and photos
 
     private Reply message(AVLTree<String, String> q, Accounts.Who who) throws IOException {
-        String photoName = null;
-        String data = q.search("photo");
+        String photoName = null, text = q.search("text");
+        String data = q.search("photo"), without = "";
         if (data != null && !data.isEmpty()) {
             java.util.regex.Matcher mt = java.util.regex.Pattern.compile(
                             "^data:image/(jpeg|png|webp);base64,(.+)$", java.util.regex.Pattern.DOTALL)
@@ -331,16 +331,18 @@ final class ApiExtras {
             if (!mt.find()) return Reply.refuse(400, "the photo must be a JPEG, PNG or WebP image");
             byte[] img = java.util.Base64.getMimeDecoder().decode(mt.group(2));
             if (img.length > MAX_PHOTO) return Reply.refuse(413, "photo larger than 2 MB");
+            // what somebody has written arrives, whatever becomes of the photo: while the disk was full both were lost
             Path folder = server.photoFolder();
-            if (folder == null) return Reply.refuse(422, "photos are not stored on this server");
-            Files.createDirectories(folder);
-            cleanPhotos(folder);
-            byte[] rnd = new byte[9];
-            new java.security.SecureRandom().nextBytes(rnd);
-            photoName =
-                    "photo-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(rnd) + "."
-                            + (mt.group(1).equals("jpeg") ? "jpg" : mt.group(1));
-            SafeFile.write(folder.resolve(photoName), img);
+            if (folder == null) without = "this server stores no photos";
+            else
+                try {
+                    photoName = store(folder, mt.group(1), img);
+                } catch (IOException e) {
+                    crowdwatch.util.Log.error("a photo could not be stored", e);
+                    without = server.noRoom() ? "the server's disk is full" : "the server could not store it";
+                }
+            String both = (text == null || text.isBlank() ? "" : text.trim() + " ") + "[a photo came with it, but " + without + "]";
+            if (photoName == null && both.length() <= 500) text = both;
         }
         int incident = q.search("incident") == null || q.search("incident").isBlank()
                 ? 0
@@ -350,10 +352,21 @@ final class ApiExtras {
         Result r;
         try (var lockHeld = m.write()) {
             r = fromUnit
-                    ? m.messageFromUnit(q.search("unit"), q.search("text"), incident, photoName)
-                    : m.messageUnit(q.search("unit"), q.search("text"), who == null ? "control" : who.name, incident);
+                    ? m.messageFromUnit(q.search("unit"), text, incident, photoName)
+                    : m.messageUnit(q.search("unit"), text, who == null ? "control" : who.name, incident);
         }
-        return Reply.ok(r);
+        return Reply.ok(r.ok && !without.isEmpty() ? Result.ok(r.message + " WITHOUT THE PHOTO: " + without + ". Describe what it shows.") : r);
+    }
+
+    private String store(Path folder, String type, byte[] img) throws IOException {
+        Files.createDirectories(folder);
+        cleanPhotos(folder);
+        byte[] rnd = new byte[9];
+        new java.security.SecureRandom().nextBytes(rnd);
+        String name = "photo-" + java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(rnd) + "."
+                + (type.equals("jpeg") ? "jpg" : type);
+        SafeFile.write(folder.resolve(name), img);
+        return name;
     }
 
     // photos are personal data: they are deleted after the venue's retention period

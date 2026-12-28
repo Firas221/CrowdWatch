@@ -87,12 +87,12 @@ final class AccountDialogs {
         if (cancel.isSelected()) {
             app.act(
                     app.accounts().revokeDevice(u)
-                            ? Result.ok("Device code of " + u + " cancelled.")
+                            ? Result.ok("Device code of " + u + " cancelled." + app.accounts().notSavedYet())
                             : Result.fail(u + " has no device code."));
             return;
         }
         String code = app.accounts().issueDevice(u);
-        app.act(Result.ok("New device code issued for " + u + "."));
+        app.act(Result.ok("New device code issued for " + u + "." + app.accounts().notSavedYet()));
         TextField shown = new TextField(code);
         shown.setEditable(false);
         shown.setStyle("-fx-font-size: 22px; -fx-font-family: monospace;");

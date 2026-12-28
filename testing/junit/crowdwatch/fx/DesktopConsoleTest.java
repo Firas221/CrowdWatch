@@ -1123,7 +1123,7 @@ class DesktopConsoleTest {
             assertEquals("Send SOS", send.getText());
             assertTrue(send.isDisabled(), "no place is chosen by itself");
             send.fire();
-            choose(d, 0, "GATE-B");
+            choose(d, 1, "GATE-B");
             fields(d).get(0).setText("fight");
             assertFalse(send.isDisabled());
             send.fire();
@@ -1148,6 +1148,67 @@ class DesktopConsoleTest {
         assertEquals("GATE-C", other.area.id);
         assertNull(fx(() -> comboWithPrompt("Choose the place").getValue()), "the next SOS asks again");
         fx(() -> m().resolve(other.id, "over"));
+    }
+
+    // the officer types in what somebody has said by radio: whoever called was the nearest unit, and was sent
+    @Test
+    void whoCallsByRadioIsNotSentToThemselves() throws Exception {
+        nav("Overview");
+        int before = fx(() -> m().incidentTree().size());
+        String at = fx(() -> m().findUnit("A05").area.id);
+        answer("SOS", d -> {
+            Button send = (Button) d.lookupButton(d.getButtonTypes().get(0));
+            choose(d, 0, "A05");
+            assertFalse(send.isDisabled(), "where one of the units is, the program knows");
+            fields(d).get(0).setText("stuck in the lift");
+            send.fire();
+        });
+        waitFor(() -> m().incidentTree().size() == before + 1, "the SOS");
+        Incident sos = newest();
+        assertEquals(at, sos.area.id);
+        assertEquals("SOS from unit A05: stuck in the lift", sos.details);
+        assertNotEquals("A05", sos.unitId);
+        fx(() -> m().resolve(sos.id, "over"));
+
+        nav("SOS and evacuation");
+        fx(() -> {
+            ComboBox<String> who = comboWithPrompt("Somebody else, or not known");
+            who.getOnShowing().handle(null);
+            assertEquals("Somebody else, or not known", who.getItems().get(0));
+            who.setValue(who.getItems().stream().filter(x -> x.startsWith("A06 - ")).findFirst().orElseThrow());
+            return null;
+        });
+        pressAndAnswer("Send SOS", d -> {});
+        waitFor(() -> m().incidentTree().size() == before + 2, "the SOS");
+        Incident other = newest();
+        assertEquals("SOS from unit A06", other.details);
+        assertNull(fx(() -> comboWithPrompt("Somebody else, or not known").getValue()), "the next SOS asks again");
+        fx(() -> m().resolve(other.id, "over"));
+
+        // or it turns out afterwards
+        fx(() -> m().sos(m().findUnit("A05").area.id, null, "help"));
+        Incident third = newest();
+        String nearest = third.unitId;
+        assertNotNull(nearest);
+        fx(() -> {
+            app.openIncident(third.id);
+            return null;
+        });
+        waitFor(() -> findButton(root(), "A unit needs help itself...") != null, "the question");
+        pressAndAnswer("A unit needs help itself...", d -> choose(d, 0, nearest));
+        waitFor(() -> m().sosCaller(third) != null, "it is known now");
+        assertNotEquals(nearest, third.unitId);
+        waitFor(() -> findButton(root(), "A unit needs help itself...") == null, "asked and answered");
+        fx(() -> m().resolve(third.id, "over"));
+    }
+
+    @Test
+    void whoIsStillInADangerousPlaceStandsInTheList() throws Exception {
+        nav("SOS and evacuation");
+        String at = fx(() -> m().findUnit("A05").area.id);
+        fx(() -> m().block(at, null, "smoke", true, "Omar"));
+        waitFor(() -> labelTexts().stream().anyMatch(x -> x.contains("NOT SAFE:  " + at + " (smoke)") && x.contains("Told to get out, and still there as far as we know: A05")), "who is there");
+        fx(() -> m().unblock(at, null, "Omar"));
     }
 
     @Test

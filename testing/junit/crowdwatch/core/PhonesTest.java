@@ -103,11 +103,13 @@ class PhonesTest {
 
     // ------------------------------------------------------------------ who is sent
 
+    private static final String MAYBE_A = ". A is there already: if it called for help itself, say so in I1001.";
+
     @Test
     void whereNoPhoneIsInUseTheNearestUnitIsSentAndNobodyIsWarned() {
         seconds(300);
         Result r = m.sos("P0", null, "help");
-        assertEquals("I1001 SOS at P0: assigned to A. 1 nearby unit(s) alerted.", r.message);
+        assertEquals("I1001 SOS at P0: assigned to A. 1 nearby unit(s) alerted" + MAYBE_A, r.message);
         seconds(60);
         assertEquals(0, count(AlertKind.DELIVERY));
         assertEquals(0, m.silentPhones());
@@ -127,7 +129,7 @@ class PhonesTest {
         Result r = m.sos("P0", null, "help");
         assertEquals(
                 "I1001 SOS at P0: assigned to A. CALL A BY RADIO NOW: its phone has been silent for 10 min; C sent as backup."
-                        + " 1 nearby unit(s) alerted.",
+                        + " 1 nearby unit(s) alerted" + MAYBE_A,
                 r.message);
         assertNotNull(alert(AlertKind.SOS, "CALL A BY RADIO NOW: its phone has been silent for 10 min; C sent as backup"));
         assertEquals(
@@ -317,7 +319,7 @@ class PhonesTest {
         awake = new String[] {};
         seconds(600);
         assertEquals(0, m.silentPhones());
-        assertEquals("I1001 SOS at P0: assigned to A. 1 nearby unit(s) alerted.", m.sos("P0", null, "help").message);
+        assertEquals("I1001 SOS at P0: assigned to A. 1 nearby unit(s) alerted" + MAYBE_A, m.sos("P0", null, "help").message);
         assertNull(alert(AlertKind.DELIVERY, "not heard"));
     }
 

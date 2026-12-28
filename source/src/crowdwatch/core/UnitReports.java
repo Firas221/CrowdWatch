@@ -64,7 +64,8 @@ final class UnitReports {
         if (a == null) return Result.fail("Unknown area: " + areaId);
         if (a == u.area) {
             m.onTheWay.at(u, a);
-            return Result.ok(u.id + " is at " + a.id + ".");
+            m.rules.flowAgain();
+            return Result.ok(u.id + " is at " + a.id + "." + getOut(u));
         }
         if (a.restricted) return Result.fail(a.name + " is staff-only: ask the control room to approve the move.");
         String from = u.area.id;
@@ -72,9 +73,16 @@ final class UnitReports {
         m.onTheWay.at(u, a);
         u.history.addLast(new HistoryEntry(m.now(), "Reported its position: " + from + " -> " + a.id));
         m.evacuation.tell(u); // in a zone it has other orders than outside
+        m.rules.flowAgain(); // and so it has in a dangerous place, or in front of one
         m.devicePoll(u.id);
         m.changed();
-        return Result.ok(u.id + " is now at " + a.id + ".");
+        return Result.ok(u.id + " is now at " + a.id + "." + getOut(u));
+    }
+
+    // whoever is put into a dangerous place, or says to be in one, was told to get out: the answer says so
+    private String getOut(Unit u) {
+        String order = m.dangers.getOut(u);
+        return order == null ? "" : " " + order;
     }
 
     /** See {@link CrowdMonitor#duty}. */
@@ -116,6 +124,7 @@ final class UnitReports {
         u.status = status;
         u.history.addLast(new HistoryEntry(m.now(), "Status " + status));
         m.evacuation.tell(u);
+        m.rules.flowAgain();
         String extra = status == UnitStatus.AVAILABLE ? m.dispatchWaiting() : "";
         m.changed();
         return Result.ok("Unit " + u.id + " is now " + status + "." + extra);
@@ -138,9 +147,12 @@ final class UnitReports {
         u.history.addLast(new HistoryEntry(
                 m.now(), "Moved " + from + " -> " + a.id + (a.restricted ? " (approved by " + approvedBy + ")" : "")));
         m.evacuation.tell(u);
+        m.rules.flowAgain();
         m.changed();
+        String out = getOut(u);
         return Result.ok("Unit " + u.id + " moved from " + from + " to " + a.id
-                + (a.restricted ? " (approved by " + approvedBy + ")" : "") + ".");
+                + (a.restricted ? " (approved by " + approvedBy + ")" : "") + "."
+                + (out.isEmpty() ? "" : " It was told:" + out));
     }
 
     /** See {@link CrowdMonitor#acknowledge(String, String)}. */

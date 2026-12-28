@@ -48,8 +48,8 @@ class SeveralAtOnceTest {
     private Set<String> tooFull, high;
     // "unit|area" -> the last word about the people who go into the area
     private Map<String, String> word;
-    // areas that a person has marked as dangerous
-    private Set<String> marked;
+    // areas that a person has marked as dangerous; and those where an officer has said of an alarm that it is true
+    private Set<String> marked, sure;
     private Map<String, UnitMessage> read;
 
     @ParameterizedTest
@@ -77,6 +77,7 @@ class SeveralAtOnceTest {
             word = new HashMap<>();
             read = new HashMap<>();
             marked = new HashSet<>();
+            sure = new HashSet<>();
             for (Area a : m.areaTree().inOrder())
                 if (full(a) && !a.restricted) { // the sample data has already been counted
                     high.add(a.id);
@@ -96,6 +97,7 @@ class SeveralAtOnceTest {
     /** The venue is saved and loaded again, by another server or the same one. */
     private void restart(Path folder) throws Exception {
         Database db = new Database(folder.resolve(m.venue().code).toString());
+        Map<String, List<String>> before = lists();
         try {
             db.save(m);
             m = new CrowdMonitor(() -> time);
@@ -104,12 +106,32 @@ class SeveralAtOnceTest {
             db.close();
         }
         steps.add("RESTART");
-        // people remember what they were told, but "as usual" is no order
-        word.values().removeIf("NORMAL"::equals);
-        if (m.evacuationZone() == null)
-            for (Unit u : m.unitTree().inOrder())
-                for (int k = 0; k < u.inbox.size(); k++)
-                    assertEquals(MessageKind.HOLD, u.inbox.get(k).kind, u.id + " is told after a restart: " + u.inbox.get(k).text);
+        // Every phone shows the same as before: nothing that somebody has not read yet is lost, and nothing is told twice. Only the
+        // plan is worked out again, with the crowds of now, and whoever has another way out than before is told
+        Map<String, List<String>> after = lists();
+        for (Unit u : m.unitTree().inOrder()) {
+            List<String> was = new ArrayList<>(before.get(u.id)), is = after.get(u.id);
+            String order = m.evacuationOrder(u);
+            if (order != null && !is.equals(was)) {
+                String last = was.stream().filter(x -> x.contains("EVACUAT")).reduce("", (x, y) -> y);
+                assertFalse(last.endsWith("  " + order), () -> wrong("after the restart", u.id + " is told the same again"));
+                assertEquals(order, u.inbox.last().text);
+                if (was.size() == u.inbox.capacity()) was.remove(0);
+                was.add(is.get(is.size() - 1));
+            }
+            assertEquals(was, is, () -> wrong("after the restart", u.id + " reads something else"));
+            read.put(u.id, u.inbox.last());
+        }
+    }
+
+    private Map<String, List<String>> lists() {
+        Map<String, List<String>> all = new LinkedHashMap<>();
+        for (Unit u : m.unitTree().inOrder()) {
+            List<String> l = new ArrayList<>();
+            for (int k = 0; k < u.inbox.size(); k++) l.add(u.inbox.get(k).time + " " + u.inbox.get(k));
+            all.put(u.id, l);
+        }
+        return all;
     }
 
     // ------------------------------------------------------------------ what happens
@@ -139,19 +161,25 @@ class SeveralAtOnceTest {
             boolean start = random.nextBoolean();
             String[] p = m.proposals().get(random.nextInt(m.proposals().size()));
             if (start) m.decideProposal(true, "Ann", p[0]);
-            else asked("dismiss " + p[0], p[3], () -> m.decideProposal(false, "Ann", p[0]));
+            else {
+                asked("dismiss " + p[0], p[3], () -> m.decideProposal(false, "Ann", p[0]));
+                if (!p[3].startsWith("It is not proposed again")) for (Area x : m.zoneAreas(p[0])) sure.remove(x.id);
+            }
             return (start ? "start " : "dismiss ") + p[0];
         }
         if (dice < 63) {
             String zone = random.nextBoolean() ? a.sector : a.id, danger = random.nextInt(3) == 0 ? any().id : null;
             boolean known = danger != null && m.findArea(danger).keepOut; // then the alarm there is the reason, and ends with it
-            if (m.evacuate(zone, "Ann", danger).ok && danger != null && !known) marked.add(danger);
+            if (m.evacuate(zone, "Ann", danger).ok && danger != null) (known ? sure : marked).add(danger);
             return "evacuate " + zone + (danger == null ? "" : ", danger at " + danger);
         }
         if (dice < 72) {
             if (m.evacuationZones().isEmpty()) return "-";
             String one = random.nextBoolean() ? null : m.evacuationZones().getFirst()[0];
+            Set<String> before = new HashSet<>();
+            for (Area x : m.areaTree().inOrder()) if (x.evacuating) before.add(x.id);
             asked("end " + one, m.ifEvacuationEnded(one), () -> m.endEvacuation("Ann", one));
+            for (String x : before) if (!m.findArea(x).evacuating) sure.remove(x);
             return "end " + (one == null ? "all" : one);
         }
         if (dice < 78) {
@@ -168,7 +196,10 @@ class SeveralAtOnceTest {
             if (m.dangers().isEmpty()) return "-";
             String[] d = m.dangers().get(random.nextInt(m.dangers().size()));
             String place = d[0] + (d[1].isEmpty() ? "" : " - " + d[1]) + " (" + d[2] + ")";
-            if (d[1].isEmpty()) marked.remove(d[0]);
+            if (d[1].isEmpty()) {
+                marked.remove(d[0]);
+                sure.remove(d[0]);
+            }
             asked("open " + place, "From then on routes and units lead through " + place + " again. "
                     + (d[1].isEmpty() ? m.ifOpened(d[0]) : ""), () -> m.unblock(d[0], d[1], "Bob"));
             return "open " + d[0] + (d[1].isEmpty() ? "" : " - " + d[1]);
@@ -263,6 +294,7 @@ class SeveralAtOnceTest {
         for (Alert x : m.alerts()) written(x.text, "the control room", when);
         for (Area a : m.areaTree().inOrder()) flow(a, ways, undecided, when);
         for (Unit u : m.unitTree().inOrder()) if (duty(u)) evacuationOrder(u, when);
+        for (Unit u : m.unitTree().inOrder()) if (u.status != UnitStatus.OFF_DUTY) inside(u, when);
         for (Incident i : m.openIncidentsByPriority()) incident(i, when);
         for (AutoRules.Announcement s : m.pendingAnnouncements())
             if (s.text.contains("Please wait here") && m.evacuationZone() != null) {
@@ -293,8 +325,10 @@ class SeveralAtOnceTest {
         while (from > 0 && u.inbox.get(from - 1) != read.get(u.id)) from--; // old ones are dropped, so it is no use to count them
         for (int k = from; k < size; k++) {
             UnitMessage x = u.inbox.get(k);
+            if (x.kind == MessageKind.BROADCAST && x.text.contains("Resume normal duties"))
+                word.entrySet().removeIf(w -> w.getKey().startsWith(u.id + "|") && w.getValue().equals("LEAVE"));
             if (x.kind != MessageKind.HOLD) continue;
-            String area = x.text.replaceFirst("(?i)^(?:OPEN AGAIN:|OPEN: .*? from|.*? into) (\\S+).*$", "$1");
+            String area = x.text.replaceFirst("(?i)^(?:OPEN AGAIN:|STILL BLOCKED:|GET OUT of|OPEN: .*? from|.*? into) (\\S+).*$", "$1");
             assertNotNull(m.findArea(area), x.text);
             word.put(
                     u.id + "|" + area,
@@ -302,7 +336,11 @@ class SeveralAtOnceTest {
                             ? "HOLD"
                             : x.text.startsWith("OPEN: ")
                                     ? "LET"
-                                    : x.text.startsWith("OPEN AGAIN: ") ? "NORMAL" : x.text.startsWith("LET NOBODY INTO") ? "STOP" : "?");
+                                    : x.text.matches("(OPEN AGAIN|STILL BLOCKED): .*")
+                                            ? "NORMAL"
+                                            : x.text.startsWith("LET NOBODY INTO") ? "STOP" : x.text.startsWith("GET OUT of") ? "LEAVE" : "?");
+            if (x.text.startsWith("OPEN AGAIN: ") && m.findArea(area).danger != null)
+                fail(wrong("now", u.id + " leads people through " + area + ", which is blocked: " + x.text));
         }
         if (size > 0) read.put(u.id, u.inbox.last());
     }
@@ -343,6 +381,20 @@ class SeveralAtOnceTest {
             fail(wrong(when, a.id + ": the consoles show " + (a.flowHeld ? "HOLD" : "no hold")));
     }
 
+    /** Whoever is where a person says it is dangerous has read, as the last word, that they have to get out; and nobody else. */
+    private void inside(Unit u, String when) {
+        Area a = m.onTheWay.where(u);
+        Incident task = m.activeIncident(u.id);
+        boolean certain = marked.contains(a.id) || sure.contains(a.id), sent = task != null && task.area == a && task.sentAnyway;
+        String hold = word.get(u.id + "|" + a.id), order = "";
+        for (int k = 0; k < u.inbox.size(); k++) if (u.inbox.get(k).kind == MessageKind.EVACUATE) order = u.inbox.get(k).text;
+        if (certain && !a.evacuating && !sent) {
+            String last = m.evacuationZone() == null ? hold : order.startsWith("GET OUT of " + a.id + " ") ? "LEAVE" : order;
+            assertEquals("LEAVE", last, () -> wrong(when, u.id + " stands in " + a.id + " (" + a.danger + ") and does not know it"));
+        } else if (!a.keepOut && !a.evacuating)
+            assertNotEquals("LEAVE", hold, () -> wrong(when, u.id + " was told to get out of " + a.id + ", and nobody has told it that it is over"));
+    }
+
     private void evacuationOrder(Unit u, String when) {
         if (m.evacuationZone() == null) return;
         String last = "";
@@ -370,7 +422,8 @@ class SeveralAtOnceTest {
                     + " and may go on, but nobody has told it so"));
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
         // an alarm alone may be false; where people are evacuated because of it, or a person has said so, it is certain
-        boolean urgent = i.priority == Priority.CRITICAL, certain = i.area.keepOut && i.area.evacuating || marked.contains(i.area.id);
+        boolean urgent = i.priority == Priority.CRITICAL, certain = i.area.keepOut && i.area.evacuating || marked.contains(i.area.id)
+                || sure.contains(i.area.id);
         if (u == null) {
             if (!urgent || i.details.endsWith("check and report")) return;
             if (certain) {

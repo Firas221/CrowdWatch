@@ -61,6 +61,8 @@ public class Incident {
     public String toldWay;
     // true if the unit was told to stop before the area because that is being evacuated (not saved)
     public boolean toldToStop;
+    // true if it was told to go on, or in, after that, and has not answered yet
+    public boolean toldToGoOn;
     // true if a person sent the unit although the program sends nobody there by itself
     public boolean sentAnyway;
     // true if the control room was told that the program sends nobody although somebody is in danger there (not saved)

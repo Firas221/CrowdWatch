@@ -108,7 +108,10 @@ class SosAndCountsTest {
     @Test
     void anSosFromTheControlRoomNamesTheArea() {
         Result r = m.sos("far", null, null);
-        assertEquals("I1001 SOS at FAR: assigned to C1. 2 nearby unit(s) alerted.", r.message);
+        assertEquals(
+                "I1001 SOS at FAR: assigned to C1. 2 nearby unit(s) alerted. C1 is there already: if it called for help itself, say"
+                        + " so in I1001.",
+                r.message);
         assertEquals("SOS", m.findIncident(1001).details);
         assertTrue(last("A1").text.contains(", 5 min from you: SOS. "), last("A1").text);
         assertTrue(last("B1").text.contains(", 3 min from you: SOS. "), last("B1").text);
