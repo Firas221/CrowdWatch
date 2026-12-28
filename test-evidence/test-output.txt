@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 2787 ms, longest sensor wait during the save 64 ms
+    alerts kept 1000, save took 1131 ms, longest sensor wait during the save 27 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, a sensor waits for a small part of the save at most
   Actual:   alerts kept 1000, a sensor waits for a small part of the save at most
@@ -372,7 +372,7 @@ TC-55  SOS from the control room: CRITICAL, nearest unit sent, units within 5 mi
   Result:   PASS
 
   Trace - SOS result:
-    I1001 SOS at DUTYFREE-1: assigned to A03. 2 nearby unit(s) alerted.
+    I1001 SOS at DUTYFREE-1: assigned to A03. 2 nearby unit(s) alerted. A03 is there already: if it called for help itself, say so in I1001.
 TC-56  SOS from a scout's device uses the scout's position and never sends the scout who asked for help
   Expected: at GATE-A, not A05
   Actual:   at GATE-A, not A05
@@ -897,13 +897,13 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
 PART Q - BACKUP AND RESTORE
 
 TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
-  Expected: users and key check in the backup, listed 2026-12-27, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
-  Actual:   users and key check in the backup, listed 2026-12-27, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Expected: users and key check in the backup, listed 2026-12-28, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-28, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
   Result:   PASS
 
 TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
-  Expected: other data key refused, unknown date refused, lists 2026-12-27, nothing moved
-  Actual:   other data key refused, unknown date refused, lists 2026-12-27, nothing moved
+  Expected: other data key refused, unknown date refused, lists 2026-12-28, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-28, nothing moved
   Result:   PASS
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
@@ -991,7 +991,7 @@ TC-162  A standby refuses to start without a witness, so a network split cannot 
 
 PART V - CONSOLE HARDENING: CONTENT SECURITY POLICY AND IDLE SIGN-OUT
 
-TC-163  Content security policy: every page and reply lets scripts run only from the server's own files, so text that slips into a page cannot run and read the session token; no page has an inline script or event handler, and no script builds one
+TC-163  Content security policy: every page and reply lets scripts run only from the server's own files, and in a page itself only the one that watches over its loading, known by its hash, so text that slips into a page cannot run and read the session token; no page has another inline script or an event handler, and no script builds one
   Expected: strict on 8 of 8, scripts served 5 of 5, inline: none
   Actual:   strict on 8 of 8, scripts served 5 of 5, inline: none
   Result:   PASS
@@ -1038,7 +1038,7 @@ TC-170  The database engine is Apache Derby 10.17.1.0 or later, which has the fi
 PART Y - SAVES WRITE ONLY WHAT CHANGED
 
   Trace - rows written by each save:
-    first save: 15116 (full: true)
+    first save: 15140 (full: true)
     same state again: 0
     one occupancy change and one new incident: 7 (full: false)
 TC-171  After the first save, a save writes only the rows that changed: nothing when nothing changed, a handful for one change
@@ -1081,7 +1081,7 @@ TC-177  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    193063
+    202863
 TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1093,7 +1093,7 @@ TC-179  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    18968
+    36640
 TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count

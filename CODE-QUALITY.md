@@ -2,7 +2,7 @@
 
 ## Rating: 7 out of 10
 
-Four times this page said more than was true, and it is only fair to say so first.
+Five times this page said more than was true, and it is only fair to say so first.
 
 * The version before round 11 was rated **9.7** here. Those rounds measured what tools can measure (coverage, warnings, method
   lengths) and compared each version with the one before it, so a fault that had always been there never showed. On 23 December the
@@ -26,24 +26,29 @@ Four times this page said more than was true, and it is only fair to say so firs
   worst: whoever pressed SOS could be sent to their own SOS, and the control room read that somebody was on the way. And when every
   sentence of the sheet for the safety officer got a test of its own, one was not true: units were sent into a place that an officer had
   marked as dangerous, although the program had just answered "nobody is sent there unless you choose the unit yourself". The honest rating was **6.5**. Round 14 fixes all of these, and what turned up while their repairs were looked at.
+* After that it said **7** again. Then the owner quoted the five worst faults of round 14 and asked for them to be solved. They had been,
+  for the case that was found. Each was tried once more in every other way that came to mind, and **all five were still there**: a unit
+  that called for help by radio was sent to itself; whoever *stood* in the marked place read nothing; the words "GO ON" were gone after
+  a restart; one request that failed still hid every SOS from the web console, under the word LIVE; and with a full disk a photo took
+  the words with it. The honest rating was **6.5**. Round 15 solves the whole of each, not the case.
 
-So there have been five closer looks, and each found faults that could cost lives in a program that had been called finished, with all
+So there have been six closer looks, and each found faults that could cost lives in a program that had been called finished, with all
 of its tests passing. **Each round of repairs has also made a new fault.** Round 11 sent a false order to evacuate to every phone after
 every restart, and round 12 took away the protection from a crush; only round 13 found both. Its own first version asked a question
 that went away before anybody could read it, and its first repair of the witness held only against a small flood, not a real one: that
 showed when the owner asked for the same four repairs once more, and each was tried in every other way that came to mind. In round 14
 the day's backup, on a thread of its own so that no SOS waits for it, could open a database again that had just been closed; a test
-that failed now and then led to it. Another such test led to an old fault: one lost connection could keep the whole web console dark.
-**Expect a sixth look to find something too.** That is why the rating is not higher although every known fault is fixed.
+that failed now and then led to it. Another such test led to an old fault: one lost connection could keep the whole web console dark. And round 14 repaired five faults where they had shown, not where they came from.
+**Expect a seventh look to find something too.** That is why the rating is not higher although every known fault is fixed.
 
-| | Before round 14 | Now | What keeps it from more |
+| | Before round 15 | Now | What keeps it from more |
 |---|---|---|---|
-| Emergency rules and orders | 6.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them. The 23 questions for that are ready: `docs/CrowdWatch_Questions-for-the-Safety-Officer` |
-| Data safety | 6.5 | **9** | what was answered is saved, and on the standby as well. Without a standby a broken disk still takes everything since the last backup; photos are not copied to the standby |
+| Emergency rules and orders | 6.5 | **7** | written and checked by one assistant; no safety officer, fire brigade or control room has judged them. The 25 questions for that are ready: `docs/CrowdWatch_Questions-for-the-Safety-Officer` |
+| Data safety | 8.5 | **9** | what was answered is saved, and on the standby as well, now also what a phone has been told. Without a standby a broken disk still takes everything since the last backup; photos are not copied to the standby |
 | Security and privacy | 8 | **8** | nobody from outside has tested it; whoever is in the network can still flood it |
 | The consoles and the scouts' phones in somebody's hands | 6.5 | **7** | used by robots so far, not by people, and never on a real phone. A first drill with four phones is planned minute by minute: `docs/CrowdWatch_Drill-Plan` |
-| Tests | 7 | **7.5** | what is right in an emergency was written down by the author of the rules |
-| Structure | 7 | **7.5** | the four longest files are in parts now (`CrowdMonitor` 1,475 lines, `Database` 669, `FxApp` 943, `Accounts` 670); new features are still built three times, once for each console, and pull request 21 is too large for anybody to review in one go |
+| Tests | 7.5 | **7.5** | what is right in an emergency was written down by the author of the rules |
+| Structure | 7.5 | **7.5** | the four longest files are in parts now (`CrowdMonitor` 1,537 lines, `Database` 671, `FxApp` 965, `Accounts` 675); new features are still built three times, once for each console, and pull request 21 is too large for anybody to review in one go |
 
 The emergency rules count most.
 
@@ -53,6 +58,53 @@ the program tells people in a fire. Both are prepared, as a plan and as a sheet 
 **When you update:** a database that this version has opened cannot be opened by an older one. Update a main server and its
 standby together, and keep last night's backup. Do not update while an evacuation is in progress: older versions did not save
 where the alarm was, so the new one leads people around that place only after somebody has marked it.
+
+## Round 15: the same five faults, in every other way
+
+The owner quoted five faults of round 14 and asked for them to be solved. So each was provoked again on the finished program, in ways that
+had not been tried: by radio instead of by phone, inside the place instead of on the way to it, with a restart in between, one request
+or one file at a time, and with every kind of request on a full disk. The chance sequences of round 13 now also let the units walk about, call for
+help and turn out to be the one who called.
+
+### Measured before and after
+
+| What was tried | Before | Now |
+|---|---|---|
+| The control room types in the SOS that a unit has called in by radio, and that unit is the nearest | sent to itself: "assigned to A03" | somebody else, if it was said who called; if not, the answer says who stands there already, and one press sends somebody else |
+| The same as a medical case: "fell down the stairs", and it is the first-aider there | sent to itself, and given the next task | the same question in all three consoles, and nothing else to do |
+| A scout stands in the place that an officer marks as dangerous | reads nothing | GET OUT, with everybody and with the way, in red, again and again until it is read |
+| The server starts again before a scout has read "GO ON" | the words are gone | they are there, also on a standby that takes over |
+| Each of the 12 requests of the web console fails, one at a time | no figures and no SOS with **6 of them**, under the word LIVE | figures and SOS with all 12; PARTLY LIVE, and what is missing |
+| One of the files that a page needs does not arrive, once (15 files on four pages) | the page looks as always and nothing works until somebody loads it again: **15 of 15** | it says so after 3 seconds, loads again by itself and works after 7: 15 of 15 |
+| The answer to a visitor's call for help is lost | after 15 seconds "No connection", although it had arrived | sent again by itself, counted once |
+| Requests of all 89 kinds while the disk is full | 23 of 3,233 got no answer: every message with a photo, and its words were gone as well | all of 6,667 answered, and the words arrive |
+| Chance sequences in which units also walk about and call for help (`SeveralAtOnceTest`) | (not tried) | nothing wrong in **3,600 of 3,600**, nor in 390 of 390 with two restarts in each. Before the repairs the first one went wrong after 11, 1 and 28 sequences in the three sample venues |
+
+### Faults and what the program does now
+
+| Fault | Now |
+|---|---|
+| **Whoever called for help by radio could still be sent to themselves**: nobody had asked the control room who it was | "Who needs help" stands above the place in all three consoles. Said later, in the open case, somebody else goes at once (`SosResponse.caller`) |
+| The same if the control room did not press SOS but reported a medical case | so does "It needs help itself" there, for every case about somebody in danger; only somebody with the skill is sent |
+| A person could choose the caller for their own SOS, or for another task | refused, and why |
+| A unit that had called for help still counted among those who hold people back from a crush | the alert says where somebody else has to stand |
+| **Whoever stood in a place that somebody called dangerous read nothing**, and nobody in the control room read that they were in there | GET OUT, by a way around the danger and, if there is one, around a crush (`Dangers.getOut`); the lists say who has not come out; "NO UNIT is there to bring 40 people out" |
+| An alarm that an officer had named as the danger still counted as a suspicion, and an SOS there got a unit | certain from then on, also after a restart |
+| "On scene", pressed in front of the fire, was taken for being with the person inside. When the case was closed that unit counted as standing in the fire, and got the next SOS there | the phone asks "Are you INSIDE?", and the control room hears the answer |
+| Whoever had got out of the fire, as ordered, was led back into it by the task there | STOP before it, and a person decides |
+| Whoever had got out never heard that the place was safe again, if it was opened while they were somewhere else | they are told when it is opened, or when they come back to it |
+| A shift began in the smoke, or ended there | nobody begins by walking into it, and nobody is signed off before they are out |
+| **"GO ON", and every other message on a phone, was kept in memory only** | saved, encrypted, for 24 hours, and sent to the standby (table `INBOX`) |
+| When a part of an evacuation was over, a restart told everybody else once more what they had to do | only whoever has another order now |
+| **One request of the web console that hung or failed hid everything**, SOS too, and the page said LIVE | each part is asked for, kept and judged by itself (`cwParts`). What is missing is named with the time it came last; an SOS is seen and heard from the incidents or from the alerts, whichever comes |
+| While nobody could say who was signed in, the page was hidden | it stays; a late answer signs nobody out |
+| While the alerts were missing, nothing was heard | an SOS, and an evacuation that is proposed or has begun, sound from the other parts |
+| **A page of whose files one never came looked as always**, and "Send for help" did nothing without a word | a script in the page itself notices it, says so and loads again, twice as patiently each time (`web/boot.js`); what was typed comes along. The policy that keeps other scripts out of the pages names this one by its hash |
+| A fault of the server looked like "no news" on a scout's phone | NO CONNECTION: use the radio |
+| **With a full disk a photo took the words with it**: "server fault 1" | the words arrive, and the answer says that the photo did not and to describe what it shows |
+| A device code that was cancelled while the disk was full worked again after the next start | the answer says NOT SAVED YET, and it is saved as soon as there is room |
+| While a disk hung, a second SOS could wait up to 1.5 seconds for it as well, on a busy computer | whoever has waited in vain says so to the others (`Autosave.hangs`) |
+| In Arabic the column "Load" of the areas read "download" | the right word |
 
 ## Round 14: "OK" means saved, and a drill played through
 
@@ -70,7 +122,7 @@ a first drill was not only written but played: in real time, with four scouts' p
 | The memory that standby needs | 792 MB; with 300 MB it ended itself | 119 MB |
 | An SOS from one phone, from the press to the answer | 4 ms | 6 ms |
 | 300 SOS from 50 phones at the same time | 0.6 s | 0.5 s |
-| Requests sent while the server's disk is full | **2 of 1,600** got no answer at all | all of 3,600 answered |
+| Incidents reported while the server's disk is full | **2 of 1,600** got no answer at all | all of 3,600 answered |
 | Whoever pressed SOS is the only free unit, or the colleague's phone is silent, or does not answer | sent to their own SOS, or named as its backup: "assigned to A02" | the SOS stays open at the top until somebody else is free; the control room reads NO UNIT AVAILABLE |
 
 ### Faults and what the program does now
@@ -92,7 +144,7 @@ a first drill was not only written but played: in real time, with four scouts' p
 | The message for the public named every exit, also one inside the zone that staff led people away from | the exits the plan can use |
 | **Whoever waited before a fire was not told on the phone that they may go in now**: the yellow STOP went away and the phone rang, but "GO ON" stood nowhere, nor "GO IN" when the control room had decided so | a green box says it until it is acknowledged; "you may go in now" never stands there while it is dangerous |
 | **"Nobody is sent there unless you choose the unit yourself"** is what an officer read who marked a place as dangerous. For an SOS or a medical case units were sent all the same, unless the place was also being evacuated; and at the end of the evacuation whoever waited before it went in, although the mark was still there | a person's word counts like an evacuation (`Area.confirmed`): nobody is sent, and a person decides |
-| The sheet for the safety officer had one sentence that was not true and eight that were not exact | each of its 23 sentences has a test that proves it and reads it in the sheet (`SafetySheetTest`) |
+| The sheet for the safety officer had one sentence that was not true and eight that were not exact | each of its sentences has a test that proves it and reads it in the sheet (`SafetySheetTest`) |
 | A lost child counted as urgent if the description said so in English ("boy", "7 years"), not in Arabic, the other language of the consoles | in both |
 | What a scout had written was kept back until the photo with it had arrived | the text is there at once, the photo follows |
 | The phone rang and showed nothing when a lost person had been found, and when a found child was to be brought to another meeting point because the first one was being evacuated. Whoever moved in an evacuation read, as news, the order for the place they had left | what is new is shown, what was said before is not |
@@ -119,7 +171,7 @@ nobody had asked what happens when somebody presses the button next to the right
 | The server is started again, or the standby takes over, without an evacuation | every phone reads: EVACUATION of null in progress | nothing |
 | Chance sequences of crowds, fires, false alarms, evacuations, blocked doors and calls for help, 90 steps each (`SeveralAtOnceTest`) | something wrong for somebody in **600 of 600** | nothing wrong in **3,600 of 3,600** |
 | The same with two restarts of the server in each, at chance moments | (not tried) | nothing wrong in **390 of 390** |
-| What the question before an end, a dismissal or an opening says, against what then happens (in the same sequences) | (there was no question) | the same in all 44,129 questions; 5,470 times a waiting unit was sent on |
+| What the question before an end, a dismissal or an opening says, against what then happens (in the same sequences) | (there was no question) | the same in all 44,248 questions; 5,383 times a waiting unit was sent on |
 
 ### Faults and what the program does now
 
@@ -296,7 +348,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Fault | Now |
 |---|---|
 | 5,500 lines of tests were part of the product | `source/tests`, in a jar of their own |
-| The web pages were never tested by CI | 67 tests in Chrome on every push, 62 of them also in WebKit, the engine of every browser on an iPhone |
+| The web pages were never tested by CI | 77 tests in Chrome on every push, 70 of them also in WebKit, the engine of every browser on an iPhone |
 | The tests of both consoles set off a button's action instead of pressing it, so they could not notice a press that does nothing | some press with a mouse, hold, and release, as people do |
 | CI ran each JUnit test twice and counted the suite's cases again | each once, also measured in the programs they start |
 | **The two scripts that plant faults had been broken since the first tests that need the database (16 December)**: those tests failed anyway, so every fault counted as found | they begin with a control run without a fault. The "12 of 12" in the testing report is from before that and stands |
@@ -306,39 +358,39 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | `CrowdMonitor` was growing with every fix | `SavedState`, `DutyPhone` and `CheckRunner` are classes of their own |
 | Every search in the balanced tree wrote down its path for a display only the tests use | only when asked to |
 
-### How it was checked (rounds 11 to 14)
+### How it was checked (rounds 11 to 15)
 
 | Check | Result |
 |---|---|
 | The review's attacks again, on the finished program (real servers, a disk that is really full, `kill -9`) | 28 of 28 safe; the flood of half-sent requests delays others for up to 6 seconds (a known limit, below) |
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
-| The server killed right after its answer, alone and with a standby (`kill -9`) | everything that was answered is there: 24 of 24 (the version before: 0 of 24) |
-| The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played four times from beginning to end; in the end a script compared the 55 things that the plan promises with what the phones and the console showed: all 55 were there |
-| JUnit, the 190-case suite included | **1,345 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
-| Coverage | **95.0% of lines, 86.1% of branches** (round 9: 92.3 and 81.1) |
+| The server killed right after its answer, alone and with a standby (`kill -9`) | everything that was answered is there: 24 of 24 |
+| The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played five times from beginning to end; in the end a script compared the 55 things that the plan promises with what the phones and the console showed: all 55 were there |
+| JUnit, the 190-case suite included | **1,400 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| Coverage | **95.2% of lines, 86.5% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 125 faults planted in the program on purpose, 101 of them faults of rounds 11 to 14 | all 125 noticed; four of them only after this check had shown that a test was too weak |
-| 50 faults planted in the web pages (`web_faults.py`) | all 50 noticed; two of them only after this check had shown that a test was too weak |
-| Web consoles, scouts' and visitors' pages in Chrome | 67 of 67 |
-| The same in WebKit | 62 of 62; the other 5 need what only Chrome can be told to do, such as losing the network |
+| 142 faults planted in the program on purpose, 118 of them faults of rounds 11 to 15 | all 142 noticed; five of them only after this check had shown that a test was too weak |
+| 68 faults planted in the web pages (`web_faults.py`) | all 68 noticed; four of them only after this check had shown that a test was too weak |
+| Web consoles, scouts' and visitors' pages in Chrome | 77 of 77 |
+| The same in WebKit | 70 of 70; the other 7 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
 | On Windows (GitHub's computers): the firewall lets phones through after `allow-phones.bat`, and Windows says itself that it is kept awake until the server ends | both seen by a test |
 | Compiler warnings (`-Xlint:all`), tests included | none |
 
 ## What still keeps it from 10
 
-1. **No person who knows about fires has read what the program tells people in one.** The rules of rounds 12 to 14 (who is sent in,
+1. **No person who knows about fires has read what the program tells people in one.** The rules of rounds 12 to 15 (who is sent in,
    who stops, who is held back, what a visitor is told) are common sense put into code by an assistant. A safety officer has to read them:
-   `docs/CrowdWatch_Questions-for-the-Safety-Officer` is a sheet of 23 of them to say yes or no to.
+   `docs/CrowdWatch_Questions-for-the-Safety-Officer` is a sheet of 25 of them to say yes or no to.
 2. **No person has reviewed the code.** `REVIEW-GUIDE.md` is ready for one, and says where to begin.
 3. **No real control room has used it, and no real phone.** The owner tested the version before round 11 on Windows. This one has
    changed a lot, so it needs that test again, and then the exercise of `docs/CrowdWatch_Drill-Plan`, before any real venue depends on it. The scouts'
    page was tried with the screens and the touch of phones, in Chrome and in WebKit, not on a phone: above all, whether an iPhone
    that is switched to silent rings is not known. Firefox was not tried.
 4. **Nobody from outside has tried to break in.** The attacks were made by the assistant that wrote the fixes.
-5. **Every new feature is built three times**, for the desktop, the web and the simple console, and pull request 21 holds four rounds of
+5. **Every new feature is built three times**, for the desktop, the web and the simple console, and pull request 21 holds five rounds of
    work at once. `App` also writes many class names in full where an import would do.
-6. **The desktop console is the least tested part**, at 73% of its branches.
+6. **The desktop console is the least tested part**, at 74% of its branches.
 7. **Known limits:** the program does not see smoke, a locked door or a blocked exit by itself; somebody has to raise the alarm or
    mark the place. Where a unit is between two places is an estimate from the walking times. A laptop whose lid is closed sleeps,
    whatever the program asks for. Counts of sensors from the last 2 seconds are lost with a killed server; what was answered is not.
