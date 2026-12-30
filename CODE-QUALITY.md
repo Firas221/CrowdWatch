@@ -38,7 +38,7 @@ every restart, and round 12 took away the protection from a crush; only round 13
 that went away before anybody could read it, and its first repair of the witness held only against a small flood, not a real one: that
 showed when the owner asked for the same four repairs once more, and each was tried in every other way that came to mind. In round 14
 the day's backup, on a thread of its own so that no SOS waits for it, could open a database again that had just been closed; a test
-that failed now and then led to it. Another such test led to an old fault: one lost connection could keep the whole web console dark. And round 14 repaired five faults where they had shown, not where they came from.
+that failed now and then led to it. Another such test led to an old fault: one lost connection could keep the whole web console dark. And round 14 repaired five faults where they had shown, not where they came from. In round 15 a repair refused the standby its copy while a save was slow.
 **Expect a seventh look to find something too.** That is why the rating is not higher although every known fault is fixed.
 
 | | Before round 15 | Now | What keeps it from more |
@@ -103,7 +103,7 @@ help and turn out to be the one who called.
 | A fault of the server looked like "no news" on a scout's phone | NO CONNECTION: use the radio |
 | **With a full disk a photo took the words with it**: "server fault 1" | the words arrive, and the answer says that the photo did not and to describe what it shows |
 | A device code that was cancelled while the disk was full worked again after the next start | the answer says NOT SAVED YET, and it is saved as soon as there is room |
-| While a disk hung, a second SOS could wait up to 1.5 seconds for it as well, on a busy computer | whoever has waited in vain says so to the others (`Autosave.hangs`) |
+| While a disk hung, a second SOS could wait up to 1.5 seconds for it as well, on a busy computer | whoever has waited in vain says so to the others. The first version of this repair said it also to the copy for the standby, which may wait 30 seconds, and refused it; GitHub's Windows computer showed that after the merge (`Autosave.inVain`) |
 | In Arabic the column "Load" of the areas read "download" | the right word |
 
 ## Round 14: "OK" means saved, and a drill played through
@@ -366,7 +366,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | Failover with real network cards taken away (Linux network namespaces) | 4 runs: never two servers in charge |
 | The server killed right after its answer, alone and with a standby (`kill -9`) | everything that was answered is there: 24 of 24 |
 | The first drill, 20 minutes in real time: the server started again with the script, four scouts' pages, a console, a visitor | played five times from beginning to end; in the end a script compared the 55 things that the plan promises with what the phones and the console showed: all 55 were there |
-| JUnit, the 190-case suite included | **1,400 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
+| JUnit, the 190-case suite included | **1,401 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **95.2% of lines, 86.5% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
 | 142 faults planted in the program on purpose, 118 of them faults of rounds 11 to 15 | all 142 noticed; five of them only after this check had shown that a test was too weak |

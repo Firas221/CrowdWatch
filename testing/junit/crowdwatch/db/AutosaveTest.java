@@ -198,6 +198,26 @@ class AutosaveTest {
         stuck.close();
     }
 
+    // the copy for the standby waits up to 30 seconds: that a phone gave up after 1.5 says nothing about it
+    @Test
+    void whoeverHasMoreTimeStillWaitsForASaveThatIsOnlySlow() throws Exception {
+        java.util.concurrent.CountDownLatch slow = new java.util.concurrent.CountDownLatch(1);
+        Database late = hanging(slow);
+        saver = new Autosave(m, () -> late, 3600, 0, failures::add).start();
+        assertFalse(saver.saved(200));
+        assertFalse(saver.saved(200), "whoever has no more time than that one does not wait at all");
+        Thread disk = new Thread(() -> {
+            pause(700);
+            slow.countDown();
+        });
+        disk.start();
+        assertTrue(saver.saved(30_000));
+        disk.join();
+        saver.stop(10);
+        saver = null;
+        late.close();
+    }
+
     private static void pause(int millis) {
         try {
             Thread.sleep(millis);

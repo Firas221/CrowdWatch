@@ -45,8 +45,12 @@ public final class Autosave {
     private CompletableFuture<Boolean> next;
     // when the save that is running now began (System.nanoTime), 0 if none is running
     private volatile long began;
-    // the same of a save that somebody has waited for in vain
-    private volatile long hangs;
+    // the save that somebody has waited for in vain, and for how long
+    private volatile Wait inVain = new Wait(0, 0);
+
+    /** So many milliseconds were not enough for the save that began then. */
+    private record Wait(long began, long millis) {}
+
     // the monitor's version that is in the database
     private volatile long stored = -1;
     private final ScheduledThreadPoolExecutor saver = new ScheduledThreadPoolExecutor(1, r -> {
@@ -131,12 +135,15 @@ public final class Autosave {
         if (db.get() == null) return true; // a drill: nothing is ever saved
         CompletableFuture<Boolean> mine = next();
         long since = began;
-        // the disk hangs: whoever comes now does not wait for it as well, but is saved when it goes on
-        if (mine == null || since != 0 && (since == hangs || System.nanoTime() - since > millis * 1_000_000)) return false;
+        // the disk hangs: whoever comes now does not wait for it as well, but is saved when it goes on. Only somebody with more
+        // time does, such as the copy for the standby: it may be no more than slow
+        Wait before = inVain;
+        boolean hangs = since == before.began && millis <= before.millis || System.nanoTime() - since > millis * 1_000_000;
+        if (mine == null || since != 0 && hangs) return false;
         try {
             return mine.get(millis, TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
-            hangs = began;
+            inVain = new Wait(began, millis);
             return false;
         } catch (ExecutionException e) {
             return false;
