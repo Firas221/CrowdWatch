@@ -70,6 +70,8 @@ else can do it again, and which test keeps each of them away.
 | Lost the answer to a visitor's call for help, and let the server answer with a fault | 15 seconds without a word, then "No connection" although it had arrived; "NOT DONE: ... its disk is full" for somebody who needs a doctor | Selenium test 72 |
 | Let the units of the chance sequences walk about, press SOS and turn out to be the caller | whoever had got out of the fire, as ordered, was led back into it by the task there; whoever was out did not hear that the place was open again, or only if they stood next to it; after a restart some were told their order twice | `SeveralAtOnceTest`, `InTheDangerousPlaceTest`, Selenium test 70 |
 
+| Let another session install it and use it with real clicks | an SOS that is missed while another page is open; a phone that leads to where a child was lost after it was found; an "x" that does nothing in its middle; a false alarm about passwords; a message that stays; a label that is cut | `LostPersonFoundTest`, `OwnSosTest`, `AuditPrivacyTest`, `DesktopConsoleTest`, Selenium tests 73 and 74 |
+
 ## Noted, not changed
 
 | What | Why it was left |

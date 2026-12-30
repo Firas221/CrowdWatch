@@ -703,3 +703,12 @@ the device code of A05 was cancelled. NOT SAVED YET: the accounts file could not
 saved in memory, but the accounts file could not be written: the disk is full
 NOT everything was erased, please try again: the archive (the disk is full); the database (the disk is full)
 M1 is inside, although it was told to stop
+FOUND at GATE-B: go to ARRIVALS-1 to reunite the person with the reporter, then resolve.
+FOUND at GATE-B: bring the person to ARRIVALS-1, then resolve.
+FOUND at GATE-B: go there, then bring the person to ARRIVALS-1.
+You are with the person of I1002: bring them to ARRIVALS-1. Route: [GATE-B -> GATE-A -> ARRIVALS-1] (12 min).
+You are with the person of I1002: bring them to ARRIVALS-1. Route: you are there.
+TASK I1002 CRITICAL: Lost or separated person at ARRIVALS-1 (Arrivals Hall). Route: [GATE-A -> ARRIVALS-1] (9 min). FOUND at GATE-B: go to ARRIVALS-1 to reunite the person with the reporter, then resolve. Details: boy, 6. Acknowledge on your device or by radio.
+SOS I1003 at GATE-B
+A03 was sent and has not answered yet
+TASK I1002 CRITICAL: Lost or separated person at GATE-B (Gates B1-B6). Route: [GATE-A -> GATE-B] (3 min). FOUND at GATE-B: go there, then bring the person to ARRIVALS-1. Details: boy, 6. Acknowledge on your device or by radio.

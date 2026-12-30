@@ -253,6 +253,20 @@ class AuditPrivacyTest {
         assertTrue(AuditCleaner.exposed(log, acc).isEmpty());
     }
 
+    // a new venue, one incident, and the next start said that passwords had stood in the log of an earlier version
+    @Test
+    void whatThisVersionWroteIsNoFindOfTheCleaner() throws Exception {
+        for (String s : new String[] {"details=(15 characters) contact=(0 characters) area=A -> I1001", "note=(removed) id=1 -> ok"}) {
+            assertEquals(s, AuditCleaner.clean(s));
+        }
+        assertEquals("details=(removed) area=A", AuditCleaner.clean("details=(15 characters) and a name area=A"));
+        Path fresh = dir.resolve("new venue");
+        assertEquals(0, AuditCleaner.files(fresh, KEY));
+        java.nio.file.Files.writeString(fresh.resolve("audit-2026-12-30.log"), "text=something this version would write one day\n");
+        assertEquals(0, AuditCleaner.files(fresh, KEY), "nothing in it is from an earlier version");
+        assertTrue(java.nio.file.Files.readString(fresh.resolve("audit-2026-12-30.log")).contains("something"));
+    }
+
     @Test
     void theDatabaseAndTheDailyFilesAreCleanedOnceEach() throws Exception {
         for (Accounts.Entry e : oldLog("oscar|password|current=" + PW + " officer=oscar -> no", "oscar|ack|unit=A01 -> yes")) {

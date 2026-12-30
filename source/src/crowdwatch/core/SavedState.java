@@ -279,8 +279,8 @@ public final class SavedState {
 
     /** After a restart: what units and the control room were told before, as far as it can be worked out. */
     private void toldSoFar() {
+        m.rules.lost.toldSoFar(); // first: it says where the units of found persons go
         for (Incident i : m.incidents.inOrder()) m.dispatch.toldSoFar(i);
-        m.rules.lost.toldSoFar();
         m.rules.holds.toldSoFar();
     }
 }

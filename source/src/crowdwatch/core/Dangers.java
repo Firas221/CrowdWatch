@@ -174,8 +174,8 @@ final class Dangers {
         Area a = m.onTheWay.where(u), goal = m.onTheWay.goal(u);
         if (!a.confirmed || a.evacuating || u.status == UnitStatus.OFF_DUTY) return null;
         Incident task = m.activeIncident(u.id);
-        if (task != null && task.area == a && task.sentAnyway) return null;
-        String next = task != null && task.area != a ? task + " at " + task.area.id : goal == null ? null : goal.id;
+        if (task != null && task.place() == a && task.sentAnyway) return null;
+        String next = task != null && task.place() != a ? task + " at " + task.place().id : goal == null ? null : goal.id;
         return "GET OUT of " + a.id + (next == null ? "" : " if you are still there,") + " and take everybody with you: "
                 + Dispatch.unsafe(a) + ". "
                 + (next == null ? wayOut(a) + " Tell the control room when you are out." : "Then go on to " + next + ".");

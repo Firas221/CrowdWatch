@@ -89,6 +89,7 @@ final class ApiViews {
                     .put("lost", i.lostCase())
                     .put("found", i.foundWhere)
                     .put("itself", perhapsItself(i))
+                    .put("call", m.isOpenCall(i))
                     .end();
         return j.end().toString();
     }
@@ -646,6 +647,7 @@ final class ApiViews {
                 .put("order", m.evacuationOrder(u))
                 .put("leave", m.getOut(u))
                 .put("call", m.helpFor(u))
+                .put("brings", m.brings(u))
                 .raw("dangers", dangers(false))
                 .put("standby", server.standbyPeer())
                 .end()
@@ -666,15 +668,16 @@ final class ApiViews {
                 .put("label", t.category.label)
                 .put("priority", t.priority.name())
                 .put("status", t.status.name())
-                .put("area", t.area.id)
-                .put("areaName", t.area.name)
+                .put("area", t.place().id)
+                .put("areaName", t.place().name)
+                .put("found", m.foundNow(t))
                 .put("details", t.details)
                 .put("acknowledged", t.acknowledged != null)
                 .put("sign", m.orderSign(t))
-                .put("route", stop == null ? m.way(u.area, t.area) : "")
+                .put("route", stop == null ? m.way(u.area, t.place()) : "")
                 .put("stop", stop)
                 .put("go", m.goesOn(t).trim())
-                .put("warning", m.warning(t.area))
+                .put("warning", m.warning(t.place()))
                 .end();
     }
 

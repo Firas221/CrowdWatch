@@ -70,6 +70,10 @@ public class Incident {
     // lost-person case: the meeting point that was told last, and the places that are not searched because they are not safe
     // as the control room was told last (not saved)
     public String toldMeeting, toldNotSearched = "";
+    // lost-person case: where its unit goes once the person was found, null before (worked out again after a restart)
+    public Area goal;
+    // lost-person case: true once the unit of the case is with the person who was found (not saved)
+    public boolean withPerson;
     // true once the long-wait rule has acted on this waiting incident
     public boolean waitHandled;
 
@@ -96,6 +100,11 @@ public class Incident {
     /** @return true until the incident is resolved */
     public boolean open() {
         return status != IncidentStatus.RESOLVED;
+    }
+
+    /** @return where its unit has to go: the area of the incident, or for a person who was found where they are, or are brought */
+    public Area place() {
+        return goal == null ? area : goal;
     }
 
     /** @return true if this is a lost-person case (its category needs the lost-person skill) */

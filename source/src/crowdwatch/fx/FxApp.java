@@ -221,6 +221,8 @@ public final class FxApp extends Application {
         watchdog = new Watchdog(m);
         watchdog.start();
         startAutosave();
+        soundAgain.setCycleCount(javafx.animation.Animation.INDEFINITE);
+        soundAgain.play();
         m.addListener(new MonitorListener() {
             public void onChange() {
                 scheduleRefresh();
@@ -239,6 +241,21 @@ public final class FxApp extends Application {
                     });
             }
         });
+    }
+
+    // the calls for help that somebody has opened here
+    private final java.util.Set<Integer> seenCalls = new java.util.HashSet<>();
+
+    // an SOS sounds again and again until somebody has opened it, or is there: one beep is easily missed
+    private final javafx.animation.Timeline soundAgain =
+            new javafx.animation.Timeline(new javafx.animation.KeyFrame(javafx.util.Duration.seconds(15), e -> soundCalls()));
+
+    /** @return how many calls for help nobody has opened here yet */
+    int soundCalls() {
+        int n = 0;
+        if (m != null) for (Incident i : m.openCalls()) if (!seenCalls.contains(i.id)) n++;
+        if (n > 0) java.awt.Toolkit.getDefaultToolkit().beep();
+        return n;
     }
 
     /** @return the chosen built-in venue or file, or null if the user cancelled */
@@ -517,6 +534,7 @@ public final class FxApp extends Application {
 
     /** Opens the details panel for an incident. */
     void openIncident(int num) {
+        seenCalls.add(num);
         drawer.open(num);
     }
 
@@ -554,6 +572,7 @@ public final class FxApp extends Application {
 
     /** Reloads what depends on the venue: title, drop-downs and settings. */
     private void venueChanged() {
+        seenCalls.clear();
         try (var lockHeld = m.write()) {
             venueLabel.setText(m.venueName() + (db == null ? "  [NOT SAVED - memory only]" : ""));
             stage.setTitle("CrowdWatch console - " + m.venueName());
@@ -612,6 +631,21 @@ public final class FxApp extends Application {
             banners.getChildren().add(banner("NOT SAVED: " + m.saveProblem(), "banner-bad"));
         if (m.backupProblem() != null)
             banners.getChildren().add(banner("NO BACKUP: " + m.backupProblem(), "banner-bad"));
+        // an SOS stays in sight on every page until somebody is there
+        for (Incident i : m.openCalls()) {
+            int id = i.id;
+            Button open = button("Open", "btn", e -> openIncident(id));
+            HBox line = new HBox(
+                    12,
+                    new Label("SOS " + i + " at " + i.area.id + " - "
+                            + (i.unitId == null
+                                    ? "NOBODY IS ON THE WAY"
+                                    : i.unitId + (i.acknowledged != null ? " is on the way" : " was sent and has not answered yet"))),
+                    open);
+            line.setAlignment(Pos.CENTER_LEFT);
+            line.getStyleClass().add("banner-bad");
+            banners.getChildren().add(line);
+        }
         if (m.evacuationZone() != null)
             banners.getChildren()
                     .add(banner(
@@ -794,6 +828,8 @@ public final class FxApp extends Application {
             accounts.record(m.now(), who, me != null ? me.role.name() : "DESKTOP", "desktop", r.message, r.ok);
         }
         if (r.ok && autosave != null) autosave.now(); // what a person decided is on the disk at once
+        java.util.regex.Matcher call = java.util.regex.Pattern.compile("^I(\\d+) SOS at ").matcher(r.message);
+        if (r.ok && call.find()) seenCalls.add(Integer.parseInt(call.group(1))); // whoever has typed it in here knows of it
         say((r.ok ? "" : REFUSED) + r.message);
         refresh();
     }
@@ -936,6 +972,7 @@ public final class FxApp extends Application {
             }
         }
         if (autosave != null) autosave.stopNow();
+        soundAgain.stop();
         if (watchdog != null) watchdog.stop();
         areas.stopSensors();
         server.stopServer();

@@ -215,7 +215,7 @@ public final class AutoRules {
         m.alert(
                 AlertKind.EVACUATION,
                 i.toString(),
-                u.id + " has been waiting before " + i.area.id + " for " + since / 60 + " min (" + i + " " + i.category.label
+                u.id + " has been waiting before " + i.place().id + " for " + since / 60 + " min (" + i + " " + i.category.label
                         + "): " + held + ". Decide whether somebody goes in");
         done.append("DECIDE ").append(i).append(' ');
     }
@@ -227,7 +227,7 @@ public final class AutoRules {
                 u,
                 MessageKind.REMINDER,
                 i,
-                "Not on scene yet for " + i + " at " + i.area.id
+                "Not on scene yet for " + i + " at " + i.place().id
                         + ": tell the control room where you are, or press On scene when you arrive.");
         i.history.addLast(new HistoryEntry(
                 t, u.id + " not on scene " + v().onSceneMinutes + " min after acknowledging: reminder sent"));

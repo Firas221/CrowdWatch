@@ -1478,6 +1478,56 @@ class OpenConsoleTest(ConsoleCase):
         wait(10, lambda d: said().startswith("Thank you."), "then it is there")
         self.assertEqual(1, sum("my father has collapsed" in self.details(i["id"]) for i in self.api("/api/incidents")))
 
+    def test_73_an_sos_stays_in_sight_on_every_page_and_sounds_again(self):
+        """With "Reports" open it was three beeps, once, and a number that changed."""
+        self.sign_in()
+        self.open_view("Reports")
+        self.d.execute_script("""window.rang = []; const make = AudioContext.prototype.createOscillator;
+                                 AudioContext.prototype.createOscillator = function () { window.rang.push(performance.now()); return make.call(this); };""")
+        self.click("h1")    # the browser allows sound after a click
+        unit = next(u for u in self.api("/api/units") if u["status"] == "AVAILABLE" and not u["call"])
+        self.assertTrue(self.api("/api/sos", {"unit": unit["id"], "text": "a man with a knife"})["ok"])
+        call = self.calls()[0]
+        self.wait.until(lambda d: f"SOS I{call['id']} at {call['area']} - {call['unit']} was sent and has not answered yet" in self.banners().replace("\n", " "))
+        times = lambda: self.d.execute_script("const r = window.rang; return r.filter((t, k) => k === 0 || t - r[k - 1] > 5000).length")
+        WebDriverWait(self.d, 25).until(lambda d: times() >= 2, "it sounds a second time by itself")
+        # the button that opens it, and the "x" that closes it, in its middle
+        self.click("#banners [data-act=call]")
+        self.wait.until(lambda d: "a man with a knife" in self.text("#blade"))
+        self.wait.until(lambda d: self.d.execute_script("""const x = document.querySelector('#blade .x'), r = x.getBoundingClientRect();
+            return [0.15, 0.5, 0.85].every(y => document.elementFromPoint(r.x + r.width / 2, r.y + r.height * y) === x)"""), "nothing lies over the x")
+        self.press("#blade .x", 0.05)
+        self.wait.until(lambda d: not d.find_element(By.ID, "blade").is_displayed())
+        self.d.execute_script("window.rang = []")
+        time.sleep(17)
+        self.assertEqual(0, times(), "somebody has opened it")
+        self.api("/api/onscene", {"id": call["id"]})
+        self.wait.until(lambda d: "SOS I" not in self.banners(), "somebody is there")
+
+    def test_74_the_way_on_the_phone_leads_to_where_a_found_child_is_brought(self):
+        """The message said ARRIVALS-1, the task and the map went on leading to where the child had been lost."""
+        self.phone()
+        self.assertTrue(self.api("/api/incidents", {"category": "LOST_PERSON", "area": "GATE-A", "details": "girl, 5, green dress"})["ok"])
+        case = max(i["id"] for i in self.api("/api/incidents"))
+        on_it = next(u for u in self.api("/api/units") if u["id"] == self.api(f"/api/incident?id={case}")["unit"])
+        self.scout(on_it)
+        task = lambda: self.text("#task")
+        self.wait.until(lambda d: "Where: GATE-A" in task())
+        finder = next(u for u in self.api("/api/units") if u["status"] == "AVAILABLE" and not u["call"])
+        self.assertTrue(self.api("/api/found", {"id": case, "area": "GATE-B", "unit": finder["id"]})["ok"])
+        self.wait.until(lambda d: "FOUND at GATE-B: go to ARRIVALS-1 to reunite the person with the reporter, then resolve." in task())
+        self.assertIn("Where: ARRIVALS-1", task())
+        self.assertNotIn("Where: GATE-A", task())
+        self.assertRegex(task(), r"Route: (\[.*-> ARRIVALS-1\]|you are there)")
+        self.assertIn(f"bring them to ARRIVALS-1. Route: ", self.api("/api/unit?id=" + finder["id"])["brings"])
+        # and a danger is red, also when the scout has scrolled away from it
+        self.api("/api/resolve", {"id": case, "note": "reunited"})
+        here = next(u["area"] for u in self.api("/api/units") if u["id"] == on_it["id"])
+        self.api("/api/position", {"unit": on_it["id"], "area": here})
+        self.d.execute_script("scrollTo(0, document.body.scrollHeight)")
+        self.assertTrue(self.api("/api/blocked", {"area": here, "why": "smoke", "danger": 1, "officer": "Khalid"})["ok"])
+        self.wait.until(lambda d: self.d.execute_script("scrollTo(0, document.body.scrollHeight); const b = document.getElementById('unread'); return !b.hidden && getComputedStyle(b).backgroundColor") == "rgb(213, 0, 0)")
+
     def test_62_a_photo_that_comes_late_appears_in_the_open_window(self):
         """What a scout had written was kept back until the photo with it had arrived."""
         unit, photo = self.api("/api/units")[0]["id"], base64.b64encode(picture(60, 40, 10)).decode()

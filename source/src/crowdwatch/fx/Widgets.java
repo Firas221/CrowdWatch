@@ -150,6 +150,9 @@ final class Widgets {
         GridPane g = new GridPane();
         g.setHgap(10);
         g.setVgap(8);
+        javafx.scene.layout.ColumnConstraints names = new javafx.scene.layout.ColumnConstraints();
+        names.setMinWidth(Region.USE_PREF_SIZE); // what a field is for is not cut to "Who needs h..."
+        g.getColumnConstraints().add(names);
         return g;
     }
 
