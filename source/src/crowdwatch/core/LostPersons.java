@@ -4,13 +4,17 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
+import java.text.Normalizer;
 import java.time.LocalDateTime;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Lost persons: a lookout goes to every unit, the search area widens with time, the case is escalated at 15 and
- * 30 minutes, and a found person is brought to the meeting point. The monitor holds its lock around every call.
+ * 30 minutes, and a found person is brought to the meeting point, which is never in a zone that is being evacuated. The
+ * monitor holds its lock around every call.
  */
 final class LostPersons {
     private final CrowdMonitor m;
@@ -27,11 +31,11 @@ final class LostPersons {
         i.searchMinutes = m.venue().lostRadius;
         String extra = "";
         if (vulnerable(i.details) && i.priority != Priority.CRITICAL) {
-            m.raise(i, Priority.CRITICAL, "child or vulnerable person");
+            m.dispatch.raise(i, Priority.CRITICAL, "child or vulnerable person");
             extra = " Raised to CRITICAL (child or vulnerable person).";
         }
         int n = lookout(i, "LOOKOUT");
-        String meet = meeting(i);
+        String meet = i.toldMeeting = meeting(i), not = i.toldNotSearched = notSearched(i);
         i.history.addLast(new HistoryEntry(
                 m.now(),
                 "Lookout sent to " + n + " unit(s); search " + AutoRules.join(searchAreas(i)) + "; reporter to wait at "
@@ -40,8 +44,10 @@ final class LostPersons {
                 AlertKind.LOST,
                 i.toString(),
                 "Lost person " + i + " last seen at " + i.area.id + ": lookout sent to " + n + " unit(s), search area "
-                        + AutoRules.join(searchAreas(i)) + ", reporter to wait at " + meet);
-        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra;
+                        + AutoRules.join(searchAreas(i)) + ", reporter to wait at " + meet
+                        + (not.isEmpty() ? "" : "; " + tellBrigade(not)));
+        return " LOOKOUT sent to " + n + " unit(s); ask the reporter to wait at " + meet + "." + extra
+                + (not.isEmpty() ? "" : " N" + tellBrigade(not).substring(1) + ".");
     }
 
     /** Sends the description to every unit on duty except the one on the case; units at exits are asked to check people leaving. */
@@ -49,10 +55,10 @@ final class LostPersons {
         LinkedList<String> search = searchAreas(i);
         int n = 0;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId)) continue;
+            if (u.status == UnitStatus.OFF_DUTY || u.id.equals(i.unitId) || u.call() != null) continue;
             boolean atExit = m.venue().exits.contains(u.area.id);
             boolean inSearch = search.contains(u.area.id);
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.LOOKOUT,
                     i,
@@ -72,13 +78,65 @@ final class LostPersons {
         return m.meetingFor(i.area.id);
     }
 
+    /**
+     * An evacuation or a danger came or went: where the meeting point of an open case is another one now, every unit is told,
+     * and the control room tells whoever waits there. It is also told when the person may be where nobody can search now.
+     */
+    void lookAgain() {
+        for (Incident i : cases()) {
+            String not = i.foundAt != null ? "" : notSearched(i);
+            if (!not.isEmpty() && !not.equals(i.toldNotSearched))
+                m.alert(AlertKind.EVACUATION, i.toString(), i + " (" + i.category.label + "): " + tellBrigade(not));
+            i.toldNotSearched = not;
+            String now = meeting(i), before = i.toldMeeting;
+            i.toldMeeting = now;
+            if (before == null || before.equals(now)) continue;
+            for (Unit u : m.unitTree().inOrder())
+                if (u.status != UnitStatus.OFF_DUTY)
+                    m.delivery.tell(
+                            u,
+                            MessageKind.LOOKOUT,
+                            i,
+                            "NEW MEETING POINT for " + i + ": " + now + ", NOT " + before + ". Bring the person there.");
+            i.history.addLast(new HistoryEntry(m.now(), "Meeting point is " + now + " now, not " + before));
+            m.alert(
+                    AlertKind.LOST,
+                    i.toString(),
+                    "New meeting point for " + i + ": " + now + ", not " + before + ". Send whoever waits at " + before
+                            + " to " + now);
+        }
+    }
+
+    /** After a restart: see {@link CrowdMonitor#toldSoFar}. */
+    void toldSoFar() {
+        for (Incident i : cases()) {
+            i.toldMeeting = meeting(i);
+            i.toldNotSearched = i.foundAt != null ? "" : notSearched(i);
+        }
+    }
+
+    private static String tellBrigade(String not) {
+        return "nobody is asked to search " + not + ": tell the fire brigade that the person may be there";
+    }
+
+    /** @return the places the person may be in although nobody is asked to search them, because they are not safe, or "" */
+    private String notSearched(Incident i) {
+        if (m.dangers.none() || i.searchMinutes <= 0) return "";
+        Graph.Paths p = m.map().shortestPaths(i.area.id);
+        LinkedList<String> out = new LinkedList<>();
+        for (Area a : m.areaTree().inOrder())
+            if (a.keepOut && !a.restricted && p.distanceTo(a.id) <= i.searchMinutes) out.addLast(m.dangers.at(a.id).toString());
+        return out.isEmpty() ? "" : AutoRules.join(out);
+    }
+
     /** @return areas within the case's search radius of where the person was last seen, nearest first */
     LinkedList<String> searchAreas(Incident i) {
         LinkedList<String> out = new LinkedList<>();
         if (i.searchMinutes <= 0) return out;
         Graph.Paths p = m.distancesFrom(i.area.id);
         for (int d = 0; d <= i.searchMinutes; d++)
-            for (Area a : m.areaTree().inOrder()) if (p.distanceTo(a.id) == d && !a.restricted) out.addLast(a.id);
+            for (Area a : m.areaTree().inOrder())
+                if (p.distanceTo(a.id) == d && !a.restricted && !a.keepOut) out.addLast(a.id); // nobody searches a fire
         return out;
     }
 
@@ -86,7 +144,7 @@ final class LostPersons {
     void tick(LocalDateTime t, StringBuilder done) {
         for (Incident i : m.incidentTree().inOrder()) {
             if (!i.open() || !i.lostCase() || i.foundAt != null || i.searchMinutes <= 0) continue;
-            long min = Duration.between(i.reported, t).toMinutes();
+            long min = WallTime.between(i.reported, t).toMinutes();
             int wanted = m.venue().lostRadius + (int) (min / m.venue().lostWiden) * m.venue().lostWiden;
             if (wanted > i.searchMinutes) {
                 int before = searchAreas(i).size();
@@ -101,7 +159,7 @@ final class LostPersons {
             if (i.lostSteps == 0 && min >= AutoRules.LOST_ESCALATE_MINUTES) {
                 i.lostSteps = 1;
                 if (i.priority != Priority.CRITICAL)
-                    m.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
+                    m.dispatch.raise(i, Priority.values()[i.priority.ordinal() - 1], "still missing after " + min + " min");
                 m.alert(
                         AlertKind.LOST,
                         i.toString(),
@@ -136,10 +194,10 @@ final class LostPersons {
         if (i.unitId == null) {
             Unit u = finder != null && finder.status == UnitStatus.AVAILABLE
                     ? finder
-                    : m.bestUnit(a, null, i.language, null);
+                    : m.dispatch.unitFor(i, null, null);
             if (u != null) {
                 if (i.status == IncidentStatus.WAITING) m.queue(i.priority).remove(i);
-                m.assign(i, u);
+                m.dispatch.assign(i, u, true);
                 escort = u;
             }
         }
@@ -150,7 +208,7 @@ final class LostPersons {
     private void tellCaseUnits(Incident i, Area a, String meet, Unit escort) {
         Unit onCase = i.unitId == null ? null : m.findUnit(i.unitId);
         if (onCase != null && onCase != escort)
-            m.notifyUnit(
+            m.delivery.tell(
                     onCase,
                     MessageKind.TASK,
                     i,
@@ -158,7 +216,7 @@ final class LostPersons {
                             + " to reunite the person with the reporter, then resolve.");
         if (escort == null) return;
         CrowdMonitor.Route r = m.route(a.id, meet, false, false);
-        m.notifyUnit(
+        m.delivery.tell(
                 escort,
                 MessageKind.TASK,
                 i,
@@ -181,14 +239,14 @@ final class LostPersons {
         i.foundAt = m.now();
         i.foundWhere = a.id;
         i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String meet = meeting(i);
+        String meet = i.toldMeeting = meeting(i);
         i.history.addLast(new HistoryEntry(
                 m.now(),
                 "FOUND at " + a.id + " by " + i.foundBy + " after " + i.minutesOpen(m.now()) + " min; bring to "
                         + meet));
         for (Unit u : m.unitTree().inOrder())
             if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
-                m.notifyUnit(
+                m.delivery.tell(
                         u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
         Unit escort = escortFor(i, a, finder);
         tellCaseUnits(i, a, meet, escort);
@@ -219,11 +277,11 @@ final class LostPersons {
         if (c == null) return Result.fail("This venue has no lost-person category.");
         if (CrowdMonitor.tooLong("Details", details, 380) != null) return CrowdMonitor.tooLong("Details", details, 380);
         if (CrowdMonitor.tooLong("Contact", contact, 120) != null) return CrowdMonitor.tooLong("Contact", contact, 120);
-        Incident i = m.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
+        Incident i = m.dispatch.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
         i.foundAt = m.now();
         i.foundWhere = a.id;
         i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();
-        String outcome = m.dispatchNew(i);
+        String outcome = m.dispatch.dispatchNew(i);
         StringBuilder open = new StringBuilder();
         for (Incident o : cases())
             if (o != i && o.foundAt == null)
@@ -255,43 +313,40 @@ final class LostPersons {
         return out.toArray(new Incident[0]);
     }
 
+    // in the two languages of the consoles; the Arabic ones as plain() writes them
+    private static final Pattern VULNERABLE = Pattern.compile(" (?:child|children|kid|boy|girl|baby|toddler|infant|son|daughter|elderly"
+            + "|old man|old woman|dementia|alzheimer|disabled|wheelchair|autistic|autism|blind) "
+            + "| (?:و|ف|ب|ل|لل|ال|وال|بال)?(?:طفل|طفله|طفلي|طفلتي|اطفال|ولد|ولدي|بنت|بنتي|صبي|صبيه|رضيع|رضيعه|ابني|ابنتي|ابنه|ابنها"
+            + "|ابنته|ابنتها|مسن|مسنه|عجوز|كبير السن|كبيره السن|خرف|زهايمر|معاق|معاقه|كرسي متحرك|توحد|متوحد|كفيف|كفيفه|اعمي) ");
+    // "age 7", "aged 80" or "7 years", "7yo", "7 y"
+    private static final Pattern AGE = Pattern.compile(" (?:(?:aged?|عمره|عمرها|عمر) (\\d{1,3})"
+            + "|(\\d{1,3}) ?(?:y|yo|yr|yrs|year|years|سنه|سنوات|سنين|عام|عاما|اعوام))(?= )");
+
     /**
-     * @return true if a description mentions a child or a vulnerable adult: words such as child, boy,
+     * @return true if a description mentions a child or a vulnerable adult, in English or Arabic: words such as child, boy,
      *         girl, baby, elderly, dementia or wheelchair, or an age of 12 or under or 75 or over
      */
     static boolean vulnerable(String text) {
         if (text == null) return false;
-        String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", " ") + " ";
-        for (String w : new String[] {
-            " child ",
-            " children ",
-            " kid ",
-            " boy ",
-            " girl ",
-            " baby ",
-            " toddler ",
-            " infant ",
-            " son ",
-            " daughter ",
-            " elderly ",
-            " old man ",
-            " old woman ",
-            " dementia ",
-            " alzheimer ",
-            " disabled ",
-            " wheelchair ",
-            " autistic ",
-            " autism ",
-            " blind "
-        }) if (t.contains(w)) return true;
-        // ages written as "7 years", "7yo", "7 y" or "age 7" / "aged 80"
-        for (String re : new String[] {" (\\d{1,3}) ?(?:y|yo|yr|yrs|year|years) ", " aged? (\\d{1,3}) "}) {
-            java.util.regex.Matcher age = java.util.regex.Pattern.compile(re).matcher(t);
-            while (age.find()) {
-                int n = Integer.parseInt(age.group(1));
-                if (n <= 12 || n >= 75 && n < 120) return true;
-            }
+        String t = plain(text);
+        if (VULNERABLE.matcher(t).find()) return true;
+        Matcher age = AGE.matcher(t);
+        while (age.find()) {
+            int n = Integer.parseInt(age.group(1) != null ? age.group(1) : age.group(2));
+            if (n <= 12 || n >= 75 && n < 120) return true;
         }
         return false;
+    }
+
+    // small letters and 0-9 with one space between the words; letters that Arabic writes in several ways in one of them
+    private static String plain(String text) {
+        StringBuilder sb = new StringBuilder(" ");
+        for (char c : Normalizer.normalize(text.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD).toCharArray()) {
+            if (Character.getType(c) == Character.NON_SPACING_MARK) continue;
+            if (Character.isDigit(c)) sb.append(Character.digit(c, 10));
+            else if (Character.isLetter(c)) sb.append(c == 'ة' ? 'ه' : c == 'ى' ? 'ي' : c);
+            else if (sb.charAt(sb.length() - 1) != ' ') sb.append(' ');
+        }
+        return sb.append(' ').toString();
     }
 }

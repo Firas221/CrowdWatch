@@ -114,7 +114,7 @@ class TimedChecksTest {
         m.tick();
         minutes(2);
         m.tick();
-        m.contact(m.findUnit(first));
+        m.phones.contact(m.findUnit(first));
         assertEquals(UnitStatus.AVAILABLE, m.findUnit(first).status);
     }
 

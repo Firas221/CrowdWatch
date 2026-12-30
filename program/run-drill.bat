@@ -5,8 +5,8 @@ rem usage: run-drill.bat [venue] [port] [script.drill]    e.g. run-drill.bat air
 cd /d "%~dp0"
 call "%~dp0find-java.bat" java
 if errorlevel 1 (pause & exit /b 1)
-set VENUE=%1
+set "VENUE=%~1"
 if "%VENUE%"=="" set VENUE=airport
 set PORT=%2
 if "%PORT%"=="" set PORT=8081
-java -jar CrowdWatch.jar --drill %VENUE% %PORT% %3
+java -jar CrowdWatch.jar --drill "%VENUE%" %PORT% %3

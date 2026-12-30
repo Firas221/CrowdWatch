@@ -1,9 +1,9 @@
 package crowdwatch.model;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 
 /**
  * A request for help: a lost person, a medical case, a security concern, a wheelchair request, and so on.
@@ -57,6 +57,19 @@ public class Incident {
     public int lostSteps;
     // follow-ups because the unit acknowledged but did not arrive (1 = reminder, 2 = backup sent)
     public int followUps;
+    // the way the unit was told last: it is told another one if that becomes dangerous (not saved)
+    public String toldWay;
+    // true if the unit was told to stop before the area because that is being evacuated (not saved)
+    public boolean toldToStop;
+    // true if it was told to go on, or in, after that, and has not answered yet
+    public boolean toldToGoOn;
+    // true if a person sent the unit although the program sends nobody there by itself
+    public boolean sentAnyway;
+    // true if the control room was told that the program sends nobody although somebody is in danger there (not saved)
+    public boolean toldNobody;
+    // lost-person case: the meeting point that was told last, and the places that are not searched because they are not safe
+    // as the control room was told last (not saved)
+    public String toldMeeting, toldNotSearched = "";
     // true once the long-wait rule has acted on this waiting incident
     public boolean waitHandled;
 
@@ -95,7 +108,7 @@ public class Incident {
      * @return minutes from report to resolve, or to now if still open
      */
     public long minutesOpen(LocalDateTime now) {
-        return Duration.between(reported, resolved != null ? resolved : now).toMinutes();
+        return WallTime.between(reported, resolved != null ? resolved : now).toMinutes();
     }
 
     /** @return the incident number, e.g. I1001 */

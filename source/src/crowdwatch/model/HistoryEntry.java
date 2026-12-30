@@ -8,7 +8,8 @@ public class HistoryEntry {
     // format used for all times shown to users, e.g. 24/11 14:05
     public static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("dd/MM HH:mm");
     public final LocalDateTime time;
-    public final String text;
+    // changed only when a person's data is erased from it
+    public String text;
 
     /** Creates a history line. */
     public HistoryEntry(LocalDateTime time, String text) {

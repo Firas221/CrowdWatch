@@ -60,7 +60,17 @@ class LostPersonsTest {
         "'74 years old', false",
         "'75 years', true",
         "'Tall man in a blue coat', false",
-        "'room 150 years ago', false"
+        "'room 150 years ago', false",
+        "'gate 7, about 40 years, 2 bags', false",
+        "'طفل يرتدي قميصاً أحمر', true",
+        "'فُقدت الطفلة عند البوابة', true",
+        "'ابنتي ضاعت', true",
+        "'رجل مُسنّ معه عصا', true",
+        "'امرأة على كرسي متحرك', true",
+        "'عمره ٧ سنوات', true",
+        "'رجل، 80 سنة', true",
+        "'رجل عمره 74', false",
+        "'رجل طويل بمعطف أزرق، 35 سنة', false"
     })
     void aChildOrAVulnerableAdultIsRecognisedFromTheDescription(String text, boolean vulnerable) {
         assertEquals(vulnerable, AutoRules.vulnerable(text));

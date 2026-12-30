@@ -7,11 +7,10 @@ import crowdwatch.model.Alert;
  * {@link CrowdMonitor#addListener} to push alerts to SMS, a PA system, digital signage
  * or another service. Both methods have empty defaults, so implement only what you need.
  * <p>
- * Calls arrive on the monitor's event thread, in order, shortly after the change and never
- * while the monitor is locked. A slow listener therefore cannot hold up sensors, dispatch or
- * other terminals, and a listener may safely call monitor methods (for example
- * {@link CrowdMonitor#route}). Listeners run one at a time, so a very slow one delays the
- * notifications behind it; hand long work to your own thread if that matters.
+ * Every listener has a thread of its own. Calls arrive there in order, shortly after the change and never
+ * while the monitor is locked. A slow listener therefore cannot hold up sensors, dispatch, other terminals or
+ * other listeners, and a listener may safely call monitor methods (for example {@link CrowdMonitor#route}).
+ * One that falls {@link EventDispatcher#MAX_WAITING} calls behind misses the ones after that.
  */
 public interface MonitorListener {
     /** Called for every new alert (crowd level, trend, all-clear, no unit, escalation, system). */

@@ -2,9 +2,11 @@ package crowdwatch.net;
 
 import java.util.Hashtable;
 import java.util.Locale;
+import javax.naming.AuthenticationException;
 import javax.naming.Context;
 import javax.naming.NamingEnumeration;
 import javax.naming.NamingException;
+import javax.naming.OperationNotSupportedException;
 import javax.naming.directory.Attribute;
 import javax.naming.directory.Attributes;
 import javax.naming.directory.InitialDirContext;
@@ -48,13 +50,25 @@ public final class Directory {
      * @param passwordRight true if the directory accepted the name and password
      * @param role          the role from the user's groups, or null when no groups are set
      * @param refused       why the user may not sign in even with the right password, or null
+     * @param problem       why the directory could not be asked (then nothing is known about the password), or null
      */
-    public record Check(boolean passwordRight, Accounts.Role role, String refused) {
+    public record Check(boolean passwordRight, Accounts.Role role, String refused, String problem) {
         /** @return true if the user may sign in */
         public boolean ok() {
-            return passwordRight && refused == null;
+            return passwordRight && refused == null && problem == null;
+        }
+
+        static Check wrong() {
+            return new Check(false, null, null, null);
+        }
+
+        static Check problem(String why) {
+            return new Check(false, null, null, why);
         }
     }
+
+    // questions to the directory at the same time; one that hangs must not use up the server's threads
+    private static final java.util.concurrent.Semaphore ASKING = new java.util.concurrent.Semaphore(8, true);
 
     private static final String[][] GROUPS = {
         {"crowdwatch.ldapAdminGroup", "CROWDWATCH_LDAP_ADMIN_GROUP"},
@@ -77,6 +91,11 @@ public final class Directory {
         return false;
     }
 
+    /** @return true if an unknown name may be a new person from the directory, whose account is made at the first sign-in */
+    static boolean mayMakeAccount(String name) {
+        return name != null && name.trim().matches("[A-Za-z0-9._-]{2,40}") && groupsSet();
+    }
+
     private static String setting(String prop, String env) {
         String v = System.getProperty(prop);
         if (v == null || v.isBlank()) v = System.getenv(env);
@@ -87,17 +106,32 @@ public final class Directory {
      * Signs in to the directory as the user and, when groups are set for the roles, reads the
      * user's groups.
      *
-     * @return passwordRight false if the directory refuses the name and password, is not set or
-     *         cannot be reached; refused set if (with groups set) the user is in none of them or the
-     *         groups cannot be read; otherwise the role from the groups, or null when no groups are set
+     * @return passwordRight false if the directory refuses the name and password; problem set if it is not set, cannot
+     *         be reached or does not answer in time; refused set if (with groups set) the user is in none of them;
+     *         otherwise the role from the groups, or null when no groups are set
      */
     public static Check check(String name, String password) {
         String url = url();
-        if (url == null) return new Check(false, null, null);
+        if (url == null) return Check.problem("no address is set (CROWDWATCH_LDAP_URL)");
         if (name == null || password == null || password.isEmpty())
-            return new Check(false, null, null); // an empty password would be an anonymous bind
+            return Check.wrong(); // an empty password would be an anonymous bind
         if (!name.matches("[A-Za-z0-9._-]{1,64}"))
-            return new Check(false, null, null); // no characters that change the meaning of the login
+            return Check.wrong(); // no characters that change the meaning of the login
+        try {
+            if (!ASKING.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS))
+                return Check.problem("too many sign-ins are waiting for it");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Check.problem("the server is stopping");
+        }
+        try {
+            return ask(url, name, password);
+        } finally {
+            ASKING.release();
+        }
+    }
+
+    private static Check ask(String url, String name, String password) {
         String pattern = setting("crowdwatch.ldapUser", "CROWDWATCH_LDAP_USER");
         String principal = (pattern == null ? "{0}" : pattern).replace("{0}", name);
         Hashtable<String, String> env = new Hashtable<>();
@@ -111,23 +145,34 @@ public final class Directory {
         InitialDirContext ctx;
         try {
             ctx = new InitialDirContext(env);
+        } catch (AuthenticationException | OperationNotSupportedException e) {
+            // wrong name or password; or the account is locked or switched off in the directory
+            return Check.wrong();
         } catch (NamingException e) {
-            return new Check(false, null, null);
+            return Check.problem(why(e));
         }
         try {
-            if (!groupsSet()) return new Check(true, null, null);
+            if (!groupsSet()) return new Check(true, null, null, null);
             Accounts.Role role = roleFor(groups(ctx, name, principal));
             return role == null
-                    ? new Check(true, null, "not in any CrowdWatch group in the company directory")
-                    : new Check(true, role, null);
+                    ? new Check(true, null, "not in any CrowdWatch group in the company directory", null)
+                    : new Check(true, role, null, null);
         } catch (NamingException e) {
-            return new Check(true, null, "the company directory did not say which groups the user is in");
+            return Check.problem("it did not say which groups the user is in: " + why(e));
         } finally {
             try {
                 ctx.close();
             } catch (NamingException ignored) {
             }
         }
+    }
+
+    // the innermost message says what really happened, for example "Connection refused"
+    private static String why(Throwable e) {
+        Throwable t = e;
+        while (t.getCause() != null && t.getCause() != t) t = t.getCause();
+        String m = t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+        return m.replace((char) 0, ' ').trim();
     }
 
     /** @return the highest role whose group is in the list, or null if none is */

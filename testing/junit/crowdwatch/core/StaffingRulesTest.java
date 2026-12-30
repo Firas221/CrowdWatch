@@ -85,7 +85,7 @@ class StaffingRulesTest {
         m.updateOccupancy("HALL", 75, Source.OFFICIAL);
         m.findArea("PLAZA").evacuating = true;
         m.updateOccupancy("PLAZA", 95, Source.OFFICIAL);
-        assertEquals(0, AutoRulesProbe.target(m, "PLAZA"));
+        assertEquals(0, m.unitsWanted("PLAZA"));
     }
 
     @Test

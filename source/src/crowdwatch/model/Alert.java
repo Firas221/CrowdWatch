@@ -15,7 +15,8 @@ public class Alert {
     public final AlertKind kind;
     // ID of the area or incident the alert is about
     public final String ref;
-    public final String text;
+    // changed only when a person's data is erased from it
+    public String text;
 
     /** Creates an alert. */
     public Alert(long number, LocalDateTime time, AlertKind kind, String ref, String text) {

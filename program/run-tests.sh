@@ -1,3 +1,3 @@
 #!/bin/sh
 cd "$(dirname "$0")"
-java -cp "CrowdWatch.jar:lib/*" crowdwatch.test.TestRunner
+java -cp "CrowdWatch.jar:CrowdWatch-tests.jar:lib/*" crowdwatch.test.TestRunner

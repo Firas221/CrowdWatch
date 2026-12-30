@@ -5,7 +5,8 @@ import crowdwatch.model.*;
 
 /**
  * Works out an evacuation plan for the areas marked as evacuating: an exit and a route for every
- * public area, spread over the exits when their capacities are known. It only reads the venue; the
+ * public area, spread over the exits when their capacities are known. No route leads through a dangerous or blocked place
+ * ({@link Dangers}); where there is no other way out the plan says so. It only reads the venue; the
  * monitor holds its lock while a plan is made and keeps the result.
  */
 final class EvacuationPlanner {
@@ -15,6 +16,7 @@ final class EvacuationPlanner {
     private final AVLTree<String, int[]> linkInfo;
     private final AVLTree<String, Integer> exitFlow;
     private final LinkedList<String> exits;
+    private final Dangers dangers;
     // the plan being made: rows {area, exit, path, walk minutes, people, minutes to clear}
     private final LinkedList<String[]> plan = new LinkedList<>();
     // minutes until the last person of the zone is out
@@ -34,13 +36,15 @@ final class EvacuationPlanner {
             Graph map,
             AVLTree<String, int[]> linkInfo,
             AVLTree<String, Integer> exitFlow,
-            LinkedList<String> exits) {
+            LinkedList<String> exits,
+            Dangers dangers) {
         this.m = m;
         this.areas = areas;
         this.map = map;
         this.linkInfo = linkInfo;
         this.exitFlow = exitFlow;
         this.exits = exits;
+        this.dangers = dangers;
     }
 
     /** @return the plan's rows, in area order */
@@ -55,7 +59,8 @@ final class EvacuationPlanner {
 
     /**
      * Works out the evacuation plan: an exit for every public area, by a route that never enters the
-     * zone (people inside it may cross it on the way out), never uses a lift and avoids crowded areas.
+     * zone (people inside it may cross it on the way out) or a dangerous or blocked place, never uses a lift and avoids
+     * crowded areas.
      * <p>
      * Without layout data each area goes to its nearest exit. When the venue gives exit flows
      * ({@code exitflow:}) or link capacities, the plan also spreads people over the exits: areas are
@@ -100,7 +105,7 @@ final class EvacuationPlanner {
         AVLTree<String, Boolean> connected = new AVLTree<>();
         for (Area z : areas.inOrder()) {
             if (!z.evacuating) continue;
-            Graph.Paths zp = m.distancesFrom(z.id);
+            Graph.Paths zp = dangers.none() ? m.distancesFrom(z.id) : map.shortestPaths(z.id); // also behind a blocked place
             // by node index (the distances are on the same map), not by a name lookup per area
             for (int i = 0; i < Math.min(node.length, zp.dist.length); i++)
                 if (node[i] != null && zp.dist[i] < Graph.INF && connected.search(node[i].id) == null)
@@ -131,11 +136,10 @@ final class EvacuationPlanner {
         for (int part = 0; part < parts; part++) {
             int group = part == parts - 1 ? left : a.occupancy / parts;
             left -= group;
-            String[] best = bestExit(a, p, group, capacityAware, exitLoad, linkLoad);
+            String[] best = bestExit(a, p, group, capacityAware, false, exitLoad, linkLoad);
             if (best == null) {
-                mine.addLast(
-                        new String[] {a.id, "-", "no route to an exit: send staff", "-", String.valueOf(group), "-"});
-                continue;
+                mine.addLast(new String[] {a.id, "-", noWay(a), "-", String.valueOf(group + left), "-"});
+                break;
             }
             add(exitLoad, best[1], group);
             String prev = null;
@@ -160,16 +164,44 @@ final class EvacuationPlanner {
     }
 
     /**
+     * What stands in the plan for an area nobody can be led out of: what is in the way, and whether there is another way
+     * through staff-only areas. A person has to decide; the program leads nobody through a fire.
+     */
+    private String noWay(Area a) {
+        String[] through = bestExit(a, waysOut(a, false, true), 0, false, true, null, null);
+        boolean itself = through != null && through[1].equals(a.id);
+        String danger = through == null ? "" : itself ? dangers.at(a.id).toString() : dangers.on(ids(through[2]), true);
+        if (danger.isEmpty()) return "no route to an exit: send staff"; // there is none, or only through the zone
+        String[] staff = bestExit(a, waysOut(a, true, false), 0, false, false, null, null);
+        return (itself ? "NO OTHER WAY OUT than " : "NO WAY OUT that avoids ") + danger
+                + (staff == null ? "" : "; through staff-only areas: " + staff[2]);
+    }
+
+    // the areas of a path as it is written, "[A -> B -> C]"
+    static LinkedList<String> ids(String path) {
+        LinkedList<String> out = new LinkedList<>();
+        for (String id : path.replaceAll("[\\[\\]]", "").split(" -> ")) if (!id.isBlank()) out.addLast(id.trim());
+        return out;
+    }
+
+    private Graph.Paths waysOut(Area a) {
+        return waysOut(a, false, false);
+    }
+
+    /**
+     * @param staffOnly also through staff-only areas
+     * @param danger    also through dangerous and blocked places and the zone, to find out what is in the way
      * @return the shortest ways from an area that never enter restricted areas or lifts, nor the zone from outside
      *     it, with crowded areas counted as slower
      */
-    private Graph.Paths waysOut(Area a) {
+    private Graph.Paths waysOut(Area a, boolean staffOnly, boolean danger) {
         if (node == null) readNodes();
         boolean inside = a.evacuating;
         return map.shortestPaths(a.id, (u, v, w) -> {
             Area next = node[v];
-            if (next.restricted) return Graph.INF;
-            if (next.evacuating && !inside) return Graph.INF;
+            if (next.restricted && !staffOnly) return Graph.INF;
+            if (!danger && (next.danger != null || dangers.closed(map, u, v))) return Graph.INF;
+            if (!danger && next.evacuating && !inside) return Graph.INF;
             if (isLift(u, v)) return Graph.INF; // lifts are never used in an evacuation
             return w * slower[v];
         });
@@ -197,6 +229,7 @@ final class EvacuationPlanner {
     }
 
     /**
+     * @param itself whether an exit that is dangerous itself counts for the people who stand in it
      * @return the row {area, exit, path, walk minutes, "0", ""} of the exit where a group of the area's people gets
      *     out soonest (outside the zone if possible, else any exit), or null if no exit can be reached
      */
@@ -205,6 +238,7 @@ final class EvacuationPlanner {
             Graph.Paths p,
             int group,
             boolean capacityAware,
+            boolean itself,
             AVLTree<String, Integer> exitLoad,
             AVLTree<String, Integer> linkLoad) {
         String[] best = null;
@@ -213,13 +247,14 @@ final class EvacuationPlanner {
             for (String e : exits) {
                 Area ex = m.findArea(e);
                 if (ex == null || (pass == 0 && ex.evacuating)) continue;
+                if (ex == a && ex.danger != null && !itself) continue; // it burns: its people leave by another one
                 int cost = p.distanceTo(ex.id);
                 if (cost >= Graph.INF) continue;
                 LinkedList<String> path = p.pathTo(ex.id);
                 double score = capacityAware ? cost + queueMinutes(path, ex.id, group, exitLoad, linkLoad) : cost;
                 if (score < bestScore) {
                     bestScore = score;
-                    best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.walkMinutes(path)), "0", ""};
+                    best = new String[] {a.id, ex.id, path.toString(), String.valueOf(m.routing.walkMinutes(path)), "0", ""};
                 }
             }
         }
@@ -240,11 +275,8 @@ final class EvacuationPlanner {
             if (list == null) continue;
             for (String[] r : list) {
                 if (!r[1].equals("-")) {
-                    LinkedList<String> path = new LinkedList<>();
-                    for (String id : r[2].replaceAll("[\\[\\]]", "").split(" -> "))
-                        if (!id.isBlank()) path.addLast(id.trim());
-                    int areaClear =
-                            (int) Math.ceil(Integer.parseInt(r[3]) + queueMinutes(path, r[1], 0, exitLoad, linkLoad));
+                    int areaClear = (int)
+                            Math.ceil(Integer.parseInt(r[3]) + queueMinutes(ids(r[2]), r[1], 0, exitLoad, linkLoad));
                     r[5] = String.valueOf(areaClear);
                     if (a.evacuating) clear = Math.max(clear, areaClear);
                 }

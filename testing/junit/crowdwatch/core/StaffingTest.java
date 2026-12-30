@@ -57,13 +57,13 @@ class StaffingTest {
     void anAreaWantsUnitsOnlyAtHighOrCriticalAndNeverWhenRestricted() {
         load("reinforce: 2 4\n");
         m.setAutomation(false);
-        assertEquals(0, AutoRulesProbe.target(m, "HALL"));
+        assertEquals(0, m.unitsWanted("HALL"));
         m.updateOccupancy("HALL", 75, Source.SENSOR);
-        assertEquals(2, AutoRulesProbe.target(m, "HALL"));
+        assertEquals(2, m.unitsWanted("HALL"));
         m.updateOccupancy("HALL", 95, Source.SENSOR);
-        assertEquals(4, AutoRulesProbe.target(m, "HALL"));
+        assertEquals(4, m.unitsWanted("HALL"));
         m.updateOccupancy("STORE", 19, Source.SENSOR);
-        assertEquals(0, AutoRulesProbe.target(m, "STORE"));
+        assertEquals(0, m.unitsWanted("STORE"));
     }
 
     @Test
@@ -75,7 +75,7 @@ class StaffingTest {
         assertEquals("HALL", u("S1").area.id);
         assertEquals("HALL", u("C1").reinforcing);
         assertNull(u("C2").reinforcing);
-        assertEquals(2, AutoRulesProbe.unitsAt(m, "HALL"));
+        assertEquals(2, m.unitsAt("HALL"));
     }
 
     @Test

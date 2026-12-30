@@ -41,7 +41,7 @@ final class Views {
         Incident[] a = open.toArray(new Incident[0]);
         MergeSort.sort(a, (x, y) -> {
             int c = x.priority.compareTo(y.priority);
-            return c != 0 ? c : x.reported.compareTo(y.reported);
+            return c != 0 ? c : Integer.compare(x.id, y.id);
         });
         return a;
     }
@@ -49,7 +49,8 @@ final class Views {
     /** @see CrowdMonitor#incidentsByTime() */
     Incident[] incidentsByTime() {
         Incident[] a = incidents.inOrder().toArray(new Incident[0]);
-        MergeSort.sort(a, (x, y) -> x.reported.compareTo(y.reported));
+        // numbers are given in the order of reporting; local times are not in order when the clocks go back
+        MergeSort.sort(a, (x, y) -> Integer.compare(x.id, y.id));
         return a;
     }
 
@@ -69,7 +70,8 @@ final class Views {
     Unit[] unitsSorted() {
         Unit[] a = units.inOrder().toArray(new Unit[0]);
         MergeSort.sort(a, (x, y) -> {
-            int c = x.status.compareTo(y.status);
+            int c = Boolean.compare(y.call() != null, x.call() != null);
+            if (c == 0) c = x.status.compareTo(y.status);
             if (c != 0) return c;
             c = x.area.sector.compareTo(y.area.sector);
             return c != 0 ? c : x.id.compareTo(y.id);
@@ -81,8 +83,9 @@ final class Views {
     String summary() {
         int avail = 0, busy = 0, off = 0, open = 0, done = 0, people = 0, cap = 0, hot = 0;
         long total = 0;
-        int unreachable = 0;
+        int unreachable = 0, called = 0;
         for (Unit u : units.inOrder()) {
+            if (u.call() != null) called++;
             if (u.status == UnitStatus.AVAILABLE) avail++;
             else if (u.status == UnitStatus.BUSY) busy++;
             else if (u.status == UnitStatus.UNREACHABLE) unreachable++;
@@ -111,7 +114,8 @@ final class Views {
                 + (cap == 0 ? 0 : Math.round(people * 100.0 / cap)) + "%)\n"
                 + "Areas at HIGH or CRITICAL: " + hot + " of " + areas.size() + "\n"
                 + "Units: " + units.size() + " (" + avail + " available, " + busy + " busy, " + off + " off duty"
-                + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "") + ")\n"
+                + (unreachable > 0 ? ", " + unreachable + " UNREACHABLE" : "")
+                + (called > 0 ? "; " + called + " CALLED FOR HELP" : "") + ")\n"
                 + "Incidents: " + open + " open, " + done + " resolved"
                 + (done > 0 ? ", average " + total / done + " min to resolve" : "")
                 + (archive.count() > 0 ? ", " + archive.count() + " archived" : "") + "\n"
@@ -126,10 +130,11 @@ final class Views {
                 + "\n"
                 + "Security officer: " + m.officerStatus() + "; automatic incidents awaiting review: "
                 + m.awaitingReview().length
-                + (evacuation.zone == null
+                + (evacuation.zone() == null
                         ? ""
-                        : "\nEVACUATION IN PROGRESS: " + evacuation.zone + " (ordered by " + evacuation.by + " at "
-                                + evacuation.started.format(HistoryEntry.FORMAT) + ")");
+                        : "\nEVACUATION IN PROGRESS: " + evacuation.zone() + " (ordered by "
+                                + evacuation.zones().getFirst().by() + " at "
+                                + evacuation.zones().getFirst().started().format(HistoryEntry.FORMAT) + ")");
     }
 
     /** @see CrowdMonitor#outdoorAreas() */
@@ -144,6 +149,21 @@ final class Views {
             if (o && !a.restricted) out.addLast(a.id);
         }
         return out.toArray(new String[0]);
+    }
+
+    /** @see CrowdMonitor#device(Incident) */
+    String device(Incident i) {
+        if (!i.open()) return "closed";
+        if (i.unitId == null)
+            return m.nobodySent(i) != null
+                    ? "nobody is sent - decide"
+                    : Dispatch.heldBack(i) != null ? "waits: nobody is sent there" : "waiting in the " + i.priority + " queue";
+        if (i.status == IncidentStatus.ON_SCENE) return "on scene";
+        Unit u = m.findUnit(i.unitId);
+        if (i.acknowledged == null && u != null && m.phoneSilent(u)) return "phone silent: call " + u.id + " by radio";
+        if (m.stopped(i) != null) return "waits before " + i.area.id + (m.undecided(i) ? " - decide" : "");
+        if (i.acknowledged != null) return "acknowledged";
+        return i.reminders > 0 ? "not acknowledged - reminder sent" : "sent, not yet acknowledged";
     }
 
     /** @see CrowdMonitor#zoneAreas(String) */
@@ -173,17 +193,39 @@ final class Views {
     /** @see CrowdMonitor#meetingFor(String) */
     String meetingFor(String areaId) {
         Area a = m.findArea(areaId);
-        if (a == null || m.venue() == null || m.venue().meetingPoint == null) return areaId;
+        if (a == null || m.venue() == null) return areaId;
         Graph.Paths p = m.distancesFrom(a.id);
         String best = null;
         int bestD = Graph.INF;
-        for (String mp : m.venue().meetingPoint.split("\\s+")) {
-            int d = p.distanceTo(mp);
-            if (d < bestD) {
-                bestD = d;
-                best = mp;
+        if (m.venue().meetingPoint != null)
+            for (String mp : m.venue().meetingPoint.split("\\s+")) {
+                int d = p.distanceTo(mp);
+                if (d < bestD && safe(m.findArea(mp))) {
+                    bestD = d;
+                    best = mp;
+                }
             }
-        }
+        if (best != null) return best;
+        if (safe(a)) return a.id;
+        // the venue's own places are out of the question: an exit outside the zone, or else the nearest safe area
+        for (int pass = 0; pass < 2 && best == null; pass++)
+            for (Area b : areas.inOrder()) {
+                int d = p.distanceTo(b.id);
+                if (d >= bestD || b.restricted || !safe(b) || pass == 0 && !m.venue().exits.contains(b.id)) continue;
+                bestD = d;
+                best = b.id;
+            }
         return best == null ? a.id : best;
+    }
+
+    private static boolean safe(Area a) {
+        return a != null && !a.evacuating && a.danger == null;
+    }
+
+    /** @return open automatic incidents that no officer has reviewed yet, oldest first */
+    Incident[] awaitingReview() {
+        LinkedList<Incident> out = new LinkedList<>();
+        for (Incident i : m.incidents.inOrder()) if (i.automatic && i.reviewedBy == null && i.open()) out.addLast(i);
+        return out.toArray(new Incident[0]);
     }
 }

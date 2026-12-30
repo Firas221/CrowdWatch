@@ -78,7 +78,8 @@ public final class Enums {
         HEAT,
         MESSAGE,
         BATTERY,
-        NOTIFY
+        NOTIFY,
+        VISITOR
     }
 
     /** Type of a {@link UnitMessage} sent to a unit's device or radio. */

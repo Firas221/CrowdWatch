@@ -1,9 +1,13 @@
 #!/bin/sh
 # Asks the running CrowdWatch server of a venue to save and stop (as Ctrl+C in its window does), and waits
 # until it has saved.
-# usage: ./stop-server.sh [venue] [--drill]      e.g. ./stop-server.sh airport
+# usage: ./stop-server.sh [venue code or .venue file] [--drill]      e.g. ./stop-server.sh airport
 cd "$(dirname "$0")"
 VENUE=${1:-airport}
+# a venue file: the server listens for the code in it
+if [ -f "$VENUE" ]; then
+  VENUE=$(tr -d '\r' < "$VENUE" | sed -n 's/^[[:space:]]*[Cc][Oo][Dd][Ee][[:space:]]*:[[:space:]]*\([^[:space:]]*\).*/\1/p' | head -n 1 | tr '[:upper:]' '[:lower:]')
+fi
 REQUEST="crowdwatch-data/stop-$VENUE"
 [ "$2" = "--drill" ] && REQUEST="$REQUEST-drill"
 if [ ! -d crowdwatch-data ]; then echo "No crowdwatch-data folder here: no server has run from this folder."; exit 1; fi

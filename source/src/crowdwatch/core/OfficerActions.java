@@ -1,5 +1,6 @@
 package crowdwatch.core;
 
+import java.util.function.Supplier;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
 
@@ -57,17 +58,20 @@ final class OfficerActions {
         if (text == null || text.isBlank()) return Result.fail("Message text is required.");
         if (CrowdMonitor.tooLong("Message", text, 300) != null) return CrowdMonitor.tooLong("Message", text, 300);
         Result in = m.officerCheckIn(by);
-        if (!in.ok) return in;
+        return in.ok ? toAll(text, supervision.officer()) : in;
+    }
+
+    /** See {@link CrowdMonitor#drillMessage}. */
+    Result toAll(String text, String from) {
         int n = 0;
         for (Unit u : m.unitTree().inOrder())
             if (u.status != UnitStatus.OFF_DUTY) {
-                m.notifyUnit(
-                        u, MessageKind.BROADCAST, null, "FROM CONTROL (" + supervision.officer() + "): " + text.trim());
+                m.delivery.tell(u, MessageKind.BROADCAST, null, "FROM CONTROL (" + from + "): " + text.trim());
                 n++;
             }
-        m.alert(AlertKind.BROADCAST, "all", supervision.officer() + " to all units: " + text.trim());
+        m.alert(AlertKind.BROADCAST, "all", from + " to all units: " + text.trim());
         m.changed();
-        return Result.ok("Message sent to " + n + " unit(s).");
+        return Result.ok("Message sent to " + n + " unit(s)." + m.phones.callAll());
     }
 
     /** See {@link CrowdMonitor#resetCountCheck}. */
@@ -81,5 +85,31 @@ final class OfficerActions {
                 "Count check reset by " + supervision.officer() + " at " + gates.baseline + " people on site");
         m.changed();
         return Result.ok("Count check reset: " + gates.baseline + " people on site is the new starting point.");
+    }
+
+    /** @return a sign of everything that is dangerous now ({@link CrowdMonitor#dangerState}) */
+    String dangerState() {
+        StringBuilder sb = new StringBuilder().append(m.evacuationZone()).append(m.dangers.state());
+        for (Incident i : m.openIncidentsByPriority()) if (m.dispatch.stopped(i) != null) sb.append('\n').append(i.unitId).append(i.id);
+        return Integer.toHexString(sb.toString().hashCode());
+    }
+
+    /** Does what somebody decided only if what they were asked about is still the same ({@link CrowdMonitor#ifStill}). */
+    Result ifStill(String seen, Supplier<String> now, Supplier<Result> decision) {
+        return seen == null || seen.isBlank() || seen.equals(now.get())
+                ? decision.get()
+                : Result.fail("NOT DONE: something has changed since you were asked. Look at it, then decide again.");
+    }
+
+    /** Switches automatic dispatch on or off. */
+    void automation(boolean on) {
+        if (m.automation != on)
+            m.alert(
+                    AlertKind.SYSTEM,
+                    "automation",
+                    "Automatic dispatch switched " + (on ? "ON" : "OFF")
+                            + (supervision.officer() == null ? "" : " (" + supervision.officer() + ")"));
+        m.automation = on;
+        m.changed();
     }
 }

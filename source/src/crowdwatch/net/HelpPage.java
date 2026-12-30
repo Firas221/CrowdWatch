@@ -3,14 +3,19 @@ package crowdwatch.net;
 /**
  * The public help page at GET /help, opened by visitors who scan a QR code in an area (the code
  * carries the area, so they do not have to say where they are). In English and Arabic. No sign-in:
- * reports go to POST /api/public/report, which allows only a few reports per phone, and every
- * report is marked "[visitor report]" so the control room knows where it came from.
+ * reports go to POST /api/public/report ({@link VisitorReports}), and every report is marked
+ * "[visitor report]" so the control room knows where it came from. Neither what is needed nor, without the
+ * code's area, the place is filled in: a wrong one that nobody noticed would send help to the wrong place.
  */
 final class HelpPage {
     private HelpPage() {}
 
-    static String page(String[][] areas, String preset, String venue) {
-        StringBuilder opts = new StringBuilder();
+    /**
+     * @param preset the area of the QR code, or null
+     * @param leave  what people in that area do now because it is being evacuated, or null
+     */
+    static String page(String[][] areas, String preset, String venue, String leave) {
+        StringBuilder opts = new StringBuilder("<option value=''>Choose where you are</option>");
         for (String[] a : areas)
             opts.append("<option value='")
                     .append(ApiServer.html(a[0]))
@@ -33,16 +38,18 @@ label{display:block;margin:12px 0 4px;font-weight:600}
 select,textarea,input{width:100%%;box-sizing:border-box;padding:12px;border:1px solid #C8D3E6;border-radius:10px;font:inherit;background:#fff}
 textarea{min-height:90px}
 .send{margin-top:16px;width:100%%;padding:16px;border:0;border-radius:12px;background:#E11D48;color:#fff;font:inherit;font-weight:800;font-size:18px}
+.leave{padding:14px;border-radius:10px;background:#B91C1C;color:#fff;font-weight:700;font-size:18px}
+#ask{margin:0 0 8px;padding:10px 12px;border-radius:10px;background:#FFE4E6;color:#9F1239;font-weight:700}
 #out{margin-top:14px;padding:12px;border-radius:10px;display:none}
-#out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
+#out.wait{display:block;background:#E8F0FE}#out.ok{display:block;background:#DCFCE7;color:#166534}#out.bad{display:block;background:#FFE4E6;color:#9F1239}
 .lang{background:#2C4F78;color:#fff;border:0;border-radius:8px;padding:6px 12px;font:inherit}
 .note{font-size:13px;color:#55657F;margin-top:12px}
-</style><script src='/i18n.js'></script></head><body>
+</style></head><body>
 <header><b>Help - %s</b><button class='lang' data-lang-btn>العربية</button></header>
 <main>
-<p><b>What do you need?</b></p>
+%s<p><b>What do you need?</b></p>
 <div class='kinds' role='group' aria-label='What do you need?'>
-<button type='button' data-kind='lost' class='on'>I lost someone</button>
+<button type='button' data-kind='lost'>I lost someone</button>
 <button type='button' data-kind='medical'>Someone is unwell</button>
 <button type='button' data-kind='found'>I found a lost person</button>
 <button type='button' data-kind='help'>Other help</button>
@@ -57,7 +64,11 @@ textarea{min-height:90px}
 <div id='out' role='status'></div>
 <p class='note'>In an emergency call the venue's staff or the emergency number. Your details are only used to help you and are deleted after 30 days.</p>
 </main>
-<script src='/help.js'></script></body></html>
-""".formatted(ApiServer.html(venue), ApiServer.html(venue), opts);
+<script src='/net.js'></script><script src='/i18n-server.js'></script><script src='/i18n.js'></script><script src='/help.js'></script></body></html>
+""".formatted(
+                        ApiServer.html(venue),
+                        ApiServer.html(venue),
+                        leave == null ? "" : "<p class='leave srv' role='alert'>" + ApiServer.html(leave) + "</p>\n",
+                        opts);
     }
 }

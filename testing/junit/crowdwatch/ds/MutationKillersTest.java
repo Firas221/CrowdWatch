@@ -70,7 +70,7 @@ class MutationKillersTest {
 
     // ---- AVL: each rotation case gives an exact shape; the search trace; height ----
     static AVLTree<Integer, Integer> tree(int... keys) {
-        AVLTree<Integer, Integer> t = new AVLTree<>(); for (int k : keys) t.insert(k, k); return t;
+        AVLTree<Integer, Integer> t = new AVLTree<Integer, Integer>().traced(); for (int k : keys) t.insert(k, k); return t;
     }
 
     @Test void avlFourRotationCases() {
@@ -115,7 +115,28 @@ class MutationKillersTest {
         r.search(3); assertEquals("[3 (found)]", r.lastPath().toString());
     }
 
+    @Test void anOrdinaryTreeWritesNoPathDown() {
+        AVLTree<Integer, Integer> t = new AVLTree<>();
+        for (int k = 0; k < 100; k++) t.insert(k, k);
+        assertEquals(50, t.search(50)); assertTrue(t.delete(50)); assertNull(t.search(50));
+        assertTrue(t.lastPath().isEmpty(), "every search wrote its whole path down, which took longer than searching");
+        t.traced().search(63);
+        assertEquals("[63 (found)]", t.lastPath().toString());
+    }
+
     // ---- MinHeap and MergeSort against the Java library, and the merge trace ----
+    @Test void heapForgetsWhatWasPolled() throws Exception {
+        MinHeap<Object> h = new MinHeap<>((x, y) -> Integer.compare(x.hashCode(), y.hashCode()));
+        java.lang.ref.WeakReference<Object> gone = new java.lang.ref.WeakReference<>(addAndPoll(h));
+        for (int i = 0; i < 200 && gone.get() != null; i++) { System.gc(); Thread.sleep(10); }
+        assertNull(gone.get(), "a finished search must not keep its last item in memory");
+    }
+
+    private static Object addAndPoll(MinHeap<Object> h) {
+        h.insert(new Object());
+        return h.poll();
+    }
+
     @Test void heapMatchesPriorityQueueOnRandomInput() {
         Random rnd = new Random(42);
         for (int round = 0; round < 50; round++) {

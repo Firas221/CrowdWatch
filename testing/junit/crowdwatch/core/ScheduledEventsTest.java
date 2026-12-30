@@ -156,6 +156,61 @@ class ScheduledEventsTest {
         assertFalse(done.contains("EVENT"), done);
     }
 
+    private void at(String event, LocalDateTime t) {
+        time = t;
+        m = new CrowdMonitor(() -> time);
+        m.loadVenue(VenueProfile.parse(VENUE.replace("event: 10:30 | 60 | Arena | Concert", event)), true);
+        m.updateOccupancy("STAGE", 65, Source.STAFF);
+    }
+
+    // it never ended: the lower thresholds stayed for good
+    @Test
+    void aPeakThatRunsPastMidnightEndsOnTime() {
+        at("event: 23:00 | 120 | Arena | Late concert", LocalDateTime.of(2026, 12, 16, 22, 30));
+        assertTrue(m.tick().contains("EVENT Late concert"));
+        time = LocalDateTime.of(2026, 12, 17, 0, 59);
+        assertFalse(m.tick().contains("EVENT"), "still running, and not begun twice");
+        assertEquals("Late concert at 23:00 (Arena)", m.activeEvents().getFirst());
+        time = time.plusMinutes(1);
+        assertTrue(m.tick().contains("EVENT_END Late concert"));
+        assertEquals(0, m.findArea("STAGE").thresholdOffset);
+        assertTrue(m.activeEvents().isEmpty());
+        time = LocalDateTime.of(2026, 12, 17, 22, 30);
+        assertTrue(m.tick().contains("EVENT Late concert"), "and again the next night");
+    }
+
+    @Test
+    void aPeakShortlyAfterMidnightIsPreparedTheEveningBefore() {
+        at("event: 00:10 | 30 | Arena | Night prayer", LocalDateTime.of(2026, 12, 16, 23, 39));
+        assertFalse(m.tick().contains("EVENT"));
+        time = time.plusMinutes(1);
+        assertTrue(m.tick().contains("EVENT Night prayer"), "30 minutes before, not at midnight");
+        time = LocalDateTime.of(2026, 12, 17, 0, 40);
+        assertTrue(m.tick().contains("EVENT_END Night prayer"));
+    }
+
+    @Test
+    void twoPeaksThatOverlapKeepTheLowerLevelsUntilTheLastIsOver() {
+        at("event: 10:30 | 60 | Arena | Concert\nevent: 11:00 | 60 | Arena | Encore", LocalDateTime.of(2026, 12, 16, 10, 30));
+        m.tick();
+        time = LocalDateTime.of(2026, 12, 16, 11, 30);
+        assertTrue(m.tick().contains("EVENT_END Concert"));
+        assertEquals(10, m.findArea("STAGE").thresholdOffset, "the encore goes on");
+        time = LocalDateTime.of(2026, 12, 16, 12, 0);
+        m.tick();
+        assertEquals(0, m.findArea("STAGE").thresholdOffset);
+    }
+
+    @Test
+    void aPeakEndsAlsoWithAutomationSwitchedOffMeanwhile() {
+        time = time.plusMinutes(1);
+        m.tick();
+        m.setAutomation(false);
+        time = LocalDateTime.of(2026, 12, 16, 11, 30);
+        assertTrue(m.tick().contains("EVENT_END Concert"));
+        assertEquals(0, m.findArea("STAGE").thresholdOffset);
+    }
+
     @Test
     void theLevelIsTheHigherOfThePercentageAndTheDensity() {
         time = time.plusMinutes(1);

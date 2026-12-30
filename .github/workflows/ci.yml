@@ -16,6 +16,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45   # it takes about 20; without a limit something that hangs holds it for six hours
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -27,18 +28,30 @@ jobs:
       - name: No compiler warnings
         if: runner.os != 'Windows'
         run: |
-          find source/src -name '*.java' > /tmp/lint-sources.txt
+          find source/src source/tests -name '*.java' > /tmp/lint-sources.txt
           javac --release 17 -encoding UTF-8 -Xlint:all,-options,-try,-path -Werror \
             -cp "source/lib/*:program/lib/javafx/linux/*" -d /tmp/lint-classes @/tmp/lint-sources.txt
       - name: Build and test (Linux)
         if: runner.os != 'Windows'
         run: ./build.sh
-      # JUnit (with the desktop console tests on a virtual display) and the coverage report
+      # each JUnit test once, watched by the coverage agent (on Windows below they run without it)
       - name: JUnit and coverage (Linux, no display)
         if: runner.os != 'Windows'
+        run: ./testing/run-coverage.sh --disable-ansi-colors
+      # the web console in a real browser: Chrome and its driver come with the runner
+      - name: Web console tests in Chrome (Linux)
+        if: runner.os != 'Windows'
         run: |
-          ./testing/run-junit.sh --disable-ansi-colors
-          ./testing/run-coverage.sh
+          python3 -m venv /tmp/selenium
+          /tmp/selenium/bin/pip install -q selenium==4.55.0
+          CHROMEDRIVER="$CHROMEWEBDRIVER/chromedriver" /tmp/selenium/bin/python testing/selenium/test_web_console.py
+      # the scripts that plant faults to test the tests: every place they change must still be there
+      - name: Mutation scripts still fit the source
+        if: runner.os != 'Windows'
+        run: |
+          python3 testing/mutation/line_mutants.py --check
+          python3 testing/mutation/seeded_faults.py --check
+          python3 testing/mutation/web_faults.py --check
       # the real jar in Docker containers (Testcontainers): main paths, restart, crash, standby taking over
       - name: Integration tests in containers (Linux)
         if: runner.os != 'Windows'
@@ -102,4 +115,36 @@ jobs:
           path: |
             build/test-output.txt
             testing/build/junit-reports
+            testing/build/parts/*/program/output.txt
+            testing/build/selenium
+          if-no-files-found: ignore
+
+  # the web pages once more in WebKit: every browser on an iPhone is that engine, and scouts have iPhones
+  webkit:
+    runs-on: ubuntu-24.04   # from 26.04 on the driver is in another package, webkitgtk-webdriver
+    timeout-minutes: 20     # it takes about 6
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build
+        run: ./build.sh --no-tests
+      - name: Install WebKitGTK and its driver
+        run: sudo apt-get update && sudo apt-get install -y webkit2gtk-driver xvfb
+      - name: Web console and phone page in WebKit
+        env:
+          BROWSER: webkit
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'   # a runner has no graphics card
+        run: |
+          python3 -m venv /tmp/selenium
+          /tmp/selenium/bin/pip install -q selenium==4.55.0
+          xvfb-run -a -s "-screen 0 1600x1100x24" /tmp/selenium/bin/python testing/selenium/test_web_console.py
+      - name: Keep the test output
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: test-output-webkit
+          path: testing/build/selenium
           if-no-files-found: ignore

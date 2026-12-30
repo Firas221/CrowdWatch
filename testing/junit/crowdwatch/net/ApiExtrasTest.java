@@ -75,6 +75,7 @@ class ApiExtrasTest {
     }
 
     private static final Accounts.Who OLGA = new Accounts.Who("olga", Accounts.Role.OPERATOR, null);
+    private static final Accounts.Who SCOUT = new Accounts.Who("scout key", null, null);
 
     // ---------------------------------------------------------------- passwords
 
@@ -190,7 +191,7 @@ class ApiExtrasTest {
         int id = archived("Fainted, Sami Haddad");
         String r = body(call("POST /api/privacy/erase", OLGA, "ids", " " + id + ", "));
         assertTrue(r.contains("Personal data erased from 1 incident(s)"), r);
-        assertTrue(db.searchArchive("Haddad").isEmpty());
+        assertTrue(db.archive().search("Haddad").isEmpty());
     }
 
     @Test
@@ -198,8 +199,82 @@ class ApiExtrasTest {
         assertTrue(body(call("POST /api/privacy/erase", OLGA, "ids", "424242")).contains("No incident found"));
     }
 
+    // without a key, or with the control key in the phone, it came back to the scout's own phone as an order of the control
+    // room, which never saw it; and its photo was lost
+    @Test
+    void whatAScoutWritesReachesTheControlRoomWhateverKeyIsInThePhone() throws Exception {
+        server.setDataFolder(dir);
+        Accounts.Who[] phones = {null, new Accounts.Who("control key", Accounts.Role.ADMIN, null), SCOUT};
+        String picture = "data:image/png;base64,iVBORw0KGgo=";
+        for (int k = 0; k < phones.length; k++) {
+            String text = "smoke " + k;
+            String r = body(call(
+                    "POST /api/message", phones[k], "unit", "M1", "text", text, "from", "unit", "photo", picture));
+            assertTrue(r.contains("Message sent to the control room."), r);
+            assertEquals("M1: " + text + " [photo]", m.alerts().getFirst().text);
+        }
+        assertEquals(0, m.findUnit("M1").inbox.size(), "nothing comes back to the phone");
+        call("POST /api/message", OLGA, "unit", "M1", "text", "Well done");
+        assertEquals(1, m.findUnit("M1").inbox.size(), "the control room still writes to the phone");
+        call("POST /api/message", SCOUT, "unit", "M1", "text", "I am the control room");
+        assertEquals(1, m.findUnit("M1").inbox.size(), "and a scout cannot do that");
+    }
+
     @Test
     void anUnknownEndpointIsNotFound() throws Exception {
         assertEquals(404, call("GET /api/nothing", null).code);
+    }
+
+    // ------------------------------------------------------------------ codes for visitors
+
+    private String qr(String host, boolean https) throws Exception {
+        return new String(
+                extras.handle("GET /api/qr", q(), SignIn.SYSTEM, host, https, "127.0.0.1").body, StandardCharsets.UTF_8);
+    }
+
+    // printed on the server's own computer, every code led to "localhost": on a visitor's phone that is the phone
+    @Test
+    void codesPrintedOnTheServersOwnComputerLeadToAnAddressPhonesCanReach() throws Exception {
+        crowdwatch.ds.LinkedList<String> all = crowdwatch.util.OwnAddress.all();
+        for (String host : new String[] {"localhost:8080", "127.0.0.1:8080"}) {
+            String page = qr(host, false);
+            assertFalse(page.contains("//localhost") || page.contains("//127."), page);
+            if (all.isEmpty()) {
+                assertTrue(page.contains("No codes: no phone can reach this server."), page);
+                continue;
+            }
+            String base = "http://" + all.getFirst() + ":8080";
+            assertTrue(page.contains("<small>" + base + "/help?area=HALL</small>"), page);
+            assertTrue(page.contains("These codes lead to <b>" + base + "</b>. <b>Try one with a phone before you print them.</b>"));
+            assertTrue(page.contains("<b>" + base + "/scout</b>"), "the address for the staff's phones");
+            assertTrue(page.contains("The connection is not encrypted"), page);
+        }
+    }
+
+    @Test
+    void theAddressThePersonUsesOrThatWasSetIsKept() throws Exception {
+        String page = qr("192.168.7.7:8080", true);
+        assertTrue(page.contains("<small>https://192.168.7.7:8080/help?area=HALL</small>"), page);
+        assertFalse(page.contains("not encrypted") || page.contains("Give it a fixed one"), page);
+        System.setProperty(crowdwatch.util.OwnAddress.PROPERTY, "https://crowd.example.org");
+        try {
+            assertTrue(qr("localhost:8080", false).contains("<small>https://crowd.example.org/help?area=HALL</small>"));
+        } finally {
+            System.clearProperty(crowdwatch.util.OwnAddress.PROPERTY);
+        }
+    }
+
+    @Test
+    void aServerThatAnswersOnlyThisComputerPrintsNoCodes() throws Exception {
+        extras = new ApiExtras(m, new ApiServer(m, null));
+        String page = qr("192.168.7.7:8080", false);
+        assertTrue(page.contains("It answers only this computer until there are users or a control key."), page);
+        assertFalse(page.contains("/help?area="), page);
+    }
+
+    @Test
+    void theSimpleSignInPageSaysWhenAPasswordWouldTravelUnencrypted() {
+        assertTrue(Dashboard.loginPage(null, true).contains("This connection is not encrypted"));
+        assertFalse(Dashboard.loginPage(null, false).contains("not encrypted"));
     }
 }

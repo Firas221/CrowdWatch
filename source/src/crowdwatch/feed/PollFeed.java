@@ -8,6 +8,8 @@ import java.time.Duration;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.Http;
+import crowdwatch.util.Timers;
 
 /**
  * Asks a counting system's web address for the current counts every {@code seconds}. The reply
@@ -21,8 +23,8 @@ public class PollFeed implements CrowdFeed {
     private final URI url;
     private final int seconds;
     private final String token;
-    private final HttpClient http =
-            HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private static final Duration LIMIT = Duration.ofSeconds(10);
+    private final HttpClient http = Http.client(Duration.ofSeconds(5));
     private final LinkedList<String> log = new LinkedList<>();
     private java.util.concurrent.ScheduledExecutorService timer;
     private CrowdMonitor monitor;
@@ -42,21 +44,16 @@ public class PollFeed implements CrowdFeed {
     public synchronized void start(CrowdMonitor m) {
         if (timer != null) return;
         monitor = m;
-        timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "feed-poll");
-            t.setDaemon(true);
-            return t;
-        });
-        timer.scheduleWithFixedDelay(() -> pollOnce(m), 0, seconds, java.util.concurrent.TimeUnit.SECONDS);
+        timer = Timers.every("feed-poll", 0, seconds, java.util.concurrent.TimeUnit.SECONDS, () -> pollOnce(m));
     }
 
     /** Asks once and applies the reply (also called by the tests). */
     public void pollOnce(CrowdMonitor m) {
         if (m.standingBy() != null) return;
         try {
-            HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(Duration.ofSeconds(10));
+            HttpRequest.Builder b = HttpRequest.newBuilder(url).timeout(LIMIT);
             if (token != null) b.header("Authorization", "Bearer " + token);
-            HttpResponse<String> r = http.send(b.build(), HttpResponse.BodyHandlers.ofString());
+            HttpResponse<String> r = Http.send(http, b.build(), HttpResponse.BodyHandlers.ofString(), LIMIT);
             if (r.statusCode() != 200) {
                 note("HTTP " + r.statusCode() + " from " + url.getHost());
                 return;
@@ -67,7 +64,7 @@ public class PollFeed implements CrowdFeed {
             lines += LineFormat.applyAll(m, body.startsWith("[") ? jsonToLines(body) : body, Source.SENSOR, problems);
             for (String p : problems) note(p);
         } catch (java.io.IOException | RuntimeException e) {
-            note(url.getHost() + ": " + e.getMessage());
+            note(url.getHost() + ": " + Http.why(e));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

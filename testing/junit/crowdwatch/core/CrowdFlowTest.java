@@ -120,7 +120,7 @@ class CrowdFlowTest {
         m.updateOccupancy("G1", 75, Source.OFFICIAL);
         m.updateOccupancy("G1", 30, Source.OFFICIAL);
         assertEquals(
-                "FLOW NORMAL into G1: it is back to LOW. Let people through as usual.",
+                "OPEN AGAIN: G1 is back to LOW. Let people through as usual.",
                 m.findUnit("A").inbox.last().text);
         assertEquals("Flow into G1 back to normal (LOW)", lastAlert(AlertKind.FLOW));
         assertFalse(m.findArea("G1").flowHeld);

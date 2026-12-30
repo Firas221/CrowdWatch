@@ -84,7 +84,7 @@ class SosAndCountsTest {
         Result r = m.sos(" ", "A1", "  help ");
         assertEquals("I1001 SOS at HALL: assigned to B1. 1 nearby unit(s) alerted.", r.message);
         Incident i = m.findIncident(1001);
-        assertSame(m.sosCategory(), i.category);
+        assertSame(m.sos, i.category);
         assertEquals(Priority.CRITICAL, i.priority);
         assertEquals("SOS from unit A1: help", i.details);
         assertEquals("B1", i.unitId);
@@ -108,7 +108,10 @@ class SosAndCountsTest {
     @Test
     void anSosFromTheControlRoomNamesTheArea() {
         Result r = m.sos("far", null, null);
-        assertEquals("I1001 SOS at FAR: assigned to C1. 2 nearby unit(s) alerted.", r.message);
+        assertEquals(
+                "I1001 SOS at FAR: assigned to C1. 2 nearby unit(s) alerted. C1 is there already: if it called for help itself, say"
+                        + " so in I1001.",
+                r.message);
         assertEquals("SOS", m.findIncident(1001).details);
         assertTrue(last("A1").text.contains(", 5 min from you: SOS. "), last("A1").text);
         assertTrue(last("B1").text.contains(", 3 min from you: SOS. "), last("B1").text);
@@ -181,7 +184,7 @@ class SosAndCountsTest {
     }
 
     @Test
-    void withNoUnitToSendTheSosWaitsFirstInTheCriticalQueue() {
+    void withNoUnitToSendTheSosWaitsInTheCriticalQueue() {
         CrowdMonitor x = load(VENUE.replace("unit: A1 | Alpha | HALL | crowd-control\n", "")
                 .replace("unit: C1 | Charlie | FAR | crowd-control\n", ""));
         x.reportIncident("MED", "GATE", "", "", null); // B1 busy on a HIGH task, but still told: it is close by
@@ -191,7 +194,7 @@ class SosAndCountsTest {
                 r.message);
         Incident i = x.findIncident(1002);
         assertEquals(1, x.queue(Priority.CRITICAL).size());
-        assertEquals("No unit could be sent: first in the CRITICAL queue", i.history.getLast().text);
+        assertEquals("No unit could be sent: waiting in the CRITICAL queue", i.history.getLast().text);
         assertTrue(r.ok);
     }
 
@@ -331,7 +334,7 @@ class SosAndCountsTest {
 
     @Test
     void savedGateCountsArePutBackAndANewVenueForgetsThem() {
-        m.restoreGateCounts(10, 20, 5, true);
+        m.saved().gateCounts(10, 20, 5, true);
         assertArrayEquals(new long[] {10, 20, 5, 1}, m.gateCounts());
         assertArrayEquals(new long[] {25, 0, -25}, m.countCheck());
         m.loadVenue(VenueProfile.parse(VENUE), true);

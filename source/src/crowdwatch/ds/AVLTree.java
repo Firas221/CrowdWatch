@@ -9,9 +9,10 @@ package crowdwatch.ds;
  * in sorted order (for example sequential incident IDs), where a plain BST would become
  * a linked list with O(n) search.
  * <p>
- * The tree also records the path taken by the last operation ({@link #lastPath()}) so
- * the GUI and the tests can show how a search moved through the tree. Each thread keeps its
- * own path, so threads that only read the tree can search it at the same time.
+ * Threads that only read the tree can search it at the same time. A tree made with {@link #traced()}
+ * also records the path taken by the last operation ({@link #lastPath()}), to show how a search moves
+ * through the tree; writing that path down takes several times as long as the search itself, so the
+ * trees the program works with do not.
  *
  * @param <K> key type, must be comparable
  * @param <V> value type
@@ -35,8 +36,22 @@ public class AVLTree<K extends Comparable<K>, V> {
     private int size;
     // number of rotations performed since creation (shown in the GUI)
     private int rotations;
-    // steps of this thread's most recent insert, search or delete
-    private final ThreadLocal<LinkedList<String>> lastPath = ThreadLocal.withInitial(LinkedList::new);
+    // steps of the most recent insert, search or delete; null: not recorded
+    private LinkedList<String> path;
+
+    /** Records the path of each operation from now on ({@link #lastPath()}). Only for one thread at a time. */
+    public AVLTree<K, V> traced() {
+        path = new LinkedList<>();
+        return this;
+    }
+
+    private void begin() {
+        if (path != null) path.clear();
+    }
+
+    private void step(K key, String what) {
+        if (path != null) path.addLast(key + what);
+    }
 
     /**
      * Inserts a key, or replaces the value if the key already exists. O(log n).
@@ -46,7 +61,7 @@ public class AVLTree<K extends Comparable<K>, V> {
      * @return true if a new key was added, false if an existing value was replaced
      */
     public boolean insert(K key, V value) {
-        lastPath.get().clear();
+        begin();
         int before = size;
         root = insert(root, key, value);
         return size > before;
@@ -60,16 +75,16 @@ public class AVLTree<K extends Comparable<K>, V> {
     private Node insert(Node n, K key, V value) {
         if (n == null) {
             size++;
-            lastPath.get().addLast(key + " (inserted)");
+            step(key, " (inserted)");
             return new Node(key, value);
         }
         int c = key.compareTo(n.key);
         if (c == 0) {
-            lastPath.get().addLast(n.key + " (replaced)");
+            step(n.key, " (replaced)");
             n.value = value;
             return n;
         }
-        lastPath.get().addLast(n.key + (c < 0 ? " go left" : " go right"));
+        step(n.key, c < 0 ? " go left" : " go right");
         if (c < 0) n.left = insert(n.left, key, value);
         else n.right = insert(n.right, key, value);
         return balance(n);
@@ -82,18 +97,18 @@ public class AVLTree<K extends Comparable<K>, V> {
      * @return the value, or null if the key is not in the tree
      */
     public V search(K key) {
-        lastPath.get().clear();
+        begin();
         Node cur = root;
         while (cur != null) {
             int c = key.compareTo(cur.key);
             if (c == 0) {
-                lastPath.get().addLast(cur.key + " (found)");
+                step(cur.key, " (found)");
                 return cur.value;
             }
-            lastPath.get().addLast(cur.key + (c < 0 ? " go left" : " go right"));
+            step(cur.key, c < 0 ? " go left" : " go right");
             cur = c < 0 ? cur.left : cur.right;
         }
-        lastPath.get().addLast("null (not found)");
+        step(null, " (not found)");
         return null;
     }
 
@@ -109,10 +124,10 @@ public class AVLTree<K extends Comparable<K>, V> {
      * @return true if the key was found and removed
      */
     public boolean delete(K key) {
-        lastPath.get().clear();
+        begin();
         int before = size;
         root = delete(root, key);
-        if (size == before) lastPath.get().addLast("null (not found)");
+        if (size == before) step(null, " (not found)");
         return size < before;
     }
 
@@ -127,19 +142,19 @@ public class AVLTree<K extends Comparable<K>, V> {
         if (n == null) return null;
         int c = key.compareTo(n.key);
         if (c < 0) {
-            lastPath.get().addLast(n.key + " go left");
+            step(n.key, " go left");
             n.left = delete(n.left, key);
         } else if (c > 0) {
-            lastPath.get().addLast(n.key + " go right");
+            step(n.key, " go right");
             n.right = delete(n.right, key);
         } else if (n.left == null || n.right == null) {
-            lastPath.get().addLast(n.key + " (removed)");
+            step(n.key, " (removed)");
             size--;
             return n.left != null ? n.left : n.right;
         } else {
             Node s = n.right;
             while (s.left != null) s = s.left;
-            lastPath.get().addLast(n.key + " (two children: replaced by successor " + s.key + ")");
+            if (path != null) step(n.key, " (two children: replaced by successor " + s.key + ")");
             n.key = s.key;
             n.value = s.value;
             n.right = delete(n.right, s.key);
@@ -180,7 +195,7 @@ public class AVLTree<K extends Comparable<K>, V> {
         update(y);
         update(x);
         rotations++;
-        lastPath.get().addLast("rotate right at " + y.key);
+        if (path != null) path.addLast("rotate right at " + y.key);
         return x;
     }
 
@@ -196,7 +211,7 @@ public class AVLTree<K extends Comparable<K>, V> {
         update(x);
         update(y);
         rotations++;
-        lastPath.get().addLast("rotate left at " + x.key);
+        if (path != null) path.addLast("rotate left at " + x.key);
         return y;
     }
 
@@ -280,9 +295,9 @@ public class AVLTree<K extends Comparable<K>, V> {
         size = 0;
     }
 
-    /** @return the steps taken by this thread's last insert, search or delete (for display and tests) */
+    /** @return the steps of the last insert, search or delete; empty unless the tree is {@link #traced()} */
     public LinkedList<String> lastPath() {
-        return lastPath.get();
+        return path == null ? new LinkedList<>() : path;
     }
 
     /** Draws the tree sideways as text, one key per line, for the "Data structures" tab. */

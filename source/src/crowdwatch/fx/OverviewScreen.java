@@ -1,5 +1,7 @@
 package crowdwatch.fx;
 
+import static crowdwatch.fx.Widgets.*;
+
 import java.util.Locale;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -16,6 +18,7 @@ import crowdwatch.model.*;
 import crowdwatch.model.Alert;
 import crowdwatch.model.Enums.*;
 import crowdwatch.model.Enums.Priority;
+import crowdwatch.util.WallTime;
 
 /**
  * The console's Overview screen: the five key numbers with their trend, the venue map, the live floor plan
@@ -37,7 +40,7 @@ final class OverviewScreen {
     private final VBox donutBox = new VBox(14);
     private final VBox mapBox = new VBox(10);
     private final VBox alertsShort = new VBox();
-    private final TableView<FxApp.IncRow> overviewTable = new TableView<>();
+    private final TableView<IncidentsScreen.IncRow> overviewTable = new TableView<>();
     private final VBox venueMapBox = new VBox(), mapCard = new VBox(10);
 
     OverviewScreen(FxApp app) {
@@ -53,26 +56,26 @@ final class OverviewScreen {
     Node build() {
         TilePane kpis = kpiTiles();
         VBox map = floorPlanCard();
-        HBox row2 = occupancyRow();
+        SideBySide row2 = occupancyRow();
         HBox.setHgrow(map, javafx.scene.layout.Priority.ALWAYS);
-        VBox al = FxApp.card("Live alerts", alertsShort);
+        VBox al = card("Live alerts", alertsShort);
         al.setPrefWidth(360);
         al.setMinWidth(300);
-        HBox row = new HBox(14, map, al);
-        app.incidentColumns(overviewTable);
+        SideBySide row = new SideBySide(760, map, al);
+        IncidentsScreen.columns(overviewTable);
         overviewTable.setPrefHeight(230);
         overviewTable.setOnMouseClicked(e -> {
-            FxApp.IncRow r = overviewTable.getSelectionModel().getSelectedItem();
+            IncidentsScreen.IncRow r = overviewTable.getSelectionModel().getSelectedItem();
             if (r != null) app.openIncident(r.num());
         });
         mapCard.getChildren()
                 .setAll(
-                        FxApp.sectionLabel("Venue map"),
-                        FxApp.sub(
+                        sectionLabel("Venue map"),
+                        sub(
                                 "The venue drawing: colour is the crowd level, blue badges count the units there, dashed green outlines are exits. During an evacuation the routes are drawn as arrows."),
                         venueMapBox);
         mapCard.getStyleClass().add("card");
-        return new VBox(14, kpis, mapCard, row, row2, FxApp.card("Open incidents", overviewTable));
+        return new VBox(14, kpis, mapCard, row, row2, card("Open incidents", overviewTable));
     }
 
     /** The five key numbers, each a button to the screen behind it. */
@@ -84,7 +87,7 @@ final class OverviewScreen {
         String[] icons = {Vivid.I_PEOPLE, Vivid.I_AREA, Vivid.I_WARN, Vivid.I_CHECK, Vivid.I_REVIEW};
         TilePane kpis = new TilePane(14, 14);
         kpis.setPrefColumns(5);
-        kpis.setPrefTileWidth(214);
+        kpis.setPrefTileWidth(198); // all five in one row of the window as it opens
         for (int i = 0; i < 5; i++) {
             Label l = new Label(labels[i]);
             l.getStyleClass().add("sub");
@@ -108,7 +111,7 @@ final class OverviewScreen {
             card.setStyle("-fx-border-color: " + Vivid.hex(Vivid.color(KPI_LEVEL[i]))
                     + " -cw-border -cw-border -cw-border; -fx-border-width: 3 1 1 1;");
             card.setMaxWidth(Double.MAX_VALUE);
-            body.setPrefWidth(180);
+            body.setPrefWidth(164);
             String target = targets[i];
             card.setOnAction(e -> app.show(target));
             kpis.getChildren().add(card);
@@ -131,13 +134,13 @@ final class OverviewScreen {
             it.setAlignment(Pos.CENTER_LEFT);
             legend.getChildren().add(it);
         }
-        Label mapTitle = FxApp.sectionLabel("Live floor plan");
+        Label mapTitle = sectionLabel("Live floor plan");
         HBox mapHead = new HBox(mapTitle, mgap, legend);
         mapHead.setAlignment(Pos.CENTER_LEFT);
         VBox map = new VBox(
                 10,
                 mapHead,
-                FxApp.sub(
+                sub(
                         "Each row is a sector in walking order - colour is the crowd level, a glowing outline means act now"),
                 mapBox);
         map.getStyleClass().add("card");
@@ -145,7 +148,7 @@ final class OverviewScreen {
     }
 
     /** The three busiest areas over time, and the units and incidents donuts. */
-    private HBox occupancyRow() {
+    private SideBySide occupancyRow() {
         topChart.setLegendVisible(false);
         topChart.setCreateSymbols(false);
         topChart.setAnimated(false);
@@ -154,20 +157,20 @@ final class OverviewScreen {
         ((NumberAxis) topChart.getXAxis()).setLabel("minutes ago");
         ((NumberAxis) topChart.getYAxis()).setLabel("% of capacity");
         topLegend.getStyleClass().add("sub");
-        VBox chartCard = FxApp.card("Occupancy - the three busiest areas", topLegend, topChart);
+        VBox chartCard = card("Occupancy - the three busiest areas", topLegend, topChart);
         HBox.setHgrow(chartCard, javafx.scene.layout.Priority.ALWAYS);
-        VBox donuts = FxApp.card("Units and open incidents", donutBox);
+        VBox donuts = card("Units and open incidents", donutBox);
         donuts.setMinWidth(300);
         donuts.setPrefWidth(360);
-        return new HBox(14, chartCard, donuts);
+        return new SideBySide(760, chartCard, donuts);
     }
 
     /** Overview numbers, map tiles, short alert list and the open incidents. */
-    void refresh(FxApp.IncRow[] inc) {
+    void refresh(IncidentsScreen.IncRow[] inc) {
         refreshKpis();
         refreshFloorPlan();
         refreshTopChart();
-        Node vm = app.venueMap(m().evacuationZone() != null ? m().evacuationRows(null) : null, 1100);
+        Node vm = app.venueMap(m().evacuationZone() != null ? m().evacuationRows(null) : null, 1100, 0, 0);
         mapCard.setVisible(vm != null);
         mapCard.setManaged(vm != null);
         if (vm != null) venueMapBox.getChildren().setAll(vm);
@@ -187,9 +190,9 @@ final class OverviewScreen {
         int n = 0;
         for (Alert a : m().alerts()) {
             if (n++ == 7) break;
-            alertsShort.getChildren().add(FxApp.alertRow(a));
+            alertsShort.getChildren().add(alertRow(a));
         }
-        FxApp.keepSelection(overviewTable, FxApp.openOnly(inc), FxApp.IncRow::id);
+        keepSelection(overviewTable, IncidentsScreen.openOnly(inc), IncidentsScreen.IncRow::id);
     }
 
     /** The five key numbers, their notes, and their trend over the last minute (sparkline and change). */
@@ -205,7 +208,7 @@ final class OverviewScreen {
             if (i.priority == Priority.CRITICAL) critical++;
         }
         for (Unit u : m().unitTree().inOrder()) {
-            if (u.status == UnitStatus.AVAILABLE) avail++;
+            if (u.free()) avail++;
             if (u.status != UnitStatus.OFF_DUTY) onDuty++;
         }
         setKpi(
@@ -229,7 +232,7 @@ final class OverviewScreen {
             kpiDelta[k].setText(txt);
             kpiSpark[k]
                     .getChildren()
-                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 178, 30));
+                    .setAll(Vivid.sparkline(kpiHist[k], histCount, Vivid.color(KPI_LEVEL[k]), 162, 30));
         }
     }
 
@@ -310,7 +313,12 @@ final class OverviewScreen {
         id.setStyle("-fx-font-weight: bold; -fx-font-size: 12px;");
         id.setMinWidth(0);
         String doubt = a.staleSince != null ? "STALE" : a.suspect != null ? "CHECK" : null;
-        Label lv = new Label(a.evacuating ? "EVAC" : doubt != null ? doubt : a.level.name());
+        Label lv = new Label(
+                a.keepOut
+                        ? "NOT SAFE"
+                        : a.danger != null
+                                ? "BLOCKED"
+                                : a.evacuating ? "EVAC" : doubt != null ? doubt : a.level.name());
         lv.setStyle("-fx-font-weight: bold; -fx-font-size: 10px;");
         lv.setMinWidth(Region.USE_PREF_SIZE);
         Region gap = new Region();
@@ -323,9 +331,9 @@ final class OverviewScreen {
                 + (rising ? "  +" + Math.round(m().ratePerMinute(a)) + "/min" : ""));
         n.setStyle("-fx-font-size: 11px; -fx-opacity: 0.85;");
         VBox box = new VBox(3, top, pct, Vivid.bar(a.percent() / 100.0, Vivid.color(a.level.name()), 116), n);
-        int wanted = crowdwatch.core.AutoRulesProbe.target(m(), a.id);
+        int wanted = m().unitsWanted(a.id);
         if (wanted > 0) {
-            int here = crowdwatch.core.AutoRulesProbe.unitsAt(m(), a.id);
+            int here = m().unitsAt(a.id);
             Label units = new Label(here + " of " + wanted + " units");
             units.setStyle(
                     "-fx-font-size: 10px; -fx-font-weight: bold;" + (here < wanted ? " -fx-text-fill: #FF9AA4;" : ""));
@@ -337,11 +345,13 @@ final class OverviewScreen {
         tile.getStyleClass().addAll("tile", "lvl-" + (doubt != null ? "GRAY" : a.level.name()));
         if (rising) tile.getStyleClass().add("rising");
         if (a.evacuating) tile.getStyleClass().add("evac");
+        if (a.danger != null) tile.getStyleClass().add("danger");
         if (a.level.compareTo(CrowdLevel.HIGH) >= 0) tile.setEffect(Vivid.PULSE_RED);
         else if (rising) tile.setEffect(Vivid.PULSE_AMBER);
         Tooltip.install(
                 tile,
                 new Tooltip(a.name
+                        + (a.danger != null ? " - nobody is led through: " + a.danger : "")
                         + (rising ? " - CRITICAL in about " + eta + " min" : "")
                         + (a.staleSince != null ? " - no sensor data: count may be out of date" : "")
                         + (a.suspect != null ? " - sensor count doubtful: " + a.suspect : "")
@@ -374,7 +384,7 @@ final class OverviewScreen {
             if (a != null) {
                 for (int r = 0; r < a.readings.size(); r++) {
                     Reading rd = a.readings.get(r);
-                    double min = -java.time.Duration.between(rd.time, now).getSeconds() / 60.0;
+                    double min = -WallTime.between(rd.time, now).getSeconds() / 60.0;
                     if (min < -60) continue;
                     oldest = Math.min(oldest, min);
                     s.getData().add(new XYChart.Data<>(min, a.capacity == 0 ? 0 : rd.occupancy * 100.0 / a.capacity));

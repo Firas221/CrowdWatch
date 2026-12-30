@@ -1,8 +1,8 @@
 package crowdwatch.core;
 
-import java.time.Duration;
 import java.time.LocalDateTime;
 import crowdwatch.model.Enums.*;
+import crowdwatch.util.WallTime;
 
 /**
  * The count check: people counted in and out through the venue's gates, compared with the total of
@@ -79,7 +79,7 @@ final class GateCounts {
             return "";
         }
         if (mismatchSince == null) mismatchSince = t;
-        if (mismatchAlerted || Duration.between(mismatchSince, t).toMinutes() < CrowdMonitor.COUNT_MISMATCH_MINUTES)
+        if (mismatchAlerted || WallTime.between(mismatchSince, t).toMinutes() < CrowdMonitor.COUNT_MISMATCH_MINUTES)
             return "";
         mismatchAlerted = true;
         m.alert(

@@ -2,7 +2,7 @@ package crowdwatch.core;
 
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.Enums.AlertKind;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -32,11 +32,27 @@ final class PublicSigns {
         m.alert(AlertKind.ANNOUNCE, "#" + a.id, "Public message drafted (#" + a.id + "), approve or reject: " + text);
     }
 
+    /** Drafts a message again if it says something else than the last one about the same thing, which is out of date then. */
+    void draftAgain(String ref, String text) {
+        for (AutoRules.Announcement a : announcements) {
+            if (!a.ref.equals(ref)) continue;
+            if (a.text.equals(text)) return;
+            break;
+        }
+        expireAbout(ref);
+        draft(ref, text);
+    }
+
+    /** Puts back a draft that waited for a decision when it was saved; nobody is told again. */
+    void restore(String ref, String text, LocalDateTime time) {
+        announcements.addFirst(new AutoRules.Announcement(nextAnnouncement++, time, ref, text));
+    }
+
     /** Expires drafts nobody decided on. */
     void expire(LocalDateTime t) {
         for (AutoRules.Announcement a : announcements)
             if (a.status.equals("PROPOSED")
-                    && Duration.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
+                    && WallTime.between(a.time, t).toMinutes() >= AutoRules.ANNOUNCEMENT_MINUTES) {
                 a.status = "EXPIRED";
                 a.decided = t;
             }
@@ -86,7 +102,7 @@ final class PublicSigns {
 
     /** Hands a public message to every channel (radio gateway, console relay) on the event thread. */
     private void send(String text) {
-        m.announceToChannels(text);
+        m.delivery.announce(text);
     }
 
     /** @return drafts waiting for a decision, oldest first */
@@ -103,8 +119,13 @@ final class PublicSigns {
 
     /** Expires the drafts about one thing (an area, a zone or an incident) that no longer apply. */
     void expireAbout(String ref) {
+        expireAbout(ref, "");
+    }
+
+    /** The same, but only those that hold these words. */
+    void expireAbout(String ref, String words) {
         for (AutoRules.Announcement an : announcements)
-            if (an.status.equals("PROPOSED") && ref.equals(an.ref)) {
+            if (an.status.equals("PROPOSED") && ref.equals(an.ref) && an.text.contains(words)) {
                 an.status = "EXPIRED";
                 an.decided = m.now();
             }

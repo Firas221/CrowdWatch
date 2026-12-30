@@ -13,7 +13,7 @@ import crowdwatch.model.Enums.Priority;
 import crowdwatch.model.Enums.Source;
 import crowdwatch.model.HistoryEntry;
 import crowdwatch.model.Incident;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -84,7 +84,7 @@ final class Occupancy {
         if (a.trendWarned) return null;
         a.trendWarned = true;
         if (a.lastTrendAlert != null
-                && Duration.between(a.lastTrendAlert, m.now()).toMinutes() < TREND_COOLDOWN_MINUTES) return null;
+                && WallTime.between(a.lastTrendAlert, m.now()).toMinutes() < TREND_COOLDOWN_MINUTES) return null;
         a.lastTrendAlert = m.now();
         m.alert(
                 AlertKind.TREND,
@@ -109,12 +109,13 @@ final class Occupancy {
      * @return text describing what was done, or an empty string
      */
     private String autoDispatch(Area a, boolean trend) {
-        if (!m.automationOn() || m.venue() == null || m.venue().autoCategory == null || a.restricted) return "";
+        if (!m.automation || m.venue() == null || m.venue().autoCategory == null || a.restricted) return "";
+        if (a.evacuating || a.keepOut) return ""; // people leave from there; nobody is sent to manage a queue
         if (!trend && a.level.compareTo(CrowdLevel.valueOf(m.venue().autoLevel)) < 0) return "";
         Incident open = a.autoIncident == 0 ? null : m.findIncident(a.autoIncident);
         if (open != null && open.open()) {
             if (a.level == CrowdLevel.CRITICAL && open.priority != Priority.CRITICAL) {
-                m.raise(open, Priority.CRITICAL, a.id + " reached CRITICAL");
+                m.dispatch.raise(open, Priority.CRITICAL, a.id + " reached CRITICAL");
                 return " AUTO: " + open + " raised to CRITICAL.";
             }
             return "";
@@ -122,11 +123,11 @@ final class Occupancy {
         Category c = m.findCategory(m.venue().autoCategory);
         String why =
                 trend ? "rising fast, CRITICAL expected in about " + m.minutesToCritical(a) + " min" : a.level.name();
-        Incident i = m.create(c, a, "Automatic: " + a.name + " at " + a.percent() + "% (" + why + ")", "", null);
+        Incident i = m.dispatch.create(c, a, "Automatic: " + a.name + " at " + a.percent() + "% (" + why + ")", "", null);
         i.automatic = true;
         if (a.level == CrowdLevel.CRITICAL) i.priority = Priority.CRITICAL;
         a.autoIncident = i.id;
-        String outcome = m.dispatchNew(i);
+        String outcome = m.dispatch.dispatchNew(i);
         m.alert(
                 AlertKind.AUTO_DISPATCH,
                 i.toString(),

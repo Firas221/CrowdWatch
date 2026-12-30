@@ -1,6 +1,6 @@
 package crowdwatch.core;
 
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -44,8 +44,13 @@ final class Supervision {
     /** @return the officer's name and how long ago they checked in, or "none checked in" / "OVERDUE" */
     String status(LocalDateTime now, int minutes) {
         if (checkIn == null) return "none checked in";
-        long ago = Duration.between(checkIn, now).toMinutes();
-        return officer + ", checked in " + ago + " min ago" + (ago >= minutes ? " - OVERDUE" : "");
+        long ago = WallTime.between(checkIn, now).toMinutes();
+        return officer + ", checked in " + ago + " min ago" + (overdue(now, minutes) ? " - OVERDUE" : "");
+    }
+
+    /** @return true if nobody has checked in for the period */
+    boolean overdue(LocalDateTime now, int minutes) {
+        return checkIn == null || WallTime.between(checkIn, now).toMinutes() >= minutes;
     }
 
     /**
@@ -53,8 +58,7 @@ final class Supervision {
      *     period); it is then counted as raised
      */
     boolean alertDue(LocalDateTime t, int minutes) {
-        boolean overdue = checkIn == null || Duration.between(checkIn, t).toMinutes() >= minutes;
-        if (!overdue || (alerted != null && Duration.between(alerted, t).toMinutes() < minutes)) return false;
+        if (!overdue(t, minutes) || (alerted != null && WallTime.between(alerted, t).toMinutes() < minutes)) return false;
         alerted = t;
         return true;
     }

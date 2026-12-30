@@ -35,7 +35,7 @@ class ReportsJsonTest {
         assertTrue(s.contains("\"hourly\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]"), s);
         assertTrue(
                 s.endsWith(
-                        "\"incidents\":5,\"automatic\":0,\"acknowledged\":0,\"onScene\":0,\"ackMedian\":-1.0,\"ackP90\":-1.0,\"sceneMedian\":-1.0,\"sceneP90\":-1.0,\"overdue\":0,\"noAnswer\":0,\"sos\":0}"),
+                        "\"incidents\":5,\"automatic\":0,\"acknowledged\":0,\"onScene\":0,\"ackMedian\":-1.0,\"ackP90\":-1.0,\"sceneMedian\":-1.0,\"sceneP90\":-1.0,\"overdue\":0,\"noAnswer\":0,\"sos\":0,\"notes\":[]}"),
                 s);
     }
 }

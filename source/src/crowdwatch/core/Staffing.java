@@ -5,7 +5,7 @@ import crowdwatch.ds.Graph;
 import crowdwatch.ds.LinkedList;
 import crowdwatch.model.*;
 import crowdwatch.model.Enums.*;
-import java.time.Duration;
+import crowdwatch.util.WallTime;
 import java.time.LocalDateTime;
 
 /**
@@ -27,7 +27,11 @@ final class Staffing {
         covered.clear();
     }
 
-    /** The time-driven part, in this order: release, reinforce, send ahead, cover sectors. */
+    /**
+     * The time-driven part, in this order: release, reinforce, send ahead, cover sectors. In an evacuation the units have
+     * their orders: they are not sent elsewhere for a crowd that is expected or for a sector without a free unit. Nobody is
+     * ever sent into a zone that is being evacuated or an area that is not safe, nor back into one.
+     */
     void tick(LocalDateTime t, StringBuilder done) {
         releaseReinforcements(t, done);
         for (Area a : m.areaTree().inOrder())
@@ -41,17 +45,17 @@ final class Staffing {
 
     /** @return how many units a crowded area should have: the venue's number for HIGH or CRITICAL, 0 below HIGH */
     int target(Area a) {
-        if (m.venue() == null || a.restricted || a.evacuating) return 0;
+        if (m.venue() == null || a.restricted || a.evacuating || a.keepOut || m.rules.proposals.alarmIn(a)) return 0;
         return a.level == CrowdLevel.CRITICAL
                 ? m.venue().reinforceCritical
                 : a.level == CrowdLevel.HIGH ? m.venue().reinforceHigh : 0;
     }
 
-    /** @return units on duty at the area, sent there, or busy with a task there */
+    /** @return units on duty at the area, sent there, or busy with a task there, without those who called for help themselves */
     int unitsAt(Area a) {
         int n = 0;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY) continue;
+            if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY || u.call() != null) continue;
             Incident task = u.status == UnitStatus.BUSY ? m.activeIncident(u.id) : null;
             if (task != null) {
                 if (task.area == a) n++;
@@ -128,15 +132,16 @@ final class Staffing {
         Unit best = null;
         long bestScore = Long.MAX_VALUE;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE || u.reinforcing != null || u.stagedFor != null || u.area == a)
+            if (!u.free() || u.reinforcing != null || u.stagedFor != null || u.area == a)
                 continue;
             if (u.area.evacuating) continue;
+            if (m.evacuation.affects(u.area) && m.venue().exits.contains(u.area.id)) continue; // it keeps the exit clear
             boolean skilled = reinforcer(u);
             if (!skilled && !critical) continue;
             if (!skilled && u.has("first-aid")) continue; // medical units stay free for injuries
             if (!critical && !u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
             // walking minutes on the route the unit is actually given (never through staff-only areas)
-            CrowdMonitor.Route way = m.route(u.area.id, a.id, false, false);
+            CrowdMonitor.Route way = m.route(u.area.id, a.id, false, true);
             if (!way.found()) continue;
             int d = way.walk;
             // at HIGH a unit further away would arrive after the peak and leave its own area uncovered
@@ -144,7 +149,7 @@ final class Staffing {
                 tooFar[0] = true;
                 continue;
             }
-            long score = d * 10L + (skilled ? 0 : 1000);
+            long score = (d + m.phones.delay(u)) * 10L + (skilled ? 0 : 1000);
             if (score < bestScore) {
                 bestScore = score;
                 best = u;
@@ -155,8 +160,8 @@ final class Staffing {
 
     // tells the unit to go, and moves it there; it remembers its own post to return to
     private void sendReinforcement(Unit best, Area a) {
-        CrowdMonitor.Route r = m.route(best.area.id, a.id, false, false);
-        m.notifyUnit(
+        CrowdMonitor.Route r = m.route(best.area.id, a.id, false, true);
+        m.delivery.tell(
                 best,
                 MessageKind.MOVE,
                 null,
@@ -167,6 +172,7 @@ final class Staffing {
         best.history.addLast(new HistoryEntry(
                 m.now(), "Sent as reinforcement " + best.area.id + " -> " + a.id + " (" + a.level + ")"));
         if (best.home == null) best.home = best.area.id;
+        m.onTheWay.sent(best, a);
         best.area = a;
         best.reinforcing = a.id;
     }
@@ -179,14 +185,17 @@ final class Staffing {
             boolean calm = a == null
                     || a.level.compareTo(CrowdMonitor.ALERT_LEVEL) < 0
                             && a.belowHighSince != null
-                            && Duration.between(a.belowHighSince, t).toMinutes() >= m.venue().reinforceHold;
-            if (!calm || u.status == UnitStatus.BUSY) continue; // a unit busy with a task is released when it is free
+                            && WallTime.between(a.belowHighSince, t).toMinutes() >= m.venue().reinforceHold;
+            // a unit busy with a task is released when it is free, and one that called for help when that is over
+            if (!calm || u.status == UnitStatus.BUSY || u.call() != null) continue;
+            Area post = u.home == null ? null : m.findArea(u.home);
+            if (u.area.evacuating || post != null && (post.evacuating || post.danger != null)) continue; // not now
             String home = u.home;
             u.reinforcing = null;
             u.home = null;
             if (u.status != UnitStatus.AVAILABLE) continue;
             Area back = home == null ? null : m.findArea(home);
-            m.notifyUnit(
+            m.delivery.tell(
                     u,
                     MessageKind.MOVE,
                     null,
@@ -216,9 +225,9 @@ final class Staffing {
         for (Unit u : m.unitTree().inOrder())
             if (u.stagedFor != null
                     && u.stagedAt != null
-                    && Duration.between(u.stagedAt, t).toMinutes() >= AutoRules.STAGE_MINUTES) u.stagedFor = null;
+                    && WallTime.between(u.stagedAt, t).toMinutes() >= AutoRules.STAGE_MINUTES) u.stagedFor = null;
         for (Area a : m.areaTree().inOrder()) {
-            if (a.restricted || a.level == CrowdLevel.CRITICAL || a.evacuating) continue;
+            if (a.restricted || a.level == CrowdLevel.CRITICAL || a.danger != null || m.dangers.leaving(a)) continue;
             int eta = m.minutesToCritical(a);
             if (eta <= 0 || eta > horizon) continue;
             if (hasUnit(a)) continue;
@@ -259,8 +268,8 @@ final class Staffing {
         Unit best = null;
         int bestD = Graph.INF;
         for (Unit u : m.unitTree().inOrder()) {
-            if (u.status != UnitStatus.AVAILABLE || u.stagedFor != null || u.reinforcing != null) continue;
-            if (keep != null && keep.contains(u.area)) continue;
+            if (!u.free() || u.stagedFor != null || u.reinforcing != null) continue;
+            if (u.area.evacuating || keep != null && keep.contains(u.area)) continue;
             if (!u.area.sector.equals(a.sector) && freeIn(u.area.sector) <= 1) continue;
             int d = p.distanceTo(u.area.id);
             if (d < bestD) {
@@ -274,14 +283,15 @@ final class Staffing {
     /** @return free units standing in a sector */
     private int freeIn(String sector) {
         int n = 0;
-        for (Unit u : m.unitTree().inOrder()) if (u.status == UnitStatus.AVAILABLE && u.area.sector.equals(sector)) n++;
+        for (Unit u : m.unitTree().inOrder()) if (u.free() && u.area.sector.equals(sector)) n++;
         return n;
     }
 
     /** Moves a unit to an area and tells its device; it counts as being there from now on. */
     void stage(Unit u, Area a, String text) {
-        m.notifyUnit(u, MessageKind.MOVE, null, text);
+        m.delivery.tell(u, MessageKind.MOVE, null, text);
         u.history.addLast(new HistoryEntry(m.now(), "Sent ahead " + u.area.id + " -> " + a.id + " (automatic)"));
+        m.onTheWay.sent(u, a);
         u.area = a;
         u.stagedFor = a.id;
         u.stagedAt = m.now();
@@ -296,20 +306,21 @@ final class Staffing {
         for (String s : sectors) {
             if (freeIn(s) > 0) continue;
             LocalDateTime last = covered.search(s);
-            if (last != null && Duration.between(last, t).toMinutes() < AutoRules.COVER_COOLDOWN_MINUTES) continue;
+            if (last != null && WallTime.between(last, t).toMinutes() < AutoRules.COVER_COOLDOWN_MINUTES) continue;
             // the sector's busiest public area is where a covering unit is most useful
             Area target = null;
             for (Area a : m.areaTree().inOrder())
                 if (a.sector.equals(s)
                         && !a.restricted
-                        && !a.evacuating
+                        && !m.dangers.leaving(a)
+                        && a.danger == null
                         && (target == null || a.percent() > target.percent())) target = a;
             if (target == null) continue;
             Graph.Paths p = m.distancesFrom(target.id);
             Unit best = null;
             int bestD = Graph.INF;
             for (Unit u : m.unitTree().inOrder()) {
-                if (u.status != UnitStatus.AVAILABLE
+                if (!u.free()
                         || u.stagedFor != null
                         || u.reinforcing != null
                         || freeIn(u.area.sector) < 2) continue;

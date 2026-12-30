@@ -75,6 +75,10 @@ final class VenueMap {
             centre.put(a.id, new double[] {x + w / 2, y + h / 2});
             drawArea(pane, v, a, x, y, w, h, fs, unitsAt.get(a.id));
         }
+        for (String[] d : m.dangers()) {
+            double[] a = centre.get(d[0]), b = d[1].isEmpty() ? a : centre.get(d[1]);
+            if (a != null && b != null) drawNoEntry(pane, d, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d[1].isEmpty() ? fs * 1.4 : fs);
+        }
         if (rows != null) drawRoutes(pane, rows, centre);
         double k = width / v.mapWidth;
         Group g = new Group(pane);
@@ -98,6 +102,19 @@ final class VenueMap {
             pane.getChildren().add(iv);
         } else pane.setStyle("-fx-background-color: -cw-tint;");
         return pane;
+    }
+
+    /** The road sign for "no entry", where nobody is led through. */
+    private static void drawNoEntry(Pane pane, String[] danger, double x, double y, double r) {
+        Circle sign = new Circle(x, y, r, Color.web("#E11D48"));
+        sign.setStroke(Color.WHITE);
+        sign.setStrokeWidth(2);
+        Rectangle bar = new Rectangle(x - r * 0.6, y - r * 0.16, r * 1.2, r * 0.32);
+        bar.setFill(Color.WHITE);
+        Group both = new Group(sign, bar);
+        both.setId("no-entry");
+        Tooltip.install(both, new Tooltip(EmergencyScreen.dangerName(danger)));
+        pane.getChildren().add(both);
     }
 
     /** One area: its outline in the crowd colour, its ID and percentage, EXIT, and a badge with its units. */
@@ -131,6 +148,7 @@ final class VenueMap {
                 r,
                 new Tooltip(a.name
                         + (a.restricted ? " - staff only" : " - " + a.percent() + "% " + a.level)
+                        + (a.danger == null ? "" : " - nobody is led through: " + a.danger)
                         + (units != null ? " - " + units + " unit(s)" : "")));
         String aid = a.id;
         r.setOnMouseClicked(e -> onArea.accept(aid));
@@ -163,7 +181,7 @@ final class VenueMap {
     private void drawRoutes(Pane pane, LinkedList<String[]> rows, Map<String, double[]> centre) {
         Set<String> drawn = new HashSet<>();
         for (String[] row : rows) {
-            if (!drawn.add(row[2])) continue;
+            if (row[1].equals("-") || !drawn.add(row[2])) continue; // without a way there are only words about it
             String[] ids = row[2].replaceAll("[\\[\\]]", "").split(" -> ");
             if (ids.length < 2) continue;
             Polyline line = new Polyline();

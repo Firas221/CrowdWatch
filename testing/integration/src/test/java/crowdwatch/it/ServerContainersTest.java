@@ -165,7 +165,7 @@ class ServerContainersTest {
 
         // the standby needs the main server's data key to read the copies it fetches
         byte[] dataKey = main.copyFileFromContainer("/data/data.key", in -> in.readAllBytes());
-        GenericContainer<?> standby = container(volume(), "--standby", "airport", "8080", "http://main:8080")
+        GenericContainer<?> standby = container(volume(), "--standby", "airport", "8080", "http://main:8080", KEY)
                 .withCopyToContainer(Transferable.of(dataKey), "/data/data.key")
                 .withExposedPorts(8080)
                 .waitingFor(Wait.forLogMessage(".*STANDBY for.*", 1));

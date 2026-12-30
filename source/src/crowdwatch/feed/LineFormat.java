@@ -3,6 +3,7 @@ package crowdwatch.feed;
 import crowdwatch.core.CrowdMonitor;
 import crowdwatch.core.Result;
 import crowdwatch.model.Enums.Source;
+import crowdwatch.util.TextFile;
 import java.util.Locale;
 
 /**
@@ -16,7 +17,7 @@ import java.util.Locale;
  *   move,OUTSIDE,CURB-1,10 10 people came in through an outer gate (OUTSIDE = off the site)
  *   weather,38.5,45        temperature (C) and relative humidity (%) for the heat-stress check
  * </pre>
- * Blank lines, lines starting with # and a header line starting with "area" are skipped.
+ * Blank lines, lines starting with # and a header line ("area,count") are skipped.
  */
 public final class LineFormat {
     private LineFormat() {}
@@ -28,13 +29,10 @@ public final class LineFormat {
      * @return null if applied or skipped, otherwise why it was not applied
      */
     public static String apply(CrowdMonitor m, String raw, Source fallback) {
-        String line = raw == null ? "" : raw.trim();
-        if (line.isEmpty()
-                || line.startsWith("#")
-                || line.toLowerCase(Locale.ROOT).startsWith("area")) return null;
+        String[] f = fields(raw);
+        if (f == null) return null;
         String by = m.standingBy();
         if (by != null) return "not in charge (" + by + "): reading dropped";
-        String[] f = line.split("\\s*[,;\\t]\\s*|\\s+");
         try {
             Result r;
             if (f[0].equalsIgnoreCase("weather")) {
@@ -64,6 +62,16 @@ public final class LineFormat {
         }
     }
 
+    /** @return the fields of a line, or null if there is nothing to apply in it: a blank line, a note or a header */
+    static String[] fields(String raw) {
+        String line = raw == null ? "" : TextFile.withoutMark(raw).trim();
+        if (line.isEmpty() || line.startsWith("#")) return null;
+        String[] f = line.split("\\s*[,;\\t]\\s*|\\s+");
+        // a header names its columns, for example "Area ID;Count"; the ID of a real area may start with AREA too
+        boolean header = f[0].toLowerCase(Locale.ROOT).startsWith("area") && !line.matches(".*[,;\\t\\s][+-]?\\d+.*");
+        return header ? null : f;
+    }
+
     /**
      * Applies every line of a text.
      *
@@ -74,8 +82,7 @@ public final class LineFormat {
         int ok = 0, n = 0;
         for (String line : text.split("\\r?\\n")) {
             n++;
-            String t = line.trim();
-            if (t.isEmpty() || t.startsWith("#") || t.toLowerCase(Locale.ROOT).startsWith("area")) continue;
+            if (fields(line) == null) continue;
             String why = apply(m, line, fallback);
             if (why == null) ok++;
             else if (log != null) log.addLast("line " + n + ": " + why);

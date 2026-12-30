@@ -1,5 +1,5 @@
 {
-  "java.project.sourcePaths": ["source/src"],
+  "java.project.sourcePaths": ["source/src", "source/tests"],
   "java.project.outputPath": "build/vscode",
   "java.project.referencedLibraries": [
     "source/lib/*.jar",
