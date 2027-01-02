@@ -1349,7 +1349,12 @@
         break;
       case 'theme': theme(); break;
       case 'logout': logout(); break;
-      case 'propstart': act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); break;
+      // the button stands at the top of every page: one press by mistake sent everybody out
+      case 'propstart':
+        var yes = proposals().filter(function (p) { return p.zone === arg; })[0];
+        sure((S.ov.evacuation ? 'Extend the evacuation to ' : 'Start evacuation of ') + arg + '?', 'Every unit is told at once and public routes avoid the zone',
+          yes && yes.reason, S.ov.evacuation ? 'Extend the evacuation' : 'Start evacuation', function () { act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); });
+        break;
       case 'propdismiss':
         var no = proposals().filter(function (p) { return p.zone === arg; })[0];
         sure('Dismiss the proposal to evacuate ' + arg + '?', 'Only do this if you know that there is no danger.', no && no.ifDismissed, 'Dismiss',

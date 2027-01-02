@@ -94,10 +94,7 @@ final class EmergencyScreen {
         evHelp.getStyleClass().add("sub");
         start = button("Evacuate zone", "btn-danger", e -> {
             String zone = zonePick.getValue();
-            String question = m().evacuationZone() == null
-                    ? "Evacuate " + zone + "?"
-                    : "Extend the evacuation of " + m().evacuationZone() + " to " + zone + "?";
-            ComboBox<String> danger = askEvacuation(question + " Every unit will be told.");
+            ComboBox<String> danger = askEvacuation(evacuationQuestion(zone) + " Every unit will be told.");
             if (danger == null) return;
             addedZone = null; // it is part of the live plan now
             Result r = app.asOfficer(() -> m().evacuate(zone, app.officer(), danger.getValue()));
@@ -231,6 +228,19 @@ final class EmergencyScreen {
         if (app.confirm("Lead people and units through " + place + " again?\n" + (goOn.isEmpty() ? "" : goOn + "\n")
                 + "Only do this if you know that it is safe."))
             app.act(app.asOfficer(() -> m().ifStill(seen, m()::dangerState, () -> m().unblock(area, to, app.officer()))));
+    }
+
+    /** The question before an evacuation begins or grows. */
+    private String evacuationQuestion(String zone) {
+        String already = m().evacuationZone();
+        return already == null ? "Evacuate " + zone + "?" : "Extend the evacuation of " + already + " to " + zone + "?";
+    }
+
+    private void startProposed(String zone) {
+        String why = "";
+        for (String[] p : m().proposals()) if (p[0].equals(zone)) why = p[1] + "\n";
+        if (app.confirm(evacuationQuestion(zone) + "\n" + why + "Every unit will be told."))
+            app.act(app.asOfficer(() -> m().decideProposal(true, app.officer(), zone)));
     }
 
     private void dismiss(String zone) {
@@ -441,7 +451,7 @@ final class EmergencyScreen {
                     button(
                             m().evacuationZone() == null ? "Start evacuation" : "Extend the evacuation",
                             "btn-danger",
-                            e -> app.act(app.asOfficer(() -> m().decideProposal(true, app.officer(), p[0])))),
+                            e -> startProposed(p[0])),
                     button(
                             "Dismiss",
                             "btn",

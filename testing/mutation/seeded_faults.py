@@ -152,6 +152,7 @@ SEEDS = [
      "nobody hears that people are led through an area that is dangerously full"),
     ("S70", "crowdwatch/fx/EmergencyScreen.java", "        if (all != null\n", "        if (false\n",
      "one press on the wrong button ends an evacuation"),
+    ("S145", "crowdwatch/fx/EmergencyScreen.java", 'if (app.confirm(evacuationQuestion(zone) + "\\n" + why + "Every unit will be told."))', "", "one press by mistake on a proposal sends everybody out"),
     ("S71", "crowdwatch/core/Evacuation.java", "        String order = m.evacuationOrder(u); // null without an evacuation: else every restart told of one\n",
      "        String order = order(u);\n", "every restart tells every phone of an evacuation that there is not"),
     ("S72", "crowdwatch/core/OfficerActions.java", "        return seen == null || seen.isBlank() || seen.equals(now.get())\n",

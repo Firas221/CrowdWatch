@@ -48,7 +48,7 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
    const d=got.s&&got.s.dangers.find(d=>d.area===v('blArea')&&d.to===v('blTo'));
    sure(b,'Press again: lead people through '+v('blArea')+(v('blTo')?' - '+v('blTo'):''),d&&d.ifOpened,'/api/blocked/end',{area:v('blArea'),to:v('blTo')},()=>empty('blArea','blTo'));}break;
   case 'evacuate-end':sure(b,'Press again if the danger is over',got.s&&got.s.ifEnded,'/api/evacuate/end',{});break;
-  case 'propose-start':ctl('/api/proposal',{decision:'start',zone:b.dataset.zone});break;
+  case 'propose-start':if(cwSure(b,'Press again: evacuate '+b.dataset.zone))ctl('/api/proposal',{decision:'start',zone:b.dataset.zone});break;
   case 'propose-dismiss':{const p=got.s&&got.s.proposals.find(p=>p.zone===b.dataset.zone);
    sure(b,'Press again if there is no danger',p&&p.ifDismissed,'/api/proposal',{decision:'dismiss',zone:b.dataset.zone});}break;
   case 'broadcast':ctl('/api/broadcast',{text:v('bc')});break;

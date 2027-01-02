@@ -76,7 +76,7 @@ Another session installed the program and used it with real clicks. It found six
 | In the desktop console "Who needs help" read "Who needs h..." | what a field is for is never cut |
 | Whoever had scrolled away from GET OUT saw a small blue line | it is red, and larger |
 
-"Start evacuation" on a proposal still begins at the first press, on purpose (`REVIEW-NOTES.md`, decision 11). That session would rather have a question there. The owner decides.
+"Start evacuation" on a proposal began at the first press, on purpose. That session would rather have a question there, and the owner has decided so: now all three consoles ask first (`REVIEW-NOTES.md`, decision 11).
 
 ## Round 15: the same five faults, in every other way
 
@@ -272,7 +272,7 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | What was tried | Before | Now |
 |---|---|---|
 | Buttons of the open incident in the desktop console ("On scene", "Resolve..."), pressed as people do, for 0.12 s, while sensors report 10 times a second | **60 of 60 presses did nothing**; with 2 reports a second 41 of 60 | 0 of 60 |
-| "Start evacuation" on a proposal, in the same way | **30 of 30 presses did nothing** | it starts at the first |
+| "Start evacuation" on a proposal, in the same way | **30 of 30 presses did nothing** | it counted at the first (since round 16 it asks before it starts) |
 | SOS in the web console, pressed the same way | 5 of 250 presses did nothing | 0 of 250 |
 | Network cable of the main server pulled | it took changes for 20 to 24 s, once also after the standby had been given the venue | it stops after 14 s; the standby starts after 21 to 22 s |
 | Witness switched off, everything else fine | the venue stopped | nothing happens: 0 of 107 changes refused |
@@ -388,8 +388,8 @@ tests now, and 48 of them were planted again afterwards, to see that the tests n
 | JUnit, the 190-case suite included | **1,410 tests, 0 failed** (each system leaves out the one to three that are only for another one) |
 | Coverage | **95.2% of lines, 86.5% of branches** (round 9: 92.3 and 81.1) |
 | A fire in every public area of the three sample venues (`DangersTest`) | nobody is led through it, and everybody who has another way gets one |
-| 144 faults planted in the program on purpose, 120 of them faults of rounds 11 to 16 | all 144 noticed; five of them only after this check had shown that a test was too weak |
-| 70 faults planted in the web pages (`web_faults.py`) | all 70 noticed; four of them only after this check had shown that a test was too weak |
+| 145 faults planted in the program on purpose, 120 of them faults of rounds 11 to 16 | all 145 noticed; five of them only after this check had shown that a test was too weak |
+| 72 faults planted in the web pages (`web_faults.py`) | all 72 noticed; four of them only after this check had shown that a test was too weak |
 | Web consoles, scouts' and visitors' pages in Chrome | 79 of 79 |
 | The same in WebKit | 72 of 72; the other 7 need what only Chrome can be told to do, such as losing the network |
 | The finished jar in containers: start, crash, restart, a standby that takes over | 7 of 7 |
