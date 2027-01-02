@@ -1493,6 +1493,11 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: f"SOS I{call['id']} at {call['area']} - {call['unit']} was sent and has not answered yet" in self.banners().replace("\n", " "))
         times = lambda: self.d.execute_script("const r = window.rang; return r.filter((t, k) => k === 0 || t - r[k - 1] > 5000).length")
         WebDriverWait(self.d, 25).until(lambda d: times() >= 2, "it sounds a second time by itself")
+        # in Arabic the button says what it does: "Open" alone is there "it is open"
+        self.click(".top-right [data-lang-btn]")
+        self.wait.until(lambda d: self.text("#banners [data-act=call]") == "فتح الحالة")
+        self.click(".top-right [data-lang-btn]")
+        self.wait.until(lambda d: self.text("#banners [data-act=call]") == "Open case")
         # the button that opens it, and the "x" that closes it, in its middle
         self.click("#banners [data-act=call]")
         self.wait.until(lambda d: "a man with a knife" in self.text("#blade"))
