@@ -89,6 +89,9 @@ FAULTS = [
     ("W67", 68, SRC + "web/classic.js", "  case 'itself':ctl(", "  case 'other':ctl(", "the button for a colleague who is hurt does nothing in the simple console"),
     ("W69", 73, CONSOLE, "      ringAgain();\n", "", "an SOS sounds once, and nobody was in the room"),
     ("W70", 73, SRC + "web/console.css", ".blade-head .x { position: relative; z-index: 1; ", ".blade-head .x { ", "the x that closes an incident lies under its title"),
+    ("W71", 11, CONSOLE, "      case 'propstart':\n", "      case 'propstart': act('/api/proposal', { decision: 'start', zone: arg }, showLivePlan); break;\n      case 'asks':\n",
+     "one press by mistake on a proposal sends everybody out"),
+    ("W72", 40, SRC + "web/classic.js", "if(cwSure(b,'Press again: evacuate '+b.dataset.zone))", "", "so it does in the simple console"),
     ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]
 

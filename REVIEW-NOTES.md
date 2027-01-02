@@ -110,8 +110,9 @@ else can do it again, and which test keeps each of them away.
     danger or a zone, or come along a way out that the plan uses. So staff can have both tasks at once. On a fire alarm every
     unit next to the place is told to let nobody in, before an officer has decided anything. If the way out itself is
     dangerously full, the control room hears it, but the plan stays as it is: a person has to choose another way.
-11. Ending an evacuation and dismissing a proposal ask first. "Start evacuation" on a proposal does not: it is the answer to a
-    question that is on the screen already, and it can be taken back. Any new alarm, marked place, zone or waiting unit in the
+11. Ending an evacuation and dismissing a proposal ask first. "Start evacuation" on a proposal does so too: it stands at the top
+    of every page, and one press by mistake sent everybody out (the owner has decided this). It costs one press more in an
+    emergency. For ending and dismissing, any new alarm, marked place, zone or waiting unit in the
     venue makes the answer invalid, also one far away: better one press more than an evacuation that ends too early.
 12. **Only a task and STOP have to be acknowledged.** An order for an evacuation, "hold flow" and "another way" sound once. The
     control room sees which phones are silent, but not who has read those orders.

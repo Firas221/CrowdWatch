@@ -1050,14 +1050,23 @@ class DesktopConsoleTest {
                 assertTrue(shows("EVACUATION PROPOSED for " + zone), zone);
             pressAndCancel("Dismiss"); // the first card, the oldest proposal
             assertEquals(2, fx(() -> m().proposals().size()), "one press on the wrong button dismisses nothing");
+            pressAndCancel("Start evacuation");
+            assertNull(fx(() -> m().evacuationZone()), "and one press sends nobody out");
+            assertEquals(2, fx(() -> m().proposals().size()));
             pressAndAnswer("Dismiss", dialog -> assertTrue(
                     dialog.getContentText().contains("From then on routes and units lead through GATE-A (Smoke) again."),
                     dialog.getContentText()));
             waitFor(() -> second.equals(m().proposal()[0]), "the other one stays");
-            pressAndAnswer("Dismiss", dialog -> {});
-            waitFor(() -> m().proposal() == null, "both are dismissed");
+            pressAndAnswer("Start evacuation", dialog -> {
+                String asked = dialog.getContentText();
+                assertTrue(asked.startsWith("Evacuate " + second + "?\n"), asked);
+                assertTrue(asked.contains("CHECKIN-1") && asked.endsWith("\nEvery unit will be told."), asked);
+            });
+            waitFor(() -> second.equals(m().evacuationZone()), "the evacuation has begun");
+            assertNull(fx(() -> m().proposal()), "both are decided");
         } finally {
             fx(() -> {
+                m().endEvacuation("Test Officer");
                 while (m().proposal() != null) m().decideProposal(false, "Test Officer", m().proposal()[0]);
                 return null;
             });

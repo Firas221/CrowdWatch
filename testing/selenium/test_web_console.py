@@ -368,7 +368,18 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: len([h for h in self.css("main h2") if "PROPOSED" in h.text]) == 2,
                         "a proposal for each alarm")
         zones = [p["zone"] for p in self.api("/api/overview")["proposals"]]
+        # the line at the top of every page has the button as well: one press there by mistake sends nobody out
+        self.click("#banners [data-act=propstart]")
+        asked = lambda: self.d.find_element(By.ID, "modal").text
+        self.wait.until(lambda d: f"Start evacuation of {zones[0]}?" in asked())
+        self.assertIn("Every unit is told at once", asked())
+        self.click("#modal [data-act=close]")
+        time.sleep(0.6)
+        self.assertEqual([], self.api("/api/overview")["evacuations"], "nobody has said yes")
+        self.assertEqual(2, len(self.api("/api/overview")["proposals"]), "and nothing is decided")
         self.click("main [data-act=propstart]")
+        self.wait.until(lambda d: f"Start evacuation of {zones[0]}?" in asked())
+        self.click("#modal [data-act=sure]")
         self.wait.until(lambda d: len(self.api("/api/overview")["evacuations"]) == 1)
         self.assertEqual([zones[1]], [p["zone"] for p in self.api("/api/overview")["proposals"]], "the other one stays")
         self.wait.until(lambda d: "is in progress" in self.body())
@@ -904,6 +915,18 @@ class OpenConsoleTest(ConsoleCase):
         time.sleep(0.6)    # at once it would be a double click
         self.click("[data-act=evacuate]")
         self.wait.until(lambda d: running() == zone)
+        # an evacuation that the program proposes is not begun by one press either
+        self.api("/api/evacuate/end", {"officer": "Khalid"})
+        self.api("/api/alarm", {"area": "GATE-C", "text": "Smoke"})
+        proposed = self.api("/api/overview")["proposals"][0]["zone"]
+        start = f"#banner [data-act=propose-start][data-zone='{proposed}']"
+        self.wait.until(lambda d: [b.text for b in self.css(start)] == ["Start evacuation"])
+        self.click(start)
+        self.wait.until(lambda d: self.text(start) == "Press again: evacuate " + proposed)
+        self.assertIsNone(running())
+        time.sleep(0.6)
+        self.click(start)
+        self.wait.until(lambda d: running() == proposed)
         # the web console
         number = self.report("INFO", "GATE-C", "Layla Haddad asks for her bag")
         self.sign_in()
@@ -1384,7 +1407,9 @@ class OpenConsoleTest(ConsoleCase):
         rang = self.d.execute_script("return window.rang")
         time.sleep(11)
         self.assertEqual(rang, self.d.execute_script("return window.rang"), "they have read it")
-        self.assertEqual(unit["id"], self.api("/api/overview")["dangers"][0]["inside"])
+        # one that a test before has sent there may be inside as well
+        inside = lambda: self.api("/api/overview")["dangers"][0]["inside"].split(", ")
+        self.assertIn(unit["id"], inside())
         self.tap("#evac [data-act=out]")
         self.wait.until(lambda d: self.css("#outAt option"))
         self.tap("#askYes")
@@ -1394,7 +1419,7 @@ class OpenConsoleTest(ConsoleCase):
         self.tap("#askYes")
         self.wait.until(lambda d: [u["area"] for u in self.api("/api/units") if u["id"] == unit["id"]] == ["SEC-1"])
         self.wait.until(lambda d: not d.find_element(By.ID, "evac").is_displayed())
-        self.assertEqual("", self.api("/api/overview")["dangers"][0]["inside"])
+        self.assertNotIn(unit["id"], inside())
         self.assertNoScriptErrors()
 
     def test_70_on_scene_in_front_of_the_fire_is_a_question(self):
@@ -1505,8 +1530,10 @@ class OpenConsoleTest(ConsoleCase):
             return [0.15, 0.5, 0.85].every(y => document.elementFromPoint(r.x + r.width / 2, r.y + r.height * y) === x)"""), "nothing lies over the x")
         self.press("#blade .x", 0.05)
         self.wait.until(lambda d: not d.find_element(By.ID, "blade").is_displayed())
-        self.d.execute_script("window.rang = []")
+        # an alert from just before is still sounded now: the page looks every 3 seconds
         opened = self.api("/api/alerts")[0]["time"]
+        time.sleep(7)
+        self.d.execute_script("window.rang = []")
         time.sleep(17)
         # other alerts that sound may come meanwhile, for example that orders are not heard by the phones of earlier tests
         others = [a for a in self.api("/api/alerts") if a["time"] > opened and a["kind"] in ("SOS", "ALARM", "PROPOSAL", "EVACUATION", "SUPERVISION", "NO_ACK", "DELIVERY", "VISITOR")]
@@ -1597,6 +1624,7 @@ class OpenConsoleTest(ConsoleCase):
         self.wait.until(lambda d: "BLOCKED ARRIVALS-1 - TRAIN (door jammed)" in self.body())
         self.assertEqual(["", "", ""], [self.d.find_element(By.ID, i).get_attribute("value") for i in ("kArea", "kTo", "kWhy")])
         self.click("main [data-act=propstart]")
+        self.click("#modal [data-act=sure]")
         self.wait.until(lambda d: self.css(".exit-tag"), "the live plan")
         ways = self.d.execute_script("return [...document.querySelectorAll('main .tbl-wrap tr')].map(r => r.innerText.replace(/\\s+/g, ' '))")
         gate = [w for w in ways if w.startswith("GATE-A")]
