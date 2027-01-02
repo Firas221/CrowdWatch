@@ -349,7 +349,7 @@
     // an SOS stays in sight on every page until somebody is there; "1" beside "Incidents" was easily missed
     openCalls().forEach(function (i) {
       b += '<div class="banner sup">' + icon(I.incidents, 18, 2.4) + '<span><b>SOS I' + i.id + '</b> <span>at</span> <b class="no-i18n">' + esc(i.area) + '</b> - <span>'
-        + (i.unit ? esc(i.unit) + (i.acknowledged ? ' is on the way' : ' was sent and has not answered yet') : 'NOBODY IS ON THE WAY') + '</span></span><button data-act="call" data-arg="' + i.id + '">Open</button></div>';
+        + (i.unit ? esc(i.unit) + (i.acknowledged ? ' is on the way' : ' was sent and has not answered yet') : 'NOBODY IS ON THE WAY') + '</span></span><button data-act="call" data-arg="' + i.id + '">Open case</button></div>';
     });
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
     if (dangers().length) b += '<div class="banner ' + (dangers().some(function (d) { return d.danger; }) ? 'sup' : 'down') + '">' + icon(I.review, 18) + '<span>Nobody is led through: <span class="no-i18n">' + esc(dangers().map(dangerName).join(', ')) + '</span></span><button data-act="go" data-arg="emergency">Show</button></div>';
