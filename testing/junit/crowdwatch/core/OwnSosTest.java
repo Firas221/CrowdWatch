@@ -472,6 +472,22 @@ class OwnSosTest {
         assertEquals(crowdwatch.model.Enums.Priority.CRITICAL, i.priority);
     }
 
+    // in a list it was easily missed: the consoles show these on every page, and sound for them again and again
+    @Test
+    void anSosIsShownUntilSomebodyIsThere() {
+        m.reportIncident("INFO", "HALL", "where is the lift?", "", null);
+        m.alarm("GATE", "Smoke");
+        assertEquals(0, m.openCalls().size(), "the look at what an alarm is about stands there as a proposal");
+        m.decideProposal(false, "Khalid", m.proposals().getFirst()[0]);
+        m.resolve(number(), "nothing");
+        Incident i = sosFromA();
+        assertSame(i, m.openCalls().getFirst());
+        m.acknowledge(i.unitId);
+        assertTrue(m.isOpenCall(i));
+        m.confirmOnScene(i.id);
+        assertEquals(0, m.openCalls().size());
+    }
+
     @Test
     void somebodyElseWasSentAlready() {
         m.setUnitStatus("A", UnitStatus.OFF_DUTY);

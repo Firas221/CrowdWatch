@@ -75,8 +75,8 @@ final class Dispatch {
      * only an alarm so far, only somebody in danger (CRITICAL) is worth it.
      */
     static String heldBack(Incident i) {
-        boolean certain = i.area.keepOut && (i.area.evacuating || i.area.confirmed);
-        return certain || i.priority != Priority.CRITICAL ? unsafe(i.area) : null;
+        boolean certain = i.place().keepOut && (i.place().evacuating || i.place().confirmed);
+        return certain || i.priority != Priority.CRITICAL ? unsafe(i.place()) : null;
     }
 
     /** @return why nobody is sent to an area, in words, or null if it is neither evacuated nor dangerous */
@@ -109,12 +109,12 @@ final class Dispatch {
     // hears: only one that hears its phone
     private Unit unitFor(Incident i, String skill, Unit exclude, boolean hears) {
         boolean critical = i.priority == Priority.CRITICAL;
-        if (heldBack(i) == null) return bestUnit(i.area, skill, i.language, exclude, critical, hears);
+        if (heldBack(i) == null) return bestUnit(i.place(), skill, i.language, exclude, critical, hears);
         if (critical)
             for (Unit u : m.unitTree().inOrder())
                 if (u != exclude
                         && u.free()
-                        && u.area == i.area
+                        && u.area == i.place()
                         && u.has(skill)
                         && !(hears && m.phones.silent(u))) return u;
         return null;
@@ -154,7 +154,7 @@ final class Dispatch {
 
     /** See {@link CrowdMonitor#choices}. */
     LinkedList<CrowdMonitor.Choice> choices(Incident i) {
-        Graph.Paths p = m.distancesFrom(i.area.id);
+        Graph.Paths p = m.distancesFrom(i.place().id);
         LinkedList<CrowdMonitor.Choice> free = new LinkedList<>();
         for (Unit u : m.unitTree().inOrder()) {
             if (!u.free() || !u.has(i.category.skill)) continue;
@@ -190,7 +190,7 @@ final class Dispatch {
     }
 
     private static boolean nowInDanger(Incident i) {
-        return i.priority != Priority.CRITICAL && (i.area.evacuating || i.area.keepOut) && cannotLeaveAlone(i.category);
+        return i.priority != Priority.CRITICAL && (i.place().evacuating || i.place().keepOut) && cannotLeaveAlone(i.category);
     }
 
     private static String whyInDanger(Area a) {
@@ -219,7 +219,7 @@ final class Dispatch {
         m.alert(
                 AlertKind.NO_UNIT,
                 i.toString(),
-                i + " " + i.category.label + " at " + i.area.id + " waiting (" + i.priority + " queue, position "
+                i + " " + i.category.label + " at " + i.place().id + " waiting (" + i.priority + " queue, position "
                         + queue(i.priority).size() + ")");
         return ". No suitable unit is free, so it waits in the " + i.priority + " queue (position "
                 + queue(i.priority).size() + ").";
@@ -241,7 +241,7 @@ final class Dispatch {
         m.alert(
                 held(i),
                 i.toString(),
-                i + " " + i.category.label + " at " + i.area.id + ": NOBODY IS SENT, " + held + ". " + instead(i));
+                i + " " + i.category.label + " at " + i.place().id + ": NOBODY IS SENT, " + held + ". " + instead(i));
     }
 
     /**
@@ -268,7 +268,7 @@ final class Dispatch {
 
     // a person has to decide about it: in an evacuation, and for somebody in danger, the consoles sound for that
     private static AlertKind held(Incident i) {
-        return i.area.evacuating || i.priority == Priority.CRITICAL ? AlertKind.EVACUATION : AlertKind.NO_UNIT;
+        return i.place().evacuating || i.priority == Priority.CRITICAL ? AlertKind.EVACUATION : AlertKind.NO_UNIT;
     }
 
     private static String sentence(String s) {
@@ -283,8 +283,8 @@ final class Dispatch {
      */
     String assign(Incident i, Unit u, boolean tell) {
         u.stagedFor = null;
-        m.onTheWay.divert(u, i.area);
-        if (u.reinforcing != null && !u.reinforcing.equals(i.area.id)) {
+        m.onTheWay.divert(u, i.place());
+        if (u.reinforcing != null && !u.reinforcing.equals(i.place().id)) {
             u.reinforcing = null;
             u.home = null;
         } // it leaves for another task
@@ -292,7 +292,7 @@ final class Dispatch {
         i.unitId = u.id;
         u.status = UnitStatus.BUSY;
         i.history.addLast(new HistoryEntry(m.now(), "Assigned to " + u.id));
-        u.history.addLast(new HistoryEntry(m.now(), "Assigned " + i + " " + i.category.label + " at " + i.area.id));
+        u.history.addLast(new HistoryEntry(m.now(), "Assigned " + i + " " + i.category.label + " at " + i.place().id));
         i.sentAnyway = false;
         tellTask(i, u, "");
         i.history.addLast(new HistoryEntry(
@@ -303,7 +303,7 @@ final class Dispatch {
         Unit b = i.priority == Priority.CRITICAL ? backup(i, u, "may not have heard it: its phone is silent", true) : null;
         if (b != null) call += "; " + b.id + " sent as backup";
         i.history.addLast(new HistoryEntry(m.now(), call));
-        if (tell) m.alert(AlertKind.DELIVERY, i.toString(), i + " " + i.category.label + " at " + i.area.id + ": " + call);
+        if (tell) m.alert(AlertKind.DELIVERY, i.toString(), i + " " + i.category.label + " at " + i.place().id + ": " + call);
         return call;
     }
 
@@ -311,7 +311,7 @@ final class Dispatch {
     private void tellTask(Incident i, Unit u, String first) {
         i.toldToStop = false;
         i.toldToGoOn = !first.isEmpty();
-        i.toldWay = way(u.area, i.area);
+        i.toldWay = way(u.area, i.place());
         toAcknowledge(i);
         m.delivery.tell(u, i.category == m.sos ? MessageKind.SOS : MessageKind.TASK, i, first + taskText(i, u));
     }
@@ -336,10 +336,10 @@ final class Dispatch {
                 b,
                 MessageKind.BACKUP,
                 i,
-                "BACKUP for " + i + " " + i.category.label + " at " + i.area.id + ": " + u.id + " " + why + ". Route: "
-                        + way(b.area, i.area) + ". Tell the control room when you are there.");
+                "BACKUP for " + i + " " + i.category.label + " at " + i.place().id + ": " + u.id + " " + why + ". Route: "
+                        + way(b.area, i.place()) + ". Tell the control room when you are there.");
         b.history.addLast(new HistoryEntry(m.now(), "Sent as backup for " + i));
-        m.onTheWay.sent(b, i.area);
+        m.onTheWay.sent(b, i.place());
         return b;
     }
 
@@ -349,9 +349,10 @@ final class Dispatch {
      */
     String taskText(Incident i, Unit u) {
         return (i.category == m.sos ? "SOS " : "TASK ") + i + " " + i.priority + ": " + i.category.label
-                + " at " + i.area.id + " (" + i.area.name + "). Route: " + way(u.area, i.area) + "."
-                + warning(i.area)
-                + (i.area.danger != null || m.dangers.none() ? "" : " Keep away from " + m.dangers.list() + ".")
+                + " at " + i.place().id + " (" + i.place().name + "). Route: " + way(u.area, i.place()) + "."
+                + warning(i.place())
+                + (i.place().danger != null || m.dangers.none() ? "" : " Keep away from " + m.dangers.list() + ".")
+                + (i.goal == null ? "" : " " + m.rules.lost.nowFor(i))
                 + (i.details.isEmpty() ? "" : " Details: " + i.details + ".")
                 + " Acknowledge on your device or by radio.";
     }
@@ -399,14 +400,14 @@ final class Dispatch {
         LinkedList<String> back = new LinkedList<>();
         for (Incident i : m.incidentTree().inOrder()) {
             if (!i.open()) continue;
-            if (nowInDanger(i)) raise(i, Priority.CRITICAL, whyInDanger(i.area));
+            if (nowInDanger(i)) raise(i, Priority.CRITICAL, whyInDanger(i.place()));
             Unit u = i.status == IncidentStatus.ASSIGNED ? m.findUnit(i.unitId) : null;
             if (u == null) continue;
             String held = i.sentAnyway ? null : heldBack(i);
             if (held == null) {
                 if (i.toldToStop) goOn(i, u, "GO ON: ", u.id + " told to go on");
                 else newWay(i, u);
-            } else if (u.area == i.area && i.priority == Priority.CRITICAL) {
+            } else if (u.area == i.place() && i.priority == Priority.CRITICAL) {
                 if (i.toldToStop) isInside(i, held);
             } else if (i.priority == Priority.CRITICAL) stopBefore(i, u, held);
             else {
@@ -434,26 +435,26 @@ final class Dispatch {
         m.alert(
                 AlertKind.EVACUATION,
                 i.toString(),
-                i.unitId + " IS INSIDE " + i.area.id + " for " + i + ", although it was told to stop before it: " + held);
+                i.unitId + " IS INSIDE " + i.place().id + " for " + i + ", although it was told to stop before it: " + held);
     }
 
     private void newWay(Incident i, Unit u) {
-        if (i.toldWay == null || u.area == i.area) return;
-        String now = way(u.area, i.area), danger = m.dangers.on(EvacuationPlanner.ids(i.toldWay.replaceFirst("\\].*", "")), false);
+        if (i.toldWay == null || u.area == i.place()) return;
+        String now = way(u.area, i.place()), danger = m.dangers.on(EvacuationPlanner.ids(i.toldWay.replaceFirst("\\].*", "")), false);
         if (now.equals(i.toldWay) || danger.isEmpty() && !i.toldWay.startsWith(NO_WAY)) return;
         i.toldWay = now;
         if (now.startsWith(NO_WAY))
             m.alert(
                     i.priority == Priority.CRITICAL ? AlertKind.EVACUATION : AlertKind.NO_UNIT,
                     i.toString(),
-                    u.id + " cannot get to " + i + " (" + i.category.label + ") at " + i.area.id + " any more: "
+                    u.id + " cannot get to " + i + " (" + i.category.label + ") at " + i.place().id + " any more: "
                             + now.replaceFirst(": ask the control room$", "")
                             + ". Send somebody from another side, or tell the emergency services");
         m.delivery.tell(
                 u,
                 MessageKind.TASK,
                 i,
-                "ANOTHER WAY to " + i + " at " + i.area.id + ": " + now + "."
+                "ANOTHER WAY to " + i + " at " + i.place().id + ": " + now + "."
                         + (danger.isEmpty() ? "" : " Keep away from " + danger + "."));
     }
 
@@ -464,13 +465,13 @@ final class Dispatch {
         i.toldToGoOn = false;
         toAcknowledge(i); // that the task was acknowledged before says nothing about this
         m.delivery.tell(u, MessageKind.TASK, i, order(i, u));
-        i.history.addLast(new HistoryEntry(m.now(), u.id + " told to stop before " + i.area.id + ": " + held));
+        i.history.addLast(new HistoryEntry(m.now(), u.id + " told to stop before " + i.place().id + ": " + held));
         String call = m.phones.call(u);
         boolean toDecide = undecided(i);
         m.alert(
                 toDecide ? AlertKind.EVACUATION : AlertKind.FOLLOW_UP,
                 i.toString(),
-                u.id + " is on the way to " + i + " (" + i.category.label + ") at " + i.area.id + " and was told to stop before "
+                u.id + " is on the way to " + i + " (" + i.category.label + ") at " + i.place().id + " and was told to stop before "
                         + "it: " + held + (toDecide ? ". Decide whether somebody goes in" : ". Ask it what it sees")
                         + (call.isEmpty() ? "" : ". " + call));
     }
@@ -492,8 +493,8 @@ final class Dispatch {
         if (!any) return ""; // nobody waits there
         StringBuilder sb = new StringBuilder();
         for (Incident i : m.openIncidentsByPriority())
-            if (stopped(i) != null && areas.contains(i.area))
-                sb.append(sb.length() == 0 ? "" : " ").append(i.unitId + " goes on into " + i.area.id + " at once.");
+            if (stopped(i) != null && areas.contains(i.place()))
+                sb.append(sb.length() == 0 ? "" : " ").append(i.unitId + " goes on into " + i.place().id + " at once.");
         return sb.toString();
     }
 
@@ -502,7 +503,7 @@ final class Dispatch {
         String held = stopped(i);
         return held == null
                 ? goesOn(i) + taskText(i, u)
-                : "STOP before " + i.area.id + ": " + held + ". Do not put yourself at risk; tell the control room what you see. "
+                : "STOP before " + i.place().id + ": " + held + ". Do not put yourself at risk; tell the control room what you see. "
                         + "It decides whether you go in for " + i + ".";
     }
 
@@ -516,8 +517,8 @@ final class Dispatch {
         i.toldNobody = nobodySent(i) != null;
         Unit u = i.status == IncidentStatus.ASSIGNED ? m.findUnit(i.unitId) : null;
         if (u == null) return;
-        i.toldWay = way(u.area, i.area);
-        i.toldToStop = !i.sentAnyway && u.area != i.area && heldBack(i) != null;
+        i.toldWay = way(u.area, i.place());
+        i.toldToStop = !i.sentAnyway && u.area != i.place() && heldBack(i) != null;
     }
 
     private String goOn(Incident i, Unit u, String first, String why) {
@@ -592,9 +593,10 @@ final class Dispatch {
      */
     private void arrive(Incident i) {
         Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
-        if (u == null || u.area == i.area) return;
-        u.history.addLast(new HistoryEntry(m.now(), "Arrived at " + i.area.id + " from " + u.area.id + " for " + i));
-        u.area = i.area;
+        if (u == null || u.area == i.place()) return;
+        u.history.addLast(new HistoryEntry(m.now(), "Arrived at " + i.place().id + " from " + u.area.id + " for " + i));
+        u.area = i.place();
+        m.rules.lost.isAt(u);
     }
 
     /**
@@ -610,7 +612,7 @@ final class Dispatch {
             return Result.fail(i + " is " + i.status + "; only an ASSIGNED incident can be marked on scene.");
         String held = stopped(i);
         if (held != null && !inside)
-            return Result.fail("NOT DONE: " + i.unitId + " was told to stop before " + i.area.id + ". If it is inside, or goes in, press "
+            return Result.fail("NOT DONE: " + i.unitId + " was told to stop before " + i.place().id + ". If it is inside, or goes in, press "
                     + "\"Send in\" first.");
         i.status = IncidentStatus.ON_SCENE;
         i.onScene = m.now();
@@ -680,7 +682,7 @@ final class Dispatch {
         else release(i, "Handed over");
         i.onScene = null;
         String silent = assign(i, nu, false);
-        i.sentAnyway = held != null && nu.area != i.area;
+        i.sentAnyway = held != null && nu.area != i.place();
         if (i.sentAnyway) i.history.addLast(new HistoryEntry(m.now(), "Sent by the control room although " + held));
         i.history.addLast(new HistoryEntry(
                 m.now(),
@@ -726,7 +728,7 @@ final class Dispatch {
                     u,
                     MessageKind.TASK,
                     i,
-                    "PRIORITY RAISED to " + to + " for " + i + " at " + i.area.id + (why == null ? "" : ": " + why)
+                    "PRIORITY RAISED to " + to + " for " + i + " at " + i.place().id + (why == null ? "" : ": " + why)
                             + ".");
         // as CRITICAL it may get a unit that was not sent before: nobody, or only by a way that does not cross the zone
         if (i.status == IncidentStatus.WAITING && heldBack(i) == null) dispatchWaiting();

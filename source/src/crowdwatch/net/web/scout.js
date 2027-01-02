@@ -202,7 +202,9 @@ function drawTask(u) {
   show('foundTask', u.lostTask);
   // whoever called for help sees at the top whether somebody comes
   const call = u.call ? '<div class="call srv" dir="auto">' + esc(u.call) + '</div>' : '';
-  if (!t) { cwPut(box, call || standBy(u)); return; }
+  // whoever found somebody goes on seeing where to bring them, also after "Seen"
+  const brings = u.brings ? '<div class="go srv" dir="auto">' + esc(u.brings) + '</div>' : '';
+  if (!t) { cwPut(box, call + brings || standBy(u)); return; }
   const typed = /^Automatic: /.test(t.details) ? 'srv' : 'no-i18n';
   // before a fire: no way in, but why not, and who decides
   const stop = t.stop ? '<div class="halt"><b>' + T('STOP before') + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br><span class="srv" dir="auto">' + esc(t.stop) + '</span><br>'
@@ -211,7 +213,8 @@ function drawTask(u) {
   const go = t.go, title = go && '<b>' + T(go) + ' <span class="no-i18n">' + esc(t.area) + '</span></b><br>', sure = go === 'GO IN:' || go && !t.warning;
   const goes = sure ? '<div class="go">' + title + T(go === 'GO IN:' ? 'The control room has decided that you go in.' : 'The STOP is over: you may go in now.') + '</div>' : '';
   const warning = t.warning && !t.stop ? '<div class="halt">' + (sure ? '' : title) + '<span class="srv" dir="auto">' + esc(t.warning) + '</span></div>' : '';
-  cwPut(box, call + stop + goes + warning + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
+  const found = t.found ? '<div class="go srv" dir="auto">' + esc(t.found) + '</div>' : '';
+  cwPut(box, call + stop + goes + warning + brings + found + '<b>' + (t.category === 'SOS' ? T('SOS') + ' ' : '') + 'I' + t.id + ' ' + T(t.priority) + '</b><br>' + esc(t.label)
     + '<br>' + T('Where') + ': <b>' + esc(t.area) + '</b> ' + esc(t.areaName)
     + (t.stop ? '' : '<br>' + T('Route:') + ' ' + esc(T(t.route)))
     + (t.details ? '<br>' + T('Details:') + ' <span class="' + typed + '" dir="auto">' + esc(t.details) + '</span>' : '')
@@ -288,6 +291,7 @@ function attention() {
   const away = id => { const box = $(id).getBoundingClientRect(); return box.height > 0 && (box.bottom < top + 30 || box.top > bottom - 30); };
   missed = away('evac') ? 'evac' : task && !task.acknowledged && away('task') ? 'task' : away('news') ? 'news' : '';
   if (missed) write('unread', { evac: now.evacuation ? 'EVACUATION: tap to read' : 'DANGER: tap to read', task: 'NEW TASK: tap to read', news: 'NEW MESSAGE: tap to read' }[missed]);
+  $('unread').className = missed === 'evac' ? 'danger' : '';
   show('unread', missed);
 }
 const belowHeader = () => document.querySelector('header').getBoundingClientRect().bottom;

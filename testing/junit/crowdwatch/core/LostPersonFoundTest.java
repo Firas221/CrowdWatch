@@ -68,6 +68,76 @@ class LostPersonFoundTest {
 
     // ------------------------------------------------------------------ found
 
+    // "go to A", said the message, and the task under it went on showing the way to where the person had been lost
+    @Test
+    void theTaskShowsTheWayToTheMeetingPointAndTheFinderWhereToBringThem() {
+        Incident i = lost("B", "Man in a blue coat");
+        m.reportPosition("H1", "A");
+        i = m.findIncident(i.id);
+        String on = i.unitId;
+        assertEquals("G1", on);
+        assertTrue(m.acknowledge(on).ok);
+        assertNull(m.foundNow(i));
+        assertTrue(m.found(i.id, "C", "G2").ok);
+        assertEquals("B", i.area.id, "where they were last seen stays known");
+        assertEquals(m.meetingFor("B"), i.place().id);
+        assertEquals("FOUND at C: go to B to reunite the person with the reporter, then resolve.", m.foundNow(i));
+        assertEquals("You are with the person of I1001: bring them to B. Route: [C -> B] (3 min).", m.brings(m.findUnit("G2")));
+        assertNull(m.brings(m.findUnit(on)));
+        assertNull(m.brings(m.findUnit("G3")));
+        m.resolve(i.id, "reunited");
+        assertNull(m.brings(m.findUnit("G2")));
+    }
+
+    // a visitor or the control room found them: nobody of the staff is there, so the unit of the case fetches them
+    @Test
+    void ifNobodyOfTheStaffIsWithThemTheUnitGoesThereFirst() {
+        Incident i = lost("A", "Man in a blue coat");
+        assertTrue(m.found(i.id, "C", "a visitor").ok);
+        assertEquals("C", i.place().id);
+        assertEquals("FOUND at C: go there, then bring the person to A.", m.foundNow(i));
+        assertTrue(m.confirmOnScene(i.id).ok);
+        assertEquals("C", m.findUnit("G1").area.id, "not where the person was lost");
+        assertEquals("A", i.place().id);
+        assertEquals("FOUND at C: bring the person to A, then resolve.", m.foundNow(i));
+        m.reportPosition("G1", "B");
+        assertEquals("A", i.place().id, "on the way it does not turn round");
+        m.resolve(i.id, "reunited");
+        assertEquals("A", m.findUnit("G1").area.id);
+    }
+
+    @Test
+    void theUnitOfTheCaseFindsThemItself() {
+        Incident i = lost("A", "Man in a blue coat");
+        assertTrue(m.found(i.id, "C", "G1").ok);
+        assertEquals("FOUND at C: bring the person to A, then resolve.", m.foundNow(i));
+        assertNull(m.brings(m.findUnit("G1")), "its task says it");
+    }
+
+    @Test
+    void whereTheyAreBroughtIsKnownAfterARestart(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        Incident i = lost("A", "Man in a blue coat");
+        m.found(i.id, "C", "G2");
+        var db = new crowdwatch.db.Database(dir.resolve("found").toString());
+        db.save(m);
+        m = new CrowdMonitor(() -> time);
+        assertTrue(db.load(m));
+        db.close();
+        i = m.findIncident(i.id);
+        assertEquals("A", i.place().id);
+        assertEquals("FOUND at C: go to A to reunite the person with the reporter, then resolve.", m.foundNow(i));
+        assertNotNull(m.brings(m.findUnit("G2")));
+    }
+
+    // somebody who was found before anybody missed them: the unit goes to them, as before
+    @Test
+    void whoeverWasFoundAloneIsWhereTheyWereFound() {
+        assertTrue(m.foundPerson("B", "a girl, 5", "", "H1").ok);
+        Incident i = m.findIncident(m.nextIncidentId() - 1);
+        assertEquals("B", i.place().id);
+        assertNull(m.foundNow(i));
+    }
+
     @Test
     void theFinderStaysWithThePersonAndTheUnitOnTheCaseGoesToTheMeetingPoint() {
         Incident i = lost("A", "Man in a blue coat");

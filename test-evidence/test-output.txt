@@ -259,7 +259,7 @@ TC-38  Derby save then load restores venue, units, incidents, queues and history
   Result:   PASS
 
   Trace - save of a busy day:
-    alerts kept 1000, save took 1131 ms, longest sensor wait during the save 27 ms
+    alerts kept 1000, save took 1263 ms, longest sensor wait during the save 30 ms
 TC-39  Saving a busy day does not stop the sensors (monitor locked only to copy the data)
   Expected: alerts kept 1000, a sensor waits for a small part of the save at most
   Actual:   alerts kept 1000, a sensor waits for a small part of the save at most
@@ -428,7 +428,7 @@ TC-62  A radio channel connected after a task was created still receives that un
   Result:   PASS
 
   Trace - GET /api/unit?id=A03 after acknowledging:
-    {"ok":true,"id":"A03","name":"Medical Responder 1","status":"BUSY","area":"DUTYFREE-1","task":{"id":1001,"category":"MEDICAL","label":"Medical emergency","priority":"CRITICAL","status":"ASSIGNED","area":"GATE-A","areaName":"Gates A1-A8","details":"Fainted","acknowledged":true,"sign":"101b4af6","rout...
+    {"ok":true,"id":"A03","name":"Medical Responder 1","status":"BUSY","area":"DUTYFREE-1","task":{"id":1001,"category":"MEDICAL","label":"Medical emergency","priority":"CRITICAL","status":"ASSIGNED","area":"GATE-A","areaName":"Gates A1-A8","found":null,"details":"Fainted","acknowledged":true,"sign":"10...
 TC-63  Scout device: sees its task, acknowledges it, can send SOS; the device page loads
   Expected: task I1001, ack 200, acknowledged, SOS 200, page 200
   Actual:   task I1001, ack 200, acknowledged, SOS 200, page 200
@@ -897,13 +897,13 @@ TC-145  Standby keeps only copies it can use: a wrong standby key or a different
 PART Q - BACKUP AND RESTORE
 
 TC-146  Daily backup holds the users file and a data key check; with this computer's backups gone, the copy on the second disk is restored with its users; the data from before is kept aside
-  Expected: users and key check in the backup, listed 2026-12-28, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
-  Actual:   users and key check in the backup, listed 2026-12-28, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Expected: users and key check in the backup, listed 2026-12-30, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
+  Actual:   users and key check in the backup, listed 2026-12-30, restored, incident with details and contact, later incident gone, sara restored, omar (added after) gone, old data kept aside
   Result:   PASS
 
 TC-147  Restore refuses a backup it could not read and a date with no backup, and changes nothing
-  Expected: other data key refused, unknown date refused, lists 2026-12-28, nothing moved
-  Actual:   other data key refused, unknown date refused, lists 2026-12-28, nothing moved
+  Expected: other data key refused, unknown date refused, lists 2026-12-30, nothing moved
+  Actual:   other data key refused, unknown date refused, lists 2026-12-30, nothing moved
   Result:   PASS
 
 PART R - STANDBY: COPIES ON CHANGE, WITNESS, TERMS AND HANDING BACK
@@ -1081,7 +1081,7 @@ TC-177  The monitor lets readers share it: a second reader runs while one holds 
   Result:   PASS
 
   Trace - read rounds in 1 s on 8 threads:
-    202863
+    259364
 TC-178  Eight threads reading at once (searches, routes, meeting points, search areas, summaries) never get in each other's way
   Expected: 0 errors
   Actual:   0 errors
@@ -1093,7 +1093,7 @@ TC-179  Every read-only reply is built under the shared read lock without trying
   Result:   PASS
 
   Trace - requests in 3 s with 20 clients:
-    36640
+    26137
 TC-180  Under load (16 clients reading every read-only reply, 4 changing counts at once) no request fails and every area ends on the last count sent to it
   Expected: 0 failed, 4 of 4 areas on their last count
   Actual:   0 failed, 4 of 4 areas on their last count

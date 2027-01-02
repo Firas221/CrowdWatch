@@ -237,7 +237,7 @@ tr.sel td { background: rgba(47,124,246,.12); }
 /* blade */
 .blade { position: fixed; top: 0; right: 0; bottom: 0; width: min(440px, 100vw); background: var(--surface); border-left: 1px solid var(--border); z-index: 40; display: flex; flex-direction: column; box-shadow: -20px 0 50px rgba(0,0,0,.35); animation: slideIn .18s ease-out; }
 .blade-head { padding: 18px 20px; color: #fff; display: flex; flex-direction: column; gap: 6px; }
-.blade-head .x { align-self: flex-end; margin-bottom: -26px; border: 0; background: rgba(255,255,255,.18); color: #fff; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
+.blade-head .x { position: relative; z-index: 1; align-self: flex-end; margin-bottom: -26px; border: 0; background: rgba(255,255,255,.18); color: #fff; width: 30px; height: 30px; border-radius: 8px; cursor: pointer; }
 .blade-head h2 { font-size: 20px; color: #fff; padding-right: 36px; }
 .blade-body { padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .kv { display: grid; grid-template-columns: 110px 1fr; gap: 8px 12px; font-size: 13px; }

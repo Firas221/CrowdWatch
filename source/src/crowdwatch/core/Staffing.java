@@ -58,7 +58,7 @@ final class Staffing {
             if (u.status != UnitStatus.AVAILABLE && u.status != UnitStatus.BUSY || u.call() != null) continue;
             Incident task = u.status == UnitStatus.BUSY ? m.activeIncident(u.id) : null;
             if (task != null) {
-                if (task.area == a) n++;
+                if (task.place() == a) n++;
                 continue;
             } // a busy unit counts where its task is
             if (u.area == a || a.id.equals(u.stagedFor) || a.id.equals(u.reinforcing)) n++;
@@ -252,7 +252,7 @@ final class Staffing {
             if (u.status == UnitStatus.OFF_DUTY || u.status == UnitStatus.UNREACHABLE) continue;
             if (u.area == a || a.id.equals(u.stagedFor) || a.id.equals(u.reinforcing)) return true;
             Incident task = u.status == UnitStatus.BUSY ? m.activeIncident(u.id) : null;
-            if (task != null && task.area == a) return true; // already on its way there with a task
+            if (task != null && task.place() == a) return true; // already on its way there with a task
         }
         return false;
     }

@@ -90,6 +90,7 @@ final class LostPersons {
             i.toldNotSearched = not;
             String now = meeting(i), before = i.toldMeeting;
             i.toldMeeting = now;
+            setGoal(i);
             if (before == null || before.equals(now)) continue;
             for (Unit u : m.unitTree().inOrder())
                 if (u.status != UnitStatus.OFF_DUTY)
@@ -112,7 +113,58 @@ final class LostPersons {
         for (Incident i : cases()) {
             i.toldMeeting = meeting(i);
             i.toldNotSearched = i.foundAt != null ? "" : notSearched(i);
+            Unit u = i.unitId == null ? null : m.findUnit(i.unitId);
+            i.withPerson = u != null && u.area.id.equals(i.foundWhere);
+            setGoal(i);
         }
+    }
+
+    private static final String FOUND_PERSON = "FOUND PERSON: ";
+
+    /** @return the unit that found the person and stays with them, or null if somebody else did */
+    private Unit finderOf(Incident i) {
+        Unit f = i.foundBy == null ? null : m.findUnit(i.foundBy);
+        return f == null || f.status == UnitStatus.OFF_DUTY ? null : f;
+    }
+
+    // The unit of a case goes where the person is brought, or first fetches them if nobody of the staff is with them. Its phone went
+    // on showing the way to where the person had been lost. Somebody who was found alone is no such case: the unit goes there
+    private void setGoal(Incident i) {
+        if (i.foundAt == null || i.details.startsWith(FOUND_PERSON)) return;
+        Unit on = i.unitId == null ? null : m.findUnit(i.unitId);
+        Area there = m.findArea(i.foundWhere), meet = m.findArea(i.toldMeeting);
+        Area before = i.goal;
+        i.goal = finderOf(i) == null && !i.withPerson && there != null ? there : meet;
+        if (on != null && i.goal != before) i.toldWay = m.dispatch.way(on.area, i.place()); // what is pressed for the order before does not count for this
+    }
+
+    /** A unit has said where it is: if the person of its case was found there, it brings them to the meeting point now. */
+    void isAt(Unit u) {
+        Incident i = m.activeIncident(u.id);
+        if (i == null || i.foundAt == null || i.withPerson || !u.area.id.equals(i.foundWhere)) return;
+        i.withPerson = true;
+        setGoal(i);
+    }
+
+    /** @return what the unit of a case has to do now that the person was found */
+    String nowFor(Incident i) {
+        Unit finder = finderOf(i);
+        String to = i.toldMeeting;
+        return "FOUND at " + i.foundWhere + ": "
+                + (finder != null && !finder.id.equals(i.unitId)
+                        ? "go to " + to + " to reunite the person with the reporter, then resolve."
+                        : finder != null || i.withPerson
+                                ? "bring the person to " + to + ", then resolve."
+                                : "go there, then bring the person to " + to + ".");
+    }
+
+    /** @return for a unit that found somebody whose case another unit has: whom it brings, where to and which way; or null */
+    String brings(Unit u) {
+        for (Incident i : cases())
+            if (i.foundAt != null && i.goal != null && !u.id.equals(i.unitId) && finderOf(i) == u)
+                return "You are with the person of " + i + ": bring them to " + i.toldMeeting + ". Route: "
+                        + m.dispatch.way(u.area, m.findArea(i.toldMeeting)) + ".";
+        return null;
     }
 
     private static String tellBrigade(String not) {
@@ -248,7 +300,11 @@ final class LostPersons {
             if (u.status != UnitStatus.OFF_DUTY && !u.id.equals(i.unitId) && u != finder)
                 m.delivery.tell(
                         u, MessageKind.LOOKOUT, i, "STAND DOWN lookout " + i + ": found at " + a.id + ". Thank you.");
-        Unit escort = escortFor(i, a, finder);
+        i.goal = a; // whoever is sent now goes to the person
+        Unit escort = escortFor(i, a, finder), on = i.unitId == null ? null : m.findUnit(i.unitId);
+        i.withPerson = on != null && on.area == a;
+        setGoal(i);
+        if (on != null) m.onTheWay.divert(on, i.place());
         tellCaseUnits(i, a, meet, escort);
         signs.expireAbout(i.toString());
         m.alert(
@@ -277,7 +333,7 @@ final class LostPersons {
         if (c == null) return Result.fail("This venue has no lost-person category.");
         if (CrowdMonitor.tooLong("Details", details, 380) != null) return CrowdMonitor.tooLong("Details", details, 380);
         if (CrowdMonitor.tooLong("Contact", contact, 120) != null) return CrowdMonitor.tooLong("Contact", contact, 120);
-        Incident i = m.dispatch.create(c, a, "FOUND PERSON: " + details.trim(), contact, null);
+        Incident i = m.dispatch.create(c, a, FOUND_PERSON + details.trim(), contact, null);
         i.foundAt = m.now();
         i.foundWhere = a.id;
         i.foundBy = by == null || by.isBlank() ? "control room" : by.trim();

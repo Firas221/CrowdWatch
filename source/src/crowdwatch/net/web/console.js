@@ -11,7 +11,7 @@
   var S = {
     key: store.get('key') || '', officer: store.get('officer') || '', view: store.get('view') || 'overview',
     token: store.get('token') || '', role: store.get('role') || '', logins: null, users: null, audit: null, userMode: false,   // as the page is before anybody has said more
-    rep: null, rp: null, sitesData: null, ed: null, msgs: {}, photoUrl: {}, privacy: null,
+    rep: null, rp: null, sitesData: null, ed: null, msgs: {}, photoUrl: {}, privacy: null, ownCalls: [],
     ov: null, areas: [], incidents: [], alerts: [], units: [], venue: null, state: 'LIVE', missing: [],
     said: null, file: null,   // the overview and the venue as the server has said them last; ov and venue may be stand-ins
     hist: { people: [], high: [], open: [], avail: [], review: [] }, series: {}, seeded: {}, top: [],
@@ -192,6 +192,7 @@
       judge();
       compose();
       if (LOOK.good('ov') && LOOK.good('areas') && !/ov|areas/.test(S.missing.join())) record();
+      ringAgain();
       render();
       LOOK.more();
     });
@@ -345,6 +346,11 @@
     if (o.paused) b += '<div class="banner sup">' + icon(I.review, 18) + '<span class="srv">NO CHANGES ARE TAKEN: ' + esc(o.paused) + '</span>' + (o.mayGoOn && can('OFFICER') ? '<button data-act="goon">Go on anyway</button>' : '') + '</div>';
     if (o.notSaved) b += '<div class="banner sup">' + icon(I.review, 18) + '<span>NOT SAVED: ' + esc(o.notSaved) + '</span></div>';
     if (o.noBackup) b += '<div class="banner down">' + icon(I.review, 18) + '<span>NO BACKUP: ' + esc(o.noBackup) + '</span></div>';
+    // an SOS stays in sight on every page until somebody is there; "1" beside "Incidents" was easily missed
+    openCalls().forEach(function (i) {
+      b += '<div class="banner sup">' + icon(I.incidents, 18, 2.4) + '<span><b>SOS I' + i.id + '</b> <span>at</span> <b class="no-i18n">' + esc(i.area) + '</b> - <span>'
+        + (i.unit ? esc(i.unit) + (i.acknowledged ? ' is on the way' : ' was sent and has not answered yet') : 'NOBODY IS ON THE WAY') + '</span></span><button data-act="call" data-arg="' + i.id + '">Open</button></div>';
+    });
     if (o.evacuation) b += '<div class="banner evac">' + icon(I.emergency, 18) + '<span>EVACUATION of ' + esc(o.evacuation) + ' in progress. Public routes avoid the zone.</span><button data-act="go" data-arg="emergency">Open plan</button></div>';
     if (dangers().length) b += '<div class="banner ' + (dangers().some(function (d) { return d.danger; }) ? 'sup' : 'down') + '">' + icon(I.review, 18) + '<span>Nobody is led through: <span class="no-i18n">' + esc(dangers().map(dangerName).join(', ')) + '</span></span><button data-act="go" data-arg="emergency">Show</button></div>';
     proposals().forEach(function (p) {
@@ -371,6 +377,22 @@
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(online === total ? 'LOW' : online === 0 ? 'CRITICAL' : 'MODERATE') + '"></span>' + (o.standIn && !LOOK.good('units') ? 'Devices: not known' : online + ' of ' + total + ' devices online') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar(o.automation ? 'LOW' : 'GRAY') + '"></span>Automatic dispatch ' + (o.automation == null ? 'not known' : o.automation ? 'ON' : 'OFF') + '</div>'
       + '<div class="sys-row"><span class="sdot" style="background:' + cssVar('NORMAL') + '"></span>' + fmt(o.archived) + ' archived incidents</div></div>');
+  }
+  // SOS where nobody has arrived yet. They sound again and again until one has been opened here, or somebody is there
+  function openCalls() { return S.incidents.filter(function (i) { return i.call; }); }
+  function callMark(i) { return i.id + ' ' + i.reported; }
+  function callSeen(id) {
+    var marks = openCalls().filter(function (i) { return i.id === id; }).map(callMark);
+    store.set('callsSeen', JSON.stringify(seenCalls().concat(marks).slice(-40)));
+  }
+  function seenCalls() { try { return JSON.parse(store.get('callsSeen')) || []; } catch (e) { return []; } }
+  var rangAt = 0;
+  function ringAgain() {
+    var seen = seenCalls(), now = performance.now();
+    if (!openCalls().some(function (i) { return seen.indexOf(callMark(i)) < 0 && S.ownCalls.indexOf(i.id) < 0; })) { rangAt = now; return; }
+    if (now - rangAt < 15000) return;
+    rangAt = now;
+    ring(true);
   }
   function proposals() { return (S.ov && S.ov.proposals) || []; }
   // alarms, and doors and corridors that were marked: {area, to, why, danger, by, since}
@@ -646,6 +668,7 @@
   addEventListener('resize', placeBlade);
   function select(id) {
     if (S.sel == null) $('blade').back = cwControl(document.activeElement);
+    callSeen(id);
     S.sel = id; S.detail = null;
     api('/api/incident?id=' + id).then(function (d) { S.detail = d; render(); }).catch(fail);
   }
@@ -1250,6 +1273,9 @@
     if (place && $(place)) $(place).required = !e.target.value;
   });
   function callFor(unit, area, text, after) {
+    // whoever has typed it in here knows of it
+    var done = after;
+    after = function (r) { var id = /^I(\d+) SOS at/.exec(r.message); if (id) S.ownCalls.push(+id[1]); done(r); };
     act('/api/sos', { area: area || null, unit: unit || null, radio: unit ? '1' : null, text: text || (unit ? '' : 'SOS from the control room') }, after);
   }
   function sosDialog() {
@@ -1300,6 +1326,7 @@
       case 'report': reportDialog(); break;
       case 'visitorinc': var vr = JSON.parse(arg); visitorIncident(vr[0], vr[1]); break;
       case 'sos': sosDialog(); break;
+      case 'call': go('incidents'); select(parseInt(arg, 10)); break;
       case 'checkin': act('/api/checkin', {}); break;
       case 'auto': act('/api/automation', { on: el.checked ? '1' : '0' }); break;
       case 'review': act('/api/review', { id: S.sel, decision: arg, note: arg === 'true' ? 'approved in the web console' : 'rejected in the web console' }); break;

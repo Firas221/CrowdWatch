@@ -87,6 +87,8 @@ FAULTS = [
     ("W65", 72, SRC + "web/help.js", "  if(n===3){", "  if(n===1){", "one lost answer, and a visitor reads that nothing was sent"),
     ("W66", 72, SRC + "web/boot.js", "      putBack();\n", "", "what a visitor had written is gone when the page loads again"),
     ("W67", 68, SRC + "web/classic.js", "  case 'itself':ctl(", "  case 'other':ctl(", "the button for a colleague who is hurt does nothing in the simple console"),
+    ("W69", 73, CONSOLE, "      ringAgain();\n", "", "an SOS sounds once, and nobody was in the room"),
+    ("W70", 73, SRC + "web/console.css", ".blade-head .x { position: relative; z-index: 1; ", ".blade-head .x { ", "the x that closes an incident lies under its title"),
     ("W47", 60, SCOUT, "(!u.order || !/ GOES ON\\.$/.test(m.text))", "(!u.order || m.text === u.order)", "the order for the place a unit has left comes up as news"),
 ]
 

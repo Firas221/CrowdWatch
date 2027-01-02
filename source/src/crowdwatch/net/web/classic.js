@@ -63,11 +63,14 @@ document.addEventListener('click',ev=>{const b=ev.target.closest('[data-act]');i
 // each part by itself: one that hangs or fails keeps none of the others off the page
 const got={summary:'',a:[],i:[],s:null,l:[]},list=Array.isArray,text=x=>typeof x==='string';
 const NAMES={s:'evacuations, dangers and the officer',a:'areas',i:'incidents',l:'alerts',summary:'summary'};
-let noKey=false,seen='';
+let noKey=false,seen='';const ASK='Enter the API key in the Control room section to see the data.';
 const LOOK=cwParts({s:{path:'/api/status',fits:x=>x&&list(x.proposals)},a:{path:'/api/areas',fits:list},i:{path:'/api/incidents',fits:list},l:{path:'/api/alerts',fits:list},summary:{path:'/api/summary',fits:text}},
  get,(name,x)=>{got[name]=x;},()=>{if(!out)cwDraw(draw);});
 async function load(){noKey=false;await LOOK.ask();if(out)return;
- if(noKey)say('Enter the API key in the Control room section to see the data.');else cwDraw(draw);}
+ if(noKey){say(ASK);return;}
+ // the key is there: nobody has to be asked for it any more
+ const box=document.getElementById('msg'),asked=(box.said||[]).filter(x=>x.text===ASK);if(asked.length){asked.forEach(x=>x.until=0);cwSay(box,'');}
+ cwDraw(draw);}
 function lost(){document.getElementById('banner').innerHTML=`<div class='b-evac'>THE SERVER IS NOT ANSWERING${seen?'. The figures below are from '+seen:''}. Trying again.</div>`;}
 function draw(){if(LOOK.gone()){lost();return;}
 const {summary,a,i,l}=got,s=got.s||{proposals:[],dangers:a.filter(x=>x.danger).map(x=>({area:x.id,why:x.danger})),review:[],plan:[],evacuation:a.filter(x=>x.evacuating).map(x=>x.id).join(', '),officer:''},missing=LOOK.missing();
@@ -80,6 +83,7 @@ document.getElementById('auto').textContent='Automation: '+(s.automation==null?'
 let b=!missing.length?'':`<div class='b-evac'><b>NOT EVERYTHING IS SHOWN.</b> <span>The server does not say:</span> ${missing.map(n=>`<b>${NAMES[n]}</b>`+(LOOK.good(n)?` <span>(the last time at ${LOOK.good(n).toTimeString().substring(0,5)})</span>`:'')).join(', ')}. <span>${missing.includes('i')&&missing.includes('l')?'An SOS would not be shown here: listen to the radio.':'Everything else is live. Trying again.'}</span></div>`;
 if(s.notSaved)b+=`<div class='b-sup'>NOT SAVED: ${e(s.notSaved)}</div>`;
 b+=s.proposals.map(p=>`<div class='b-sup'>EVACUATION PROPOSED for ${e(p.zone)}: ${e(p.reason)} <button data-act='propose-start' data-zone='${e(p.zone)}'>${s.evacuation?'Extend the evacuation':'Start evacuation'}</button> <button data-act='propose-dismiss' data-zone='${e(p.zone)}'>Dismiss</button></div>`).join('');
+b+=i.filter(x=>x.call).map(x=>`<div class='b-sup'><span>SOS I${x.id} at ${e(x.area)}</span>: <span>${x.unit?e(x.unit)+(x.acknowledged?' is on the way':' was sent and has not answered yet'):'NOBODY IS ON THE WAY'}</span></div>`).join('');
 if(s.evacuation)b+=`<div class='b-evac'>EVACUATION IN PROGRESS: ${e(s.evacuation)}</div>`;
 if(s.dangers.length)b+=`<div class='b-sup'>Nobody is led through: ${s.dangers.map(d=>e(d.area+(d.to?' - '+d.to:'')+' ('+d.why+')')+(d.inside?' <b>- told to get out, and still there as far as we know: '+e(d.inside)+'</b>':'')).join(', ')}</div>`;
 if(s.overdue)b+=`<div class='b-sup'>SECURITY OFFICER CHECK-IN NEEDED (${e(s.officer)})</div>`;

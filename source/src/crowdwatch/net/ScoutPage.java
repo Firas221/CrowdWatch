@@ -39,7 +39,7 @@ header{position:sticky;top:0;z-index:2;background:#1B3A5C}
 .who{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 14px;font-weight:600;font-size:min(1em,4.4vw)}
 .who button{width:auto;min-height:40px;margin:0;padding:4px 10px}
 #sound,#unread,#other{margin:0;border-radius:0;font-weight:700}
-#sound{background:#ffd54f;color:#000}#unread{background:#1d63d8}#other{background:#2e7d32}
+#sound{background:#ffd54f;color:#000}#unread{background:#1d63d8}#unread.danger{background:#d50000;font-size:1.2rem}#other{background:#2e7d32}
 #net{padding:8px 12px;border:2px solid #ffd54f;background:#000;color:#ffd54f;font-weight:700}
 #setup,#main{padding:14px}
 /* what is new comes first: that this unit must not go on, an evacuation, then a task nobody has acknowledged, then the news */

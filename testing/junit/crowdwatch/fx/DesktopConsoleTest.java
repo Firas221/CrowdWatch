@@ -1202,6 +1202,37 @@ class DesktopConsoleTest {
         fx(() -> m().resolve(third.id, "over"));
     }
 
+    // one beep, and then only a number in a list
+    @Test
+    void anSosStaysInSightOnEveryPageAndSoundsAgainUntilItIsOpened() throws Exception {
+        nav("Settings and server");
+        fx(() -> m().sos("GATE-C", null, "a fight"));
+        Incident i = newest();
+        waitFor(() -> labelTexts().stream().anyMatch(x -> x.startsWith("SOS " + i + " at GATE-C - ")), "the banner");
+        assertEquals(1, fx(() -> app.soundCalls()));
+        press("Open");
+        waitFor(() -> labelTexts().stream().anyMatch(x -> x.contains("a fight")), "its panel");
+        assertEquals(0, fx(() -> app.soundCalls()), "somebody knows of it");
+        assertTrue(labelTexts().stream().anyMatch(x -> x.startsWith("SOS " + i + " at GATE-C - ")), "and it stays in sight");
+        fx(() -> m().confirmOnScene(i.id));
+        fx(() -> m().resolve(i.id, "over"));
+        waitFor(() -> labelTexts().stream().noneMatch(x -> x.startsWith("SOS " + i + " at ")), "over");
+    }
+
+    // "Who needs h..."
+    @Test
+    void whatAFieldIsForIsNeverCut() throws Exception {
+        nav("SOS and evacuation");
+        fx(() -> {
+            root().applyCss();
+            root().layout();
+            for (Node n : root().lookupAll(".label"))
+                if (n instanceof Label l && l.getText().equals("Who needs help"))
+                    assertTrue(l.getWidth() >= l.prefWidth(-1) - 0.5, l.getWidth() + " of " + l.prefWidth(-1));
+            return null;
+        });
+    }
+
     @Test
     void whoIsStillInADangerousPlaceStandsInTheList() throws Exception {
         nav("SOS and evacuation");

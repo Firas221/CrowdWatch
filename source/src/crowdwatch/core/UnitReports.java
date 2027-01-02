@@ -81,6 +81,7 @@ final class UnitReports {
     // In a zone a unit has other orders than outside, and so it has in a dangerous place or in front of one. Whoever has got out of
     // a fire is not led back into it by the task there
     private void isSomewhereElse(Unit u) {
+        m.rules.lost.isAt(u);
         m.dispatch.lookAgain();
         m.evacuation.tell(u);
         m.rules.flowAgain();

@@ -19,7 +19,8 @@ import java.util.regex.Pattern;
 public final class AuditCleaner {
     // parameters whose value must not be in the log, up to the next parameter, the result or the end
     private static final Pattern HIDDEN = Pattern.compile(
-            "(?<=^| )(current|code|photo|details|contact|text|note|reason|find)=(.*?)(?= [a-z]+=| -> |$)", Pattern.DOTALL);
+            "(?<=^| )(current|code|photo|details|contact|text|note|reason|find)="
+                    + "(?!\\((?:removed|\\d+ characters)\\)(?: [a-z]+=| -> |$))(.*?)(?= [a-z]+=| -> |$)", Pattern.DOTALL);
     // what a found person was compared with: descriptions of other persons
     private static final Pattern COMPARED = Pattern.compile(" Compare with: .*$", Pattern.DOTALL);
     private static final String REMOVED = "(removed)";
@@ -51,7 +52,8 @@ public final class AuditCleaner {
     /** Cleans a venue's daily files, once. @return how many entries were changed */
     public static int files(Path folder, byte[] key) throws IOException {
         Path done = folder.resolve(DONE);
-        if (!Files.isDirectory(folder) || Files.exists(done)) return 0;
+        if (Files.exists(done)) return 0;
+        Files.createDirectories(folder); // a new venue has nothing old, and what is written from now on is no longer looked at
         int n = SafeFile.rewrite(folder, "audit-*.log", line -> {
             String end = line.endsWith("\r") ? "\r" : "";
             String text = line.substring(0, line.length() - end.length());
@@ -61,7 +63,7 @@ public final class AuditCleaner {
             Accounts.Entry c = clean(key, e);
             return c == null ? line : AuditChain.line(c) + end;
         });
-        SafeFile.write(done, "Entries of earlier versions were cleaned of passwords and personal data.\n");
+        SafeFile.write(done, "No entry of an earlier version holds passwords or personal data any more.\n");
         return n;
     }
 

@@ -715,6 +715,20 @@ public final class CrowdMonitor extends VenueState {
         }
     }
 
+    /** @return for the unit of a lost-person case what it does now that the person was found, or null before */
+    public String foundNow(Incident i) {
+        try (Hold lockHeld = read()) {
+            return i.goal == null ? null : rules.lost.nowFor(i);
+        }
+    }
+
+    /** @return for a unit that found somebody whose case another unit has: where it brings them; or null */
+    public String brings(Unit u) {
+        try (Hold lockHeld = read()) {
+            return rules.lost.brings(u);
+        }
+    }
+
     /** @return "GO ON: " or "GO IN: " as long as the unit of an incident was told so and has not answered, or "" */
     public String goesOn(Incident i) {
         return Dispatch.goesOn(i);
@@ -1172,6 +1186,18 @@ public final class CrowdMonitor extends VenueState {
         try (Hold lockHeld = write()) {
             return sosResponse.caller(id, unitId);
         }
+    }
+
+    /** @return the open calls for help where nobody has arrived yet, for the consoles: they are easily missed in a list */
+    public LinkedList<Incident> openCalls() {
+        LinkedList<Incident> out = new LinkedList<>();
+        for (Incident i : openIncidentsByPriority()) if (isOpenCall(i)) out.addLast(i);
+        return out;
+    }
+
+    /** @return true for an SOS where nobody has arrived yet; not for the look at what an alarm is about, which is a proposal */
+    public boolean isOpenCall(Incident i) {
+        return i.open() && i.category.code.equals(SOS_CODE) && !Proposals.checksAlarm(i) && i.status != IncidentStatus.ON_SCENE;
     }
 
     /** @return true if one of the units may need this help itself, and nobody has said so: the consoles ask then */
