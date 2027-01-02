@@ -1,0 +1,13 @@
+{
+  "extraKnownMarketplaces": {
+    "graphify": {
+      "source": {
+        "source": "github",
+        "repo": "Graphify-Labs/graphify-claude-plugin"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "graphify@graphify": true
+  }
+}
