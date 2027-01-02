@@ -1528,8 +1528,10 @@ class OpenConsoleTest(ConsoleCase):
             return [0.15, 0.5, 0.85].every(y => document.elementFromPoint(r.x + r.width / 2, r.y + r.height * y) === x)"""), "nothing lies over the x")
         self.press("#blade .x", 0.05)
         self.wait.until(lambda d: not d.find_element(By.ID, "blade").is_displayed())
-        self.d.execute_script("window.rang = []")
+        # an alert from just before is still sounded now: the page looks every 3 seconds
         opened = self.api("/api/alerts")[0]["time"]
+        time.sleep(7)
+        self.d.execute_script("window.rang = []")
         time.sleep(17)
         # other alerts that sound may come meanwhile, for example that orders are not heard by the phones of earlier tests
         others = [a for a in self.api("/api/alerts") if a["time"] > opened and a["kind"] in ("SOS", "ALARM", "PROPOSAL", "EVACUATION", "SUPERVISION", "NO_ACK", "DELIVERY", "VISITOR")]
